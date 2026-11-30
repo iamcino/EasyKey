@@ -98,19 +98,37 @@ int main() {
     key(KEY_SPACE);
     check(hook->code == vDoNothing, "a session reset before the space: nothing to give back, the hoi tone stays");
 
-    //2. the password-field decisions, locked as they are now
+    //2. the password-field decisions after the fix: only entering or leaving a
+    //password field is dirty; a probe that says "not a password" is not
     //a browser focus event on the address bar while the state is normal: the probe is scheduled
     check(passwordOnProbeScheduled(kStateNormal, true, 1000).schedule, "an address-bar focus event schedules a probe");
-    check(passwordScheduleMarksDirty(kStateNormal), "now: going pending from normal marks the state dirty");
+    check(!passwordScheduleMarksDirty(kStateNormal), "fixed: going pending from normal does not mark the state dirty");
     PasswordTransition notPassword = passwordAfterProbeResult(kStatePending, false, 2);
-    check(notPassword.changesWord && notPassword.nextState == kStateNormal && notPassword.markDirty,
-          "now: a not-password probe result marks the state dirty");
+    check(notPassword.changesWord && notPassword.nextState == kStateNormal && !notPassword.markDirty,
+          "fixed: a not-password probe result does not mark the state dirty");
     PasswordTransition timeout = passwordAfterPendingTimeout(kStatePending, 1060, 1060);
-    check(timeout.changesWord && timeout.nextState == kStateNormal && timeout.markDirty && timeout.bumpGeneration,
-          "now: a pending probe that times out marks the state dirty");
+    check(timeout.changesWord && timeout.nextState == kStateNormal && !timeout.markDirty && timeout.bumpGeneration,
+          "fixed: a pending probe that times out does not mark the state dirty");
     bool addressBarResets = passwordScheduleMarksDirty(kStateNormal) || notPassword.markDirty;
-    check(addressBarResets, "now: a focus event that turns out not to be a password field resets the typing session");
-    check(passwordFocusLeaveMarksDirty(kStatePending), "now: focus leaving to a plain control while pending resets the session");
+    check(!addressBarResets, "fixed: a focus event that turns out not to be a password field keeps the typing session");
+    check(!passwordFocusLeaveMarksDirty(kStatePending), "fixed: focus leaving to a plain control while pending keeps the session");
+    PasswordTransition pendingToPassword = passwordAfterProbeResult(kStatePending, true, 2);
+    check(pendingToPassword.markDirty, "fixed: a pending probe that settles as password resets the session (entering a password field)");
+    //Chromium's focus round-trip back to the address bar: no probe while the state is not password
+    check(passwordFocusReturnsToTypingField(kStatePending, false, false, true, true),
+          "focus back on the field last typed in, no navigation: no probe, pending dropped");
+    check(passwordFocusReturnsToTypingField(kStateNormal, false, false, true, true),
+          "focus back on the field last typed in while normal: no probe");
+    check(!passwordFocusReturnsToTypingField(kStatePassword, false, false, true, true),
+          "a password state is never left by the fast path");
+    check(!passwordFocusReturnsToTypingField(kStateNormal, true, false, true, true),
+          "a foreground change always probes");
+    check(!passwordFocusReturnsToTypingField(kStateNormal, false, true, true, true),
+          "Tab, Enter, arrows or a click before the focus event always probe");
+    check(!passwordFocusReturnsToTypingField(kStateNormal, false, false, false, true),
+          "non-web focus does not take the fast path");
+    check(!passwordFocusReturnsToTypingField(kStateNormal, false, false, true, false),
+          "a different field always probes");
 
     //unchanged by the fix: leaving a password field always resets, a pending
     //state that is pending again does not, and a password result is password

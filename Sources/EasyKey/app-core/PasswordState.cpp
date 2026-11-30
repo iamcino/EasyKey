@@ -28,7 +28,7 @@ PasswordTransition passwordAfterProbeResult(int currentState, bool isPassword, i
         t.changesWord = true;
         t.nextState = isPassword ? kStatePassword : kStateNormal;
         t.nextSource = isPassword ? source : kSourceNone;
-        t.markDirty = !isPassword;
+        t.markDirty = isPassword;
     } else if (currentState == kStateNormal && isPassword) {
         t.changesWord = true;
         t.nextState = kStatePassword;
@@ -44,7 +44,6 @@ PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, u
         t.changesWord = true;
         t.nextState = kStateNormal;
         t.nextSource = kSourceNone;
-        t.markDirty = true;
         t.bumpGeneration = true;
     }
     return t;
@@ -64,9 +63,15 @@ bool passwordResetWhenUiaDisabled(int state, int source) {
 }
 
 bool passwordScheduleMarksDirty(int previousState) {
-    return previousState != kStatePending;
+    return previousState == kStatePassword;
 }
 
 bool passwordFocusLeaveMarksDirty(int previousState) {
-    return previousState != kStateNormal;
+    return previousState == kStatePassword;
+}
+
+bool passwordFocusReturnsToTypingField(int currentState, bool foregroundChange, bool freshNavigation,
+                                       bool webInputContext, bool sameFieldAsNormalTyping) {
+    return currentState != kStatePassword && !foregroundChange && !freshNavigation &&
+           webInputContext && sameFieldAsNormalTyping;
 }

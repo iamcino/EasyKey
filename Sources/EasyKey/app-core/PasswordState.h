@@ -5,10 +5,18 @@
 //  SPDX-License-Identifier: GPL-3.0-only
 //
 //  Pure pieces of the password-field bypass state machine, extracted from the
-//  Win32 layer (EasyKey.cpp) without behavior changes: the state word codec
-//  and the next-state decisions. The Win32 layer keeps the atomic word, the
-//  probe worker thread and the CAS loops, and asks this unit what the next
-//  word should be.
+//  Win32 layer (EasyKey.cpp): the state word codec and the next-state
+//  decisions. The Win32 layer keeps the atomic word, the probe worker thread
+//  and the CAS loops, and asks this unit what the next word should be.
+//
+//  Dirty (the next key resets the typing session) follows a real change of
+//  field kind only: entering or leaving a password field. A probe that ends
+//  "not a password" leaves the session alone. Chromium sends focus events for
+//  the address bar and for a new tab's page that land here as web content; a
+//  reset for each of them cut words in half ("ww" gave u+horn twice, EV lost
+//  "bar" at the space). Keys that went past the engine while a probe was
+//  pending are the hook's business: it resets the session itself before the
+//  next key the engine sees.
 //
 //  State values are the engine's enum PasswordState (engine/Engine.h):
 //  0 = PW_NORMAL, 1 = PW_PASSWORD, 2 = PW_PENDING.
@@ -49,13 +57,14 @@ struct PasswordTransition {
 };
 
 //a probe result arrived for the current focus: from PW_PENDING it settles the
-//state (password keeps the probe's source, not-password resets to none and is
-//dirty); from PW_NORMAL a password result upgrades (dirty), a not-password
-//result changes nothing; PW_PASSWORD is sticky and never downgrades here
+//state (password keeps the probe's source and is dirty, not-password resets to
+//none and is not); from PW_NORMAL a password result upgrades (dirty), a
+//not-password result changes nothing; PW_PASSWORD is sticky and never
+//downgrades here
 PasswordTransition passwordAfterProbeResult(int currentState, bool isPassword, int source);
 
 //the hook thread noticed a pending probe whose deadline has passed: fall back
-//to normal, dirty, and bump the generation so the late result is discarded
+//to normal (not dirty) and bump the generation so the late result is discarded
 PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, uint64_t deadline);
 
 struct PasswordSchedule {
@@ -74,12 +83,22 @@ bool passwordResetWhenUiaDisabled(int state, int source);
 
 //a probe was just scheduled and the word went to PW_PENDING from
 //previousState: whether that marks the state dirty (the next key resets the
-//typing session). Any state but PW_PENDING itself is dirty
+//typing session). Only leaving a password field does; from normal the probe
+//may well say "not a password" and the word being typed must survive it
 bool passwordScheduleMarksDirty(int previousState);
 
 //focus moved to a control that is neither a Win32 password box nor web
 //content and the word went to PW_NORMAL from previousState: whether the
-//typing session resets. Anything but PW_NORMAL itself resets
+//typing session resets. Only leaving a password field does
 bool passwordFocusLeaveMarksDirty(int previousState);
+
+//a web-content focus event names the field the engine last took a typed key
+//in while the state was normal (sameFieldAsNormalTyping), with no foreground
+//change and no fresh navigation (Tab, Enter, arrows, a click) behind it:
+//focus came back to a field already known not to be a password, as Chromium
+//does for the address bar when a tab opens. No probe then, and a pending one
+//is dropped. A password state is never left this way
+bool passwordFocusReturnsToTypingField(int currentState, bool foregroundChange, bool freshNavigation,
+                                       bool webInputContext, bool sameFieldAsNormalTyping);
 
 #endif /* PasswordState_h */

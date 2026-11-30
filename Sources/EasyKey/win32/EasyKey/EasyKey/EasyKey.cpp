@@ -707,6 +707,13 @@ static constexpr DWORD PW_MOUSE_REPROBE_DEBOUNCE_MS = 40;
 static constexpr DWORD PW_PROBE_RETRY_DELAY_MS = 10;
 static PasswordFocusKey _lastFocusKey{};
 static PasswordFocusKey _lastCharFocusKey{};
+//the field a typed key went to while the password state was normal: known not
+//to be a password field, see passwordFocusReturnsToTypingField
+static PasswordFocusKey _lastNormalTypingKey{};
+//hook thread only: a key press or click went past the engine while a probe was
+//pending (or in a password field), so the engine's word no longer matches the
+//screen and the session restarts before the next key the engine sees
+static bool _inputBypassedEngine = false;
 static uint64_t _lastCharKeyTick = 0;
 static bool _webInputContext = false;
 static bool _hadNavigationSignal = false;
@@ -1052,7 +1059,12 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 			}
 		}
 	}
-	if (_passwordStateDirty.exchange(false, std::memory_order_acq_rel)) {
+	bool resetSession = _passwordStateDirty.exchange(false, std::memory_order_acq_rel);
+	if (state == PW_NORMAL && _inputBypassedEngine) {
+		_inputBypassedEngine = false;
+		resetSession = true;
+	}
+	if (resetSession) {
 		resetTypingSessionOnHookThread();
 	}
 	return state != PW_NORMAL;
@@ -1121,7 +1133,7 @@ static bool schedulePasswordProbeIfNeeded(const PasswordFocusKey& key, bool forc
 
 	uint32_t pendingWord = makePasswordStateWord(PW_PENDING, PW_SRC_NONE);
 	uint32_t prevWord = _passwordStateWord.exchange(pendingWord, std::memory_order_acq_rel);
-	if (getPasswordState(prevWord) != PW_PENDING) {
+	if (passwordScheduleMarksDirty(getPasswordState(prevWord))) {
 		_passwordStateDirty.store(true, std::memory_order_release);
 	}
 
@@ -1162,6 +1174,7 @@ static void scheduleMouseUpReprobeIfNeeded(uint64_t nowTick, POINT pt) {
 void invalidatePasswordFieldCache() {
 	_lastFocusKey = PasswordFocusKey{};
 	_lastCharFocusKey = PasswordFocusKey{};
+	_lastNormalTypingKey = PasswordFocusKey{};
 	_lastCharKeyTick = 0;
 	_lastProbeTick = 0;
 	_webInputContext = false;
@@ -1212,6 +1225,16 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 	_webInputContext = isWebCtx;
 
 	uint64_t nowTick = GetTickCount64();
+	//Chromium moves focus to a new tab's page and back to the address bar, and both
+	//events look like web content: back in the field being typed in, no probe
+	if (passwordFocusReturnsToTypingField(getPasswordState(_passwordStateWord.load(std::memory_order_acquire)),
+			isForegroundChange, hasFreshNavigationSignal(nowTick), isWebCtx, currentKey == _lastNormalTypingKey)) {
+		_lastFocusKey = currentKey;
+		uint32_t pendingWord = makePasswordStateWord(PW_PENDING, PW_SRC_NONE);
+		if (_passwordStateWord.compare_exchange_strong(pendingWord, makePasswordStateWord(PW_NORMAL, PW_SRC_NONE), std::memory_order_acq_rel))
+			_probeGen.fetch_add(1, std::memory_order_acq_rel); //drop the result of the probe the page's event started
+		return;
+	}
 	bool sameHostWindow = (_lastCharFocusKey.hwnd != NULL &&
 		focusedControl == _lastCharFocusKey.hwnd &&
 		pid == _lastCharFocusKey.pid);
@@ -1239,7 +1262,7 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 	_probeGen.fetch_add(1, std::memory_order_acq_rel);
 	uint32_t normalWord = makePasswordStateWord(PW_NORMAL, PW_SRC_NONE);
 	uint32_t prevWord = _passwordStateWord.exchange(normalWord, std::memory_order_acq_rel);
-	if (getPasswordState(prevWord) != PW_NORMAL) {
+	if (passwordFocusLeaveMarksDirty(getPasswordState(prevWord))) {
 		_passwordStateDirty.store(false, std::memory_order_release);
 		resetTypingSessionOnHookThread();
 	}
@@ -2303,8 +2326,12 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	}
 
 	if (isPasswordRawActiveOnHookThread(nowTick)) {
+		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
+			_inputBypassedEngine = true;
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
+	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && isPrintableContentKey(keyboardData->vkCode))
+		_lastNormalTypingKey = _lastFocusKey;
 
 	//fast-path game window binding check (confirmed bindings persist for the lifetime of the game window/process;
 	//only unconfirmed armed bindings expire after the armed TTL)
@@ -2608,8 +2635,11 @@ LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		scheduleMouseUpReprobeIfNeeded(nowTick, mouseData->pt);
 	}
 
-	if (isPasswordRawActiveOnHookThread(nowTick))
+	if (isPasswordRawActiveOnHookThread(nowTick)) {
+		if (wParam != WM_MOUSEMOVE && wParam != WM_MOUSEWHEEL && wParam != WM_MOUSEHWHEEL)
+			_inputBypassedEngine = true; //a click the engine did not see: the caret may have moved
 		return CallNextHookEx(hMouseHook, nCode, wParam, lParam);
+	}
 
 	if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN) {
 		if (_game.processId != 0 || _game.windowId != 0) {
