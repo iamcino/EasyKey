@@ -24,6 +24,7 @@ See LICENSE and NOTICE.
 #include "../../../app-core/PacketDelivery.h"
 #include "../../../app-core/ImeGate.h"
 #include "../../../app-core/HeldKeyQueue.h"
+#include "../../../app-core/HeldKeyAdmit.h"
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -57,6 +58,10 @@ See LICENSE and NOTICE.
 //untouched, past the engine
 #define EASYKEY_REPLAY_ENGINE 0x4F4B5245
 #define EASYKEY_REPLAY_RAW 0x4F4B5257
+//TEST-ONLY (app-core/HeldKeyAdmit.h): HKCU\SOFTWARE\EasyKey\TestOnlyRigAdmitInjected = 1,
+//read at hook install, default OFF. When ON, injected keys stamped EASYKEY_RIG_MARKER
+//are admitted to hold-and-reinject like physical keys; nothing else changes
+static bool s_rigAdmitInjected = false;
 
 static vector<string> _chromiumBrowser = {
 	"chrome.exe", "brave.exe", "msedge.exe"
@@ -519,6 +524,7 @@ void EasyKeyInit() {
 	}
 
 	//init hook
+	s_rigAdmitInjected = rigAdmitSwitchFromRegValue(EasyKeyHelper::getRegInt(_T("TestOnlyRigAdmitInjected"), 0));
 	HINSTANCE hInstance = GetModuleHandle(NULL);
 	hKeyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, keyboardHookProcess, hInstance, 0);
 	s_hookThreadId = GetCurrentThreadId();
@@ -2454,8 +2460,10 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
 	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
 	//physical keys only: our replays are never held again, and keys other
-	//tools inject are typed input as today. Combat game mode never holds.
-	if (!isReplay && !(keyboardData->flags & LLKHF_INJECTED) && (!_game.inGame || _game.chatOpen)) {
+	//tools inject are typed input as today (the test-only rig switch adds
+	//injected keys stamped EASYKEY_RIG_MARKER, HeldKeyAdmit.h). Combat game mode never holds.
+	if (!isReplay && heldKeyAdmissible((keyboardData->flags & LLKHF_INJECTED) != 0, (uint64_t)keyboardData->dwExtraInfo, s_rigAdmitInjected)
+		&& (!_game.inGame || _game.chatOpen)) {
 		HeldKey held;
 		held.vkCode = keyboardData->vkCode;
 		held.scanCode = keyboardData->scanCode;
