@@ -142,6 +142,7 @@
     <ClCompile Include="..\..\..\app-core\VersionInfo.cpp" />
     <ClCompile Include="..\..\..\app-core\GameModeState.cpp" />
     <ClCompile Include="..\..\..\app-core\PasswordState.cpp" />
+    <ClCompile Include="..\..\..\app-core\HeldKeyQueue.cpp" />
     <ClCompile Include="..\..\..\app-core\AppProfileState.cpp" />
     <ClCompile Include="..\..\..\engine\ConvertTool.cpp" />
     <ClCompile Include="..\..\..\engine\Engine.cpp" />

@@ -170,6 +170,9 @@
     <ClCompile Include="..\..\..\app-core\PasswordState.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\app-core\HeldKeyQueue.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\app-core\AppProfileState.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
