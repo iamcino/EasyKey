@@ -155,6 +155,19 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME PendingRaceTests COMMAND PendingRaceTests)
 
+#Ctrl+T pending race, hold-and-reinject: while the password probe is pending the
+#hook holds plain typing keys and injects them again once the probe settles
+add_executable(HeldKeyQueueTests
+    HeldKeyQueueTests.cpp
+    ${APP_CORE_DIR}/HeldKeyQueue.cpp
+)
+if(MSVC)
+    target_compile_options(HeldKeyQueueTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(HeldKeyQueueTests PRIVATE LINUX)
+endif()
+add_test(NAME HeldKeyQueueTests COMMAND HeldKeyQueueTests)
+
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
 if(WIN32)

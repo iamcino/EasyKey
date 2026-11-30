@@ -97,6 +97,7 @@
     <ClInclude Include="..\..\..\app-core\VersionInfo.h" />
     <ClInclude Include="..\..\..\app-core\GameModeState.h" />
     <ClInclude Include="..\..\..\app-core\PasswordState.h" />
+    <ClInclude Include="..\..\..\app-core\HeldKeyQueue.h" />
     <ClInclude Include="..\..\..\app-core\AppProfileState.h" />
     <ClInclude Include="..\..\..\app-core\ExeName.h" />
     <ClInclude Include="..\..\..\app-core\PacketDelivery.h" />
@@ -185,6 +186,9 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\PendingRaceTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\HeldKeyQueueTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
   </ItemGroup>
