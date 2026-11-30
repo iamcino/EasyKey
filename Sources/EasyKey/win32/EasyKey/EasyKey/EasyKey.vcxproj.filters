@@ -191,6 +191,9 @@
     <ClCompile Include="..\..\..\tests\HeldKeyQueueTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\HeldKeyAdmitTests.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\engine\ConvertTool.cpp">
       <Filter>engine</Filter>
     </ClCompile>

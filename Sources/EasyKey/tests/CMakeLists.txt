@@ -168,6 +168,16 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME HeldKeyQueueTests COMMAND HeldKeyQueueTests)
 
+#Hold-and-reinject admit rule: physical keys only, plus (test-only registry switch,
+#default OFF) injected keys stamped with the live rig's marker
+add_executable(HeldKeyAdmitTests HeldKeyAdmitTests.cpp)
+if(MSVC)
+    target_compile_options(HeldKeyAdmitTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(HeldKeyAdmitTests PRIVATE LINUX)
+endif()
+add_test(NAME HeldKeyAdmitTests COMMAND HeldKeyAdmitTests)
+
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
 if(WIN32)
