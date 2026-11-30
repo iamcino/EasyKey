@@ -1105,14 +1105,20 @@ static void assertHeldKeyThread() {
 }
 
 static HeldResolution heldResolutionNow() {
-	int state = getPasswordState(_passwordStateWord.load(std::memory_order_acquire));
-	if (state == PW_PENDING)
+	//the decision is pure (app-core/PasswordState); the atomics stay here
+	switch (passwordResolution(getPasswordState(_passwordStateWord.load(std::memory_order_acquire)),
+			_resolvedNotPasswordGen.load(std::memory_order_acquire),
+			_probeGen.load(std::memory_order_acquire))) {
+	case PasswordResolution::Pending:
 		return HeldResolution::Pending;
-	if (state == PW_PASSWORD)
+	case PasswordResolution::Password:
 		return HeldResolution::Password;
-	if (_resolvedNotPasswordGen.load(std::memory_order_acquire) == _probeGen.load(std::memory_order_acquire))
+	case PasswordResolution::NotPasswordAnswered:
 		return HeldResolution::NotPasswordAnswered;
-	return HeldResolution::NormalUnconfirmed;
+	case PasswordResolution::NormalUnconfirmed:
+	default:
+		return HeldResolution::NormalUnconfirmed;
+	}
 }
 
 static VOID CALLBACK heldFlushTimerProc(HWND, UINT, UINT_PTR, DWORD);

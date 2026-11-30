@@ -101,4 +101,18 @@ bool passwordFocusLeaveMarksDirty(int previousState);
 bool passwordFocusReturnsToTypingField(int currentState, bool foregroundChange, bool freshNavigation,
                                        bool webInputContext, bool sameFieldAsNormalTyping);
 
+//how the hook resolves keys held across a probe, from the state word and the
+//generation whose probe answered "not a password". Pending and password are
+//themselves. Normal is that answer only when resolvedNotPasswordGen is the
+//current probe generation; every other normal (a timeout, a stale answer, a
+//dropped probe, UIA off) is unconfirmed, and held keys then go raw
+enum class PasswordResolution {
+    Pending,
+    Password,
+    NotPasswordAnswered,
+    NormalUnconfirmed
+};
+
+PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen, uint64_t probeGen);
+
 #endif /* PasswordState_h */

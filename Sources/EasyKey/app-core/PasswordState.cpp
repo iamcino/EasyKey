@@ -75,3 +75,13 @@ bool passwordFocusReturnsToTypingField(int currentState, bool foregroundChange, 
     return currentState != kStatePassword && !foregroundChange && !freshNavigation &&
            webInputContext && sameFieldAsNormalTyping;
 }
+
+PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen, uint64_t probeGen) {
+    if (state == kStatePending)
+        return PasswordResolution::Pending;
+    if (state == kStatePassword)
+        return PasswordResolution::Password;
+    if (resolvedNotPasswordGen == probeGen)
+        return PasswordResolution::NotPasswordAnswered;
+    return PasswordResolution::NormalUnconfirmed;
+}

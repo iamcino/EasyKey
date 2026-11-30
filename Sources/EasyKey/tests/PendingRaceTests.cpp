@@ -166,6 +166,20 @@ int main() {
           !passwordResetWhenUiaDisabled(kStatePassword, kSourceWin32),
           "password: turning UIA off drops pending, keeps a Win32 password box");
 
+    //4. which state sends held keys through the engine. The queue already
+    //locks the flush for each answer; this is how the hook picks the answer
+    //from the state word and the generation the probe answered for
+    check(passwordResolution(kStatePending, 16, 16) == PasswordResolution::Pending,
+          "pending stays pending even when a generation was recorded");
+    check(passwordResolution(kStatePassword, 16, 16) == PasswordResolution::Password,
+          "a password state resolves as password even when generations match");
+    check(passwordResolution(kStateNormal, 16, 16) == PasswordResolution::NotPasswordAnswered,
+          "normal, and the not-password answer is for the current generation: through the engine");
+    check(passwordResolution(kStateNormal, 15, 16) == PasswordResolution::NormalUnconfirmed,
+          "normal, but the answer is for an older generation: unconfirmed, held keys stay raw");
+    check(passwordResolution(kStateNormal, ~uint64_t{0}, 16) == PasswordResolution::NormalUnconfirmed,
+          "normal with no not-password answer recorded (timeout, dropped probe): unconfirmed");
+
     std::printf("PendingRaceTests: %d/%d passed\n", total - failures, total);
     return failures == 0 ? 0 : 1;
 }
