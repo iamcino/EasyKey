@@ -119,16 +119,29 @@ int main() {
     //2. the password decisions along the live order
     //Ctrl+T, the page's focus event: from normal, a probe, pending, not dirty
     PasswordSchedule page = passwordOnProbeScheduled(kStateNormal, true, 1000);
-    check(page.schedule && page.deadline == 1000 + kPasswordPendingTimeoutMs,
-          "the new tab's page focus event schedules a probe (pending, 60 ms deadline)");
+    check(page.schedule && page.deadline == kPasswordPendingDeadlineUnarmed,
+          "the new tab's page focus event schedules a probe and leaves the 60 ms deadline unarmed");
     check(!passwordScheduleMarksDirty(kStateNormal), "going pending from normal is not dirty");
     //the 'a' arrives while pending: the hook passes keys raw for any state but normal
     check(getPasswordState(makePasswordStateWord(kStatePending, kSourceNone)) != kStateNormal,
           "now: a key during the page probe is passed raw (state is not normal)");
     //the address bar's focus event: a new tab's address bar is not the field last typed in
     PasswordSchedule omnibox = passwordOnProbeScheduled(kStatePending, true, 1016);
-    check(omnibox.schedule && omnibox.deadline == 1016 + kPasswordPendingTimeoutMs,
-          "now: the address bar's focus event probes again, the pending window restarts");
+    check(omnibox.schedule && omnibox.deadline == kPasswordPendingDeadlineUnarmed,
+          "the address bar's focus event probes again without arming the 60 ms deadline");
+    check(!passwordAfterPendingTimeoutForAttempt(kStatePending, 1016 + kPasswordPendingTimeoutMs,
+              omnibox.deadline, kPasswordPendingNoGeneration, 16).changesWord,
+          "until the worker starts this generation, the pending state does not time out");
+    uint64_t armed = passwordPendingDeadlineOnAttemptStart(2000);
+    check(armed == 2000 + kPasswordPendingTimeoutMs,
+          "the worker start arms a 60 ms deadline from that moment");
+    check(!passwordAfterPendingTimeoutForAttempt(kStatePending, 2059, armed, 16, 16).changesWord,
+          "before that deadline the state stays pending");
+    PasswordTransition startedLate = passwordAfterPendingTimeoutForAttempt(kStatePending, 2060, armed, 16, 16);
+    check(startedLate.changesWord && startedLate.nextState == kStateNormal && startedLate.bumpGeneration && !startedLate.markDirty,
+          "60 ms after the worker starts, an unanswered probe falls back to normal");
+    check(!passwordAfterPendingTimeoutForAttempt(kStatePending, 2060, armed, 15, 16).changesWord,
+          "a deadline armed for an older generation does not time out the current one");
     check(!passwordFocusReturnsToTypingField(kStatePending, false, false, true, false),
           "a new tab's address bar is not the field last typed in: no fast path");
     check(!passwordScheduleMarksDirty(kStatePending), "the second probe is not dirty");

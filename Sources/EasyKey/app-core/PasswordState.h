@@ -29,8 +29,19 @@
 
 #include <cstdint>
 
-//how long a probe may stay pending before the hook thread falls back to normal
+//how long a probe may stay pending after the worker begins that generation's
+//attempt, before the hook thread falls back to normal. Scheduling a probe
+//does not start this clock: the deadline stays kPasswordPendingDeadlineUnarmed
+//and the generation it belongs to stays kPasswordPendingNoGeneration until
+//the worker begins the attempt. Until then the pending state does not time
+//out. Held keys still leave raw at the hold queue's 250 ms cap if the worker
+//never starts the generation.
 constexpr uint64_t kPasswordPendingTimeoutMs = 60;
+//a deadline tick that has not been armed. now >= this is not true for a tick
+//GetTickCount64 can return
+constexpr uint64_t kPasswordPendingDeadlineUnarmed = ~uint64_t{0};
+//no attempt has been started for the current generation
+constexpr uint64_t kPasswordPendingNoGeneration = ~uint64_t{0};
 
 //state values (the engine's enum PasswordState) and source values (the Win32
 //layer's enum PasswordStateSource), named here so this unit needs neither
@@ -63,19 +74,31 @@ struct PasswordTransition {
 //downgrades here
 PasswordTransition passwordAfterProbeResult(int currentState, bool isPassword, int source);
 
-//the hook thread noticed a pending probe whose deadline has passed: fall back
-//to normal (not dirty) and bump the generation so the late result is discarded
+//the hook thread noticed a pending probe whose armed deadline has passed:
+//fall back to normal (not dirty) and bump the generation so the late result
+//is discarded. An unarmed deadline does not pass
 PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, uint64_t deadline);
+
+//same decision, and the deadline must have been armed for this probe
+//generation. A deadline armed for an older generation, or not armed at all,
+//does not time the current one out
+PasswordTransition passwordAfterPendingTimeoutForAttempt(int currentState, uint64_t now, uint64_t deadline,
+                                                         uint64_t deadlineGeneration, uint64_t probeGeneration);
 
 struct PasswordSchedule {
     bool schedule = false;      //false only for the sticky-password case below
-    uint64_t deadline = 0;      //when the pending state expires
+    uint64_t deadline = 0;      //kPasswordPendingDeadlineUnarmed until the worker begins the attempt
 };
 
 //a probe is about to be scheduled for a focus: a sticky PW_PASSWORD on the
-//same focus is kept unless forced; anything else goes PW_PENDING with a
-//fresh deadline
+//same focus is kept unless forced; anything else goes PW_PENDING. The
+//deadline is not armed here. `now` is unused; the worker arms
+//now + kPasswordPendingTimeoutMs when it begins the attempt
 PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t now);
+
+//the worker began the UIA/MSAA attempt for the current generation: the
+//pending state expires at this tick
+uint64_t passwordPendingDeadlineOnAttemptStart(uint64_t now);
 
 //the UIA source was disabled in settings: pending states and UIA/MSAA-sourced
 //password states reset to normal; a Win32-sourced password state survives

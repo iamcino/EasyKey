@@ -49,13 +49,24 @@ PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, u
     return t;
 }
 
-PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t now) {
+PasswordTransition passwordAfterPendingTimeoutForAttempt(int currentState, uint64_t now, uint64_t deadline,
+                                                         uint64_t deadlineGeneration, uint64_t probeGeneration) {
+    if (deadlineGeneration != probeGeneration)
+        return PasswordTransition{};
+    return passwordAfterPendingTimeout(currentState, now, deadline);
+}
+
+PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t) {
     PasswordSchedule s;
     if (!force && currentState == kStatePassword)
         return s; //sticky password on the same focus: do not downgrade
     s.schedule = true;
-    s.deadline = now + kPasswordPendingTimeoutMs;
+    s.deadline = kPasswordPendingDeadlineUnarmed;
     return s;
+}
+
+uint64_t passwordPendingDeadlineOnAttemptStart(uint64_t now) {
+    return now + kPasswordPendingTimeoutMs;
 }
 
 bool passwordResetWhenUiaDisabled(int state, int source) {

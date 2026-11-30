@@ -4048,14 +4048,21 @@ static void testPasswordState() {
             && !passwordAfterPendingTimeout(1, 9999, 1060).changesWord);
     }
     {   //scheduling: sticky password is kept unless forced; anything else goes
-        //pending with a deadline one timeout ahead of now
+        //pending with the deadline unarmed. The worker arms it when the attempt
+        //starts, and a deadline for another generation does not fire
         PasswordSchedule sticky = passwordOnProbeScheduled(1, false, 5000);
         PasswordSchedule forced = passwordOnProbeScheduled(1, true, 5000);
         PasswordSchedule normal = passwordOnProbeScheduled(0, false, 5000);
         PasswordSchedule repending = passwordOnProbeScheduled(2, false, 5000);
-        expectRobust("password: probe scheduling and the sticky case", !sticky.schedule
-            && forced.schedule && forced.deadline == 5000 + kPasswordPendingTimeoutMs
-            && normal.schedule && normal.deadline == forced.deadline && repending.schedule);
+        uint64_t armed = passwordPendingDeadlineOnAttemptStart(5000);
+        expectRobust("password: probe scheduling leaves the deadline unarmed until the worker starts", !sticky.schedule
+            && forced.schedule && forced.deadline == kPasswordPendingDeadlineUnarmed
+            && normal.schedule && normal.deadline == kPasswordPendingDeadlineUnarmed
+            && repending.schedule && repending.deadline == kPasswordPendingDeadlineUnarmed
+            && armed == 5000 + kPasswordPendingTimeoutMs
+            && !passwordAfterPendingTimeoutForAttempt(2, armed, kPasswordPendingDeadlineUnarmed, kPasswordPendingNoGeneration, 1).changesWord
+            && passwordAfterPendingTimeoutForAttempt(2, armed, armed, 1, 1).changesWord
+            && !passwordAfterPendingTimeoutForAttempt(2, armed, armed, 1, 2).changesWord);
     }
     {   //disabling UIA resets pending and UIA/MSAA password states, keeps Win32 ones
         expectRobust("password: UIA-off reset rule", passwordResetWhenUiaDisabled(2, 0)

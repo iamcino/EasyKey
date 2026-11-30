@@ -105,12 +105,13 @@ static std::atomic<uint64_t> _probeGen{ 0 };
 //the last generation whose probe answered "not a password" (worker stores it);
 //only an answer for the current generation sends held keys through the engine
 static std::atomic<uint64_t> _resolvedNotPasswordGen{ ~0ull };
-static std::atomic<uint64_t> _pendingDeadlineTick{ 0 };
+//unarmed until the worker begins the attempt for _pendingDeadlineGen
+static std::atomic<uint64_t> _pendingDeadlineTick{ kPasswordPendingDeadlineUnarmed };
+static std::atomic<uint64_t> _pendingDeadlineGen{ kPasswordPendingNoGeneration };
 static std::atomic<bool> _passwordStateDirty{ false };
 static HANDLE _probeThread = NULL;
 static HANDLE _probeWakeEvent = NULL;
 static HANDLE _probeStopEvent = NULL;
-static constexpr uint64_t PW_PENDING_TIMEOUT_MS = kPasswordPendingTimeoutMs; //kept for the worker note below; the value lives in app-core/PasswordState
 static constexpr DWORD PW_WORKER_SHUTDOWN_TIMEOUT_MS = 200;
 static void stopPasswordProbeWorker();
 static void wakeHeldKeysFromWorker();
@@ -937,9 +938,10 @@ static void applyPasswordProbeResultFromWorker(uint64_t resultGen, bool isPass, 
 
 // Note: UIA GetFocusedElementBuildCache and MSAA AccessibleObjectFromEvent are synchronous
 // cross-process COM calls on this background worker thread. If a target accessibility provider
-// hangs, this worker thread may block on IPC; however, the keyboard hook thread never blocks
-// and automatically expires PW_PENDING -> PW_NORMAL after PW_PENDING_TIMEOUT_MS (60 ms),
-// incrementing _probeGen so any late worker completion is safely discarded.
+// hangs, this worker thread may block on IPC; however, the keyboard hook thread never blocks.
+// The 60 ms pending deadline is armed below, when this thread begins the attempt for the
+// current generation, and then expires PW_PENDING -> PW_NORMAL, incrementing _probeGen so
+// any late completion is discarded. A generation this thread has not started does not time out.
 static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 	HRESULT hrCom = CoInitializeEx(NULL, COINIT_MULTITHREADED);
 	bool comInitialized = SUCCEEDED(hrCom);
@@ -976,6 +978,15 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 		HWND targetHwnd = (HWND)_probeTargetHwnd.load(std::memory_order_acquire);
 		LONG targetObj = _probeTargetObjectId.load(std::memory_order_acquire);
 		LONG targetChild = _probeTargetChildId.load(std::memory_order_acquire);
+
+		//arm the 60 ms deadline for the generation this attempt is about to run,
+		//not for a generation that was only scheduled. Deadline first, then the
+		//generation it belongs to, so a reader that sees the generation also
+		//sees this tick. A newer probe disarms both before it bumps _probeGen.
+		if (gen == _probeGen.load(std::memory_order_acquire)) {
+			_pendingDeadlineTick.store(passwordPendingDeadlineOnAttemptStart(GetTickCount64()), std::memory_order_release);
+			_pendingDeadlineGen.store(gen, std::memory_order_release);
+		}
 
 		bool isPass = false;
 		PasswordStateSource passSource = PW_SRC_NONE;
@@ -1083,8 +1094,10 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 	uint32_t word = _passwordStateWord.load(std::memory_order_acquire);
 	int state = getPasswordState(word);
 	if (state == PW_PENDING) {
+		uint64_t deadlineGen = _pendingDeadlineGen.load(std::memory_order_acquire);
 		uint64_t deadline = _pendingDeadlineTick.load(std::memory_order_acquire);
-		PasswordTransition transition = passwordAfterPendingTimeout(state, nowTick, deadline);
+		uint64_t probeGen = _probeGen.load(std::memory_order_acquire);
+		PasswordTransition transition = passwordAfterPendingTimeoutForAttempt(state, nowTick, deadline, deadlineGen, probeGen);
 		if (transition.changesWord) {
 			uint32_t expected = word;
 			uint32_t normalWord = makePasswordStateWord(transition.nextState, transition.nextSource);
@@ -1270,6 +1283,10 @@ static bool schedulePasswordProbeIfNeeded(const PasswordFocusKey& key, bool forc
 	_probeTargetObjectId.store(key.idObject, std::memory_order_release);
 	_probeTargetChildId.store(key.idChild, std::memory_order_release);
 	_probePreDelayMs.store(preDelayMs, std::memory_order_release);
+	//disarm before the bump, so the new generation has no deadline until the
+	//worker begins its attempt. A deadline the worker then stores for the
+	//generation it already loaded does not match this one.
+	_pendingDeadlineGen.store(kPasswordPendingNoGeneration, std::memory_order_release);
 	_pendingDeadlineTick.store(schedule.deadline, std::memory_order_release);
 	_probeGen.fetch_add(1, std::memory_order_acq_rel);
 
