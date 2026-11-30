@@ -126,13 +126,13 @@ int main() {
     chord(KEY_W); chord(KEY_T); hookSessionReset();
     type("ddress bar");
     type(" ");
-    check(barKeptHoiTone(), "now: words from the closed tabs steer bar, the space keeps the hoi tone");
+    check(barRestored(), "fixed: the new tab's chords forget the closed tabs' words, the space gives bar back");
 
     earlierTabs();
     chord(KEY_W); chord(KEY_T);
     type("address bar");
     type(" ");
-    check(barKeptHoiTone(), "now: same with address typed whole (no raw-missed key)");
+    check(barRestored(), "fixed: same with address typed whole (no raw-missed key)");
 
     //3. a click forgets the context: the same words, then a click into the new field
     earlierTabs();
