@@ -62,3 +62,11 @@ PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t
 bool passwordResetWhenUiaDisabled(int state, int source) {
     return state == kStatePending || (state == kStatePassword && source != kSourceWin32);
 }
+
+bool passwordScheduleMarksDirty(int previousState) {
+    return previousState != kStatePending;
+}
+
+bool passwordFocusLeaveMarksDirty(int previousState) {
+    return previousState != kStateNormal;
+}

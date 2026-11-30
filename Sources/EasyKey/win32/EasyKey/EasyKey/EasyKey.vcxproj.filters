@@ -173,6 +173,9 @@
     <ClCompile Include="..\..\..\tests\OwnWindowInputTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\PasswordFocusTests.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\engine\ConvertTool.cpp">
       <Filter>engine</Filter>
     </ClCompile>

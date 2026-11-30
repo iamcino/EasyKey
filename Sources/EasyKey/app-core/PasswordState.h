@@ -72,4 +72,14 @@ PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t
 //password states reset to normal; a Win32-sourced password state survives
 bool passwordResetWhenUiaDisabled(int state, int source);
 
+//a probe was just scheduled and the word went to PW_PENDING from
+//previousState: whether that marks the state dirty (the next key resets the
+//typing session). Any state but PW_PENDING itself is dirty
+bool passwordScheduleMarksDirty(int previousState);
+
+//focus moved to a control that is neither a Win32 password box nor web
+//content and the word went to PW_NORMAL from previousState: whether the
+//typing session resets. Anything but PW_NORMAL itself resets
+bool passwordFocusLeaveMarksDirty(int previousState);
+
 #endif /* PasswordState_h */

@@ -93,6 +93,27 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME OwnWindowInputTests COMMAND OwnWindowInputTests)
 
+#Chromium address bar: a browser focus event the password check probes must
+#not reset the typing session ("ww" gave two u+horn, EV lost "bar" at the space)
+add_executable(PasswordFocusTests
+    PasswordFocusTests.cpp
+    ${APP_CORE_DIR}/PasswordState.cpp
+    ${ENGINE_DIR}/ConvertTool.cpp
+    ${ENGINE_DIR}/Engine.cpp
+    ${ENGINE_DIR}/Macro.cpp
+    ${ENGINE_DIR}/MixedWords.cpp
+    ${ENGINE_DIR}/MixedModeDecider.cpp
+    ${ENGINE_DIR}/SmartSwitchKey.cpp
+    ${ENGINE_DIR}/Vietnamese.cpp
+)
+if(MSVC)
+    target_compile_options(PasswordFocusTests PRIVATE /utf-8)
+    target_compile_definitions(PasswordFocusTests PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(PasswordFocusTests PRIVATE LINUX)
+endif()
+add_test(NAME PasswordFocusTests COMMAND PasswordFocusTests)
+
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
 if(WIN32)
