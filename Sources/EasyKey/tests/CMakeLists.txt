@@ -114,6 +114,26 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME PasswordFocusTests COMMAND PasswordFocusTests)
 
+#Chromium address bar, EV mode: the mixed-mode context from words typed before a
+#Ctrl/Alt chord (Ctrl+T, Ctrl+W, Alt+D) must not steer the first word after it
+add_executable(MixedContextTests
+    MixedContextTests.cpp
+    ${ENGINE_DIR}/ConvertTool.cpp
+    ${ENGINE_DIR}/Engine.cpp
+    ${ENGINE_DIR}/Macro.cpp
+    ${ENGINE_DIR}/MixedWords.cpp
+    ${ENGINE_DIR}/MixedModeDecider.cpp
+    ${ENGINE_DIR}/SmartSwitchKey.cpp
+    ${ENGINE_DIR}/Vietnamese.cpp
+)
+if(MSVC)
+    target_compile_options(MixedContextTests PRIVATE /utf-8)
+    target_compile_definitions(MixedContextTests PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(MixedContextTests PRIVATE LINUX)
+endif()
+add_test(NAME MixedContextTests COMMAND MixedContextTests)
+
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
 if(WIN32)
