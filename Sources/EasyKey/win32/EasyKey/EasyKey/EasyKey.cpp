@@ -893,6 +893,23 @@ static HRESULT queryMSAAProtected(HWND hwnd, LONG idObject, LONG idChild, bool* 
 	return hr;
 }
 
+//record a not-password answer for gen only while that generation is still
+//current, and never replace a record for a later generation. The fast path
+//and the worker both publish here, so a stale worker result cannot clear
+//the generation the fast path just recorded
+static void publishNotPasswordGeneration(uint64_t gen) {
+	uint64_t cur = _resolvedNotPasswordGen.load(std::memory_order_acquire);
+	for (;;) {
+		if (_probeGen.load(std::memory_order_acquire) != gen)
+			return;
+		//~0ull is "no answer", not a generation
+		if (cur == gen || (cur != ~uint64_t{0} && cur > gen))
+			return;
+		if (_resolvedNotPasswordGen.compare_exchange_weak(cur, gen, std::memory_order_acq_rel, std::memory_order_acquire))
+			return;
+	}
+}
+
 static void applyPasswordProbeResultFromWorker(uint64_t resultGen, bool isPass, PasswordStateSource source) {
 	if (resultGen != _probeGen.load(std::memory_order_acquire))
 		return;
@@ -913,7 +930,7 @@ static void applyPasswordProbeResultFromWorker(uint64_t resultGen, bool isPass, 
 		}
 	}
 	if (!isPass && getPasswordState(_passwordStateWord.load(std::memory_order_acquire)) == PW_NORMAL) {
-		_resolvedNotPasswordGen.store(resultGen, std::memory_order_release);
+		publishNotPasswordGeneration(resultGen);
 	}
 	wakeHeldKeysFromWorker();
 }
@@ -1356,8 +1373,13 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 			isForegroundChange, hasFreshNavigationSignal(nowTick), isWebCtx, currentKey == _lastNormalTypingKey)) {
 		_lastFocusKey = currentKey;
 		uint32_t pendingWord = makePasswordStateWord(PW_PENDING, PW_SRC_NONE);
-		if (_passwordStateWord.compare_exchange_strong(pendingWord, makePasswordStateWord(PW_NORMAL, PW_SRC_NONE), std::memory_order_acq_rel))
-			_probeGen.fetch_add(1, std::memory_order_acq_rel); //drop the result of the probe the page's event started
+		if (_passwordStateWord.compare_exchange_strong(pendingWord, makePasswordStateWord(PW_NORMAL, PW_SRC_NONE), std::memory_order_acq_rel)) {
+			//drop the result of the probe the page's event started, and record
+			//the generation just bumped to as a not-password answer so keys
+			//held across this drop flush through the engine
+			uint64_t generationBeforeBump = _probeGen.fetch_add(1, std::memory_order_acq_rel);
+			publishNotPasswordGeneration(passwordFastPathNotPasswordGeneration(generationBeforeBump));
+		}
 		return;
 	}
 	bool sameHostWindow = (_lastCharFocusKey.hwnd != NULL &&

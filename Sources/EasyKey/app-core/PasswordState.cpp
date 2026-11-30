@@ -85,3 +85,7 @@ PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen
         return PasswordResolution::NotPasswordAnswered;
     return PasswordResolution::NormalUnconfirmed;
 }
+
+uint64_t passwordFastPathNotPasswordGeneration(uint64_t generationBeforeBump) {
+    return generationBeforeBump + 1;
+}

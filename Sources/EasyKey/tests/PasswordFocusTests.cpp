@@ -129,6 +129,14 @@ int main() {
           "non-web focus does not take the fast path");
     check(!passwordFocusReturnsToTypingField(kStateNormal, false, false, true, false),
           "a different field always probes");
+    uint64_t recorded = passwordFastPathNotPasswordGeneration(5);
+    check(recorded == 6, "fast path records the generation it just bumped to");
+    check(passwordResolution(kStateNormal, recorded, recorded) == PasswordResolution::NotPasswordAnswered,
+          "held keys across that drop go through the engine");
+    check(passwordResolution(kStateNormal, 5, recorded) == PasswordResolution::NormalUnconfirmed,
+          "without that record the bumped generation is unconfirmed and the held keys stay raw");
+    check(passwordResolution(kStatePassword, recorded, recorded) == PasswordResolution::Password,
+          "recording a generation never turns a password state into a not-password answer");
 
     //unchanged by the fix: leaving a password field always resets, a pending
     //state that is pending again does not, and a password result is password

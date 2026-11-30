@@ -115,4 +115,12 @@ enum class PasswordResolution {
 
 PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen, uint64_t probeGen);
 
+//the fast path won the compare-exchange that clears PENDING and bumped the
+//probe generation. generationBeforeBump is the value fetch_add returned.
+//The generation to record as a not-password answer is the one just bumped
+//to, so keys held across the drop flush through the engine. The predicate
+//passwordFocusReturnsToTypingField has already required that this field is
+//not a password
+uint64_t passwordFastPathNotPasswordGeneration(uint64_t generationBeforeBump);
+
 #endif /* PasswordState_h */
