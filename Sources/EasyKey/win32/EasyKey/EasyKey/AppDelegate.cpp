@@ -29,8 +29,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"• Sửa lỗi không gõ được tiếng Việt trong danh sách Shortcut."
-#define WHATS_NEW_EN L"• Fixed not being able to type Vietnamese in the Shortcut list."
+#define WHATS_NEW_VI L"• Sửa lỗi gõ sai tiếng Việt trong thanh địa chỉ trình duyệt (chế độ EV)."
+#define WHATS_NEW_EN L"• Fixed mistyped Vietnamese in the browser address bar (EV mode)."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)

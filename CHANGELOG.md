@@ -2,6 +2,12 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.1.12 - 2026-12-01
+
+### Fixed
+
+- **Gõ sai tiếng Việt trong thanh địa chỉ trình duyệt (chế độ EV)**: gõ `www` hai lần ra `ưư`, `address bar` ra `address bả` và không tự sửa; nay gõ đúng trong thanh địa chỉ.
+
 ## 1.1.11 - 2026-11-28
 
 ### Fixed
