@@ -23,6 +23,8 @@ See LICENSE and NOTICE.
 #include "../../../app-core/AppProfileState.h"
 #include "../../../app-core/PacketDelivery.h"
 #include "../../../app-core/ImeGate.h"
+#include "../../../app-core/HeldKeyQueue.h"
+#include "../../../app-core/HeldKeyAdmit.h"
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -50,6 +52,16 @@ See LICENSE and NOTICE.
 //tag for events sent by EasyKey itself; other software (keyboard filter drivers, security suites)
 //may set dwExtraInfo on real key events, so only skip events carrying this exact value
 #define EASYKEY_EXTRA_INFO 0x4F4B4559
+//hold-and-reinject (app-core/HeldKeyQueue): keys held while the password probe
+//was pending come back with one of these. ENGINE: process as typed input (the
+//raw path still applies if the state is PENDING or PASSWORD again). RAW: pass
+//untouched, past the engine
+#define EASYKEY_REPLAY_ENGINE 0x4F4B5245
+#define EASYKEY_REPLAY_RAW 0x4F4B5257
+//TEST-ONLY (app-core/HeldKeyAdmit.h): HKCU\SOFTWARE\EasyKey\TestOnlyRigAdmitInjected = 1,
+//read at hook install, default OFF. When ON, injected keys stamped EASYKEY_RIG_MARKER
+//are admitted to hold-and-reinject like physical keys; nothing else changes
+static bool s_rigAdmitInjected = false;
 
 static vector<string> _chromiumBrowser = {
 	"chrome.exe", "brave.exe", "msedge.exe"
@@ -90,14 +102,20 @@ static_assert(kSourceNone == PW_SRC_NONE && kSourceWin32 == PW_SRC_WIN32,
 static std::atomic<uint32_t> _passwordStateWord{ makePasswordStateWord(PW_NORMAL, PW_SRC_NONE) };
 
 static std::atomic<uint64_t> _probeGen{ 0 };
-static std::atomic<uint64_t> _pendingDeadlineTick{ 0 };
+//the last generation whose probe answered "not a password" (worker stores it);
+//only an answer for the current generation sends held keys through the engine
+static std::atomic<uint64_t> _resolvedNotPasswordGen{ ~0ull };
+//unarmed until the worker begins the attempt for _pendingDeadlineGen
+static std::atomic<uint64_t> _pendingDeadlineTick{ kPasswordPendingDeadlineUnarmed };
+static std::atomic<uint64_t> _pendingDeadlineGen{ kPasswordPendingNoGeneration };
 static std::atomic<bool> _passwordStateDirty{ false };
 static HANDLE _probeThread = NULL;
 static HANDLE _probeWakeEvent = NULL;
 static HANDLE _probeStopEvent = NULL;
-static constexpr uint64_t PW_PENDING_TIMEOUT_MS = kPasswordPendingTimeoutMs; //kept for the worker note below; the value lives in app-core/PasswordState
 static constexpr DWORD PW_WORKER_SHUTDOWN_TIMEOUT_MS = 200;
 static void stopPasswordProbeWorker();
+static void wakeHeldKeysFromWorker();
+static void flushHeldRawForTeardown();
 static KBDLLHOOKSTRUCT* keyboardData;
 static MSLLHOOKSTRUCT* mouseData;
 static vKeyHookState* pData;
@@ -358,6 +376,7 @@ static void clearGameBinding();
 static void bindGameWindow(HWND hwnd, bool confirmed);
 
 void EasyKeyFree() {
+	flushHeldRawForTeardown();
 	stopPasswordProbeWorker();
 	applyPasswordFeatureConfigChanges();
 	clearGameBinding();
@@ -506,6 +525,7 @@ void EasyKeyInit() {
 	}
 
 	//init hook
+	s_rigAdmitInjected = rigAdmitSwitchFromRegValue(EasyKeyHelper::getRegInt(_T("TestOnlyRigAdmitInjected"), 0));
 	HINSTANCE hInstance = GetModuleHandle(NULL);
 	hKeyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, keyboardHookProcess, hInstance, 0);
 	s_hookThreadId = GetCurrentThreadId();
@@ -707,6 +727,13 @@ static constexpr DWORD PW_MOUSE_REPROBE_DEBOUNCE_MS = 40;
 static constexpr DWORD PW_PROBE_RETRY_DELAY_MS = 10;
 static PasswordFocusKey _lastFocusKey{};
 static PasswordFocusKey _lastCharFocusKey{};
+//the field a typed key went to while the password state was normal: known not
+//to be a password field, see passwordFocusReturnsToTypingField
+static PasswordFocusKey _lastNormalTypingKey{};
+//hook thread only: a key press or click went past the engine while a probe was
+//pending (or in a password field), so the engine's word no longer matches the
+//screen and the session restarts before the next key the engine sees
+static bool _inputBypassedEngine = false;
 static uint64_t _lastCharKeyTick = 0;
 static bool _webInputContext = false;
 static bool _hadNavigationSignal = false;
@@ -867,6 +894,23 @@ static HRESULT queryMSAAProtected(HWND hwnd, LONG idObject, LONG idChild, bool* 
 	return hr;
 }
 
+//record a not-password answer for gen only while that generation is still
+//current, and never replace a record for a later generation. The fast path
+//and the worker both publish here, so a stale worker result cannot clear
+//the generation the fast path just recorded
+static void publishNotPasswordGeneration(uint64_t gen) {
+	uint64_t cur = _resolvedNotPasswordGen.load(std::memory_order_acquire);
+	for (;;) {
+		if (_probeGen.load(std::memory_order_acquire) != gen)
+			return;
+		//~0ull is "no answer", not a generation
+		if (cur == gen || (cur != ~uint64_t{0} && cur > gen))
+			return;
+		if (_resolvedNotPasswordGen.compare_exchange_weak(cur, gen, std::memory_order_acq_rel, std::memory_order_acquire))
+			return;
+	}
+}
+
 static void applyPasswordProbeResultFromWorker(uint64_t resultGen, bool isPass, PasswordStateSource source) {
 	if (resultGen != _probeGen.load(std::memory_order_acquire))
 		return;
@@ -886,13 +930,18 @@ static void applyPasswordProbeResultFromWorker(uint64_t resultGen, bool isPass, 
 			break;
 		}
 	}
+	if (!isPass && getPasswordState(_passwordStateWord.load(std::memory_order_acquire)) == PW_NORMAL) {
+		publishNotPasswordGeneration(resultGen);
+	}
+	wakeHeldKeysFromWorker();
 }
 
 // Note: UIA GetFocusedElementBuildCache and MSAA AccessibleObjectFromEvent are synchronous
 // cross-process COM calls on this background worker thread. If a target accessibility provider
-// hangs, this worker thread may block on IPC; however, the keyboard hook thread never blocks
-// and automatically expires PW_PENDING -> PW_NORMAL after PW_PENDING_TIMEOUT_MS (60 ms),
-// incrementing _probeGen so any late worker completion is safely discarded.
+// hangs, this worker thread may block on IPC; however, the keyboard hook thread never blocks.
+// The 60 ms pending deadline is armed below, when this thread begins the attempt for the
+// current generation, and then expires PW_PENDING -> PW_NORMAL, incrementing _probeGen so
+// any late completion is discarded. A generation this thread has not started does not time out.
 static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 	HRESULT hrCom = CoInitializeEx(NULL, COINIT_MULTITHREADED);
 	bool comInitialized = SUCCEEDED(hrCom);
@@ -929,6 +978,15 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 		HWND targetHwnd = (HWND)_probeTargetHwnd.load(std::memory_order_acquire);
 		LONG targetObj = _probeTargetObjectId.load(std::memory_order_acquire);
 		LONG targetChild = _probeTargetChildId.load(std::memory_order_acquire);
+
+		//arm the 60 ms deadline for the generation this attempt is about to run,
+		//not for a generation that was only scheduled. Deadline first, then the
+		//generation it belongs to, so a reader that sees the generation also
+		//sees this tick. A newer probe disarms both before it bumps _probeGen.
+		if (gen == _probeGen.load(std::memory_order_acquire)) {
+			_pendingDeadlineTick.store(passwordPendingDeadlineOnAttemptStart(GetTickCount64()), std::memory_order_release);
+			_pendingDeadlineGen.store(gen, std::memory_order_release);
+		}
 
 		bool isPass = false;
 		PasswordStateSource passSource = PW_SRC_NONE;
@@ -1036,8 +1094,10 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 	uint32_t word = _passwordStateWord.load(std::memory_order_acquire);
 	int state = getPasswordState(word);
 	if (state == PW_PENDING) {
+		uint64_t deadlineGen = _pendingDeadlineGen.load(std::memory_order_acquire);
 		uint64_t deadline = _pendingDeadlineTick.load(std::memory_order_acquire);
-		PasswordTransition transition = passwordAfterPendingTimeout(state, nowTick, deadline);
+		uint64_t probeGen = _probeGen.load(std::memory_order_acquire);
+		PasswordTransition transition = passwordAfterPendingTimeoutForAttempt(state, nowTick, deadline, deadlineGen, probeGen);
 		if (transition.changesWord) {
 			uint32_t expected = word;
 			uint32_t normalWord = makePasswordStateWord(transition.nextState, transition.nextSource);
@@ -1052,10 +1112,117 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 			}
 		}
 	}
-	if (_passwordStateDirty.exchange(false, std::memory_order_acq_rel)) {
+	bool resetSession = _passwordStateDirty.exchange(false, std::memory_order_acq_rel);
+	if (state == PW_NORMAL && _inputBypassedEngine) {
+		_inputBypassedEngine = false;
+		resetSession = true;
+	}
+	if (resetSession) {
 		resetTypingSessionOnHookThread();
 	}
 	return state != PW_NORMAL;
+}
+
+//---- hold-and-reinject (design: debate/claude-omnibox5-design.md) ----
+//Hook thread only: keyboardHookProcess, mouseHookProcess and the thread timer
+//below all run on s_hookThreadId, so the queue needs no lock.
+static HeldKeyQueue s_heldKeys;
+static std::atomic<UINT_PTR> s_heldTimerId{ 0 };
+static constexpr UINT HELD_TIMER_MS = 10;
+
+static void assertHeldKeyThread() {
+	assert(s_hookThreadId == 0 || GetCurrentThreadId() == s_hookThreadId);
+}
+
+static HeldResolution heldResolutionNow() {
+	//the decision is pure (app-core/PasswordState); the atomics stay here
+	switch (passwordResolution(getPasswordState(_passwordStateWord.load(std::memory_order_acquire)),
+			_resolvedNotPasswordGen.load(std::memory_order_acquire),
+			_probeGen.load(std::memory_order_acquire))) {
+	case PasswordResolution::Pending:
+		return HeldResolution::Pending;
+	case PasswordResolution::Password:
+		return HeldResolution::Password;
+	case PasswordResolution::NotPasswordAnswered:
+		return HeldResolution::NotPasswordAnswered;
+	case PasswordResolution::NormalUnconfirmed:
+	default:
+		return HeldResolution::NormalUnconfirmed;
+	}
+}
+
+static VOID CALLBACK heldFlushTimerProc(HWND, UINT, UINT_PTR, DWORD);
+
+static void updateHeldTimer() {
+	UINT_PTR id = s_heldTimerId.load(std::memory_order_acquire);
+	if (s_heldKeys.wantsTimer()) {
+		if (id == 0)
+			s_heldTimerId.store(SetTimer(NULL, 0, HELD_TIMER_MS, heldFlushTimerProc), std::memory_order_release);
+	} else if (id != 0) {
+		s_heldTimerId.store(0, std::memory_order_release);
+		KillTimer(NULL, id);
+	}
+}
+
+static void sendHeldKeys(const std::vector<HeldKey>& keys, ULONG_PTR marker) {
+	if (keys.empty())
+		return;
+	std::vector<INPUT> inputs(keys.size());
+	for (size_t i = 0; i < keys.size(); i++) {
+		INPUT& in = inputs[i];
+		ZeroMemory(&in, sizeof(in));
+		in.type = INPUT_KEYBOARD;
+		in.ki.wVk = (WORD)keys[i].vkCode;
+		in.ki.wScan = (WORD)keys[i].scanCode;
+		in.ki.dwFlags = (keys[i].keyUp ? KEYEVENTF_KEYUP : 0) | ((keys[i].flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0);
+		in.ki.dwExtraInfo = marker;
+	}
+	SendInput((UINT)inputs.size(), inputs.data(), sizeof(INPUT));
+}
+
+static void flushHeld(const HeldFlush& flush) {
+	assertHeldKeyThread();
+	if (flush.route != HeldRoute::None && !flush.keys.empty())
+		sendHeldKeys(flush.keys, flush.route == HeldRoute::Engine ? EASYKEY_REPLAY_ENGINE : EASYKEY_REPLAY_RAW);
+	updateHeldTimer();
+}
+
+static VOID CALLBACK heldFlushTimerProc(HWND, UINT, UINT_PTR, DWORD) {
+	uint64_t now = GetTickCount64();
+	isPasswordRawActiveOnHookThread(now); //applies the 60 ms pending timeout
+	flushHeld(s_heldKeys.poll(heldResolutionNow(), now));
+}
+
+//worker thread: the probe answered. The timer is armed whenever keys are held,
+//so post its own WM_TIMER (a registered timer, so DispatchMessage calls the
+//proc) to flush now instead of up to one tick later. Nothing held: no timer, no post.
+static void wakeHeldKeysFromWorker() {
+	UINT_PTR id = s_heldTimerId.load(std::memory_order_acquire);
+	if (id != 0 && s_hookThreadId != 0)
+		PostThreadMessage(s_hookThreadId, WM_TIMER, id, (LPARAM)heldFlushTimerProc);
+}
+
+//teardown: held keys go out raw, never lost
+static void flushHeldRawForTeardown() {
+	if (s_hookThreadId != 0 && GetCurrentThreadId() != s_hookThreadId)
+		return;
+	flushHeld(s_heldKeys.takeRawForClick(GetTickCount64()));
+	UINT_PTR id = s_heldTimerId.exchange(0, std::memory_order_acq_rel);
+	if (id != 0)
+		KillTimer(NULL, id);
+}
+
+static HeldKeyKind heldKeyKindOf(DWORD vkCode) {
+	if (vkCode == VK_SHIFT || vkCode == VK_LSHIFT || vkCode == VK_RSHIFT)
+		return HeldKeyKind::Shift;
+	if (vkCode != VK_BACK && isPrintableContentKey(vkCode))
+		return HeldKeyKind::Printable;
+	return HeldKeyKind::Other;
+}
+
+static bool chordModifierDown() {
+	return (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000)
+		|| (GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000);
 }
 
 void applyPasswordFeatureConfigChanges() {
@@ -1116,12 +1283,16 @@ static bool schedulePasswordProbeIfNeeded(const PasswordFocusKey& key, bool forc
 	_probeTargetObjectId.store(key.idObject, std::memory_order_release);
 	_probeTargetChildId.store(key.idChild, std::memory_order_release);
 	_probePreDelayMs.store(preDelayMs, std::memory_order_release);
+	//disarm before the bump, so the new generation has no deadline until the
+	//worker begins its attempt. A deadline the worker then stores for the
+	//generation it already loaded does not match this one.
+	_pendingDeadlineGen.store(kPasswordPendingNoGeneration, std::memory_order_release);
 	_pendingDeadlineTick.store(schedule.deadline, std::memory_order_release);
 	_probeGen.fetch_add(1, std::memory_order_acq_rel);
 
 	uint32_t pendingWord = makePasswordStateWord(PW_PENDING, PW_SRC_NONE);
 	uint32_t prevWord = _passwordStateWord.exchange(pendingWord, std::memory_order_acq_rel);
-	if (getPasswordState(prevWord) != PW_PENDING) {
+	if (passwordScheduleMarksDirty(getPasswordState(prevWord))) {
 		_passwordStateDirty.store(true, std::memory_order_release);
 	}
 
@@ -1162,6 +1333,7 @@ static void scheduleMouseUpReprobeIfNeeded(uint64_t nowTick, POINT pt) {
 void invalidatePasswordFieldCache() {
 	_lastFocusKey = PasswordFocusKey{};
 	_lastCharFocusKey = PasswordFocusKey{};
+	_lastNormalTypingKey = PasswordFocusKey{};
 	_lastCharKeyTick = 0;
 	_lastProbeTick = 0;
 	_webInputContext = false;
@@ -1212,6 +1384,21 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 	_webInputContext = isWebCtx;
 
 	uint64_t nowTick = GetTickCount64();
+	//Chromium moves focus to a new tab's page and back to the address bar, and both
+	//events look like web content: back in the field being typed in, no probe
+	if (passwordFocusReturnsToTypingField(getPasswordState(_passwordStateWord.load(std::memory_order_acquire)),
+			isForegroundChange, hasFreshNavigationSignal(nowTick), isWebCtx, currentKey == _lastNormalTypingKey)) {
+		_lastFocusKey = currentKey;
+		uint32_t pendingWord = makePasswordStateWord(PW_PENDING, PW_SRC_NONE);
+		if (_passwordStateWord.compare_exchange_strong(pendingWord, makePasswordStateWord(PW_NORMAL, PW_SRC_NONE), std::memory_order_acq_rel)) {
+			//drop the result of the probe the page's event started, and record
+			//the generation just bumped to as a not-password answer so keys
+			//held across this drop flush through the engine
+			uint64_t generationBeforeBump = _probeGen.fetch_add(1, std::memory_order_acq_rel);
+			publishNotPasswordGeneration(passwordFastPathNotPasswordGeneration(generationBeforeBump));
+		}
+		return;
+	}
 	bool sameHostWindow = (_lastCharFocusKey.hwnd != NULL &&
 		focusedControl == _lastCharFocusKey.hwnd &&
 		pid == _lastCharFocusKey.pid);
@@ -1239,7 +1426,7 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 	_probeGen.fetch_add(1, std::memory_order_acq_rel);
 	uint32_t normalWord = makePasswordStateWord(PW_NORMAL, PW_SRC_NONE);
 	uint32_t prevWord = _passwordStateWord.exchange(normalWord, std::memory_order_acq_rel);
-	if (getPasswordState(prevWord) != PW_NORMAL) {
+	if (passwordFocusLeaveMarksDirty(getPasswordState(prevWord))) {
 		_passwordStateDirty.store(false, std::memory_order_release);
 		resetTypingSessionOnHookThread();
 	}
@@ -2273,11 +2460,26 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 
 	_lastHookTick = GetTickCount();
 	keyboardData = (KBDLLHOOKSTRUCT *)lParam;
+	//Taken at entry. A nested keyup stores its own lParam in keyboardData and does not restore it.
+	const DWORD entryVkCode = keyboardData->vkCode;
 	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && !(keyboardData->flags & LLKHF_INJECTED))
 		_hookKeyDowns++;
 	//ignore my event
 	if (keyboardData->dwExtraInfo == EASYKEY_EXTRA_INFO) {
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
+	}
+	//hold-and-reinject replays (wiring step 1): never held again
+	bool isReplay = false;
+	if (keyboardData->dwExtraInfo == EASYKEY_REPLAY_RAW && (keyboardData->flags & LLKHF_INJECTED)) {
+		s_heldKeys.onReplayReturned();
+		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
+			_inputBypassedEngine = true;
+		flushHeld(s_heldKeys.poll(heldResolutionNow(), GetTickCount64()));
+		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
+	}
+	if (keyboardData->dwExtraInfo == EASYKEY_REPLAY_ENGINE && (keyboardData->flags & LLKHF_INJECTED)) {
+		s_heldKeys.onReplayReturned();
+		isReplay = true; //processed as typed input below
 	}
 
 	HWND currentFg = GetForegroundWindow();
@@ -2302,9 +2504,38 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		}
 	}
 
-	if (isPasswordRawActiveOnHookThread(nowTick)) {
+	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
+	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
+	//physical keys only: our replays are never held again, and keys other
+	//tools inject are typed input as today (the test-only rig switch adds
+	//injected keys stamped EASYKEY_RIG_MARKER, HeldKeyAdmit.h). Combat game mode never holds.
+	if (!isReplay && heldKeyAdmissible((keyboardData->flags & LLKHF_INJECTED) != 0, (uint64_t)keyboardData->dwExtraInfo, s_rigAdmitInjected)
+		&& (!_game.inGame || _game.chatOpen)) {
+		HeldKey held;
+		held.vkCode = keyboardData->vkCode;
+		held.scanCode = keyboardData->scanCode;
+		held.flags = keyboardData->flags;
+		held.keyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
+		bool pending = getPasswordState(_passwordStateWord.load(std::memory_order_acquire)) == PW_PENDING;
+		HeldAdmit admitted = s_heldKeys.admit(held, heldKeyKindOf(held.vkCode), chordModifierDown(), pending, nowTick);
+		if (admitted == HeldAdmit::Hold) {
+			updateHeldTimer();
+			return 1;
+		}
+		if (admitted == HeldAdmit::FlushThenInject) {
+			flushHeld(s_heldKeys.takeRawForChord(nowTick));
+			sendHeldKeys(std::vector<HeldKey>{ held }, EASYKEY_REPLAY_ENGINE);
+			return 1;
+		}
+	}
+
+	if (passwordRaw) {
+		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
+			_inputBypassedEngine = true;
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
+	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && isPrintableContentKey(keyboardData->vkCode))
+		_lastNormalTypingKey = _lastFocusKey;
 
 	//fast-path game window binding check (confirmed bindings persist for the lifetime of the game window/process;
 	//only unconfirmed armed bindings expire after the armed TTL)
@@ -2436,7 +2667,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		}
 	}
 	if (!_isFlagKey && wParam != WM_KEYUP && wParam != WM_SYSKEYUP)
-		_keycode = (Uint16)keyboardData->vkCode;
+		_keycode = (Uint16)entryVkCode;
 
 	//switch language shortcut; convert hotkey
 	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && !_isFlagKey && _keycode != 0) {
@@ -2607,9 +2838,15 @@ LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	if (wParam == WM_LBUTTONUP) {
 		scheduleMouseUpReprobeIfNeeded(nowTick, mouseData->pt);
 	}
+	if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN || wParam == WM_XBUTTONDOWN) {
+		flushHeld(s_heldKeys.takeRawForClick(nowTick)); //held keys go raw before the click passes
+	}
 
-	if (isPasswordRawActiveOnHookThread(nowTick))
+	if (isPasswordRawActiveOnHookThread(nowTick)) {
+		if (wParam != WM_MOUSEMOVE && wParam != WM_MOUSEWHEEL && wParam != WM_MOUSEHWHEEL)
+			_inputBypassedEngine = true; //a click the engine did not see: the caret may have moved
 		return CallNextHookEx(hMouseHook, nCode, wParam, lParam);
+	}
 
 	if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN) {
 		if (_game.processId != 0 || _game.windowId != 0) {

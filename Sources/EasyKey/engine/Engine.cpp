@@ -1774,8 +1774,10 @@ void vKeyHandleEvent(const vKeyEvent& event,
         }
         
         //only a space may come between two words read together
-        if (event == vKeyEvent::Mouse)
-            _mixedDecider.forgetAll(); //the caret may be somewhere else now
+        //a click or a Ctrl/Alt chord (Ctrl+T, Ctrl+L, Alt+D, Ctrl+A...): the caret may be somewhere
+        //else now, maybe in another field, so the words before must not steer the next one
+        if (event == vKeyEvent::Mouse || otherControlKey)
+            _mixedDecider.forgetAll();
         else
             _mixedDecider.forgetLast();
         

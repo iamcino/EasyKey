@@ -5,10 +5,18 @@
 //  SPDX-License-Identifier: GPL-3.0-only
 //
 //  Pure pieces of the password-field bypass state machine, extracted from the
-//  Win32 layer (EasyKey.cpp) without behavior changes: the state word codec
-//  and the next-state decisions. The Win32 layer keeps the atomic word, the
-//  probe worker thread and the CAS loops, and asks this unit what the next
-//  word should be.
+//  Win32 layer (EasyKey.cpp): the state word codec and the next-state
+//  decisions. The Win32 layer keeps the atomic word, the probe worker thread
+//  and the CAS loops, and asks this unit what the next word should be.
+//
+//  Dirty (the next key resets the typing session) follows a real change of
+//  field kind only: entering or leaving a password field. A probe that ends
+//  "not a password" leaves the session alone. Chromium sends focus events for
+//  the address bar and for a new tab's page that land here as web content; a
+//  reset for each of them cut words in half ("ww" gave u+horn twice, EV lost
+//  "bar" at the space). Keys that went past the engine while a probe was
+//  pending are the hook's business: it resets the session itself before the
+//  next key the engine sees.
 //
 //  State values are the engine's enum PasswordState (engine/Engine.h):
 //  0 = PW_NORMAL, 1 = PW_PASSWORD, 2 = PW_PENDING.
@@ -21,8 +29,19 @@
 
 #include <cstdint>
 
-//how long a probe may stay pending before the hook thread falls back to normal
+//how long a probe may stay pending after the worker begins that generation's
+//attempt, before the hook thread falls back to normal. Scheduling a probe
+//does not start this clock: the deadline stays kPasswordPendingDeadlineUnarmed
+//and the generation it belongs to stays kPasswordPendingNoGeneration until
+//the worker begins the attempt. Until then the pending state does not time
+//out. Held keys still leave raw at the hold queue's 250 ms cap if the worker
+//never starts the generation.
 constexpr uint64_t kPasswordPendingTimeoutMs = 60;
+//a deadline tick that has not been armed. now >= this is not true for a tick
+//GetTickCount64 can return
+constexpr uint64_t kPasswordPendingDeadlineUnarmed = ~uint64_t{0};
+//no attempt has been started for the current generation
+constexpr uint64_t kPasswordPendingNoGeneration = ~uint64_t{0};
 
 //state values (the engine's enum PasswordState) and source values (the Win32
 //layer's enum PasswordStateSource), named here so this unit needs neither
@@ -49,27 +68,82 @@ struct PasswordTransition {
 };
 
 //a probe result arrived for the current focus: from PW_PENDING it settles the
-//state (password keeps the probe's source, not-password resets to none and is
-//dirty); from PW_NORMAL a password result upgrades (dirty), a not-password
-//result changes nothing; PW_PASSWORD is sticky and never downgrades here
+//state (password keeps the probe's source and is dirty, not-password resets to
+//none and is not); from PW_NORMAL a password result upgrades (dirty), a
+//not-password result changes nothing; PW_PASSWORD is sticky and never
+//downgrades here
 PasswordTransition passwordAfterProbeResult(int currentState, bool isPassword, int source);
 
-//the hook thread noticed a pending probe whose deadline has passed: fall back
-//to normal, dirty, and bump the generation so the late result is discarded
+//the hook thread noticed a pending probe whose armed deadline has passed:
+//fall back to normal (not dirty) and bump the generation so the late result
+//is discarded. An unarmed deadline does not pass
 PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, uint64_t deadline);
+
+//same decision, and the deadline must have been armed for this probe
+//generation. A deadline armed for an older generation, or not armed at all,
+//does not time the current one out
+PasswordTransition passwordAfterPendingTimeoutForAttempt(int currentState, uint64_t now, uint64_t deadline,
+                                                         uint64_t deadlineGeneration, uint64_t probeGeneration);
 
 struct PasswordSchedule {
     bool schedule = false;      //false only for the sticky-password case below
-    uint64_t deadline = 0;      //when the pending state expires
+    uint64_t deadline = 0;      //kPasswordPendingDeadlineUnarmed until the worker begins the attempt
 };
 
 //a probe is about to be scheduled for a focus: a sticky PW_PASSWORD on the
-//same focus is kept unless forced; anything else goes PW_PENDING with a
-//fresh deadline
+//same focus is kept unless forced; anything else goes PW_PENDING. The
+//deadline is not armed here. `now` is unused; the worker arms
+//now + kPasswordPendingTimeoutMs when it begins the attempt
 PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t now);
+
+//the worker began the UIA/MSAA attempt for the current generation: the
+//pending state expires at this tick
+uint64_t passwordPendingDeadlineOnAttemptStart(uint64_t now);
 
 //the UIA source was disabled in settings: pending states and UIA/MSAA-sourced
 //password states reset to normal; a Win32-sourced password state survives
 bool passwordResetWhenUiaDisabled(int state, int source);
+
+//a probe was just scheduled and the word went to PW_PENDING from
+//previousState: whether that marks the state dirty (the next key resets the
+//typing session). Only leaving a password field does; from normal the probe
+//may well say "not a password" and the word being typed must survive it
+bool passwordScheduleMarksDirty(int previousState);
+
+//focus moved to a control that is neither a Win32 password box nor web
+//content and the word went to PW_NORMAL from previousState: whether the
+//typing session resets. Only leaving a password field does
+bool passwordFocusLeaveMarksDirty(int previousState);
+
+//a web-content focus event names the field the engine last took a typed key
+//in while the state was normal (sameFieldAsNormalTyping), with no foreground
+//change and no fresh navigation (Tab, Enter, arrows, a click) behind it:
+//focus came back to a field already known not to be a password, as Chromium
+//does for the address bar when a tab opens. No probe then, and a pending one
+//is dropped. A password state is never left this way
+bool passwordFocusReturnsToTypingField(int currentState, bool foregroundChange, bool freshNavigation,
+                                       bool webInputContext, bool sameFieldAsNormalTyping);
+
+//how the hook resolves keys held across a probe, from the state word and the
+//generation whose probe answered "not a password". Pending and password are
+//themselves. Normal is that answer only when resolvedNotPasswordGen is the
+//current probe generation; every other normal (a timeout, a stale answer, a
+//dropped probe, UIA off) is unconfirmed, and held keys then go raw
+enum class PasswordResolution {
+    Pending,
+    Password,
+    NotPasswordAnswered,
+    NormalUnconfirmed
+};
+
+PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen, uint64_t probeGen);
+
+//the fast path won the compare-exchange that clears PENDING and bumped the
+//probe generation. generationBeforeBump is the value fetch_add returned.
+//The generation to record as a not-password answer is the one just bumped
+//to, so keys held across the drop flush through the engine. The predicate
+//passwordFocusReturnsToTypingField has already required that this field is
+//not a password
+uint64_t passwordFastPathNotPasswordGeneration(uint64_t generationBeforeBump);
 
 #endif /* PasswordState_h */

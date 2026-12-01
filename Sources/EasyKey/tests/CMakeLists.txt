@@ -93,6 +93,91 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME OwnWindowInputTests COMMAND OwnWindowInputTests)
 
+#Chromium address bar: a browser focus event the password check probes must
+#not reset the typing session ("ww" gave two u+horn, EV lost "bar" at the space)
+add_executable(PasswordFocusTests
+    PasswordFocusTests.cpp
+    ${APP_CORE_DIR}/PasswordState.cpp
+    ${ENGINE_DIR}/ConvertTool.cpp
+    ${ENGINE_DIR}/Engine.cpp
+    ${ENGINE_DIR}/Macro.cpp
+    ${ENGINE_DIR}/MixedWords.cpp
+    ${ENGINE_DIR}/MixedModeDecider.cpp
+    ${ENGINE_DIR}/SmartSwitchKey.cpp
+    ${ENGINE_DIR}/Vietnamese.cpp
+)
+if(MSVC)
+    target_compile_options(PasswordFocusTests PRIVATE /utf-8)
+    target_compile_definitions(PasswordFocusTests PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(PasswordFocusTests PRIVATE LINUX)
+endif()
+add_test(NAME PasswordFocusTests COMMAND PasswordFocusTests)
+
+#Chromium address bar, EV mode: the mixed-mode context from words typed before a
+#Ctrl/Alt chord (Ctrl+T, Ctrl+W, Alt+D) must not steer the first word after it
+add_executable(MixedContextTests
+    MixedContextTests.cpp
+    ${ENGINE_DIR}/ConvertTool.cpp
+    ${ENGINE_DIR}/Engine.cpp
+    ${ENGINE_DIR}/Macro.cpp
+    ${ENGINE_DIR}/MixedWords.cpp
+    ${ENGINE_DIR}/MixedModeDecider.cpp
+    ${ENGINE_DIR}/SmartSwitchKey.cpp
+    ${ENGINE_DIR}/Vietnamese.cpp
+)
+if(MSVC)
+    target_compile_options(MixedContextTests PRIVATE /utf-8)
+    target_compile_definitions(MixedContextTests PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(MixedContextTests PRIVATE LINUX)
+endif()
+add_test(NAME MixedContextTests COMMAND MixedContextTests)
+
+#Chromium address bar, Ctrl+T at full speed: the first key can pass raw while the
+#password probe is pending; locks that race and the password-field protection
+add_executable(PendingRaceTests
+    PendingRaceTests.cpp
+    ${APP_CORE_DIR}/PasswordState.cpp
+    ${ENGINE_DIR}/ConvertTool.cpp
+    ${ENGINE_DIR}/Engine.cpp
+    ${ENGINE_DIR}/Macro.cpp
+    ${ENGINE_DIR}/MixedWords.cpp
+    ${ENGINE_DIR}/MixedModeDecider.cpp
+    ${ENGINE_DIR}/SmartSwitchKey.cpp
+    ${ENGINE_DIR}/Vietnamese.cpp
+)
+if(MSVC)
+    target_compile_options(PendingRaceTests PRIVATE /utf-8)
+    target_compile_definitions(PendingRaceTests PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(PendingRaceTests PRIVATE LINUX)
+endif()
+add_test(NAME PendingRaceTests COMMAND PendingRaceTests)
+
+#Ctrl+T pending race, hold-and-reinject: while the password probe is pending the
+#hook holds plain typing keys and injects them again once the probe settles
+add_executable(HeldKeyQueueTests
+    HeldKeyQueueTests.cpp
+    ${APP_CORE_DIR}/HeldKeyQueue.cpp
+)
+if(MSVC)
+    target_compile_options(HeldKeyQueueTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(HeldKeyQueueTests PRIVATE LINUX)
+endif()
+add_test(NAME HeldKeyQueueTests COMMAND HeldKeyQueueTests)
+
+#Hold-and-reinject admit rule: physical keys only, plus (test-only registry switch,
+#default OFF) injected keys stamped with the live rig's marker
+add_executable(HeldKeyAdmitTests HeldKeyAdmitTests.cpp)
+if(MSVC)
+    target_compile_options(HeldKeyAdmitTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(HeldKeyAdmitTests PRIVATE LINUX)
+endif()
+add_test(NAME HeldKeyAdmitTests COMMAND HeldKeyAdmitTests)
+
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
 if(WIN32)

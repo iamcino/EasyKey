@@ -4020,12 +4020,13 @@ static void testPasswordState() {
         }
     expectRobust("password: state word round-trips and stays in two bytes", roundtrip
         && makePasswordStateWord(0x100 + 1, 3) == makePasswordStateWord(1, 3));
-    {   //a probe result settles a pending state; only the not-password outcome is dirty
+    {   //a probe result settles a pending state; only the password outcome is dirty
+        //(entering a password field), a not-password outcome keeps the session
         PasswordTransition pass = passwordAfterProbeResult(2, true, 2);
         PasswordTransition fail = passwordAfterProbeResult(2, false, 2);
         expectRobust("password: pending settles on the probe result", pass.changesWord && pass.nextState == 1
-            && pass.nextSource == 2 && !pass.markDirty
-            && fail.changesWord && fail.nextState == 0 && fail.nextSource == 0 && fail.markDirty);
+            && pass.nextSource == 2 && pass.markDirty
+            && fail.changesWord && fail.nextState == 0 && fail.nextSource == 0 && !fail.markDirty);
     }
     {   //from normal, a password result upgrades (dirty); a plain result is ignored
         PasswordTransition pass = passwordAfterProbeResult(0, true, 3);
@@ -4037,23 +4038,31 @@ static void testPasswordState() {
         expectRobust("password: password state never downgrades on probe results",
             !passwordAfterProbeResult(1, true, 2).changesWord && !passwordAfterProbeResult(1, false, 2).changesWord);
     }
-    {   //the pending timeout fires at the deadline, not before, and only from pending
+    {   //the pending timeout fires at the deadline, not before, and only from pending;
+        //falling back to normal is not dirty
         PasswordTransition early = passwordAfterPendingTimeout(2, 1059, 1060);
         PasswordTransition onTime = passwordAfterPendingTimeout(2, 1060, 1060);
         expectRobust("password: pending timeout at the deadline", !early.changesWord
-            && onTime.changesWord && onTime.nextState == 0 && onTime.markDirty && onTime.bumpGeneration
+            && onTime.changesWord && onTime.nextState == 0 && !onTime.markDirty && onTime.bumpGeneration
             && !passwordAfterPendingTimeout(0, 9999, 1060).changesWord
             && !passwordAfterPendingTimeout(1, 9999, 1060).changesWord);
     }
     {   //scheduling: sticky password is kept unless forced; anything else goes
-        //pending with a deadline one timeout ahead of now
+        //pending with the deadline unarmed. The worker arms it when the attempt
+        //starts, and a deadline for another generation does not fire
         PasswordSchedule sticky = passwordOnProbeScheduled(1, false, 5000);
         PasswordSchedule forced = passwordOnProbeScheduled(1, true, 5000);
         PasswordSchedule normal = passwordOnProbeScheduled(0, false, 5000);
         PasswordSchedule repending = passwordOnProbeScheduled(2, false, 5000);
-        expectRobust("password: probe scheduling and the sticky case", !sticky.schedule
-            && forced.schedule && forced.deadline == 5000 + kPasswordPendingTimeoutMs
-            && normal.schedule && normal.deadline == forced.deadline && repending.schedule);
+        uint64_t armed = passwordPendingDeadlineOnAttemptStart(5000);
+        expectRobust("password: probe scheduling leaves the deadline unarmed until the worker starts", !sticky.schedule
+            && forced.schedule && forced.deadline == kPasswordPendingDeadlineUnarmed
+            && normal.schedule && normal.deadline == kPasswordPendingDeadlineUnarmed
+            && repending.schedule && repending.deadline == kPasswordPendingDeadlineUnarmed
+            && armed == 5000 + kPasswordPendingTimeoutMs
+            && !passwordAfterPendingTimeoutForAttempt(2, armed, kPasswordPendingDeadlineUnarmed, kPasswordPendingNoGeneration, 1).changesWord
+            && passwordAfterPendingTimeoutForAttempt(2, armed, armed, 1, 1).changesWord
+            && !passwordAfterPendingTimeoutForAttempt(2, armed, armed, 1, 2).changesWord);
     }
     {   //disabling UIA resets pending and UIA/MSAA password states, keeps Win32 ones
         expectRobust("password: UIA-off reset rule", passwordResetWhenUiaDisabled(2, 0)

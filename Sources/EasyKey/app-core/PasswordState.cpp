@@ -28,7 +28,7 @@ PasswordTransition passwordAfterProbeResult(int currentState, bool isPassword, i
         t.changesWord = true;
         t.nextState = isPassword ? kStatePassword : kStateNormal;
         t.nextSource = isPassword ? source : kSourceNone;
-        t.markDirty = !isPassword;
+        t.markDirty = isPassword;
     } else if (currentState == kStateNormal && isPassword) {
         t.changesWord = true;
         t.nextState = kStatePassword;
@@ -44,21 +44,59 @@ PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, u
         t.changesWord = true;
         t.nextState = kStateNormal;
         t.nextSource = kSourceNone;
-        t.markDirty = true;
         t.bumpGeneration = true;
     }
     return t;
 }
 
-PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t now) {
+PasswordTransition passwordAfterPendingTimeoutForAttempt(int currentState, uint64_t now, uint64_t deadline,
+                                                         uint64_t deadlineGeneration, uint64_t probeGeneration) {
+    if (deadlineGeneration != probeGeneration)
+        return PasswordTransition{};
+    return passwordAfterPendingTimeout(currentState, now, deadline);
+}
+
+PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t) {
     PasswordSchedule s;
     if (!force && currentState == kStatePassword)
         return s; //sticky password on the same focus: do not downgrade
     s.schedule = true;
-    s.deadline = now + kPasswordPendingTimeoutMs;
+    s.deadline = kPasswordPendingDeadlineUnarmed;
     return s;
+}
+
+uint64_t passwordPendingDeadlineOnAttemptStart(uint64_t now) {
+    return now + kPasswordPendingTimeoutMs;
 }
 
 bool passwordResetWhenUiaDisabled(int state, int source) {
     return state == kStatePending || (state == kStatePassword && source != kSourceWin32);
+}
+
+bool passwordScheduleMarksDirty(int previousState) {
+    return previousState == kStatePassword;
+}
+
+bool passwordFocusLeaveMarksDirty(int previousState) {
+    return previousState == kStatePassword;
+}
+
+bool passwordFocusReturnsToTypingField(int currentState, bool foregroundChange, bool freshNavigation,
+                                       bool webInputContext, bool sameFieldAsNormalTyping) {
+    return currentState != kStatePassword && !foregroundChange && !freshNavigation &&
+           webInputContext && sameFieldAsNormalTyping;
+}
+
+PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen, uint64_t probeGen) {
+    if (state == kStatePending)
+        return PasswordResolution::Pending;
+    if (state == kStatePassword)
+        return PasswordResolution::Password;
+    if (resolvedNotPasswordGen == probeGen)
+        return PasswordResolution::NotPasswordAnswered;
+    return PasswordResolution::NormalUnconfirmed;
+}
+
+uint64_t passwordFastPathNotPasswordGeneration(uint64_t generationBeforeBump) {
+    return generationBeforeBump + 1;
 }
