@@ -2,6 +2,12 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.1.12 - 2026-12-01
+
+### Fixed
+
+- **Mistyped Vietnamese in the browser address bar (EV mode)**: typing `www` twice produced `ưư`, `address bar` came out as `address bả` and never restored itself; typing in the address bar now works correctly.
+
 ## 1.1.11 - 2026-11-28
 
 ### Fixed
