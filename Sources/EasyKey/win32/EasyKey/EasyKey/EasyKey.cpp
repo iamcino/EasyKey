@@ -26,6 +26,8 @@ See LICENSE and NOTICE.
 #include "../../../app-core/HeldKeyQueue.h"
 #include "../../../app-core/HeldKeyAdmit.h"
 #include "../../../app-core/EntryVkRead.h"
+
+static_assert(kEntryFlagInjected == LLKHF_INJECTED, "kEntryFlagInjected must be LLKHF_INJECTED");
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -492,14 +494,16 @@ struct DiagTrace {
 	const char* kind = "n/a";
 	int up = 0, inj = 0, replay = 0;
 	int maskSite = 0, escSite = 0, unsetSite = 0, escUpSite = 0, cellSite = 0, heldSite = 0;
-	int printSite = 0, combatSite = 0, chatSite = 0;
+	int printSite = 0, combatSite = 0, chatSite = 0, admitInSite = 0, admitInInj = 0;
 	int code = -1, ext = -1, idx = -1;
 	unsigned q = 0;
 	Uint32 cell0 = 0;
 	DWORD heldVk = 0, heldScan = 0, heldFlags = 0;
 	DWORD printVk = 0, combatVk = 0, chatVk = 0;
+	ULONGLONG admitInExtra = 0;
+	const KBDLLHOOKSTRUCT* admitInKb = nullptr;
 
-	void arm(WPARAM wParam, DWORD entryVkCode, DWORD entryScan, DWORD entryFlags) {
+	void arm(WPARAM wParam, DWORD entryVkCode, DWORD entryScan, DWORD entryFlags, ULONGLONG entryExtra) {
 		if (!vDebugKeyLog || !keyboardData)
 			return;
 		on = true;
@@ -510,7 +514,7 @@ struct DiagTrace {
 		entryVk = entryVkCode;
 		scan = entryScan;
 		flags = entryFlags;
-		extra = (ULONGLONG)keyboardData->dwExtraInfo;
+		extra = entryExtra;
 		entryKb = keyboardData;
 		up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) ? 1 : 0;
 		inj = (flags & LLKHF_INJECTED) ? 1 : 0;
@@ -534,6 +538,11 @@ struct DiagTrace {
 		if (!on) return;
 		heldSite = 1; heldVk = vk; heldScan = scanCode; heldFlags = keyFlags; heldKb = keyboardData;
 	}
+	//Admissibility inputs. Record the consumed entry copies and the live pointer. Do not re-read the slot.
+	void noteAdmitIn(int injected, ULONGLONG extraInfo) {
+		if (!on) return;
+		admitInSite = 1; admitInInj = injected; admitInExtra = extraInfo; admitInKb = keyboardData;
+	}
 	void notePrint(DWORD vk) { if (!on) return; printSite = 1; printVk = vk; printKb = keyboardData; }
 	void noteCombat(DWORD vk) { if (!on) return; combatSite = 1; combatVk = vk; combatKb = keyboardData; }
 	void noteChat(DWORD vk) { if (!on) return; chatSite = 1; chatVk = vk; chatKb = keyboardData; }
@@ -554,12 +563,13 @@ struct DiagTrace {
 			return;
 		char buf[1600];
 		sprintf_s(buf,
-			"RACE t=%llu done=%llu msg=%04X entryVk=%02X entryKb=%p scan=%02X eflags=%08X up=%d inj=%d extra=%llX word=%08X state=%s gen=%llu admit=%s path=%s why=%s res=%s replay=%d kind=%s q=%u code=%d ext=%d held=%d:%02X/%p hscan=%d:%02X hflags=%d:%08X print=%d:%02X/%p combat=%d:%04X/%p chat=%d:%04X/%p mask=%d:%02X/%p esc=%d:%02X/%p unset=%d:%02X/%p escUp=%d:%02X/%p cell=%d cell0=%08X idx=%d",
+			"RACE t=%llu done=%llu msg=%04X entryVk=%02X entryKb=%p scan=%02X eflags=%08X up=%d inj=%d extra=%llX word=%08X state=%s gen=%llu admit=%s path=%s why=%s res=%s replay=%d kind=%s q=%u code=%d ext=%d held=%d:%02X/%p hscan=%d:%02X hflags=%d:%08X hadmit=%d:%d:%llX/%p print=%d:%02X/%p combat=%d:%04X/%p chat=%d:%04X/%p mask=%d:%02X/%p esc=%d:%02X/%p unset=%d:%02X/%p escUp=%d:%02X/%p cell=%d cell0=%08X idx=%d",
 			(unsigned long long)t, (unsigned long long)GetTickCount64(), (unsigned)msg,
 			entryVk, (void*)entryKb, scan, flags, up, inj, extra,
 			word, diagStateName(getPasswordState(word)), (unsigned long long)gen,
 			admit, path, why, res, replay, kind, q, code, ext,
 			heldSite, heldVk, (void*)heldKb, heldSite, heldScan, heldSite, heldFlags,
+			admitInSite, admitInInj, (unsigned long long)admitInExtra, (void*)admitInKb,
 			printSite, printVk, (void*)printKb, combatSite, combatVk, (void*)combatKb,
 			chatSite, chatVk, (void*)chatKb,
 			maskSite, maskVk, (void*)maskKb, escSite, escVk, (void*)escKb,
@@ -2699,9 +2709,10 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	const DWORD entryVkCode = keyboardData->vkCode;
 	const DWORD entryScanCode = keyboardData->scanCode;
 	const DWORD entryFlags = keyboardData->flags;
+	const ULONG_PTR entryExtraInfo = keyboardData->dwExtraInfo;
 	// DIAGNOSTIC: stack trace for this call. Flag off: arm() does not log.
 	DiagTrace diagTrace;
-	diagTrace.arm(wParam, entryVkCode, entryScanCode, entryFlags);
+	diagTrace.arm(wParam, entryVkCode, entryScanCode, entryFlags, (ULONGLONG)entryExtraInfo);
 	if (diagTrace.on) {
 		diagTrace.kind = diagKindName(heldKeyKindOf(entryVkCode));
 		diagTrace.q = (unsigned)s_heldKeys.size();
@@ -2761,13 +2772,17 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	if (diagTrace.on)
 		diagTrace.res = diagResName(heldResolutionNow());
 	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
-	//Six reads after this flush consume the entry copies. SendInput inside
-	//flushHeld re-enters the hook and overwrites keyboardData.
-	const PostFlushConsumption postFlush = consumePostFlushEntry(entryVkCode, entryScanCode, entryFlags);
+	//Post-flush reads consume the entry copies. SendInput inside flushHeld
+	//re-enters the hook and overwrites keyboardData.
+	const PostFlushConsumption postFlush = consumePostFlushEntry(entryVkCode, entryScanCode, entryFlags, (uint64_t)entryExtraInfo);
 	//physical keys only: our replays are never held again, and keys other
 	//tools inject are typed input as today (the test-only rig switch adds
 	//injected keys stamped EASYKEY_RIG_MARKER, HeldKeyAdmit.h). Combat game mode never holds.
-	if (!isReplay && heldKeyAdmissible((keyboardData->flags & LLKHF_INJECTED) != 0, (uint64_t)keyboardData->dwExtraInfo, s_rigAdmitInjected)
+	//The injected bit and dwExtraInfo are the entry copies. Record them before
+	//the decision, including when the decision rejects, and do not re-read the slot.
+	if (!isReplay)
+		diagTrace.noteAdmitIn(postFlush.admitInjected ? 1 : 0, (ULONGLONG)postFlush.admitExtra);
+	if (!isReplay && heldKeyAdmissible(postFlush.admitInjected, postFlush.admitExtra, s_rigAdmitInjected)
 		&& (!_game.inGame || _game.chatOpen)) {
 		HeldKey held;
 		held.vkCode = postFlush.heldVk;

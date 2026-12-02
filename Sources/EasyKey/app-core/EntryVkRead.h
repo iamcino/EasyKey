@@ -22,6 +22,9 @@
 //    the held-key vk, scan, and flags,
 //    the printable-content check,
 //    the game-combat keycode store, the game-chat keycode store.
+//  The admissibility decision after that flush consumes the entry flags'
+//  injected bit and the dwExtraInfo copied beside them. A replay left in
+//  the global slot is not an input to that decision.
 //
 //  Pure: no Windows headers. The Win32 layer passes the entry copies in.
 //
@@ -33,6 +36,9 @@
 
 //VK_ESCAPE. Numeric so this header stays free of Windows.h.
 static const uint32_t kEntryVkEscape = 0x1B;
+
+//LLKHF_INJECTED. Numeric so this header stays free of Windows.h.
+static const uint32_t kEntryFlagInjected = 0x10;
 
 //What the four sites consume for the hook call that captured entryVkCode.
 struct EntryVkConsumption {
@@ -53,7 +59,8 @@ inline EntryVkConsumption consumeEntryVk(uint32_t entryVkCode) {
     return sites;
 }
 
-//What the six post-flush sites consume. flushHeld re-enters the hook.
+//What the post-flush sites consume. flushHeld re-enters the hook.
+//admitInjected and admitExtra are the inputs of the admissibility decision.
 struct PostFlushConsumption {
     uint32_t heldVk = 0;
     uint32_t heldScan = 0;
@@ -61,11 +68,13 @@ struct PostFlushConsumption {
     uint32_t printableVk = 0;
     uint32_t combatKeycode = 0;
     uint32_t chatKeycode = 0;
+    bool admitInjected = false;
+    uint64_t admitExtra = 0;
 };
 
-//entryVkCode, entryScanCode, and entryFlags are the copies taken at hook
-//entry. A live slot overwritten by a nested call is not an input.
-inline PostFlushConsumption consumePostFlushEntry(uint32_t entryVkCode, uint32_t entryScanCode, uint32_t entryFlags) {
+//entryVkCode, entryScanCode, entryFlags, and entryExtraInfo are the copies
+//taken at hook entry. A live slot overwritten by a nested call is not an input.
+inline PostFlushConsumption consumePostFlushEntry(uint32_t entryVkCode, uint32_t entryScanCode, uint32_t entryFlags, uint64_t entryExtraInfo) {
     PostFlushConsumption sites;
     sites.heldVk = entryVkCode;
     sites.heldScan = entryScanCode;
@@ -73,6 +82,8 @@ inline PostFlushConsumption consumePostFlushEntry(uint32_t entryVkCode, uint32_t
     sites.printableVk = entryVkCode;
     sites.combatKeycode = entryVkCode;
     sites.chatKeycode = entryVkCode;
+    sites.admitInjected = (entryFlags & kEntryFlagInjected) != 0;
+    sites.admitExtra = entryExtraInfo;
     return sites;
 }
 

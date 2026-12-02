@@ -13,10 +13,16 @@ sites consume. The observed stale read on an engine replay of W was
 Six reads that sit after flushHeld consume the same entry vk, and the
 scan and flags copied beside it. A nested overwrite of the live slot
 must not change any of those six.
+
+The admissibility decision after that flush consumes the entry flags'
+injected bit and the dwExtraInfo copied beside them. A replay-tagged
+slot written after the entry capture must not change the decision for
+a physical entry.
 -----------------------------------------------------------*/
 #include <cstdio>
 #include <cstdint>
 #include "../app-core/EntryVkRead.h"
+#include "../app-core/HeldKeyAdmit.h"
 
 static int total = 0, failures = 0;
 static void check(bool ok, const char* label) {
@@ -33,6 +39,7 @@ struct LiveKbSlot {
     uint32_t vkCode;
     uint32_t scanCode;
     uint32_t flags;
+    uint64_t extra;
 };
 
 static const uint32_t kW = 0x57;
@@ -126,11 +133,12 @@ static void testPostFlushReplayW() {
     const uint32_t entryVk = live.vkCode;
     const uint32_t entryScan = live.scanCode;
     const uint32_t entryFlags = live.flags;
+    const uint64_t entryExtra = live.extra;
     live.vkCode = kStale;
     live.scanCode = kStaleScan;
     live.flags = kStaleFlags;
 
-    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags);
+    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags, entryExtra);
     check(sites.heldVk == kW, "2521 held vk consumes entry 0x57, not the overwritten slot");
     check(sites.heldVk != live.vkCode, "2521 held vk does not consume the live slot");
     check(sites.heldScan == kScanW, "2522 held scan consumes the entry scan, not 0xE6");
@@ -151,6 +159,10 @@ static void testPostFlushReplayW() {
         "the live slot still holds the nested overwrite");
     check(sites.heldVk == sites.printableVk && sites.printableVk == sites.combatKeycode
         && sites.combatKeycode == sites.chatKeycode, "the four post-flush vk sites consume one copy");
+    check(!sites.admitInjected, "admissibility injected bit stays clear when the live flags become injected");
+    check(sites.admitExtra == entryExtra, "admissibility extra stays the entry extra");
+    check(sites.admitInjected != ((live.flags & kEntryFlagInjected) != 0),
+        "admissibility does not take the injected bit from the live slot");
 }
 
 //A vk-only overwrite must not move scan or flags, and must not move the vk sites.
@@ -162,9 +174,10 @@ static void testPostFlushVkOnly() {
     const uint32_t entryVk = live.vkCode;
     const uint32_t entryScan = live.scanCode;
     const uint32_t entryFlags = live.flags;
+    const uint64_t entryExtra = live.extra;
     live.vkCode = kStale;
 
-    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags);
+    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags, entryExtra);
     check(sites.heldVk == kW && sites.heldVk != live.vkCode, "2521 stays on entry W when only the live vk changes");
     check(sites.printableVk == kW && sites.printableVk != live.vkCode, "2543 stays on entry W when only the live vk changes");
     check(sites.combatKeycode == kW && sites.combatKeycode != live.vkCode, "2598 stays on entry W when only the live vk changes");
@@ -181,10 +194,11 @@ static void testPostFlushScanFlagsOnly() {
     const uint32_t entryVk = live.vkCode;
     const uint32_t entryScan = live.scanCode;
     const uint32_t entryFlags = live.flags;
+    const uint64_t entryExtra = live.extra;
     live.scanCode = kStaleScan;
     live.flags = kStaleFlags;
 
-    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags);
+    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags, entryExtra);
     check(sites.heldVk == kW && sites.printableVk == kW, "vk sites stay on entry W when the live vk still says W");
     check(sites.combatKeycode == kW && sites.chatKeycode == kW, "game keycodes stay on entry W when the live vk still says W");
     check(sites.heldScan == kScanW && sites.heldScan != live.scanCode, "2522 does not consume the overwritten scan");
@@ -200,17 +214,89 @@ static void testPostFlushShiftEntry() {
     const uint32_t entryVk = live.vkCode;
     const uint32_t entryScan = live.scanCode;
     const uint32_t entryFlags = live.flags;
+    const uint64_t entryExtra = live.extra;
     live.vkCode = kW;
     live.scanCode = kScanW;
     live.flags = kStaleFlags;
 
-    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags);
+    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags, entryExtra);
     check(sites.heldVk == kLShift && sites.heldVk != live.vkCode, "2521 consumes entry Left Shift, not the nested W");
     check(sites.heldScan == 0x2A && sites.heldScan != live.scanCode, "2522 consumes the Shift scan, not the nested W scan");
     check(sites.heldFlags == kFlagsPhysical && sites.heldFlags != live.flags, "2523 consumes the Shift flags, not the nested flags");
     check(sites.printableVk == kLShift && sites.printableVk != live.vkCode, "2543 consumes entry Left Shift, not the nested W");
     check(sites.combatKeycode == kLShift && sites.combatKeycode != live.vkCode, "2598 consumes entry Left Shift, not the nested W");
     check(sites.chatKeycode == kLShift && sites.chatKeycode != live.vkCode, "2609 consumes entry Left Shift, not the nested W");
+}
+
+//EASYKEY_REPLAY_ENGINE and EASYKEY_REPLAY_RAW. A flush via SendInput leaves
+//one of these in the global slot, with LLKHF_INJECTED set.
+static const uint64_t kReplayEngine = 0x4F4B5245;
+static const uint64_t kReplayRaw = 0x4F4B5257;
+
+//A physical entry is admissible. Overwriting the live slot with a replay
+//tag must not change that decision. The inequality fails if the
+//admissibility inputs are taken from the live slot.
+static void testPostFlushAdmitPhysical() {
+    LiveKbSlot live{};
+    live.vkCode = kW;
+    live.scanCode = kScanW;
+    live.flags = kFlagsPhysical;
+    live.extra = 0;
+    const uint32_t entryVk = live.vkCode;
+    const uint32_t entryScan = live.scanCode;
+    const uint32_t entryFlags = live.flags;
+    const uint64_t entryExtra = live.extra;
+    live.vkCode = kStale;
+    live.scanCode = kStaleScan;
+    live.flags = kEntryFlagInjected;
+    live.extra = kReplayEngine;
+
+    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags, entryExtra);
+    const bool fromEntryOff = heldKeyAdmissible(sites.admitInjected, sites.admitExtra, false);
+    const bool fromLiveEngine = heldKeyAdmissible((live.flags & kEntryFlagInjected) != 0, live.extra, false);
+    const bool fromEntryOn = heldKeyAdmissible(sites.admitInjected, sites.admitExtra, true);
+    live.extra = kReplayRaw;
+    const bool fromLiveRaw = heldKeyAdmissible((live.flags & kEntryFlagInjected) != 0, live.extra, false);
+    const bool fromLiveEngineOn = heldKeyAdmissible((live.flags & kEntryFlagInjected) != 0, kReplayEngine, true);
+    check(!sites.admitInjected, "admissibility injected bit is the physical entry");
+    check(sites.admitExtra == 0, "admissibility extra is the physical entry");
+    check(sites.admitExtra != kReplayEngine, "admissibility extra is not the engine replay tag");
+    check(sites.admitExtra != kReplayRaw, "admissibility extra is not the raw replay tag");
+    check(fromEntryOff, "a physical entry is admitted");
+    check(!fromLiveEngine, "an engine-replay live slot would reject the key");
+    check(!fromLiveRaw, "a raw-replay live slot would reject the key");
+    check(fromEntryOff != fromLiveEngine, "an engine-replay slot must not change the admission decision for a physical entry");
+    check(fromEntryOff != fromLiveRaw, "a raw-replay slot must not change the admission decision for a physical entry");
+    check(fromEntryOn, "a physical entry is admitted with the rig switch on");
+    check(!fromLiveEngineOn, "an engine-replay slot is still rejected with the rig switch on");
+    check(fromEntryOn != fromLiveEngineOn, "the rig switch does not let the replay-tagged slot decide a physical entry");
+}
+
+//A rig-marked entry stays admissible when the switch is on, even if the
+//live slot is then a replay. Switch off rejects both, so the decision
+//check is the switch-on pair.
+static void testPostFlushAdmitRigMarked() {
+    LiveKbSlot live{};
+    live.vkCode = kW;
+    live.scanCode = kScanW;
+    live.flags = kEntryFlagInjected;
+    live.extra = EASYKEY_RIG_MARKER;
+    const uint32_t entryVk = live.vkCode;
+    const uint32_t entryScan = live.scanCode;
+    const uint32_t entryFlags = live.flags;
+    const uint64_t entryExtra = live.extra;
+    live.flags = kEntryFlagInjected;
+    live.extra = kReplayEngine;
+
+    const PostFlushConsumption sites = consumePostFlushEntry(entryVk, entryScan, entryFlags, entryExtra);
+    const bool fromEntry = heldKeyAdmissible(sites.admitInjected, sites.admitExtra, true);
+    const bool fromLive = heldKeyAdmissible((live.flags & kEntryFlagInjected) != 0, live.extra, true);
+    check(sites.admitInjected, "a rig-marked entry keeps its injected bit");
+    check(sites.admitExtra == EASYKEY_RIG_MARKER, "admissibility extra is the rig marker copied at entry");
+    check(sites.admitExtra != live.extra, "admissibility extra is not the replay tag left in the live slot");
+    check(fromEntry, "a rig-marked entry is admitted when the switch is on");
+    check(!fromLive, "the replay-tagged live slot would reject the rig-marked entry");
+    check(fromEntry != fromLive, "a replay-tagged slot must not change the admission decision for a rig-marked entry");
 }
 
 int main() {
@@ -223,6 +309,8 @@ int main() {
     testPostFlushVkOnly();
     testPostFlushScanFlagsOnly();
     testPostFlushShiftEntry();
+    testPostFlushAdmitPhysical();
+    testPostFlushAdmitRigMarked();
     std::printf("EntryVkReadTests: %d/%d passed\n", total - failures, total);
     return failures ? 1 : 0;
 }
