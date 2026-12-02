@@ -2,6 +2,13 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.1.13 - 2026-12-02
+
+### Fixed
+
+- **Mất chữ đầu khi gõ nhanh trong thanh địa chỉ trình duyệt**: thỉnh thoảng gõ `www` chỉ còn `ww` vì phím đầu bị nuốt trong lúc EasyKey chờ kết quả kiểm tra ô mật khẩu; nay phím được giữ lại cho tới khi có kết quả và gõ đủ.
+- **Đọc nhầm trạng thái phím ngay sau khi xả phím giữ**: trong một số trường hợp hiếm, trạng thái phím bổ trợ và phím Escape bị đọc sai ngay sau khi EasyKey xả các phím đang giữ, khiến gõ sai dấu hoặc phím mất tác dụng; nay trạng thái luôn được lấy đúng tại thời điểm phím đến.
+
 ## 1.1.12 - 2026-12-01
 
 ### Fixed
