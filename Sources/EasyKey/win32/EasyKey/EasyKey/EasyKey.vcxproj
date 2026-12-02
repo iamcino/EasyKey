@@ -196,6 +196,9 @@
     <ClCompile Include="..\..\..\tests\HeldKeyAdmitTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\Residual1TimeoutFlushTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="EasyKey.rc" />
