@@ -4007,6 +4007,69 @@ static void testGameModeStateExtended() {
     }
 }
 
+//TFT field report: the roll key (D) becomes d-stroke, so the press reached the
+//typing engine. Combat mode returns every key raw, and the hook only does
+//that while inGame is set and the chat is closed. The sequence is the switch
+//the player makes: game mode is bound on the client window, then the match
+//window (a different hwnd, and for the standalone client a different process)
+//is the one in front.
+//
+//The keyboard hook copies eligible and exeIsGame from the foreground cache.
+//That cache sets exeIsGame only after the lobby filter accepts the window, so
+//a rejected match is delivered as eligible=false, exeIsGame=false. Those are
+//also the flags for alt-tab into Chrome, and combat must not start there.
+//The failing case is the one the cache withholds: the match exe is a saved
+//game, and only the filter bit is false. Case B still requires the filter.
+static void testTftRollKey() {
+    const uint16_t kVkD = 0x44; //the shop roll key
+
+    GameModeState client;
+    client.bind(100, 42, true, 1000, true);
+    expectRobust("game tft: client bind is combat, so D would roll",
+        client.inGame && !client.chatOpen && client.isKeyRawPassThrough({ kVkD, false }));
+
+    //Control: a different process whose window the filter accepts, and whose
+    //exe the cache reports as a game, does enter combat. Case B already does.
+    GameModeState accepted = client;
+    GameModeState::BindingCheck ok = accepted.onKeyboardBindingCheck(
+        5000, true, true, 500, 777, true, true);
+    expectRobust("game tft: an accepted match window passes D raw",
+        accepted.inGame && !accepted.chatOpen && accepted.windowId == 500
+        && accepted.processId == 777 && ok.rebindOccurred
+        && accepted.isKeyRawPassThrough({ kVkD, false }));
+
+    //Flags the hook sends for a rejected window. Same bits as alt-tab to Chrome.
+    //Staying out is required; treating these bits as combat would swallow Chrome keys.
+    GameModeState chrome = client;
+    chrome.onKeyboardBindingCheck(5000, true, true, 900, 1234, false, false);
+    expectRobust("game tft: rejected non-game flags stay out of combat",
+        !chrome.inGame && chrome.windowId == 100 && chrome.processId == 42
+        && !chrome.chatOpen && !chrome.isKeyRawPassThrough({ kVkD, false }));
+
+    //The match exe is a saved game and the filter rejects the window. The field
+    //contract is that D still rolls. Case B does not rebind, Case C leaves combat.
+    GameModeState told = client;
+    GameModeState::BindingCheck toldCheck = told.onKeyboardBindingCheck(
+        5000, true, true, 500, 777, false, true);
+    bool toldRaw = told.inGame && !told.chatOpen && told.windowId == 500
+        && told.processId == 777 && told.isKeyRawPassThrough({ kVkD, false });
+    if (!toldRaw) {
+        printf("FAIL [game tft: saved-game match rejected by the filter still rolls on D] inGame=%d chat=%d window=%llu pid=%u raw=%d rebind=%d\n",
+            told.inGame ? 1 : 0, told.chatOpen ? 1 : 0,
+            (unsigned long long)told.windowId, told.processId,
+            told.isKeyRawPassThrough({ kVkD, false }) ? 1 : 0,
+            toldCheck.rebindOccurred ? 1 : 0);
+    }
+    expectRobust("game tft: saved-game match rejected by the filter still rolls on D", toldRaw);
+
+    //The two D presses the engine sees once the key is not raw. Telex dd is d-stroke.
+    vKeyConfig cfg = testCfg();
+    cfg.inputType = vTelex;
+    cfg.language = 1;
+    wstring composed = typeKeysWith("dd", cfg);
+    expectRobust("game tft: engine composes dd into d-stroke", composed == L"\u0111");
+}
+
 //Password-field state decisions (plan 3.3): state values mirror the engine's
 //enum PasswordState (0 normal, 1 password, 2 pending); sources 0 none,
 //1 Win32, 2 UIA, 3 MSAA.
@@ -5388,6 +5451,7 @@ int main(int argc, char** argv) {
     testSaveDataLimits();
     testGameModeState();
     testGameModeStateExtended();
+    testTftRollKey();
     testPasswordState();
     testConfigIndependence();
     testConfigStoredCopy();
