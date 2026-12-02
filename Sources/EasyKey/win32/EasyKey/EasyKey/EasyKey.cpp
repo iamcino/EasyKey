@@ -25,6 +25,9 @@ See LICENSE and NOTICE.
 #include "../../../app-core/ImeGate.h"
 #include "../../../app-core/HeldKeyQueue.h"
 #include "../../../app-core/HeldKeyAdmit.h"
+#include "../../../app-core/EntryVkRead.h"
+
+static_assert(kEntryFlagInjected == LLKHF_INJECTED, "kEntryFlagInjected must be LLKHF_INJECTED");
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -96,6 +99,8 @@ static_assert(kStateNormal == PW_NORMAL && kStatePassword == PW_PASSWORD && kSta
 	"app-core/PasswordState state values must match enum PasswordState in Engine.h");
 static_assert(kSourceNone == PW_SRC_NONE && kSourceWin32 == PW_SRC_WIN32,
 	"app-core/PasswordState source values must match enum PasswordStateSource");
+static_assert(kEntryVkEscape == VK_ESCAPE,
+	"app-core/EntryVkRead escape must match VK_ESCAPE");
 
 
 //the state word codec and the next-state decisions live in app-core/PasswordState
@@ -1463,14 +1468,17 @@ static void resetModifierState() {
 	_keycode = 0;
 }
 
-static void updateModifierMaskOnly(WPARAM wParam) {
+static void updateModifierMaskOnly(WPARAM wParam, DWORD entryVkCode) {
+	//Same two reads as the main path. The game path must consume the entry
+	//copy: a nested keyup overwrites keyboardData and does not restore it.
+	const EntryVkConsumption sites = consumeEntryVk(entryVkCode);
 	if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
-		SetModifierMask((Uint16)keyboardData->vkCode);
-		if (keyboardData->vkCode == VK_ESCAPE)
+		SetModifierMask((Uint16)sites.setModifierMask);
+		if (sites.keyDownEscape)
 			_escapeRestored = false;
 	} else if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
-		UnsetModifierMask((Uint16)keyboardData->vkCode);
-		if (keyboardData->vkCode == VK_ESCAPE)
+		UnsetModifierMask((Uint16)sites.unsetModifierMask);
+		if (sites.keyUpEscape)
 			_escapeRestored = false;
 	}
 }
@@ -2462,6 +2470,9 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	keyboardData = (KBDLLHOOKSTRUCT *)lParam;
 	//Taken at entry. A nested keyup stores its own lParam in keyboardData and does not restore it.
 	const DWORD entryVkCode = keyboardData->vkCode;
+	const DWORD entryScanCode = keyboardData->scanCode;
+	const DWORD entryFlags = keyboardData->flags;
+	const ULONG_PTR entryExtraInfo = keyboardData->dwExtraInfo;
 	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && !(keyboardData->flags & LLKHF_INJECTED))
 		_hookKeyDowns++;
 	//ignore my event
@@ -2506,15 +2517,20 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
 	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
+	//Post-flush reads consume the entry copies. SendInput inside flushHeld
+	//re-enters the hook and overwrites keyboardData.
+	const PostFlushConsumption postFlush = consumePostFlushEntry(entryVkCode, entryScanCode, entryFlags, (uint64_t)entryExtraInfo);
 	//physical keys only: our replays are never held again, and keys other
 	//tools inject are typed input as today (the test-only rig switch adds
 	//injected keys stamped EASYKEY_RIG_MARKER, HeldKeyAdmit.h). Combat game mode never holds.
-	if (!isReplay && heldKeyAdmissible((keyboardData->flags & LLKHF_INJECTED) != 0, (uint64_t)keyboardData->dwExtraInfo, s_rigAdmitInjected)
+	//The injected bit and dwExtraInfo are the entry copies. A replay left in
+	//the global slot must not change this decision.
+	if (!isReplay && heldKeyAdmissible(postFlush.admitInjected, postFlush.admitExtra, s_rigAdmitInjected)
 		&& (!_game.inGame || _game.chatOpen)) {
 		HeldKey held;
-		held.vkCode = keyboardData->vkCode;
-		held.scanCode = keyboardData->scanCode;
-		held.flags = keyboardData->flags;
+		held.vkCode = postFlush.heldVk;
+		held.scanCode = postFlush.heldScan;
+		held.flags = postFlush.heldFlags;
 		held.keyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
 		bool pending = getPasswordState(_passwordStateWord.load(std::memory_order_acquire)) == PW_PENDING;
 		HeldAdmit admitted = s_heldKeys.admit(held, heldKeyKindOf(held.vkCode), chordModifierDown(), pending, nowTick);
@@ -2534,7 +2550,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			_inputBypassedEngine = true;
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
-	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && isPrintableContentKey(keyboardData->vkCode))
+	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && isPrintableContentKey(postFlush.printableVk))
 		_lastNormalTypingKey = _lastFocusKey;
 
 	//fast-path game window binding check (confirmed bindings persist for the lifetime of the game window/process;
@@ -2582,14 +2598,14 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	if (_game.inGame) {
 		if (!_game.chatOpen) {
 			// Combat mode: all keys go straight to the game raw; language hotkeys are suppressed
-			updateModifierMaskOnly(wParam);
+			updateModifierMaskOnly(wParam, entryVkCode);
 			_lastFlag = 0;
 			_hasJustUsedHotKey = false;
 			if (wParam != WM_KEYDOWN && wParam != WM_SYSKEYDOWN) {
 				return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 			}
 			if (!_isFlagKey)
-				_keycode = (Uint16)keyboardData->vkCode;
+				_keycode = (Uint16)postFlush.combatKeycode;
 			GameModeState::KeyInput keyInput;
 			keyInput.vkCode = _keycode;
 			keyInput.altOrCtrl = (_flag & (MASK_ALT | MASK_CONTROL)) != 0;
@@ -2600,7 +2616,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		// Game chat is active:
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
 			if (!_isFlagKey)
-				_keycode = (Uint16)keyboardData->vkCode;
+				_keycode = (Uint16)postFlush.chatKeycode;
 			GameModeState::KeyInput keyInput;
 			keyInput.vkCode = _keycode;
 			keyInput.altOrCtrl = (_flag & (MASK_ALT | MASK_CONTROL)) != 0;
@@ -2648,20 +2664,22 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 
-	//check modifier key
+	//check modifier key. These four sites consume the entry copy. A nested
+	//keyup overwrites keyboardData and does not restore it.
+	const EntryVkConsumption sites = consumeEntryVk(entryVkCode);
 	if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
 		//LOG(L"Key down: %d\n", keyboardData->vkCode);
-		SetModifierMask((Uint16)keyboardData->vkCode);
-		if (keyboardData->vkCode == VK_ESCAPE)
+		SetModifierMask((Uint16)sites.setModifierMask);
+		if (sites.keyDownEscape)
 			_escapeRestored = false;
 	} else if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
 		//LOG(L"Key up: %d\n", keyboardData->vkCode);
-		UnsetModifierMask((Uint16)keyboardData->vkCode);
+		UnsetModifierMask((Uint16)sites.unsetModifierMask);
 		if (_flag == 0 && !_isFlagKey) {
 			_lastFlag = 0;
 			_hasJustUsedHotKey = false;
 		}
-		if (keyboardData->vkCode == VK_ESCAPE && _escapeRestored) {
+		if (sites.keyUpEscape && _escapeRestored) {
 			_escapeRestored = false;
 			return -1;
 		}

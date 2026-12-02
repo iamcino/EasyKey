@@ -99,6 +99,7 @@
     <ClInclude Include="..\..\..\app-core\PasswordState.h" />
     <ClInclude Include="..\..\..\app-core\HeldKeyQueue.h" />
     <ClInclude Include="..\..\..\app-core\HeldKeyAdmit.h" />
+    <ClInclude Include="..\..\..\app-core\EntryVkRead.h" />
     <ClInclude Include="..\..\..\app-core\AppProfileState.h" />
     <ClInclude Include="..\..\..\app-core\ExeName.h" />
     <ClInclude Include="..\..\..\app-core\PacketDelivery.h" />
@@ -194,6 +195,9 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\HeldKeyAdmitTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EntryVkReadTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
   </ItemGroup>
