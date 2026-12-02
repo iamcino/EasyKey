@@ -178,6 +178,16 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME HeldKeyAdmitTests COMMAND HeldKeyAdmitTests)
 
+#Stale vk: the modifier and Escape sites consume the hook-entry copy. A nested
+#overwrite of the live slot must not change what those four sites consume.
+add_executable(EntryVkReadTests EntryVkReadTests.cpp)
+if(MSVC)
+    target_compile_options(EntryVkReadTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(EntryVkReadTests PRIVATE LINUX)
+endif()
+add_test(NAME EntryVkReadTests COMMAND EntryVkReadTests)
+
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
 if(WIN32)
