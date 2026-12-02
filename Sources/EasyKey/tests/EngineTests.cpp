@@ -3834,16 +3834,18 @@ static void testGameModeStateExtended() {
         expectRobust("game pr2: new process with game exe binds into game mode",
                      s.inGame && s.confirmed && s.windowId == 600 && s.processId == 777 && c.rebindOccurred && c.useForeground);
     }
-    {   // Scenario 4: window with child Edit/ComboBox or Chrome widget (candidateEligible == false) is NOT bound
+    {   // Scenario 4: a saved-game window the lobby filter rejects enters combat.
+        // Owner policy: the saved exe wins over the filter. A non-game window
+        // stays out; the Chrome-shaped case in testTftRollKey covers that.
         GameModeState s;
         s.bind(100, 42, true, 1000, true); // inGame = true
         s.onForegroundChangedAway(2000, true, true); // tab away
-        // Lobby window foregrounded: same PID 42, but candidateEligible = false (has focusable Edit/Chrome)
         GameModeState::BindingCheck c = s.onKeyboardBindingCheck(3000, true /*processAlive*/, true /*boundWindowAlive*/,
                                                                700 /*foregroundId*/, 42 /*foregroundPid*/,
                                                                false /*candidateEligible*/, true /*candidateExeIsGame*/);
-        expectRobust("game pr2: lobby/browser candidate not eligible is rejected",
-                     !s.inGame && s.windowId == 100 && !c.rebindOccurred);
+        expectRobust("game pr2: saved-game window the filter rejects enters combat",
+                     s.inGame && !s.chatOpen && s.windowId == 700 && s.processId == 42
+                     && c.rebindOccurred && s.isKeyRawPassThrough({ 0x44, false }));
     }
     {   // Scenario 5: removing game from list clears all binding
         GameModeState s = gameInGame();
@@ -4007,19 +4009,13 @@ static void testGameModeStateExtended() {
     }
 }
 
-//TFT field report: the roll key (D) becomes d-stroke, so the press reached the
-//typing engine. Combat mode returns every key raw, and the hook only does
-//that while inGame is set and the chat is closed. The sequence is the switch
-//the player makes: game mode is bound on the client window, then the match
-//window (a different hwnd, and for the standalone client a different process)
-//is the one in front.
-//
-//The keyboard hook copies eligible and exeIsGame from the foreground cache.
-//That cache sets exeIsGame only after the lobby filter accepts the window, so
-//a rejected match is delivered as eligible=false, exeIsGame=false. Those are
-//also the flags for alt-tab into Chrome, and combat must not start there.
-//The failing case is the one the cache withholds: the match exe is a saved
-//game, and only the filter bit is false. Case B still requires the filter.
+//TFT field report: the roll key (D) becomes d-stroke when it reaches the
+//typing engine. Combat returns every key raw while inGame is set and the
+//chat is closed. The player switches from the client window to the match
+//window. Owner policy: a saved-game window enters combat even when the lobby
+//filter rejects it. A non-game window (different pid, exeIsGame false) stays
+//out, which is what alt-tab into Chrome looks like. The last check shows
+//what Telex does to dd once a key is not raw.
 static void testTftRollKey() {
     const uint16_t kVkD = 0x44; //the shop roll key
 
@@ -4038,16 +4034,16 @@ static void testTftRollKey() {
         && accepted.processId == 777 && ok.rebindOccurred
         && accepted.isKeyRawPassThrough({ kVkD, false }));
 
-    //Flags the hook sends for a rejected window. Same bits as alt-tab to Chrome.
-    //Staying out is required; treating these bits as combat would swallow Chrome keys.
+    //Alt-tab into a window that is not a saved game: different pid, both bits
+    //false. Those flags stay out of combat.
     GameModeState chrome = client;
     chrome.onKeyboardBindingCheck(5000, true, true, 900, 1234, false, false);
     expectRobust("game tft: rejected non-game flags stay out of combat",
         !chrome.inGame && chrome.windowId == 100 && chrome.processId == 42
         && !chrome.chatOpen && !chrome.isKeyRawPassThrough({ kVkD, false }));
 
-    //The match exe is a saved game and the filter rejects the window. The field
-    //contract is that D still rolls. Case B does not rebind, Case C leaves combat.
+    //The match exe is a saved game and the filter rejects the window. Combat
+    //starts, the binding moves to that window, and D is raw.
     GameModeState told = client;
     GameModeState::BindingCheck toldCheck = told.onKeyboardBindingCheck(
         5000, true, true, 500, 777, false, true);

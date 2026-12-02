@@ -325,6 +325,15 @@ static void updateForegroundCandidateCache(HWND fg) {
 		return;
 	}
 
+	// exeIsGame is a fact about the process, independent of the lobby filter.
+	// The pid shortcut still skips the exe lookup for the already-bound game.
+	if (_game.processId != 0 && pid == _game.processId) {
+		s_fgCandidateCache.exeIsGame = true;
+	} else {
+		string exe = exeNameOfProcessId(pid);
+		s_fgCandidateCache.exeIsGame = isGameApp(exe);
+	}
+
 	if (!isEligibleGameWindow(root)) {
 		return;
 	}
@@ -333,15 +342,6 @@ static void updateForegroundCandidateCache(HWND fg) {
 	res.hasForbiddenChild = false;
 	EnumChildWindows(root, EnumGameChildProc, (LPARAM)&res);
 	s_fgCandidateCache.eligible = !res.hasForbiddenChild;
-
-	if (s_fgCandidateCache.eligible) {
-		if (_game.processId != 0 && pid == _game.processId) {
-			s_fgCandidateCache.exeIsGame = true;
-		} else {
-			string exe = exeNameOfProcessId(pid);
-			s_fgCandidateCache.exeIsGame = isGameApp(exe);
-		}
-	}
 }
 
 static bool isCandidateEligibleCached(HWND hwnd) {
@@ -2332,37 +2332,17 @@ static void commitForegroundWindow(HWND hwnd, bool fromHook) {
 		// Already active foreground window, keep active typing session completely intact!
 	} else if (decision == AppProfileState::Decision::CommitGame) {
 		updateForegroundCandidateCache(root);
-		if (!s_fgCandidateCache.eligible) {
-			// Point 3: Mark log when game window is bypassed due to lobby filter (e.g. child Edit/ComboBox/Chrome)
-			decStr = "CommitGame(BypassedLobby)";
-			startNewSession();
-			vStartSentence();
-			EasyKeyHelper::setLastStableApp(exe, false);
-			bool boundAlive = (_game.windowId != 0 && IsWindow(gameBoundHwnd()));
-			bool procAlive = isGameProcessAlive(boundAlive);
-			applyGameEffects(_game.onForegroundChangedAway(nowTick, procAlive, boundAlive));
+		// CommitGame already means the exe is a saved game. Bind it and enter
+		// combat whether or not the lobby filter accepts the window. Session
+		// reset and the game profile match the eligible path.
+		startNewSession();
+		vStartSentence();
+		EasyKeyHelper::setLastStableApp(exe, true);
+		bindGameWindow(root, true);
+		_game.forceInGame();
 
-			// Point 2: Shared profile application for lobby / app
-			applyProfileForApp(exe, fromHook, exeRead, exeWritten);
-
-			if (fromHook) {
-				if (s_rawInputWindow) {
-					PostMessage(s_rawInputWindow, WM_DEFERRED_FOREGROUND, (WPARAM)hwnd, 0);
-				}
-			} else {
-				SystemTrayHelper::updateData();
-			}
-		} else {
-			// Eligible in-game combat window
-			startNewSession();
-			vStartSentence();
-			EasyKeyHelper::setLastStableApp(exe, true);
-			bindGameWindow(root, true);
-			_game.forceInGame();
-
-			if (fromHook && s_rawInputWindow) {
-				PostMessage(s_rawInputWindow, WM_DEFERRED_FOREGROUND, (WPARAM)hwnd, 0);
-			}
+		if (fromHook && s_rawInputWindow) {
+			PostMessage(s_rawInputWindow, WM_DEFERRED_FOREGROUND, (WPARAM)hwnd, 0);
 		}
 	} else if (decision == AppProfileState::Decision::CommitApp) {
 		startNewSession();
