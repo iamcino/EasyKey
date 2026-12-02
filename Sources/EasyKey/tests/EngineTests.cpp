@@ -4062,6 +4062,24 @@ static void testTftRollKey() {
     }
     expectRobust("game tft: saved-game match rejected by the filter still rolls on D", toldRaw);
 
+    //Standalone client: one process for the lobby and the match. Combat is on
+    //the lobby window. The match window of that same pid comes to the front
+    //with the filter bit clear and the exe reported as a saved game. Owner
+    //rule: combat stays, the binding moves onto the match window, and D is raw.
+    GameModeState samePid = client;
+    GameModeState::BindingCheck sameCheck = samePid.onKeyboardBindingCheck(
+        5000, true, true, 500, 42, false, true);
+    bool sameRaw = samePid.inGame && !samePid.chatOpen && samePid.windowId == 500
+        && samePid.processId == 42 && samePid.isKeyRawPassThrough({ kVkD, false });
+    if (!sameRaw) {
+        printf("FAIL [game tft: same-pid match the filter rejects stays in combat] inGame=%d chat=%d window=%llu pid=%u raw=%d rebind=%d\n",
+            samePid.inGame ? 1 : 0, samePid.chatOpen ? 1 : 0,
+            (unsigned long long)samePid.windowId, samePid.processId,
+            samePid.isKeyRawPassThrough({ kVkD, false }) ? 1 : 0,
+            sameCheck.rebindOccurred ? 1 : 0);
+    }
+    expectRobust("game tft: same-pid match the filter rejects stays in combat", sameRaw);
+
     //The two D presses the engine sees once the key is not raw. Telex dd is d-stroke.
     vKeyConfig cfg = testCfg();
     cfg.inputType = vTelex;
