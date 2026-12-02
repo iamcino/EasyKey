@@ -363,6 +363,213 @@ static void writeDebugLine(const char* text);
 static void payOwedUpsAtTeardown();
 static bool s_teardownPayConsumed = false; //Part A teardown pay runs once per process
 
+// DIAGNOSTIC: omnibox residual trace. Writes only while vDebugKeyLog is on.
+// The shipped path (flag off) does not take the lock and does not write.
+// When the flag is on, fflush on each line can move the race; trials on
+// that build are diagnostic trials.
+static CRITICAL_SECTION g_diagLock;
+static bool g_diagLockReady = false;
+static FILE* g_diagFile = NULL;
+static struct DiagTrace* g_diag = nullptr;
+
+static const char* diagStateName(int state) {
+	if (state == PW_NORMAL) return "NORMAL";
+	if (state == PW_PASSWORD) return "PASSWORD";
+	if (state == PW_PENDING) return "PENDING";
+	return "OTHER";
+}
+
+static const char* diagResName(HeldResolution resolution) {
+	switch (resolution) {
+	case HeldResolution::Pending: return "Pending";
+	case HeldResolution::Password: return "Password";
+	case HeldResolution::NotPasswordAnswered: return "NotPasswordAnswered";
+	case HeldResolution::NormalUnconfirmed: return "NormalUnconfirmed";
+	default: return "OTHER";
+	}
+}
+
+static const char* diagKindName(HeldKeyKind kind) {
+	if (kind == HeldKeyKind::Printable) return "printable";
+	if (kind == HeldKeyKind::Shift) return "shift";
+	return "other";
+}
+
+static void diagEnsureLock() {
+	if (!g_diagLockReady) {
+		InitializeCriticalSection(&g_diagLock);
+		g_diagLockReady = true;
+	}
+}
+
+static void diagWriteLine(const char* line) {
+	if (!vDebugKeyLog || !line)
+		return;
+	diagEnsureLock();
+	EnterCriticalSection(&g_diagLock);
+	if (!g_diagFile) {
+		WCHAR path[MAX_PATH];
+		GetTempPathW(MAX_PATH, path);
+		wcscat_s(path, L"EasyKeyRaceLog.txt");
+		if (_wfopen_s(&g_diagFile, path, L"a") != 0)
+			g_diagFile = NULL;
+	}
+	if (g_diagFile) {
+		fprintf(g_diagFile, "%s\n", line);
+		fflush(g_diagFile);
+	}
+	LeaveCriticalSection(&g_diagLock);
+}
+
+static void diagBanner(int rigSwitch) {
+	if (!vDebugKeyLog)
+		return;
+	diagEnsureLock();
+	EnterCriticalSection(&g_diagLock);
+	if (g_diagFile) {
+		fclose(g_diagFile);
+		g_diagFile = NULL;
+	}
+	WCHAR path[MAX_PATH];
+	GetTempPathW(MAX_PATH, path);
+	wcscat_s(path, L"EasyKeyRaceLog.txt");
+	if (_wfopen_s(&g_diagFile, path, L"w") != 0)
+		g_diagFile = NULL;
+	if (g_diagFile) {
+		fprintf(g_diagFile, "DIAG start switch=%d debug=1 trace=omnibox-residual\n", rigSwitch);
+		fflush(g_diagFile);
+	}
+	LeaveCriticalSection(&g_diagLock);
+}
+
+static void diagLogFlush(const char* route, const char* res, const std::vector<HeldKey>& keys) {
+	if (!vDebugKeyLog)
+		return;
+	char vks[160] = "";
+	size_t n = keys.size();
+	size_t show = n < 8 ? n : 8;
+	for (size_t i = 0; i < show; i++) {
+		char one[16];
+		sprintf_s(one, "%02X%s", keys[i].vkCode, keys[i].keyUp ? "u" : "d");
+		if (i)
+			strcat_s(vks, ",");
+		strcat_s(vks, one);
+	}
+	uint32_t word = _passwordStateWord.load(std::memory_order_acquire);
+	uint64_t gen = _probeGen.load(std::memory_order_acquire);
+	char buf[480];
+	sprintf_s(buf, "FLUSH t=%llu route=%s n=%u res=%s word=%08X state=%s gen=%llu vk=%s",
+		(unsigned long long)GetTickCount64(), route, (unsigned)n, res ? res : "n/a",
+		word, diagStateName(getPasswordState(word)), (unsigned long long)gen, vks);
+	diagWriteLine(buf);
+}
+
+// One trace per hook call. Nested calls stack. The destructor writes the
+// line, so every return is logged and a nested keyup cannot skip it.
+struct DiagTrace {
+	bool on = false;
+	DiagTrace* prev = nullptr;
+	uint64_t t = 0;
+	uint64_t gen = 0;
+	uint32_t word = 0;
+	WPARAM msg = 0;
+	DWORD entryVk = 0, scan = 0, flags = 0;
+	DWORD maskVk = 0, escVk = 0, unsetVk = 0, escUpVk = 0;
+	ULONGLONG extra = 0;
+	const KBDLLHOOKSTRUCT* entryKb = nullptr;
+	const KBDLLHOOKSTRUCT* maskKb = nullptr;
+	const KBDLLHOOKSTRUCT* escKb = nullptr;
+	const KBDLLHOOKSTRUCT* unsetKb = nullptr;
+	const KBDLLHOOKSTRUCT* escUpKb = nullptr;
+	const KBDLLHOOKSTRUCT* heldKb = nullptr;
+	const KBDLLHOOKSTRUCT* printKb = nullptr;
+	const KBDLLHOOKSTRUCT* combatKb = nullptr;
+	const KBDLLHOOKSTRUCT* chatKb = nullptr;
+	const char* admit = "skip";
+	const char* path = "unset";
+	const char* why = "unset";
+	const char* res = "n/a";
+	const char* kind = "n/a";
+	int up = 0, inj = 0, replay = 0;
+	int maskSite = 0, escSite = 0, unsetSite = 0, escUpSite = 0, cellSite = 0, heldSite = 0;
+	int printSite = 0, combatSite = 0, chatSite = 0;
+	int code = -1, ext = -1, idx = -1;
+	unsigned q = 0;
+	Uint32 cell0 = 0;
+	DWORD heldVk = 0, heldScan = 0, heldFlags = 0;
+	DWORD printVk = 0, combatVk = 0, chatVk = 0;
+
+	void arm(WPARAM wParam, DWORD entryVkCode, DWORD entryScan, DWORD entryFlags) {
+		if (!vDebugKeyLog || !keyboardData)
+			return;
+		on = true;
+		prev = g_diag;
+		g_diag = this;
+		t = GetTickCount64();
+		msg = wParam;
+		entryVk = entryVkCode;
+		scan = entryScan;
+		flags = entryFlags;
+		extra = (ULONGLONG)keyboardData->dwExtraInfo;
+		entryKb = keyboardData;
+		up = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) ? 1 : 0;
+		inj = (flags & LLKHF_INJECTED) ? 1 : 0;
+		word = _passwordStateWord.load(std::memory_order_acquire);
+		gen = _probeGen.load(std::memory_order_acquire);
+	}
+
+	void markState() {
+		if (!on)
+			return;
+		word = _passwordStateWord.load(std::memory_order_acquire);
+		gen = _probeGen.load(std::memory_order_acquire);
+	}
+
+	void noteMask(DWORD vk) { if (!on) return; maskSite = 1; maskVk = vk; maskKb = keyboardData; }
+	void noteEsc(DWORD vk) { if (!on) return; escSite = 1; escVk = vk; escKb = keyboardData; }
+	void noteUnset(DWORD vk) { if (!on) return; unsetSite = 1; unsetVk = vk; unsetKb = keyboardData; }
+	void noteEscUp(DWORD vk) { if (!on) return; escUpSite = 1; escUpVk = vk; escUpKb = keyboardData; }
+	//Widened sites. Record the consumed copy and the live pointer. Do not re-read the slot.
+	void noteHeld(DWORD vk, DWORD scanCode, DWORD keyFlags) {
+		if (!on) return;
+		heldSite = 1; heldVk = vk; heldScan = scanCode; heldFlags = keyFlags; heldKb = keyboardData;
+	}
+	void notePrint(DWORD vk) { if (!on) return; printSite = 1; printVk = vk; printKb = keyboardData; }
+	void noteCombat(DWORD vk) { if (!on) return; combatSite = 1; combatVk = vk; combatKb = keyboardData; }
+	void noteChat(DWORD vk) { if (!on) return; chatSite = 1; chatVk = vk; chatKb = keyboardData; }
+
+	void noteCell() {
+		if (!on)
+			return;
+		Uint32 cell = 0;
+		int n = 0;
+		vDiagBufferCell(&cell, &n);
+		cellSite = 1;
+		cell0 = cell;
+		idx = n;
+	}
+
+	~DiagTrace() {
+		if (!on)
+			return;
+		char buf[1600];
+		sprintf_s(buf,
+			"RACE t=%llu done=%llu msg=%04X entryVk=%02X entryKb=%p scan=%02X eflags=%08X up=%d inj=%d extra=%llX word=%08X state=%s gen=%llu admit=%s path=%s why=%s res=%s replay=%d kind=%s q=%u code=%d ext=%d held=%d:%02X/%p hscan=%d:%02X hflags=%d:%08X print=%d:%02X/%p combat=%d:%04X/%p chat=%d:%04X/%p mask=%d:%02X/%p esc=%d:%02X/%p unset=%d:%02X/%p escUp=%d:%02X/%p cell=%d cell0=%08X idx=%d",
+			(unsigned long long)t, (unsigned long long)GetTickCount64(), (unsigned)msg,
+			entryVk, (void*)entryKb, scan, flags, up, inj, extra,
+			word, diagStateName(getPasswordState(word)), (unsigned long long)gen,
+			admit, path, why, res, replay, kind, q, code, ext,
+			heldSite, heldVk, (void*)heldKb, heldSite, heldScan, heldSite, heldFlags,
+			printSite, printVk, (void*)printKb, combatSite, combatVk, (void*)combatKb,
+			chatSite, chatVk, (void*)chatKb,
+			maskSite, maskVk, (void*)maskKb, escSite, escVk, (void*)escKb,
+			unsetSite, unsetVk, (void*)unsetKb, escUpSite, escUpVk, (void*)escUpKb,
+			cellSite, cell0, idx);
+		diagWriteLine(buf);
+		g_diag = prev;
+	}
+};
+
 #define WM_DEFERRED_FOREGROUND (WM_USER + 2030)
 static HWND s_rawInputWindow = NULL;
 
@@ -533,6 +740,7 @@ void EasyKeyInit() {
 	hKeyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, keyboardHookProcess, hInstance, 0);
 	s_hookThreadId = GetCurrentThreadId();
 	hMouseHook = SetWindowsHookEx(WH_MOUSE_LL, mouseHookProcess, hInstance, 0);
+	diagBanner(s_rigAdmitInjected ? 1 : 0);
 	hSystemEvent = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL, winEventProcCallback, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 	hFocusEvent = SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, NULL, winEventProcCallback, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 	updatePasswordFieldState(GetForegroundWindow());
@@ -1109,6 +1317,14 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 					_probeGen.fetch_add(1, std::memory_order_acq_rel);
 				if (transition.markDirty)
 					_passwordStateDirty.store(true, std::memory_order_release);
+				if (vDebugKeyLog) {
+					char timeoutBuf[240];
+					sprintf_s(timeoutBuf, "TIMEOUT t=%llu word0=%08X gen0=%llu gen=%llu state=%s",
+						(unsigned long long)nowTick, word, (unsigned long long)probeGen,
+						(unsigned long long)_probeGen.load(std::memory_order_acquire),
+						diagStateName(transition.nextState));
+					diagWriteLine(timeoutBuf);
+				}
 				state = transition.nextState;
 			} else {
 				state = getPasswordState(_passwordStateWord.load(std::memory_order_acquire));
@@ -1185,8 +1401,13 @@ static void sendHeldKeys(const std::vector<HeldKey>& keys, ULONG_PTR marker) {
 
 static void flushHeld(const HeldFlush& flush) {
 	assertHeldKeyThread();
-	if (flush.route != HeldRoute::None && !flush.keys.empty())
+	if (flush.route != HeldRoute::None && !flush.keys.empty()) {
+		// DIAGNOSTIC: the route and resolution are already decided; the line
+		// is written before SendInput so the replay's own hook line follows it.
+		diagLogFlush(flush.route == HeldRoute::Engine ? "engine" : "raw",
+			diagResName(heldResolutionNow()), flush.keys);
 		sendHeldKeys(flush.keys, flush.route == HeldRoute::Engine ? EASYKEY_REPLAY_ENGINE : EASYKEY_REPLAY_RAW);
+	}
 	updateHeldTimer();
 }
 
@@ -1467,14 +1688,22 @@ static void resetModifierState() {
 }
 
 static void updateModifierMaskOnly(WPARAM wParam, DWORD entryVkCode) {
-	//Same two reads as the main path. The game path must consume the entry
-	//copy: a nested keyup overwrites keyboardData and does not restore it.
+	//Same two reads as the main path. The game path consumes the entry copy.
+	//DIAGNOSTIC: record that consumed vk. Do not re-read keyboardData.
 	const EntryVkConsumption sites = consumeEntryVk(entryVkCode);
 	if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
+		if (g_diag && g_diag->on) {
+			g_diag->noteMask(sites.setModifierMask);
+			g_diag->noteEsc(sites.setModifierMask);
+		}
 		SetModifierMask((Uint16)sites.setModifierMask);
 		if (sites.keyDownEscape)
 			_escapeRestored = false;
 	} else if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
+		if (g_diag && g_diag->on) {
+			g_diag->noteUnset(sites.unsetModifierMask);
+			g_diag->noteEscUp(sites.unsetModifierMask);
+		}
 		UnsetModifierMask((Uint16)sites.unsetModifierMask);
 		if (sites.keyUpEscape)
 			_escapeRestored = false;
@@ -2470,10 +2699,19 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	const DWORD entryVkCode = keyboardData->vkCode;
 	const DWORD entryScanCode = keyboardData->scanCode;
 	const DWORD entryFlags = keyboardData->flags;
+	// DIAGNOSTIC: stack trace for this call. Flag off: arm() does not log.
+	DiagTrace diagTrace;
+	diagTrace.arm(wParam, entryVkCode, entryScanCode, entryFlags);
+	if (diagTrace.on) {
+		diagTrace.kind = diagKindName(heldKeyKindOf(entryVkCode));
+		diagTrace.q = (unsigned)s_heldKeys.size();
+	}
 	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && !(keyboardData->flags & LLKHF_INJECTED))
 		_hookKeyDowns++;
 	//ignore my event
 	if (keyboardData->dwExtraInfo == EASYKEY_EXTRA_INFO) {
+		diagTrace.path = "raw";
+		diagTrace.why = "own-tag";
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 	//hold-and-reinject replays (wiring step 1): never held again
@@ -2483,11 +2721,17 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
 			_inputBypassedEngine = true;
 		flushHeld(s_heldKeys.poll(heldResolutionNow(), GetTickCount64()));
+		diagTrace.replay = 1;
+		diagTrace.path = "replay";
+		diagTrace.why = "replay-raw";
+		diagTrace.res = diagResName(heldResolutionNow());
+		diagTrace.q = (unsigned)s_heldKeys.size();
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 	if (keyboardData->dwExtraInfo == EASYKEY_REPLAY_ENGINE && (keyboardData->flags & LLKHF_INJECTED)) {
 		s_heldKeys.onReplayReturned();
 		isReplay = true; //processed as typed input below
+		diagTrace.replay = 1;
 	}
 
 	HWND currentFg = GetForegroundWindow();
@@ -2513,6 +2757,9 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	}
 
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
+	diagTrace.markState();
+	if (diagTrace.on)
+		diagTrace.res = diagResName(heldResolutionNow());
 	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
 	//Six reads after this flush consume the entry copies. SendInput inside
 	//flushHeld re-enters the hook and overwrites keyboardData.
@@ -2527,26 +2774,54 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		held.scanCode = postFlush.heldScan;
 		held.flags = postFlush.heldFlags;
 		held.keyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
+		if (diagTrace.on)
+			diagTrace.noteHeld(postFlush.heldVk, postFlush.heldScan, postFlush.heldFlags);
 		bool pending = getPasswordState(_passwordStateWord.load(std::memory_order_acquire)) == PW_PENDING;
-		HeldAdmit admitted = s_heldKeys.admit(held, heldKeyKindOf(held.vkCode), chordModifierDown(), pending, nowTick);
+		HeldAdmit admitted;
+		if (diagTrace.on) {
+			HeldKeyKind kind = heldKeyKindOf(held.vkCode);
+			bool chord = chordModifierDown();
+			admitted = s_heldKeys.admit(held, kind, chord, pending, nowTick);
+			diagTrace.admit = admitted == HeldAdmit::Hold ? "Hold" :
+				admitted == HeldAdmit::FlushThenInject ? "FlushThenInject" : "Pass";
+			diagTrace.kind = diagKindName(kind);
+			diagTrace.q = (unsigned)s_heldKeys.size();
+		} else {
+			admitted = s_heldKeys.admit(held, heldKeyKindOf(held.vkCode), chordModifierDown(), pending, nowTick);
+		}
 		if (admitted == HeldAdmit::Hold) {
+			diagTrace.path = "held";
+			diagTrace.why = "admit";
 			updateHeldTimer();
 			return 1;
 		}
 		if (admitted == HeldAdmit::FlushThenInject) {
+			diagTrace.path = "held";
+			diagTrace.why = "flush-then-inject";
 			flushHeld(s_heldKeys.takeRawForChord(nowTick));
 			sendHeldKeys(std::vector<HeldKey>{ held }, EASYKEY_REPLAY_ENGINE);
+			diagTrace.q = (unsigned)s_heldKeys.size();
 			return 1;
 		}
 	}
 
 	if (passwordRaw) {
+		diagTrace.path = "raw";
+		if (diagTrace.on) {
+			int rawState = getPasswordState(_passwordStateWord.load(std::memory_order_acquire));
+			diagTrace.why = rawState == PW_PENDING ? "pending-raw" : "password-raw";
+		}
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
 			_inputBypassedEngine = true;
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
-	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && isPrintableContentKey(postFlush.printableVk))
-		_lastNormalTypingKey = _lastFocusKey;
+	if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
+		//DIAGNOSTIC: the printable site consumes postFlush.printableVk. Do not re-read keyboardData.
+		if (diagTrace.on)
+			diagTrace.notePrint(postFlush.printableVk);
+		if (isPrintableContentKey(postFlush.printableVk))
+			_lastNormalTypingKey = _lastFocusKey;
+	}
 
 	//fast-path game window binding check (confirmed bindings persist for the lifetime of the game window/process;
 	//only unconfirmed armed bindings expire after the armed TTL)
@@ -2597,21 +2872,31 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			_lastFlag = 0;
 			_hasJustUsedHotKey = false;
 			if (wParam != WM_KEYDOWN && wParam != WM_SYSKEYDOWN) {
+				diagTrace.path = "raw";
+				diagTrace.why = "game-combat";
 				return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 			}
-			if (!_isFlagKey)
+			if (!_isFlagKey) {
+				if (diagTrace.on)
+					diagTrace.noteCombat(postFlush.combatKeycode);
 				_keycode = (Uint16)postFlush.combatKeycode;
+			}
 			GameModeState::KeyInput keyInput;
 			keyInput.vkCode = _keycode;
 			keyInput.altOrCtrl = (_flag & (MASK_ALT | MASK_CONTROL)) != 0;
 			applyGameEffects(_game.onGameKeyDown(keyInput));
+			diagTrace.path = "raw";
+			diagTrace.why = "game-combat";
 			return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 		}
 
 		// Game chat is active:
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
-			if (!_isFlagKey)
+			if (!_isFlagKey) {
+				if (diagTrace.on)
+					diagTrace.noteChat(postFlush.chatKeycode);
 				_keycode = (Uint16)postFlush.chatKeycode;
+			}
 			GameModeState::KeyInput keyInput;
 			keyInput.vkCode = _keycode;
 			keyInput.altOrCtrl = (_flag & (MASK_ALT | MASK_CONTROL)) != 0;
@@ -2619,6 +2904,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			if (_game.isKeyRawPassThrough(keyInput)) {
 				// Esc (cancel & return to combat), or /command tokens go raw
 				applyGameEffects(_game.onGameKeyDown(keyInput));
+				diagTrace.path = "raw";
+				diagTrace.why = "game-raw";
 				return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 			}
 
@@ -2656,19 +2943,30 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			isImeON = 0;
 	}
 	if (isImeON) {
+		diagTrace.path = "raw";
+		diagTrace.why = "ime";
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 
 	//check modifier key. These four sites consume the entry copy. A nested
 	//keyup overwrites keyboardData and does not restore it.
+	//DIAGNOSTIC: record that consumed vk. Do not re-read keyboardData.
 	const EntryVkConsumption sites = consumeEntryVk(entryVkCode);
 	if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
 		//LOG(L"Key down: %d\n", keyboardData->vkCode);
+		if (g_diag && g_diag->on) {
+			g_diag->noteMask(sites.setModifierMask);
+			g_diag->noteEsc(sites.setModifierMask);
+		}
 		SetModifierMask((Uint16)sites.setModifierMask);
 		if (sites.keyDownEscape)
 			_escapeRestored = false;
 	} else if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
 		//LOG(L"Key up: %d\n", keyboardData->vkCode);
+		if (g_diag && g_diag->on) {
+			g_diag->noteUnset(sites.unsetModifierMask);
+			g_diag->noteEscUp(sites.unsetModifierMask);
+		}
 		UnsetModifierMask((Uint16)sites.unsetModifierMask);
 		if (_flag == 0 && !_isFlagKey) {
 			_lastFlag = 0;
@@ -2676,6 +2974,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		}
 		if (sites.keyUpEscape && _escapeRestored) {
 			_escapeRestored = false;
+			diagTrace.path = "consume";
+			diagTrace.why = "escape-restore";
 			return -1;
 		}
 	}
@@ -2693,6 +2993,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 				maskMenuKey();
 				_hasJustUsedHotKey = true;
 				_keycode = 0;
+				diagTrace.path = "consume";
+				diagTrace.why = "switch-lang";
 				return -1;
 			}
 			if (GET_SWITCH_KEY(convertToolHotKey) == _keycode && checkHotKey(convertToolHotKey, GET_SWITCH_KEY(convertToolHotKey) != 0xFE)) {
@@ -2700,6 +3002,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 				maskMenuKey();
 				_hasJustUsedHotKey = true;
 				_keycode = 0;
+				diagTrace.path = "consume";
+				diagTrace.why = "convert-hotkey";
 				return -1;
 			}
 			if (GET_SWITCH_KEY(vInputTypeHotKey) == _keycode && isInputTypeHotKey(true)) {
@@ -2707,6 +3011,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 				maskMenuKey();
 				_hasJustUsedHotKey = true;
 				_keycode = 0;
+				diagTrace.path = "consume";
+				diagTrace.why = "input-type-hotkey";
 				return -1;
 			}
 		}
@@ -2732,6 +3038,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			_hasJustUsedHotKey = false;
 		}
 		_keycode = 0;
+		diagTrace.path = "raw";
+		diagTrace.why = "flag-key";
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 
@@ -2746,9 +3054,14 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 
 			if (pData->code == vReplaceMaro && packetMayBeInjected()) { //handle macro in english mode
 				handleMacro();
+				diagTrace.path = "engine";
+				diagTrace.why = "macro-en";
+				diagTrace.code = pData->code;
 				return NULL;
 			}
 		}
+		diagTrace.path = "raw";
+		diagTrace.why = "english";
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 
@@ -2761,6 +3074,22 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 						currentEngineConfig(),
 						(_flag & MASK_SHIFT && _flag & MASK_CAPITAL) ? 0 : (_flag & MASK_SHIFT ? 1 : (_flag & MASK_CAPITAL ? 2 : 0)),
 						OTHER_CONTROL_KEY);
+		diagTrace.noteCell();
+		diagTrace.code = pData->code;
+		diagTrace.ext = pData->extCode;
+		diagTrace.path = "engine";
+		if (pData->code == vDoNothing)
+			diagTrace.why = "do-nothing";
+		else if (pData->code == vWillProcess)
+			diagTrace.why = "will-process";
+		else if (pData->code == vRestore)
+			diagTrace.why = "restore";
+		else if (pData->code == vRestoreAndStartNewSession)
+			diagTrace.why = "restore-new";
+		else if (pData->code == vReplaceMaro)
+			diagTrace.why = "macro";
+		else
+			diagTrace.why = "engine";
 		if (pData->code == vDoNothing) { //do nothing
 			if (IS_DOUBLE_CODE(vCodeTable)) { //VNI
 				if (pData->extCode == 1) { //break key
@@ -2786,6 +3115,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			startNewSession();
 			if (IS_DOUBLE_CODE(vCodeTable))
 				_syncKey.clear();
+			diagTrace.path = "raw";
+			diagTrace.why = "chord-blocked";
 			return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 		} else if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) { //handle result signal
 			_escapeRestored = _keycode == VK_ESCAPE;
@@ -2834,6 +3165,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		}
 		return -1; //consume event
 	}
+	diagTrace.path = "raw";
+	diagTrace.why = "keyup-fallthrough";
 	return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 }
 

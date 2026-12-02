@@ -256,6 +256,11 @@ void vKeyHandleEvent(const vKeyEvent& event,
  */
 void startNewSession();
 
+// DIAGNOSTIC (omnibox residual trace only): read-only snapshot of the engine
+// word buffer. cell0 is TypingWord[0]; length is the buffer index. Does not
+// change engine state.
+void vDiagBufferCell(Uint32* cell0, int* length);
+
 /**
  * do some task in english mode (use for macro)
  */
