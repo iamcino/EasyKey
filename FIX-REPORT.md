@@ -187,3 +187,113 @@ Kept on disk under `logs/`. Not committed.
 | `logs/diag-widen-p2-stop2-race.txt` | 829 | `8f3f0648fee7e4e129056b250194bec095358eccccdced1e786eb73bf87b0f70` |
 | `logs/diag-widen-p2-stop2-rig.log` | 137 | `5a78ea6f69157769010a456cdaf65e45db59348c80dcac352cf11b0364680e6a` |
 | `logs/diag-widen-p2-stop2-keylog.txt` | 252 | `c73fe65b8e19d747ec085152132afcbd426b6e892a086250f69a642c4c1b919b` |
+
+## Admissibility re-gate
+
+Darius re-gated the widening at `ffa2849` and failed it. After `flushHeld` at the hook poll, line 2523 still passed live `keyboardData->flags` and `keyboardData->dwExtraInfo` into `heldKeyAdmissible`. A flush via `SendInput` re-enters the hook, leaves a replay tag in the global, and does not restore it, so a physical key that triggers a flush was rejected from admit. `entryFlags` already existed. `dwExtraInfo` did not.
+
+Fix commit: `51b436d1cddd783901a3f84cc6c42d1c6f7323c2`.
+
+The hook now copies `dwExtraInfo` once, beside the other entry copies:
+
+```cpp
+const ULONG_PTR entryExtraInfo = keyboardData->dwExtraInfo;
+```
+
+`consumePostFlushEntry` takes that copy and sets `admitInjected` from the entry flags' injected bit (`kEntryFlagInjected`, `LLKHF_INJECTED`) and `admitExtra` from the entry extra. The decision is `heldKeyAdmissible(postFlush.admitInjected, postFlush.admitExtra, s_rigAdmitInjected)`. The Win32 layer does not re-read `keyboardData` there. A `static_assert` keeps `kEntryFlagInjected` equal to `LLKHF_INJECTED`.
+
+### Every `keyboardData->` read in `keyboardHookProcess`
+
+`flushHeld` for the poll is line 2519. The early raw-replay flush is line 2488 and returns at 2489.
+
+| Line | Expression | Position vs poll `flushHeld` (2519) | Judgment | Notes |
+|---|---|---|---|---|
+| 2472 | `keyboardData->vkCode` | Pre-flush | **SAFE** | Entry capture `entryVkCode` |
+| 2473 | `keyboardData->scanCode` | Pre-flush | **SAFE** | Entry capture `entryScanCode` |
+| 2474 | `keyboardData->flags` | Pre-flush | **SAFE** | Entry capture `entryFlags` |
+| 2475 | `keyboardData->dwExtraInfo` | Pre-flush | **SAFE** | Entry capture `entryExtraInfo` |
+| 2476 | `keyboardData->flags & LLKHF_INJECTED` | Pre-flush | **SAFE** | Physical keydown counter |
+| 2479 | `keyboardData->dwExtraInfo == EASYKEY_EXTRA_INFO` | Pre-flush | **SAFE** | Early return if own event |
+| 2484 | `keyboardData->dwExtraInfo == EASYKEY_REPLAY_RAW && (keyboardData->flags & LLKHF_INJECTED)` | Pre-flush | **SAFE** | Line 2488 calls `flushHeld`, then returns at 2489 |
+| 2491 | `keyboardData->dwExtraInfo == EASYKEY_REPLAY_ENGINE && (keyboardData->flags & LLKHF_INJECTED)` | Pre-flush | **SAFE** | Sets `isReplay` |
+| 2508 | `keyboardData->flags & LLKHF_INJECTED` | Pre-flush | **SAFE** | Navigation / char-key tracking |
+| 2509 | `isFocusNavigationKey(keyboardData->vkCode)` | Pre-flush | **SAFE** | Prior SAFE site |
+| 2511 | `isPrintableContentKey(keyboardData->vkCode)` | Pre-flush | **SAFE** | Prior SAFE site |
+| 2528 | `heldKeyAdmissible(postFlush.admitInjected, postFlush.admitExtra, ...)` | Post-flush | **FIXED** | Consumes the entry injected bit and `entryExtraInfo`. No live `keyboardData` read |
+| 2654 via `writeDebugKeyLog` 2149–2150 | `keyboardData->vkCode`, `scanCode`, `flags`, `dwExtraInfo` | Post-flush | **DEBUG-ONLY, left as-is** | Runs only when `vDebugKeyLog` is on. It records the live slot. It does not feed a decision. Leaving it on the live slot keeps a stale overwrite visible in the key log |
+
+Commented-out `//LOG(... keyboardData->vkCode)` at 2671 and 2676 are inactive.
+
+### Tests
+
+`EntryVkReadTests` is 80/80. The previous 59 checks are unchanged in what they lock. The new checks overwrite the live slot with `LLKHF_INJECTED` and `EASYKEY_REPLAY_ENGINE` (`0x4F4B5245`) or `EASYKEY_REPLAY_RAW` (`0x4F4B5257`) after the entry copy is taken. `heldKeyAdmissible` on the consumed entry inputs admits the physical key. The same function on the live slot rejects it. The inequality fails if the admissibility inputs come from the live slot. A rig-marked entry (`EASYKEY_RIG_MARKER`, switch on) stays admitted when the live slot becomes an engine replay.
+
+Normal build: MSVC, `cmake -S Sources/EasyKey/tests -B build/tests`, Release. `ctest --test-dir build/tests -C Release --output-on-failure`, no `--stop-on-failure`. 13/13.
+
+| suite | result |
+|---|---|
+| EngineTests | 3584/3584 |
+| EngineStateTests | 94/94 |
+| PacketDeliveryTests | 15/15 |
+| OwnWindowInputTests | 2/2 |
+| PasswordFocusTests | 29/29 |
+| MixedContextTests | 7/7 |
+| PendingRaceTests | 32/32 |
+| HeldKeyQueueTests | 36/36 |
+| HeldKeyAdmitTests | 25/25 |
+| EntryVkReadTests | 80/80 |
+| UpdateSignatureTests | 18/18 |
+| UpdateCleanupTests | 9/9 |
+| HttpBodyTests | 19/19 |
+
+ASan+UBSan: clang 23.1.6 (llvm-mingw), flags on `EntryVkReadTests` were `-fsanitize=address,undefined -fno-sanitize-recover=all -g -O1 -DNDEBUG`. `ctest` of the 10 portable suites, the three `/utf-8` targets excluded because they do not build here. 10/10, same counts, including EntryVkReadTests 80/80. `UpdateSignatureTests`, `UpdateCleanupTests`, and `HttpBodyTests` pass `/utf-8` unconditionally in `CMakeLists.txt`. clang 23 treats that as a filename (`no such file or directory: '/utf-8'`), observed for `UpdateSignatureTests` and `UpdateCleanupTests`. They passed in the MSVC suite. The ubuntu `engine-tests-sanitize` job does not build them.
+
+### Rig
+
+The trace is `5cd82998f8bb08aa010015ffa50180519087c4a9` on `viktor/stale-vk-widen-diag`, not in this PR. Release|x64, `EasyKey.cpp` compiled with 0 warnings and 0 errors.
+
+Binary: `C:\projects\easykey-aaa\viktor-widen-diag\Sources\EasyKey\win32\EasyKey\x64\Release\EasyKey.exe`
+
+SHA256: `ac5a793650619cf8a8a0dc51b8497c8b89a37d471eb9b5d997d4f20c88d62daa`
+
+The race line gains `hadmit=<ran>:<injected>:<extra>/<live pointer>`. The site records the consumed entry copies and the live pointer. It does not re-read the slot for the value. It runs only when `!isReplay`, including when the decision rejects. A skewed read is a site that ran whose consumed value differs from the entry copy on that line.
+
+Harness: `C:\projects\easykey-aaa\omnibox-live\step-diag-www.ps1`, one scheduled task at a time, `/RU Garen /IT /RL HIGHEST`. `qwinsta` showed Garen Active on console. Marker `0x4F4B5247`. `TestOnlyRigAdmitInjected` was set to 1 for each run and was absent after each run. `vDebugKeyLog` was 1 after each restore.
+
+Clean acceptance is the second clean run, tag `regate-cleanb` (`-max 32 -stop 99`). 32/32 `www.`, 0 lost. An earlier clean run on the same binary was 31/32. Its one loss was `TIMEOUT` then `FLUSH route=raw res=NormalUnconfirmed vk=57d`. It is not the acceptance sample.
+
+Profile2 with `-max 32 -stop 99` did not reach 32/32. Five runs (`regate-p2-32`, `regate-p2b-32`, `regate-p2c-32`, `regate-p2d-32`, `regate-p2e-32`) were each 29 `www.` and 3 `ww.`. Every `ww.` was `TIMEOUT` followed by `FLUSH route=raw res=NormalUnconfirmed vk=57d`. That is residual 1, owned by PR #101. Skewed reads in each of those race logs: 0. The admissibility site ran 516 times in each and consumed the entry injected bit and the entry extra every time.
+
+The detailed profile2 sample is `regate-p2b-32`. Race lines 1397, of which 1360 are `RACE`. Engine-replay W lines (`entryVk=57`, `replay=1`): 60. Engine flushes 29, raw flushes 3, `TIMEOUT` 4 (one timeout is not followed by a raw flush). Site executions: mask 255, esc 255, unset 161, escUp 161, held 516, hscan 516, hflags 516, print 255, hadmit 516, combat 0, chat 0.
+
+Clean acceptance site executions: mask 256, esc 256, unset 225, escUp 225, held 512, hscan 512, hflags 512, print 256, hadmit 512, combat 0, chat 0. Engine-replay W lines: 4. Engine flushes 4, raw flushes 0, `TIMEOUT` 16, none followed by a raw flush. Skewed reads: 0.
+
+A held rig W, profile2 (`logs/diag-regate-p2b-32-race.txt`). `hadmit` consumed injected 1 and extra `4F4B5247`, the entry values, and the key was held:
+
+```
+RACE t=268022625 ... entryVk=57 entryKb=00000030853AF5B8 ... inj=1 extra=4F4B5247 ... admit=Hold path=held why=admit ... replay=0 ... hadmit=1:1:4F4B5247/00000030853AF5B8 ...
+```
+
+An engine replay of that W is a separate call (`replay=1`, extra `4F4B5245`). `isReplay` is set before the decision, so `hadmit` does not run. The mask site on that call still consumes entry `57`. On one such line the mask pointer is not the entry lParam (`logs/diag-regate-p2b-32-race.txt`):
+
+```
+RACE t=268094843 ... entryVk=57 entryKb=00000030853AF368 ... extra=4F4B5245 ... replay=1 ... hadmit=0:0:0/0000000000000000 ... mask=1:57/00000030853AEE28 esc=1:57/00000030853AEE28 ...
+```
+
+Stop2-shaped sample, tag `regate-p2-stop2` (`-max 32 -stop 2`). It ran all 32 trials because a second loss did not arrive: 31 `www.`, 1 `ww.`. The loss is `TIMEOUT` then `FLUSH route=raw res=NormalUnconfirmed vk=57d` at t=268632656. A second `TIMEOUT` is not followed by a raw flush. Engine-replay W lines: 60. Engine flushes 30, raw flushes 1. Skewed reads: 0. hadmit executions: 516, all equal to the entry injected bit and entry extra. Residual 1, which this package does not change.
+
+### Admissibility logs
+
+Kept on disk under `logs/`. Not committed.
+
+| path | lines | sha256 |
+|---|---|---|
+| `logs/diag-regate-cleanb-32-race.txt` | 1369 | `4f24cf247a2e6d900ed58e3fd2adf581375542e0b3a0d23a601a9cda24724d0e` |
+| `logs/diag-regate-cleanb-32-rig.log` | 200 | `2240981605211a136856d5138f20cf4f58c67357c1fba63a2f1ff2cbe06e4728` |
+| `logs/diag-regate-cleanb-32-keylog.txt` | 482 | `1ccb78cf68612fdc7b36bc82c475db0472e146e7217ebedc7e19ca08d48d8099` |
+| `logs/diag-regate-p2b-32-race.txt` | 1397 | `384ac7313bff19bede02e77d54dc3b84089393fb44107a213dc4a2436573acc6` |
+| `logs/diag-regate-p2b-32-rig.log` | 213 | `b0008d013ea8bdd3bafc0962392861bb80a3c63617c61fc47a17510ee8f888b2` |
+| `logs/diag-regate-p2b-32-keylog.txt` | 420 | `c2464a58724e6be5c1bb4a551e0c399498a8b41d461723cadfef0031cd22af66` |
+| `logs/diag-regate-p2-stop2-race.txt` | 1426 | `ebf84bcd5b304fbe212f60f4a94d69edbbaa686c1c83ad6a114a78196df539d8` |
+| `logs/diag-regate-p2-stop2-rig.log` | 214 | `217e5e6e96185c9f4a20d58646eab0cbced0151a525e54b6ec8ef6632520f889` |
+| `logs/diag-regate-p2-stop2-keylog.txt` | 425 | `9fc0239243f71f76f2292e615a5d0862440f37ff92066511d60cb223def6c454` |
