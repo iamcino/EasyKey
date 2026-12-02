@@ -16,7 +16,14 @@
 //  updateModifierMaskOnly does the same two reads on the game path and takes
 //  the same copy.
 //
-//  Pure: no Windows headers. The Win32 layer passes the entry copy in.
+//  Six further reads sit after flushHeld. That flush's SendInput re-enters
+//  the hook and overwrites the global. They consume the same entry vk, plus
+//  the scan and flags copied beside it at hook entry:
+//    the held-key vk, scan, and flags,
+//    the printable-content check,
+//    the game-combat keycode store, the game-chat keycode store.
+//
+//  Pure: no Windows headers. The Win32 layer passes the entry copies in.
 //
 
 #ifndef EntryVkRead_h
@@ -43,6 +50,29 @@ inline EntryVkConsumption consumeEntryVk(uint32_t entryVkCode) {
     sites.keyDownEscape = entryVkCode == kEntryVkEscape;
     sites.unsetModifierMask = entryVkCode;
     sites.keyUpEscape = entryVkCode == kEntryVkEscape;
+    return sites;
+}
+
+//What the six post-flush sites consume. flushHeld re-enters the hook.
+struct PostFlushConsumption {
+    uint32_t heldVk = 0;
+    uint32_t heldScan = 0;
+    uint32_t heldFlags = 0;
+    uint32_t printableVk = 0;
+    uint32_t combatKeycode = 0;
+    uint32_t chatKeycode = 0;
+};
+
+//entryVkCode, entryScanCode, and entryFlags are the copies taken at hook
+//entry. A live slot overwritten by a nested call is not an input.
+inline PostFlushConsumption consumePostFlushEntry(uint32_t entryVkCode, uint32_t entryScanCode, uint32_t entryFlags) {
+    PostFlushConsumption sites;
+    sites.heldVk = entryVkCode;
+    sites.heldScan = entryScanCode;
+    sites.heldFlags = entryFlags;
+    sites.printableVk = entryVkCode;
+    sites.combatKeycode = entryVkCode;
+    sites.chatKeycode = entryVkCode;
     return sites;
 }
 

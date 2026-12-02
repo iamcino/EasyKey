@@ -2468,6 +2468,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	keyboardData = (KBDLLHOOKSTRUCT *)lParam;
 	//Taken at entry. A nested keyup stores its own lParam in keyboardData and does not restore it.
 	const DWORD entryVkCode = keyboardData->vkCode;
+	const DWORD entryScanCode = keyboardData->scanCode;
+	const DWORD entryFlags = keyboardData->flags;
 	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && !(keyboardData->flags & LLKHF_INJECTED))
 		_hookKeyDowns++;
 	//ignore my event
@@ -2512,15 +2514,18 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
 	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
+	//Six reads after this flush consume the entry copies. SendInput inside
+	//flushHeld re-enters the hook and overwrites keyboardData.
+	const PostFlushConsumption postFlush = consumePostFlushEntry(entryVkCode, entryScanCode, entryFlags);
 	//physical keys only: our replays are never held again, and keys other
 	//tools inject are typed input as today (the test-only rig switch adds
 	//injected keys stamped EASYKEY_RIG_MARKER, HeldKeyAdmit.h). Combat game mode never holds.
 	if (!isReplay && heldKeyAdmissible((keyboardData->flags & LLKHF_INJECTED) != 0, (uint64_t)keyboardData->dwExtraInfo, s_rigAdmitInjected)
 		&& (!_game.inGame || _game.chatOpen)) {
 		HeldKey held;
-		held.vkCode = keyboardData->vkCode;
-		held.scanCode = keyboardData->scanCode;
-		held.flags = keyboardData->flags;
+		held.vkCode = postFlush.heldVk;
+		held.scanCode = postFlush.heldScan;
+		held.flags = postFlush.heldFlags;
 		held.keyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
 		bool pending = getPasswordState(_passwordStateWord.load(std::memory_order_acquire)) == PW_PENDING;
 		HeldAdmit admitted = s_heldKeys.admit(held, heldKeyKindOf(held.vkCode), chordModifierDown(), pending, nowTick);
@@ -2540,7 +2545,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			_inputBypassedEngine = true;
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
-	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && isPrintableContentKey(keyboardData->vkCode))
+	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && isPrintableContentKey(postFlush.printableVk))
 		_lastNormalTypingKey = _lastFocusKey;
 
 	//fast-path game window binding check (confirmed bindings persist for the lifetime of the game window/process;
@@ -2595,7 +2600,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 				return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 			}
 			if (!_isFlagKey)
-				_keycode = (Uint16)keyboardData->vkCode;
+				_keycode = (Uint16)postFlush.combatKeycode;
 			GameModeState::KeyInput keyInput;
 			keyInput.vkCode = _keycode;
 			keyInput.altOrCtrl = (_flag & (MASK_ALT | MASK_CONTROL)) != 0;
@@ -2606,7 +2611,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		// Game chat is active:
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
 			if (!_isFlagKey)
-				_keycode = (Uint16)keyboardData->vkCode;
+				_keycode = (Uint16)postFlush.chatKeycode;
 			GameModeState::KeyInput keyInput;
 			keyInput.vkCode = _keycode;
 			keyInput.altOrCtrl = (_flag & (MASK_ALT | MASK_CONTROL)) != 0;
