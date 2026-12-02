@@ -26,6 +26,8 @@ See LICENSE and NOTICE.
 #include "../../../app-core/HeldKeyQueue.h"
 #include "../../../app-core/HeldKeyAdmit.h"
 #include "../../../app-core/EntryVkRead.h"
+
+static_assert(kEntryFlagInjected == LLKHF_INJECTED, "kEntryFlagInjected must be LLKHF_INJECTED");
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -2470,6 +2472,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	const DWORD entryVkCode = keyboardData->vkCode;
 	const DWORD entryScanCode = keyboardData->scanCode;
 	const DWORD entryFlags = keyboardData->flags;
+	const ULONG_PTR entryExtraInfo = keyboardData->dwExtraInfo;
 	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && !(keyboardData->flags & LLKHF_INJECTED))
 		_hookKeyDowns++;
 	//ignore my event
@@ -2514,13 +2517,15 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
 	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
-	//Six reads after this flush consume the entry copies. SendInput inside
-	//flushHeld re-enters the hook and overwrites keyboardData.
-	const PostFlushConsumption postFlush = consumePostFlushEntry(entryVkCode, entryScanCode, entryFlags);
+	//Post-flush reads consume the entry copies. SendInput inside flushHeld
+	//re-enters the hook and overwrites keyboardData.
+	const PostFlushConsumption postFlush = consumePostFlushEntry(entryVkCode, entryScanCode, entryFlags, (uint64_t)entryExtraInfo);
 	//physical keys only: our replays are never held again, and keys other
 	//tools inject are typed input as today (the test-only rig switch adds
 	//injected keys stamped EASYKEY_RIG_MARKER, HeldKeyAdmit.h). Combat game mode never holds.
-	if (!isReplay && heldKeyAdmissible((keyboardData->flags & LLKHF_INJECTED) != 0, (uint64_t)keyboardData->dwExtraInfo, s_rigAdmitInjected)
+	//The injected bit and dwExtraInfo are the entry copies. A replay left in
+	//the global slot must not change this decision.
+	if (!isReplay && heldKeyAdmissible(postFlush.admitInjected, postFlush.admitExtra, s_rigAdmitInjected)
 		&& (!_game.inGame || _game.chatOpen)) {
 		HeldKey held;
 		held.vkCode = postFlush.heldVk;
