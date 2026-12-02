@@ -2,6 +2,12 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.1.14 - 2026-12-03
+
+### Fixed
+
+- **In-game shortcut keys turned into Vietnamese text (Game Mode)**: in TFT, the D roll key became Đ and the game never saw the press, because the lobby filter rejected the match window so combat never engaged. A saved game now enters combat even when the filter rejects its window; in-game shortcut keys go straight to the game.
+
 ## 1.1.13 - 2026-12-02
 
 ### Fixed
