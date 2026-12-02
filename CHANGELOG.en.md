@@ -2,6 +2,13 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.1.13 - 2026-12-02
+
+### Fixed
+
+- **Dropped first keystroke when typing fast in the browser address bar**: typing `www` occasionally produced `ww` because the first key was swallowed while EasyKey waited for the password-field check; the key is now held until the check answers and typed in full.
+- **Misread key state right after held keys are flushed**: in rare cases the modifier and Escape state was read incorrectly immediately after EasyKey flushed held keys, causing wrong diacritics or a key losing its effect; the state is now always taken from the moment the key arrived.
+
 ## 1.1.12 - 2026-12-01
 
 ### Fixed
