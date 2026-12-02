@@ -2,6 +2,12 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.1.14 - 2026-12-03
+
+### Fixed
+
+- **Phím tắt trong game bị biến thành chữ tiếng Việt (Game Mode)**: trong TFT, phím roll D thành Đ và game không nhận phím, vì cửa sổ trận bị bộ lọc sảnh chờ từ chối nên chế độ combat không bật. Nay game đã lưu trong danh sách vào combat ngay cả khi cửa sổ bị bộ lọc từ chối; phím tắt trong game đi thẳng vào game.
+
 ## 1.1.13 - 2026-12-02
 
 ### Fixed
