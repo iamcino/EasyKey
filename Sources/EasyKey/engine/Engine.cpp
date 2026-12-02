@@ -236,6 +236,14 @@ void setKeyData(const Byte& index, const Uint16& keyCode, const bool& isCaps) {
     TypingWord[index] = keyCode | (isCaps ? CAPS_MASK : 0);
 }
 
+// DIAGNOSTIC: read-only. See vDiagBufferCell in Engine.h.
+void vDiagBufferCell(Uint32* cell0, int* length) {
+    if (cell0)
+        *cell0 = (_index > 0) ? TypingWord[0] : 0;
+    if (length)
+        *length = (int)_index;
+}
+
 bool _spellingOK = false;
 bool _spellingFlag = false;
 bool _spellingVowelOK = false;
