@@ -497,8 +497,8 @@ void EasyKeyInit() {
 	BYTE* macroData = EasyKeyHelper::getRegBinary(_T("macroData"), macroDataSize);
 	initMacroMap((Byte*)macroData, (int)macroDataSize);
 	if (EasyKeyHelper::isFirstRun() && !macroData) {
-		//a few common shortcuts to start with, so "ko → không" in Settings works out of the box
-		const char* starters[][2] = { { "ko", "không" }, { "dc", "được" }, { "vs", "với" }, { "mn", "mọi người" }, { "ntn", "như thế nào" } };
+		//a few common shortcuts to start with, so "ko â†’ khÃ´ng" in Settings works out of the box
+		const char* starters[][2] = { { "ko", "khÃ´ng" }, { "dc", "Ä‘Æ°á»£c" }, { "vs", "vá»›i" }, { "mn", "má»i ngÆ°á»i" }, { "ntn", "nhÆ° tháº¿ nÃ o" } };
 		for (auto& starter : starters)
 			addMacro(starter[0], starter[1]);
 		vector<Byte> starterData;
@@ -1095,6 +1095,10 @@ static void resetTypingSessionOnHookThread() {
 	}
 }
 
+//defined with the hold-and-reinject helpers below; the timeout decision
+//needs it, and that decision runs before those helpers are defined
+static HeldKeyQueue s_heldKeys;
+
 static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 	uint32_t word = _passwordStateWord.load(std::memory_order_acquire);
 	int state = getPasswordState(word);
@@ -1102,13 +1106,20 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 		uint64_t deadlineGen = _pendingDeadlineGen.load(std::memory_order_acquire);
 		uint64_t deadline = _pendingDeadlineTick.load(std::memory_order_acquire);
 		uint64_t probeGen = _probeGen.load(std::memory_order_acquire);
-		PasswordTransition transition = passwordAfterPendingTimeoutForAttempt(state, nowTick, deadline, deadlineGen, probeGen);
+		//keys still held for this probe: clear PENDING, leave the generation
+		//so the answer can be applied. The bump waits for that answer or for
+		//the queue's retirement bound.
+		bool keysHeldForProbe = !s_heldKeys.empty() && s_heldKeys.heldWhilePending();
+		PasswordTransition transition = passwordAfterPendingTimeoutForAttempt(
+			state, nowTick, deadline, deadlineGen, probeGen, keysHeldForProbe);
 		if (transition.changesWord) {
 			uint32_t expected = word;
 			uint32_t normalWord = makePasswordStateWord(transition.nextState, transition.nextSource);
 			if (_passwordStateWord.compare_exchange_strong(expected, normalWord, std::memory_order_acq_rel)) {
 				if (transition.bumpGeneration)
 					_probeGen.fetch_add(1, std::memory_order_acq_rel);
+				if (transition.answerStillInFlight)
+					s_heldKeys.armAnswerInFlight(nowTick);
 				if (transition.markDirty)
 					_passwordStateDirty.store(true, std::memory_order_release);
 				state = transition.nextState;
@@ -1131,12 +1142,23 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 //---- hold-and-reinject (design: debate/claude-omnibox5-design.md) ----
 //Hook thread only: keyboardHookProcess, mouseHookProcess and the thread timer
 //below all run on s_hookThreadId, so the queue needs no lock.
-static HeldKeyQueue s_heldKeys;
+//s_heldKeys is defined above isPasswordRawActiveOnHookThread.
 static std::atomic<UINT_PTR> s_heldTimerId{ 0 };
 static constexpr UINT HELD_TIMER_MS = 10;
 
 static void assertHeldKeyThread() {
 	assert(s_hookThreadId == 0 || GetCurrentThreadId() == s_hookThreadId);
+}
+
+static HeldResolution heldResolutionNow();
+
+//the retirement bound passed with the answer still unconfirmed: bump once,
+//so the late answer is stale, then poll raw-flushes. A not-password or
+//password answer is the decision and does not bump.
+static HeldFlush pollHeldKeys(uint64_t now) {
+	if (s_heldKeys.takeRetirementBump(heldResolutionNow(), now))
+		_probeGen.fetch_add(1, std::memory_order_acq_rel);
+	return s_heldKeys.poll(heldResolutionNow(), now);
 }
 
 static HeldResolution heldResolutionNow() {
@@ -1195,7 +1217,7 @@ static void flushHeld(const HeldFlush& flush) {
 static VOID CALLBACK heldFlushTimerProc(HWND, UINT, UINT_PTR, DWORD) {
 	uint64_t now = GetTickCount64();
 	isPasswordRawActiveOnHookThread(now); //applies the 60 ms pending timeout
-	flushHeld(s_heldKeys.poll(heldResolutionNow(), now));
+	flushHeld(pollHeldKeys(now));
 }
 
 //worker thread: the probe answered. The timer is armed whenever keys are held,
@@ -2071,7 +2093,7 @@ static void handleMacro() {
 //Shift, Ctrl, Alt, Win and Caps Lock as they really are now. The hook follows them from their own key
 //events, but it never sees a key up while it is gone (removed by Windows until the watchdog puts it back,
 //an elevated window or the lock screen in front): a Shift left down that way made every rewritten letter
-//upper case, "giÚP tÔi hOÀN thIỆN" in Firefox. The hook runs before the key changes the async state, so
+//upper case, "giÃšP tÃ”i hOÃ€N thIá»†N" in Firefox. The hook runs before the key changes the async state, so
 //this is right for any key but the modifier being pressed.
 static void syncModifierMask() {
 	_flag &= ~(MASK_SHIFT | MASK_CONTROL | MASK_ALT | MASK_WIN | MASK_CAPITAL);
@@ -2368,7 +2390,7 @@ static void commitForegroundWindow(HWND hwnd, bool fromHook) {
 }
 
 //Windows silently removes a low-level hook that once answered too slowly (LowLevelHooksTimeout),
-//after which keys reach the app untouched ("chaats" instead of "chất") until the hook is back.
+//after which keys reach the app untouched ("chaats" instead of "cháº¥t") until the hook is back.
 //Raw keyboard input (onRawKeyboard) finds a lost keyboard hook on the next key; this timer is
 //the fallback: input that keeps arriving without reaching the hooks means they are gone.
 void checkHooks() {
@@ -2485,7 +2507,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		s_heldKeys.onReplayReturned();
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
 			_inputBypassedEngine = true;
-		flushHeld(s_heldKeys.poll(heldResolutionNow(), GetTickCount64()));
+		flushHeld(pollHeldKeys(GetTickCount64()));
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 	if (keyboardData->dwExtraInfo == EASYKEY_REPLAY_ENGINE && (keyboardData->flags & LLKHF_INJECTED)) {
@@ -2516,7 +2538,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	}
 
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
-	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
+	flushHeld(pollHeldKeys(nowTick));
 	//Post-flush reads consume the entry copies. SendInput inside flushHeld
 	//re-enters the hook and overwrites keyboardData.
 	const PostFlushConsumption postFlush = consumePostFlushEntry(entryVkCode, entryScanCode, entryFlags, (uint64_t)entryExtraInfo);
@@ -2801,7 +2823,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 					//select the last character so the backspace takes the suggestion with it; with nothing to delete
 					//(e.g. upper case first char) selecting would eat the character before the caret.
 					//Always send the backspaces: pages that track keys themselves (typing tests) ignore the
-					//selection, so typing over it would leave the old letter there ("so6" gave "soô")
+					//selection, so typing over it would leave the old letter there ("so6" gave "soÃ´")
 					//only when the backspaces below are really sent, or the selection would stay behind
 					if (canSelectForBackspaces(pData->backspaceCount, MAX_BUFF))
 						SendCombineKey(KEY_LEFT_SHIFT, KEY_LEFT, 0, KEYEVENTF_EXTENDEDKEY);

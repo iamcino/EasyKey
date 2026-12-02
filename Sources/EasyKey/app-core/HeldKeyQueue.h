@@ -12,7 +12,19 @@
 //  they land in the field that has focus at that moment, which is the field
 //  the probe just checked:
 //    - "not a password" answered for the current focus: through the engine;
-//    - password, timeout, or any doubt: raw, past the engine.
+//    - password, a retired wait, or any unconfirmed normal: raw, past the engine.
+//  A pending timeout while printable keys are still held does not raw-flush
+//  them and does not bump the probe generation. They stay queued until that
+//  generation's answer is applied (the NotPasswordAnswered arm above) or until
+//  kAnswerRetirementMs after the timeout. The generic 250 ms cap still
+//  raw-flushes a probe that is still pending, and it does not apply to keys
+//  whose answer is in flight: trial r14 was already 266 ms old when the
+//  answer arrived, 63 ms after the timeout. Worst-case added latency past
+//  the 60 ms timeout is kAnswerRetirementMs plus at most kInFlightTimeoutMs
+//  of replay ordering, 310 ms. A probe that never answers still raw-flushes
+//  by that bound, and the generation bumps then so the late answer is stale.
+//  A key held for a password probe never engine-flushes on an unconfirmed
+//  resolution. The password-answered path is unchanged.
 //  Anything else typed while keys are held (a chord, Enter, Tab, overflow)
 //  sends the held keys raw first and goes after them itself.
 //
@@ -83,8 +95,14 @@ public:
     //after this long they are taken as gone (another hook ate them, UIPI)
     static constexpr uint64_t kInFlightTimeoutMs = 60;
     //a hard cap from the first held key: however many focus events restart
-    //the probe, held keys go out raw after this
+    //the probe, held keys go out raw after this. Keys whose probe answer is
+    //still in flight are exempt until kAnswerRetirementMs after the timeout.
     static constexpr uint64_t kMaxHoldMs = 250;
+    //measured from the pending timeout that left the generation unbumped,
+    //not from the first hold. 250 ms. Added to the 60 ms timeout, the
+    //never-answers raw flush is at most this plus kInFlightTimeoutMs (310 ms
+    //after the timeout) when a replay is still on its way.
+    static constexpr uint64_t kAnswerRetirementMs = kMaxHoldMs;
 
     //a physical (or foreign-injected) keyboard event, after the hook has
     //applied the pending timeout. pending = the state word is PW_PENDING now;
@@ -103,6 +121,21 @@ public:
     //the timer, the probe's wake-up message and every hook event call this:
     //decides whether the held keys can go out now, and which way
     HeldFlush poll(HeldResolution resolution, uint64_t now);
+
+    //the pending timeout cleared PENDING and did not bump, because these
+    //keys are held for that generation. The wait retires at
+    //now + kAnswerRetirementMs
+    void armAnswerInFlight(uint64_t now);
+
+    //true when that wait's bound has passed and the resolution is still
+    //unconfirmed. The caller bumps the probe generation once, then polls:
+    //the late answer is stale and the keys go raw. Password and
+    //not-password answers are the decision, so this stays false for them.
+    //One-shot: a second call does not ask for another bump.
+    bool takeRetirementBump(HeldResolution resolution, uint64_t now);
+
+    bool answerInFlight() const { return answerInFlight_; }
+    uint64_t answerRetireAt() const { return answerRetireAt_; }
 
     //one of our replayed keys came back through the hook
     void onReplayReturned();
@@ -124,6 +157,8 @@ private:
     uint64_t firstHoldTick_ = 0;
     uint64_t lastInjectTick_ = 0;
     bool heldWhilePending_ = false;
+    bool answerInFlight_ = false;
+    uint64_t answerRetireAt_ = 0;
 };
 
 #endif /* HeldKeyQueue_h */
