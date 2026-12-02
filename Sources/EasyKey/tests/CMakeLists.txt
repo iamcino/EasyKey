@@ -206,7 +206,9 @@ add_test(NAME Residual1TimeoutFlushTests COMMAND Residual1TimeoutFlushTests)
 if(WIN32)
     add_executable(UpdateSignatureTests UpdateSignatureTests.cpp
         ../win32/EasyKey/EasyKey/UpdateSignature.cpp)
-    target_compile_options(UpdateSignatureTests PRIVATE /utf-8)
+    if(MSVC)
+        target_compile_options(UpdateSignatureTests PRIVATE /utf-8)
+    endif()
     target_compile_definitions(UpdateSignatureTests PRIVATE
         EASYKEY_PUBLIC_CERT=L"${CMAKE_CURRENT_SOURCE_DIR}/../../../docs/signing/EasyKey-codesign.cer")
     target_link_libraries(UpdateSignatureTests PRIVATE wintrust crypt32)
@@ -222,11 +224,15 @@ if(WIN32)
 
     add_executable(UpdateCleanupTests UpdateCleanupTests.cpp
         ../win32/EasyKey/EasyKey/UpdateCleanup.cpp)
-    target_compile_options(UpdateCleanupTests PRIVATE /utf-8)
+    if(MSVC)
+        target_compile_options(UpdateCleanupTests PRIVATE /utf-8)
+    endif()
     add_test(NAME UpdateCleanupTests COMMAND UpdateCleanupTests)
 
     add_executable(HttpBodyTests HttpBodyTests.cpp
         ../win32/EasyKey/EasyKey/HttpBody.cpp)
-    target_compile_options(HttpBodyTests PRIVATE /utf-8)
+    if(MSVC)
+        target_compile_options(HttpBodyTests PRIVATE /utf-8)
+    endif()
     add_test(NAME HttpBodyTests COMMAND HttpBodyTests)
 endif()

@@ -43,6 +43,8 @@ HeldFlush HeldKeyQueue::take(HeldRoute route, uint64_t now) {
     if (!flush.keys.empty())
         lastInjectTick_ = now;
     heldWhilePending_ = false;
+    answerInFlight_ = false;
+    answerRetireAt_ = 0;
     firstHoldTick_ = 0;
     return flush;
 }
@@ -60,14 +62,50 @@ HeldFlush HeldKeyQueue::takeRawForClick(uint64_t now) {
     return take(HeldRoute::Raw, now);
 }
 
+void HeldKeyQueue::armAnswerInFlight(uint64_t now) {
+    if (held_.empty() || !heldWhilePending_)
+        return;
+    answerInFlight_ = true;
+    answerRetireAt_ = now + kAnswerRetirementMs;
+}
+
+bool HeldKeyQueue::takeRetirementBump(HeldResolution resolution, uint64_t now) {
+    if (!answerInFlight_ || held_.empty())
+        return false;
+    if (resolution != HeldResolution::NormalUnconfirmed || now < answerRetireAt_)
+        return false;
+    //the caller bumps once. poll then raw-flushes, including when a replay
+    //is still in flight and the flush itself waits out kInFlightTimeoutMs
+    answerInFlight_ = false;
+    return true;
+}
+
 HeldFlush HeldKeyQueue::poll(HeldResolution resolution, uint64_t now) {
     if (inFlight_ > 0) {
         if (now - lastInjectTick_ <= kInFlightTimeoutMs)
             return HeldFlush(); //earlier keys are still on their way: these go after them
         inFlight_ = 0;          //taken as gone; nothing more to wait for
     }
-    if (held_.empty())
+    if (held_.empty()) {
+        answerInFlight_ = false;
         return HeldFlush();
+    }
+    if (answerInFlight_) {
+        //exempt from the generic kMaxHoldMs cap while this generation's
+        //answer can still be applied. Password stays raw. Unconfirmed stays
+        //queued until the retirement bound, then raw. Never the engine.
+        if (resolution == HeldResolution::NotPasswordAnswered)
+            return take(HeldRoute::Engine, now);
+        if (resolution == HeldResolution::Password)
+            return take(HeldRoute::Raw, now);
+        if (resolution == HeldResolution::NormalUnconfirmed) {
+            if (now >= answerRetireAt_)
+                return take(HeldRoute::Raw, now);
+            return HeldFlush();
+        }
+        //a newer probe is pending: that bump retired this wait
+        answerInFlight_ = false;
+    }
     if (now - firstHoldTick_ >= kMaxHoldMs)
         return take(HeldRoute::Raw, now);
     switch (resolution) {

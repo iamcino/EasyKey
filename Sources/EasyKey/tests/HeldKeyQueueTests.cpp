@@ -8,7 +8,9 @@ Hold-and-reinject for the Ctrl+T pending race (app-core/HeldKeyQueue,
 design in debate/claude-omnibox5-design.md). While the password probe is
 pending, plain typing keys are held. When it settles they are injected
 again: through the engine only on a "not a password" answer for the current
-focus, raw on password, timeout or any doubt. No held key is lost or
+focus, raw on password, an unconfirmed normal, or any doubt. A pending
+timeout that left the answer in flight is covered by
+Residual1TimeoutFlushTests. No held key is lost or
 reordered:
  1. what is held and what passes;
  2. the flush decision per resolution kind;
