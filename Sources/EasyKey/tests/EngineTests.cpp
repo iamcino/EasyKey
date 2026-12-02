@@ -3834,16 +3834,18 @@ static void testGameModeStateExtended() {
         expectRobust("game pr2: new process with game exe binds into game mode",
                      s.inGame && s.confirmed && s.windowId == 600 && s.processId == 777 && c.rebindOccurred && c.useForeground);
     }
-    {   // Scenario 4: window with child Edit/ComboBox or Chrome widget (candidateEligible == false) is NOT bound
+    {   // Scenario 4: a saved-game window the lobby filter rejects enters combat.
+        // Owner policy: the saved exe wins over the filter. A non-game window
+        // stays out; the Chrome-shaped case in testTftRollKey covers that.
         GameModeState s;
         s.bind(100, 42, true, 1000, true); // inGame = true
         s.onForegroundChangedAway(2000, true, true); // tab away
-        // Lobby window foregrounded: same PID 42, but candidateEligible = false (has focusable Edit/Chrome)
         GameModeState::BindingCheck c = s.onKeyboardBindingCheck(3000, true /*processAlive*/, true /*boundWindowAlive*/,
                                                                700 /*foregroundId*/, 42 /*foregroundPid*/,
                                                                false /*candidateEligible*/, true /*candidateExeIsGame*/);
-        expectRobust("game pr2: lobby/browser candidate not eligible is rejected",
-                     !s.inGame && s.windowId == 100 && !c.rebindOccurred);
+        expectRobust("game pr2: saved-game window the filter rejects enters combat",
+                     s.inGame && !s.chatOpen && s.windowId == 700 && s.processId == 42
+                     && c.rebindOccurred && s.isKeyRawPassThrough({ 0x44, false }));
     }
     {   // Scenario 5: removing game from list clears all binding
         GameModeState s = gameInGame();
@@ -4005,6 +4007,81 @@ static void testGameModeStateExtended() {
         GameModeEffects fx = s.closeChat(); // mouse click simulation
         expectRobust("game pr3: closeChat closes chat", !s.chatOpen && fx.chatClosed);
     }
+}
+
+//TFT field report: the roll key (D) becomes d-stroke when it reaches the
+//typing engine. Combat returns every key raw while inGame is set and the
+//chat is closed. The player switches from the client window to the match
+//window. Owner policy: a saved-game window enters combat even when the lobby
+//filter rejects it. A non-game window (different pid, exeIsGame false) stays
+//out, which is what alt-tab into Chrome looks like. The last check shows
+//what Telex does to dd once a key is not raw.
+static void testTftRollKey() {
+    const uint16_t kVkD = 0x44; //the shop roll key
+
+    GameModeState client;
+    client.bind(100, 42, true, 1000, true);
+    expectRobust("game tft: client bind is combat, so D would roll",
+        client.inGame && !client.chatOpen && client.isKeyRawPassThrough({ kVkD, false }));
+
+    //Control: a different process whose window the filter accepts, and whose
+    //exe the cache reports as a game, does enter combat. Case B already does.
+    GameModeState accepted = client;
+    GameModeState::BindingCheck ok = accepted.onKeyboardBindingCheck(
+        5000, true, true, 500, 777, true, true);
+    expectRobust("game tft: an accepted match window passes D raw",
+        accepted.inGame && !accepted.chatOpen && accepted.windowId == 500
+        && accepted.processId == 777 && ok.rebindOccurred
+        && accepted.isKeyRawPassThrough({ kVkD, false }));
+
+    //Alt-tab into a window that is not a saved game: different pid, both bits
+    //false. Those flags stay out of combat.
+    GameModeState chrome = client;
+    chrome.onKeyboardBindingCheck(5000, true, true, 900, 1234, false, false);
+    expectRobust("game tft: rejected non-game flags stay out of combat",
+        !chrome.inGame && chrome.windowId == 100 && chrome.processId == 42
+        && !chrome.chatOpen && !chrome.isKeyRawPassThrough({ kVkD, false }));
+
+    //The match exe is a saved game and the filter rejects the window. Combat
+    //starts, the binding moves to that window, and D is raw.
+    GameModeState told = client;
+    GameModeState::BindingCheck toldCheck = told.onKeyboardBindingCheck(
+        5000, true, true, 500, 777, false, true);
+    bool toldRaw = told.inGame && !told.chatOpen && told.windowId == 500
+        && told.processId == 777 && told.isKeyRawPassThrough({ kVkD, false });
+    if (!toldRaw) {
+        printf("FAIL [game tft: saved-game match rejected by the filter still rolls on D] inGame=%d chat=%d window=%llu pid=%u raw=%d rebind=%d\n",
+            told.inGame ? 1 : 0, told.chatOpen ? 1 : 0,
+            (unsigned long long)told.windowId, told.processId,
+            told.isKeyRawPassThrough({ kVkD, false }) ? 1 : 0,
+            toldCheck.rebindOccurred ? 1 : 0);
+    }
+    expectRobust("game tft: saved-game match rejected by the filter still rolls on D", toldRaw);
+
+    //Standalone client: one process for the lobby and the match. Combat is on
+    //the lobby window. The match window of that same pid comes to the front
+    //with the filter bit clear and the exe reported as a saved game. Owner
+    //rule: combat stays, the binding moves onto the match window, and D is raw.
+    GameModeState samePid = client;
+    GameModeState::BindingCheck sameCheck = samePid.onKeyboardBindingCheck(
+        5000, true, true, 500, 42, false, true);
+    bool sameRaw = samePid.inGame && !samePid.chatOpen && samePid.windowId == 500
+        && samePid.processId == 42 && samePid.isKeyRawPassThrough({ kVkD, false });
+    if (!sameRaw) {
+        printf("FAIL [game tft: same-pid match the filter rejects stays in combat] inGame=%d chat=%d window=%llu pid=%u raw=%d rebind=%d\n",
+            samePid.inGame ? 1 : 0, samePid.chatOpen ? 1 : 0,
+            (unsigned long long)samePid.windowId, samePid.processId,
+            samePid.isKeyRawPassThrough({ kVkD, false }) ? 1 : 0,
+            sameCheck.rebindOccurred ? 1 : 0);
+    }
+    expectRobust("game tft: same-pid match the filter rejects stays in combat", sameRaw);
+
+    //The two D presses the engine sees once the key is not raw. Telex dd is d-stroke.
+    vKeyConfig cfg = testCfg();
+    cfg.inputType = vTelex;
+    cfg.language = 1;
+    wstring composed = typeKeysWith("dd", cfg);
+    expectRobust("game tft: engine composes dd into d-stroke", composed == L"\u0111");
 }
 
 //Password-field state decisions (plan 3.3): state values mirror the engine's
@@ -5388,6 +5465,7 @@ int main(int argc, char** argv) {
     testSaveDataLimits();
     testGameModeState();
     testGameModeStateExtended();
+    testTftRollKey();
     testPasswordState();
     testConfigIndependence();
     testConfigStoredCopy();

@@ -78,6 +78,9 @@ GameModeState::BindingCheck GameModeState::onKeyboardBindingCheck(
     bool candidateExeIsGame
 ) {
     BindingCheck result;
+    // The lobby filter bit is still supplied by the hook. Combat does not
+    // consult it: a saved game wins over the filter.
+    (void)candidateEligible;
 
     if (windowId == 0 && processId == 0 && !candidateExeIsGame) {
         return result;
@@ -140,8 +143,9 @@ GameModeState::BindingCheck GameModeState::onKeyboardBindingCheck(
         return result;
     }
 
-    // Case B: Foreground is a new eligible window belonging to the game process or game exe
-    if (foregroundId != 0 && candidateEligible && matchesGame) {
+    // Case B: a new window of the bound game process, or a saved-game exe.
+    // The lobby filter does not have to accept the window.
+    if (foregroundId != 0 && matchesGame) {
         result.useForeground = true;
         windowId = foregroundId;
         if (foregroundPid != 0) {
@@ -154,7 +158,7 @@ GameModeState::BindingCheck GameModeState::onKeyboardBindingCheck(
         return result;
     }
 
-    // Case C: Foreground is not a game window (tabbed away or ineligible window)
+    // Case C: foreground is not a saved game (different process, exe is not a game)
     result.useForeground = true;
     if (inGame) {
         result.effects.absorb(leaveGame());
@@ -172,6 +176,8 @@ GameModeEffects GameModeState::onMouseBindingCheck(
     bool candidateExeIsGame
 ) {
     GameModeEffects fx;
+    // Same rule as the keyboard check: the filter bit does not gate combat.
+    (void)candidateEligible;
 
     if (processId != 0 && !processAlive) {
         return clearBinding();
@@ -211,7 +217,7 @@ GameModeEffects GameModeState::onMouseBindingCheck(
         return fx;
     }
 
-    if (foregroundId != 0 && candidateEligible && matchesGame) {
+    if (foregroundId != 0 && matchesGame) {
         windowId = foregroundId;
         if (foregroundPid != 0) {
             processId = foregroundPid;
