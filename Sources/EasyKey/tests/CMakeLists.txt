@@ -187,6 +187,19 @@ elseif(UNIX AND NOT APPLE)
     target_compile_definitions(EntryVkReadTests PRIVATE LINUX)
 endif()
 add_test(NAME EntryVkReadTests COMMAND EntryVkReadTests)
+#Residual 1: the pending-timeout flush of keys still held (characterization,
+#then the deferred generation bump). Pure app-core decision, no Win32 layer.
+add_executable(Residual1TimeoutFlushTests
+    Residual1TimeoutFlushTests.cpp
+    ${APP_CORE_DIR}/PasswordState.cpp
+    ${APP_CORE_DIR}/HeldKeyQueue.cpp
+)
+if(MSVC)
+    target_compile_options(Residual1TimeoutFlushTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(Residual1TimeoutFlushTests PRIVATE LINUX)
+endif()
+add_test(NAME Residual1TimeoutFlushTests COMMAND Residual1TimeoutFlushTests)
 
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
