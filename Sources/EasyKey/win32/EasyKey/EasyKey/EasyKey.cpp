@@ -363,10 +363,13 @@ static void writeDebugLine(const char* text);
 static void payOwedUpsAtTeardown();
 static bool s_teardownPayConsumed = false; //Part A teardown pay runs once per process
 
-// DIAGNOSTIC: omnibox residual trace. Writes only while vDebugKeyLog is on.
+// DIAGNOSTIC: residual-1 trace of the TIMEOUT to raw-flush path, on the
+// omnibox race trace. Writes only while vDebugKeyLog is on.
 // The shipped path (flag off) does not take the lock and does not write.
 // When the flag is on, fflush on each line can move the race; trials on
-// that build are diagnostic trials.
+// that build are diagnostic trials. ANSWER, TIMEOUT, and FLUSH record the
+// value the decision consumed. They do not load the same atomic again to
+// fill the line.
 static CRITICAL_SECTION g_diagLock;
 static bool g_diagLockReady = false;
 static FILE* g_diagFile = NULL;
@@ -436,7 +439,7 @@ static void diagBanner(int rigSwitch) {
 	if (_wfopen_s(&g_diagFile, path, L"w") != 0)
 		g_diagFile = NULL;
 	if (g_diagFile) {
-		fprintf(g_diagFile, "DIAG start switch=%d debug=1 trace=omnibox-residual\n", rigSwitch);
+		fprintf(g_diagFile, "DIAG start switch=%d debug=1 trace=residual1-timeout-raw\n", rigSwitch);
 		fflush(g_diagFile);
 	}
 	LeaveCriticalSection(&g_diagLock);
@@ -1106,28 +1109,40 @@ static void publishNotPasswordGeneration(uint64_t gen) {
 }
 
 static void applyPasswordProbeResultFromWorker(uint64_t resultGen, bool isPass, PasswordStateSource source) {
-	if (resultGen != _probeGen.load(std::memory_order_acquire))
-		return;
-
+	//One load of the generation is the stale-drop decision. The line records
+	//that load and the arrival tick. fflush stays after the update so the
+	//log itself does not sit between the load and the CAS.
+	uint64_t arrived = GetTickCount64();
+	uint64_t curGen = _probeGen.load(std::memory_order_acquire);
 	uint32_t oldWord = _passwordStateWord.load(std::memory_order_acquire);
-	for (;;) {
-		//the decision itself is pure (app-core/PasswordState); this loop only
-		//races it against the atomic word. PW_PASSWORD never reaches a change:
-		//sticky password on same focus key/generation, do not downgrade
-		PasswordTransition transition = passwordAfterProbeResult(getPasswordState(oldWord), isPass, source);
-		if (!transition.changesWord)
-			break;
-		uint32_t nextWord = makePasswordStateWord(transition.nextState, transition.nextSource);
-		if (_passwordStateWord.compare_exchange_weak(oldWord, nextWord, std::memory_order_acq_rel)) {
-			if (transition.markDirty)
-				_passwordStateDirty.store(true, std::memory_order_release);
-			break;
+	int drop = resultGen != curGen ? 1 : 0;
+	if (!drop) {
+		for (;;) {
+			//the decision itself is pure (app-core/PasswordState); this loop only
+			//races it against the atomic word. PW_PASSWORD never reaches a change:
+			//sticky password on same focus key/generation, do not downgrade
+			PasswordTransition transition = passwordAfterProbeResult(getPasswordState(oldWord), isPass, source);
+			if (!transition.changesWord)
+				break;
+			uint32_t nextWord = makePasswordStateWord(transition.nextState, transition.nextSource);
+			if (_passwordStateWord.compare_exchange_weak(oldWord, nextWord, std::memory_order_acq_rel)) {
+				if (transition.markDirty)
+					_passwordStateDirty.store(true, std::memory_order_release);
+				break;
+			}
 		}
+		if (!isPass && getPasswordState(_passwordStateWord.load(std::memory_order_acquire)) == PW_NORMAL) {
+			publishNotPasswordGeneration(resultGen);
+		}
+		wakeHeldKeysFromWorker();
 	}
-	if (!isPass && getPasswordState(_passwordStateWord.load(std::memory_order_acquire)) == PW_NORMAL) {
-		publishNotPasswordGeneration(resultGen);
+	if (vDebugKeyLog) {
+		char answerBuf[320];
+		sprintf_s(answerBuf, "ANSWER t=%llu ansGen=%llu curGen=%llu drop=%d pass=%d word=%08X state=%s",
+			(unsigned long long)arrived, (unsigned long long)resultGen, (unsigned long long)curGen,
+			drop, isPass ? 1 : 0, oldWord, diagStateName(getPasswordState(oldWord)));
+		diagWriteLine(answerBuf);
 	}
-	wakeHeldKeysFromWorker();
 }
 
 // Note: UIA GetFocusedElementBuildCache and MSAA AccessibleObjectFromEvent are synchronous
@@ -1296,16 +1311,19 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 			uint32_t expected = word;
 			uint32_t normalWord = makePasswordStateWord(transition.nextState, transition.nextSource);
 			if (_passwordStateWord.compare_exchange_strong(expected, normalWord, std::memory_order_acq_rel)) {
+				//genAfter is the value this bump produced. The line does not
+				//load _probeGen again.
+				uint64_t genAfter = probeGen;
 				if (transition.bumpGeneration)
-					_probeGen.fetch_add(1, std::memory_order_acq_rel);
+					genAfter = _probeGen.fetch_add(1, std::memory_order_acq_rel) + 1;
 				if (transition.markDirty)
 					_passwordStateDirty.store(true, std::memory_order_release);
 				if (vDebugKeyLog) {
-					char timeoutBuf[240];
-					sprintf_s(timeoutBuf, "TIMEOUT t=%llu word0=%08X gen0=%llu gen=%llu state=%s",
-						(unsigned long long)nowTick, word, (unsigned long long)probeGen,
-						(unsigned long long)_probeGen.load(std::memory_order_acquire),
-						diagStateName(transition.nextState));
+					char timeoutBuf[320];
+					sprintf_s(timeoutBuf, "TIMEOUT t=%llu due=%llu word0=%08X dgen=%llu gen0=%llu gen=%llu state=%s",
+						(unsigned long long)nowTick, (unsigned long long)deadline, word,
+						(unsigned long long)deadlineGen, (unsigned long long)probeGen,
+						(unsigned long long)genAfter, diagStateName(transition.nextState));
 					diagWriteLine(timeoutBuf);
 				}
 				state = transition.nextState;
@@ -1382,13 +1400,24 @@ static void sendHeldKeys(const std::vector<HeldKey>& keys, ULONG_PTR marker) {
 	SendInput((UINT)inputs.size(), inputs.data(), sizeof(INPUT));
 }
 
+//The resolution poll() just consumed. Cleared on entry of flushHeld so a
+//nested replay cannot log the outer call's resolution.
+static HeldResolution s_diagConsumedRes = HeldResolution::NormalUnconfirmed;
+static bool s_diagConsumedResValid = false;
+
 static void flushHeld(const HeldFlush& flush) {
 	assertHeldKeyThread();
+	const char* consumedRes = nullptr;
+	if (s_diagConsumedResValid) {
+		consumedRes = diagResName(s_diagConsumedRes);
+		s_diagConsumedResValid = false;
+	}
 	if (flush.route != HeldRoute::None && !flush.keys.empty()) {
-		// DIAGNOSTIC: the route and resolution are already decided; the line
-		// is written before SendInput so the replay's own hook line follows it.
+		// DIAGNOSTIC: the route is the one poll already chose. The resolution
+		// is the value passed into that poll when the caller stored it.
+		// Written before SendInput so the replay's own hook line follows it.
 		diagLogFlush(flush.route == HeldRoute::Engine ? "engine" : "raw",
-			diagResName(heldResolutionNow()), flush.keys);
+			consumedRes ? consumedRes : diagResName(heldResolutionNow()), flush.keys);
 		sendHeldKeys(flush.keys, flush.route == HeldRoute::Engine ? EASYKEY_REPLAY_ENGINE : EASYKEY_REPLAY_RAW);
 	}
 	updateHeldTimer();
@@ -1397,7 +1426,10 @@ static void flushHeld(const HeldFlush& flush) {
 static VOID CALLBACK heldFlushTimerProc(HWND, UINT, UINT_PTR, DWORD) {
 	uint64_t now = GetTickCount64();
 	isPasswordRawActiveOnHookThread(now); //applies the 60 ms pending timeout
-	flushHeld(s_heldKeys.poll(heldResolutionNow(), now));
+	HeldResolution flushRes = heldResolutionNow();
+	s_diagConsumedRes = flushRes;
+	s_diagConsumedResValid = true;
+	flushHeld(s_heldKeys.poll(flushRes, now));
 }
 
 //worker thread: the probe answered. The timer is armed whenever keys are held,
@@ -2701,12 +2733,16 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		s_heldKeys.onReplayReturned();
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
 			_inputBypassedEngine = true;
-		flushHeld(s_heldKeys.poll(heldResolutionNow(), GetTickCount64()));
+		HeldResolution flushRes = heldResolutionNow();
+		s_diagConsumedRes = flushRes;
+		s_diagConsumedResValid = true;
+		flushHeld(s_heldKeys.poll(flushRes, GetTickCount64()));
 		diagTrace.replay = 1;
 		diagTrace.path = "replay";
 		diagTrace.why = "replay-raw";
-		diagTrace.res = diagResName(heldResolutionNow());
+		diagTrace.res = diagResName(flushRes);
 		diagTrace.q = (unsigned)s_heldKeys.size();
+		diagTrace.noteCell();
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 	if (keyboardData->dwExtraInfo == EASYKEY_REPLAY_ENGINE && (keyboardData->flags & LLKHF_INJECTED)) {
@@ -2739,9 +2775,12 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
 	diagTrace.markState();
+	HeldResolution flushRes = heldResolutionNow();
+	s_diagConsumedRes = flushRes;
+	s_diagConsumedResValid = true;
 	if (diagTrace.on)
-		diagTrace.res = diagResName(heldResolutionNow());
-	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
+		diagTrace.res = diagResName(flushRes);
+	flushHeld(s_heldKeys.poll(flushRes, nowTick));
 	//physical keys only: our replays are never held again, and keys other
 	//tools inject are typed input as today (the test-only rig switch adds
 	//injected keys stamped EASYKEY_RIG_MARKER, HeldKeyAdmit.h). Combat game mode never holds.
