@@ -18,6 +18,14 @@
 //  pending are the hook's business: it resets the session itself before the
 //  next key the engine sees.
 //
+//  A pending timeout with printable keys still held does not bump the probe
+//  generation. Those keys stay queued until the answer for that generation
+//  is applied (the hold queue's NotPasswordAnswered arm engine-flushes them)
+//  or until the queue retires the wait. Bumping at the timeout is what made
+//  the late answer stale and flushed the held key raw (R1-VERDICT.md). An
+//  empty queue still bumps, so a late answer for a probe nobody typed
+//  through is discarded. The stale-generation comparison itself is unchanged.
+//
 //  State values are the engine's enum PasswordState (engine/Engine.h):
 //  0 = PW_NORMAL, 1 = PW_PASSWORD, 2 = PW_PENDING.
 //  Source values are the Win32 layer's PasswordStateSource:
@@ -35,7 +43,8 @@
 //and the generation it belongs to stays kPasswordPendingNoGeneration until
 //the worker begins the attempt. Until then the pending state does not time
 //out. Held keys still leave raw at the hold queue's 250 ms cap if the worker
-//never starts the generation.
+//never starts the generation. Keys held when this timeout fires are exempt
+//from that cap until the answer, or until 250 ms after the timeout.
 constexpr uint64_t kPasswordPendingTimeoutMs = 60;
 //a deadline tick that has not been armed. now >= this is not true for a tick
 //GetTickCount64 can return
@@ -65,6 +74,10 @@ struct PasswordTransition {
     int nextSource = 0;
     bool markDirty = false;     //set the dirty flag (a session reset follows)
     bool bumpGeneration = false; //invalidate any probe result still in flight
+    //timeout cleared PENDING while keys are held for this generation. The
+    //bump waits; the hold queue keeps those keys until the answer or until
+    //HeldKeyQueue::kAnswerRetirementMs after this timeout
+    bool answerStillInFlight = false;
 };
 
 //a probe result arrived for the current focus: from PW_PENDING it settles the
@@ -75,15 +88,20 @@ struct PasswordTransition {
 PasswordTransition passwordAfterProbeResult(int currentState, bool isPassword, int source);
 
 //the hook thread noticed a pending probe whose armed deadline has passed:
-//fall back to normal (not dirty) and bump the generation so the late result
-//is discarded. An unarmed deadline does not pass
-PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, uint64_t deadline);
+//fall back to normal (not dirty). keysHeldForProbe means printable keys are
+//still held for this generation: the word changes, the generation bump waits
+//(answerStillInFlight), and a late answer can still be applied. Otherwise the
+//generation bumps now and a late result is discarded. An unarmed deadline
+//does not pass. The default keeps every existing caller on the bump path.
+PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, uint64_t deadline,
+                                               bool keysHeldForProbe = false);
 
 //same decision, and the deadline must have been armed for this probe
 //generation. A deadline armed for an older generation, or not armed at all,
 //does not time the current one out
 PasswordTransition passwordAfterPendingTimeoutForAttempt(int currentState, uint64_t now, uint64_t deadline,
-                                                         uint64_t deadlineGeneration, uint64_t probeGeneration);
+                                                         uint64_t deadlineGeneration, uint64_t probeGeneration,
+                                                         bool keysHeldForProbe = false);
 
 struct PasswordSchedule {
     bool schedule = false;      //false only for the sticky-password case below

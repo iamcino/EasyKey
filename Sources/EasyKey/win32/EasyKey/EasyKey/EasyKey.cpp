@@ -1090,6 +1090,10 @@ static void resetTypingSessionOnHookThread() {
 	}
 }
 
+//defined with the hold-and-reinject helpers below; the timeout decision
+//needs it, and that decision runs before those helpers are defined
+static HeldKeyQueue s_heldKeys;
+
 static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 	uint32_t word = _passwordStateWord.load(std::memory_order_acquire);
 	int state = getPasswordState(word);
@@ -1097,13 +1101,20 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 		uint64_t deadlineGen = _pendingDeadlineGen.load(std::memory_order_acquire);
 		uint64_t deadline = _pendingDeadlineTick.load(std::memory_order_acquire);
 		uint64_t probeGen = _probeGen.load(std::memory_order_acquire);
-		PasswordTransition transition = passwordAfterPendingTimeoutForAttempt(state, nowTick, deadline, deadlineGen, probeGen);
+		//keys still held for this probe: clear PENDING, leave the generation
+		//so the answer can be applied. The bump waits for that answer or for
+		//the queue's retirement bound.
+		bool keysHeldForProbe = !s_heldKeys.empty() && s_heldKeys.heldWhilePending();
+		PasswordTransition transition = passwordAfterPendingTimeoutForAttempt(
+			state, nowTick, deadline, deadlineGen, probeGen, keysHeldForProbe);
 		if (transition.changesWord) {
 			uint32_t expected = word;
 			uint32_t normalWord = makePasswordStateWord(transition.nextState, transition.nextSource);
 			if (_passwordStateWord.compare_exchange_strong(expected, normalWord, std::memory_order_acq_rel)) {
 				if (transition.bumpGeneration)
 					_probeGen.fetch_add(1, std::memory_order_acq_rel);
+				if (transition.answerStillInFlight)
+					s_heldKeys.armAnswerInFlight(nowTick);
 				if (transition.markDirty)
 					_passwordStateDirty.store(true, std::memory_order_release);
 				state = transition.nextState;
@@ -1126,12 +1137,23 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 //---- hold-and-reinject (design: debate/claude-omnibox5-design.md) ----
 //Hook thread only: keyboardHookProcess, mouseHookProcess and the thread timer
 //below all run on s_hookThreadId, so the queue needs no lock.
-static HeldKeyQueue s_heldKeys;
+//s_heldKeys is defined above isPasswordRawActiveOnHookThread.
 static std::atomic<UINT_PTR> s_heldTimerId{ 0 };
 static constexpr UINT HELD_TIMER_MS = 10;
 
 static void assertHeldKeyThread() {
 	assert(s_hookThreadId == 0 || GetCurrentThreadId() == s_hookThreadId);
+}
+
+static HeldResolution heldResolutionNow();
+
+//the retirement bound passed with the answer still unconfirmed: bump once,
+//so the late answer is stale, then poll raw-flushes. A not-password or
+//password answer is the decision and does not bump.
+static HeldFlush pollHeldKeys(uint64_t now) {
+	if (s_heldKeys.takeRetirementBump(heldResolutionNow(), now))
+		_probeGen.fetch_add(1, std::memory_order_acq_rel);
+	return s_heldKeys.poll(heldResolutionNow(), now);
 }
 
 static HeldResolution heldResolutionNow() {
@@ -1190,7 +1212,7 @@ static void flushHeld(const HeldFlush& flush) {
 static VOID CALLBACK heldFlushTimerProc(HWND, UINT, UINT_PTR, DWORD) {
 	uint64_t now = GetTickCount64();
 	isPasswordRawActiveOnHookThread(now); //applies the 60 ms pending timeout
-	flushHeld(s_heldKeys.poll(heldResolutionNow(), now));
+	flushHeld(pollHeldKeys(now));
 }
 
 //worker thread: the probe answered. The timer is armed whenever keys are held,
@@ -2474,7 +2496,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		s_heldKeys.onReplayReturned();
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
 			_inputBypassedEngine = true;
-		flushHeld(s_heldKeys.poll(heldResolutionNow(), GetTickCount64()));
+		flushHeld(pollHeldKeys(GetTickCount64()));
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 	if (keyboardData->dwExtraInfo == EASYKEY_REPLAY_ENGINE && (keyboardData->flags & LLKHF_INJECTED)) {
@@ -2505,7 +2527,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	}
 
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
-	flushHeld(s_heldKeys.poll(heldResolutionNow(), nowTick));
+	flushHeld(pollHeldKeys(nowTick));
 	//physical keys only: our replays are never held again, and keys other
 	//tools inject are typed input as today (the test-only rig switch adds
 	//injected keys stamped EASYKEY_RIG_MARKER, HeldKeyAdmit.h). Combat game mode never holds.

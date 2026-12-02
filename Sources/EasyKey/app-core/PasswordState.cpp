@@ -38,22 +38,27 @@ PasswordTransition passwordAfterProbeResult(int currentState, bool isPassword, i
     return t;
 }
 
-PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, uint64_t deadline) {
+PasswordTransition passwordAfterPendingTimeout(int currentState, uint64_t now, uint64_t deadline,
+                                               bool keysHeldForProbe) {
     PasswordTransition t;
     if (currentState == kStatePending && now >= deadline) {
         t.changesWord = true;
         t.nextState = kStateNormal;
         t.nextSource = kSourceNone;
-        t.bumpGeneration = true;
+        // A bump here is what drops the answer the held keys are waiting for.
+        // The queue retires that wait, and the bump happens then.
+        t.bumpGeneration = !keysHeldForProbe;
+        t.answerStillInFlight = keysHeldForProbe;
     }
     return t;
 }
 
 PasswordTransition passwordAfterPendingTimeoutForAttempt(int currentState, uint64_t now, uint64_t deadline,
-                                                         uint64_t deadlineGeneration, uint64_t probeGeneration) {
+                                                         uint64_t deadlineGeneration, uint64_t probeGeneration,
+                                                         bool keysHeldForProbe) {
     if (deadlineGeneration != probeGeneration)
         return PasswordTransition{};
-    return passwordAfterPendingTimeout(currentState, now, deadline);
+    return passwordAfterPendingTimeout(currentState, now, deadline, keysHeldForProbe);
 }
 
 PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t) {
