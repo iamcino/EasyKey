@@ -53,9 +53,12 @@ struct GameModeState {
     bool chatTokenStart = true;     //the next chat key starts a new token
 
     //an armed binding expires when the TTL has elapsed; a tick that went
-    //backwards (now < last) expires it too, as in the original checks
+    //backwards (now < last) expires it too, as in the original checks.
+    //lastForegroundTick == 0 means nothing was armed or bound, so that
+    //state is not expired.
     bool armedExpired(uint64_t now) const {
-        return !confirmed && (now < lastForegroundTick || (now - lastForegroundTick) >= kArmedTtlMs);
+        return lastForegroundTick != 0 && !confirmed
+            && (now < lastForegroundTick || (now - lastForegroundTick) >= kArmedTtlMs);
     }
 
     //exitGameChat: always clears the chat flags; the session reset only runs when the chat was open
