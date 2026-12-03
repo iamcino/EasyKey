@@ -3834,6 +3834,124 @@ static void testGameModeStateExtended() {
         expectRobust("game pr2: new process with game exe binds into game mode",
                      s.inGame && s.confirmed && s.windowId == 600 && s.processId == 777 && c.rebindOccurred && c.useForeground);
     }
+    {   // Scenario 3 calls the check at tick 4000, under the 10 minute TTL, so it
+        // never takes the armed-expiry return. A default state and a cleared
+        // state both have lastForegroundTick == 0. At the TTL and past it that
+        // state is not expired, and the expiry return must not block adoption.
+        const uint64_t ttl = GameModeState::kArmedTtlMs;
+        const uint64_t later = (uint64_t)1 << 42;
+
+        GameModeState fresh;
+        bool expiredBefore = fresh.armedExpired(ttl - 1);
+        bool expiredAtTtl = fresh.armedExpired(ttl);
+        bool expiredLater = fresh.armedExpired(later);
+
+        GameModeState adopt;
+        GameModeState::BindingCheck key = adopt.onKeyboardBindingCheck(
+            ttl, true /*processAlive*/, false /*boundWindowAlive*/,
+            600 /*foregroundId*/, 777 /*foregroundPid*/,
+            true /*candidateEligible*/, true /*candidateExeIsGame*/);
+        bool keyboardOk = adopt.inGame && adopt.confirmed && adopt.windowId == 600
+            && adopt.processId == 777 && key.rebindOccurred && key.useForeground
+            && !key.effects.bindingCleared;
+
+        GameModeState cleared = gameInGame();
+        cleared.clearBinding();
+        GameModeState::BindingCheck clearedKey = cleared.onKeyboardBindingCheck(
+            later, true, false, 800, 99, true, true);
+        bool clearedOk = !cleared.armedExpired(later) && cleared.inGame && cleared.confirmed
+            && cleared.windowId == 800 && cleared.processId == 99
+            && clearedKey.rebindOccurred && !clearedKey.effects.bindingCleared;
+
+        GameModeState mouseState;
+        GameModeEffects mouseFx = mouseState.onMouseBindingCheck(
+            ttl, true, false, 610, 778, true, true);
+        bool mouseOk = mouseState.inGame && mouseState.confirmed && mouseState.windowId == 610
+            && mouseState.processId == 778 && !mouseFx.bindingCleared;
+
+        GameModeState away;
+        GameModeEffects awayFx = away.onForegroundChangedAway(ttl, true, true);
+        bool awayOk = away.windowId == 0 && away.processId == 0 && !away.confirmed
+            && !away.armedExpired(ttl) && !awayFx.bindingCleared && !awayFx.any();
+
+        bool neverBoundOk = !expiredBefore && !expiredAtTtl && !expiredLater
+            && keyboardOk && clearedOk && mouseOk && awayOk;
+        if (!neverBoundOk) {
+            printf("FAIL [game: never-bound state at the TTL is not expired and still adopts]"
+                   " expiredBefore=%d expiredAtTtl=%d expiredLater=%d"
+                   " keyInGame=%d keyConfirmed=%d keyWindow=%llu keyPid=%u keyRebind=%d keyUseFg=%d keyCleared=%d"
+                   " clearedInGame=%d clearedWindow=%llu clearedPid=%u clearedRebind=%d clearedCleared=%d"
+                   " mouseInGame=%d mouseWindow=%llu mousePid=%u mouseCleared=%d"
+                   " awayCleared=%d awayAny=%d\n",
+                   expiredBefore ? 1 : 0, expiredAtTtl ? 1 : 0, expiredLater ? 1 : 0,
+                   adopt.inGame ? 1 : 0, adopt.confirmed ? 1 : 0,
+                   (unsigned long long)adopt.windowId, adopt.processId,
+                   key.rebindOccurred ? 1 : 0, key.useForeground ? 1 : 0,
+                   key.effects.bindingCleared ? 1 : 0,
+                   cleared.inGame ? 1 : 0, (unsigned long long)cleared.windowId, cleared.processId,
+                   clearedKey.rebindOccurred ? 1 : 0, clearedKey.effects.bindingCleared ? 1 : 0,
+                   mouseState.inGame ? 1 : 0, (unsigned long long)mouseState.windowId, mouseState.processId,
+                   mouseFx.bindingCleared ? 1 : 0,
+                   awayFx.bindingCleared ? 1 : 0, awayFx.any() ? 1 : 0);
+        }
+        expectRobust("game: never-bound state at the TTL is not expired and still adopts", neverBoundOk);
+    }
+    {   // A real arm (lastForegroundTick != 0) still expires at exactly one TTL,
+        // including when that check sits at or past 600000. One millisecond
+        // earlier the binding is still there, on the keyboard, mouse, and
+        // foreground-away paths.
+        const uint64_t ttl = GameModeState::kArmedTtlMs;
+        GameModeState armed;
+        armed.bind(100, 42, false, 1, false);
+        GameModeState alive = armed;
+        alive.onKeyboardBindingCheck(1 + ttl - 1, true, 200, false);
+        bool aliveOk = !armed.armedExpired(ttl) && !armed.armedExpired(1 + ttl - 1)
+            && alive.windowId == 100 && alive.processId == 42 && !alive.confirmed;
+        expectRobust("game: armed binding alive at TTL - 1 when that tick is past 600000", aliveOk);
+
+        GameModeState dead = armed;
+        bool pred = dead.armedExpired(1 + ttl);
+        GameModeState::BindingCheck c = dead.onKeyboardBindingCheck(1 + ttl, true, 200, false);
+        expectRobust("game: armed binding expires exactly at the TTL",
+                     pred && dead.windowId == 0 && dead.processId == 0
+                     && !c.useForeground && c.effects.bindingCleared);
+
+        GameModeState mouseArmed;
+        mouseArmed.bind(100, 42, false, ttl, false);
+        GameModeState mouseAlive = mouseArmed;
+        mouseAlive.onMouseBindingCheck(ttl + ttl - 1, true, 200, false);
+        bool mouseKept = mouseAlive.windowId == 100;
+        bool mousePred = mouseArmed.armedExpired(ttl + ttl);
+        mouseArmed.onMouseBindingCheck(ttl + ttl, true, 200, false);
+        expectRobust("game: mouse check expires an armed binding exactly at the TTL",
+                     mouseKept && mousePred && mouseArmed.windowId == 0);
+
+        GameModeState awayArmed;
+        awayArmed.bind(100, 42, false, ttl, false);
+        awayArmed.onForegroundChangedAway(ttl + ttl - 1, true);
+        bool awayKept = awayArmed.windowId == 100;
+        awayArmed.onForegroundChangedAway(ttl + ttl, true);
+        expectRobust("game: foreground away expires an armed binding exactly at the TTL",
+                     awayKept && awayArmed.windowId == 0);
+    }
+    {   // A tick that moves backwards still expires an armed binding, and still
+        // does not expire a confirmed one. The check tick is the TTL itself.
+        const uint64_t ttl = GameModeState::kArmedTtlMs;
+        GameModeState armed;
+        armed.bind(100, 42, false, ttl + 1000, false);
+        bool pred = armed.armedExpired(ttl);
+        armed.onKeyboardBindingCheck(ttl, true, 200, false);
+        expectRobust("game: backwards tick at the TTL expires an armed binding",
+                     pred && armed.windowId == 0 && armed.processId == 0);
+
+        GameModeState confirmed;
+        confirmed.bind(100, 42, false, ttl + 1000, true);
+        confirmed.onKeyboardBindingCheck(ttl + 2000, true, 200, false);
+        confirmed.onKeyboardBindingCheck(ttl, true, 100, true);
+        expectRobust("game: backwards tick at the TTL keeps a confirmed binding",
+                     confirmed.windowId == 100 && confirmed.processId == 42
+                     && confirmed.confirmed && confirmed.inGame);
+    }
     {   // Scenario 4: a saved-game window the lobby filter rejects enters combat.
         // Owner policy: the saved exe wins over the filter. A non-game window
         // stays out; the Chrome-shaped case in testTftRollKey covers that.
