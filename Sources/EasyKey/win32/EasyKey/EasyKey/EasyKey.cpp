@@ -20,6 +20,7 @@ See LICENSE and NOTICE.
 #include "../../../app-core/GameModeState.h"
 #include "../../../app-core/PasswordState.h"
 #include "../../../app-core/ExeName.h"
+#include "../../../app-core/DefaultGames.h"
 #include "../../../app-core/AppProfileState.h"
 #include "../../../app-core/PacketDelivery.h"
 #include "../../../app-core/ImeGate.h"
@@ -187,6 +188,35 @@ void syncEngineConfig() {
 //game mode, see isGameApp; the binding/chat state machine itself lives in
 //app-core/GameModeState (this layer keeps the HWND mapping and the side effects)
 static vector<string> _gameApps;
+static vector<string> _disabledDefaultGames;
+
+//newline-separated exe names, same bytes gameApps has always used
+static void loadExeNameList(LPCTSTR key, vector<string>& out) {
+	DWORD size = 0;
+	BYTE* data = EasyKeyHelper::getRegBinary(key, size);
+	if (!data || size == 0)
+		return;
+	string list((char*)data, size), name;
+	for (char c : list) {
+		if (c == '\n' || c == '\r') {
+			if (!name.empty() && name.length() <= MAX_PATH)
+				out.push_back(name);
+			name.clear();
+		} else if ((unsigned char)c >= 32 && (unsigned char)c != 127) {
+			name += c;
+		}
+	}
+	if (!name.empty() && name.length() <= MAX_PATH)
+		out.push_back(name);
+}
+
+static void saveExeNameList(LPCTSTR key, const vector<string>& names) {
+	string list;
+	for (const string& name : names)
+		list += name + "\n";
+	EasyKeyHelper::setRegBinary(key, (BYTE*)list.data(), (int)list.size());
+}
+
 static GameModeState _game;
 static uint64_t gameWindowId(HWND hwnd) { return (uint64_t)(uintptr_t)hwnd; }
 static HWND gameBoundHwnd() { return (HWND)(uintptr_t)_game.windowId; }
@@ -511,23 +541,11 @@ void EasyKeyInit() {
 	BYTE* data = EasyKeyHelper::getRegBinary(_T("smartSwitchKey"), smartSwitchKeySize);
 	initSmartSwitchKey((Byte*)data, (int)smartSwitchKeySize);
 
-	//game mode apps, exe names separated by new lines
-	DWORD gameAppsSize;
-	BYTE* gameApps = EasyKeyHelper::getRegBinary(_T("gameApps"), gameAppsSize);
-	if (gameApps && gameAppsSize > 0) {
-		string list((char*)gameApps, gameAppsSize), name;
-		for (char c : list) {
-			if (c == '\n' || c == '\r') {
-				if (!name.empty() && name.length() <= MAX_PATH)
-					_gameApps.push_back(name);
-				name.clear();
-			} else if ((unsigned char)c >= 32 && (unsigned char)c != 127) {
-				name += c;
-			}
-		}
-		if (!name.empty() && name.length() <= MAX_PATH)
-			_gameApps.push_back(name);
-	}
+	//game mode apps, exe names separated by new lines.
+	//disabledDefaultGames is the same shape: built-in names the user switched off.
+	//No such value means every built-in is on.
+	loadExeNameList(_T("gameApps"), _gameApps);
+	loadExeNameList(_T("disabledDefaultGames"), _disabledDefaultGames);
 
 	//init hook
 	s_rigAdmitInjected = rigAdmitSwitchFromRegValue(EasyKeyHelper::getRegInt(_T("TestOnlyRigAdmitInjected"), 0));
@@ -571,11 +589,7 @@ const vector<string>& getGameApps() {
 }
 
 bool isGameApp(const string& exe) {
-	if (exe.empty())
-		return false;
-	return std::find_if(_gameApps.begin(), _gameApps.end(), [&](const string& item) {
-		return isSameExe(item, exe);
-	}) != _gameApps.end();
+	return isGameApp(exe, _gameApps, _disabledDefaultGames);
 }
 
 struct FindGameWindowCtx {
@@ -614,15 +628,29 @@ void setGameApp(const string& exe, const bool& on, HWND candidateHwnd) {
 		if ((unsigned char)ch < 32 || (unsigned char)ch == 127)
 			return;
 	}
-	_gameApps.erase(std::remove_if(_gameApps.begin(), _gameApps.end(), [&](const string& item) {
-		return isSameExe(item, exe);
-	}), _gameApps.end());
-	if (on)
-		_gameApps.push_back(exe);
-	string list;
-	for (auto& name : _gameApps)
-		list += name + "\n";
-	EasyKeyHelper::setRegBinary(_T("gameApps"), (BYTE*)list.data(), (int)list.size());
+	const char* canonicalDefault = defaultGameCanonicalName(exe);
+	if (canonicalDefault) {
+		_disabledDefaultGames.erase(std::remove_if(_disabledDefaultGames.begin(), _disabledDefaultGames.end(), [&](const string& item) {
+			return isSameExe(item, exe);
+		}), _disabledDefaultGames.end());
+		if (!on)
+			_disabledDefaultGames.push_back(canonicalDefault);
+		saveExeNameList(_T("disabledDefaultGames"), _disabledDefaultGames);
+		//a saved copy would still count, so switching a built-in off drops it
+		if (!on) {
+			_gameApps.erase(std::remove_if(_gameApps.begin(), _gameApps.end(), [&](const string& item) {
+				return isSameExe(item, exe);
+			}), _gameApps.end());
+			saveExeNameList(_T("gameApps"), _gameApps);
+		}
+	} else {
+		_gameApps.erase(std::remove_if(_gameApps.begin(), _gameApps.end(), [&](const string& item) {
+			return isSameExe(item, exe);
+		}), _gameApps.end());
+		if (on)
+			_gameApps.push_back(exe);
+		saveExeNameList(_T("gameApps"), _gameApps);
+	}
 	if (on) {
 		HWND fg = GetForegroundWindow();
 		if (fg && isSameExe(exeNameOfWindow(fg), exe)) {
@@ -2295,7 +2323,7 @@ static void commitForegroundWindow(HWND hwnd, bool fromHook) {
 	bool isIconic = root && IsIconic(root);
 	bool isCloaked = root && EasyKeyHelper::isWindowCloaked(root);
 	bool isEasyKey = (pid == GetCurrentProcessId());
-	bool isGame = !_gameApps.empty() && isGameApp(exe);
+	bool isGame = isGameApp(exe);
 
 	AppProfileState::Decision decision = _appProfileState.onForegroundEvent(
 		(uint64_t)root,

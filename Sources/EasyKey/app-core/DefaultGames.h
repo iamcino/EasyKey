@@ -7,11 +7,12 @@
 //  Which exe names are games for Game mode. The Win32 layer owns the
 //  registry lists and passes them in. This header does no IO.
 //
-//  The two built-in match executables are named here. The decision still
-//  follows the saved user list only, which is what the Win32 check does
-//  today: a name not in that list is not a game. The disabled-defaults
-//  list is accepted so the characterization tests can call the shape the
-//  Win32 layer will use, and it is not consulted yet.
+//  A saved name is a game, as before, including a saved copy of a built-in.
+//  A built-in match exe is also a game unless that name is in the disabled
+//  list. An empty disabled list means every built-in is on. The Win32 layer
+//  removes a saved copy when the user switches that built-in off, so the
+//  off state is the disabled list. LeagueClientUx.exe is the League lobby
+//  and is not a built-in. TFTClient.exe is not the match process.
 //
 
 #ifndef DefaultGames_h
@@ -52,14 +53,19 @@ inline bool isDefaultGameExe(const std::string& exe) {
 inline bool isGameApp(const std::string& exe,
                       const std::vector<std::string>& userGames,
                       const std::vector<std::string>& disabledDefaults) {
-    (void)disabledDefaults;
     if (exe.empty())
         return false;
     for (const std::string& item : userGames) {
         if (isSameExe(item, exe))
             return true;
     }
-    return false;
+    if (!isDefaultGameExe(exe))
+        return false;
+    for (const std::string& off : disabledDefaults) {
+        if (isSameExe(off, exe))
+            return false;
+    }
+    return true;
 }
 
 #endif /* DefaultGames_h */
