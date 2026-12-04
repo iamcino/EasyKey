@@ -164,12 +164,40 @@ static void testNoKeyLost() {
           "5: a probe that never answers: the hard cap sends the key raw");
 }
 
+static void testShortSendRequeue() {
+    //6. a SendInput short-send: the unsent tail goes back once, then raw
+    HeldKeyQueue q;
+    q.admit(down(W), P, false, true, 0);
+    q.admit(down(A), P, false, true, 1);
+    HeldFlush f = q.poll(HeldResolution::NotPasswordAnswered, 10);
+    check(f.route == HeldRoute::Engine && f.keys.size() == 2 && q.inFlight() == 2,
+          "6: both keys flush through the engine");
+    //SendInput sent only the first; the tail is requeued
+    std::vector<HeldKey> tail(f.keys.begin() + 1, f.keys.end());
+    check(q.requeueUnsent(tail, 11), "6: the unsent tail is taken back once");
+    check(q.size() == 1 && q.inFlight() == 1, "6: the tail is held again and no longer in flight");
+    q.onReplayReturned();
+    HeldFlush g = q.poll(HeldResolution::NotPasswordAnswered, 12);
+    check(g.route == HeldRoute::Raw && g.keys.size() == 1 && g.keys[0].vkCode == A,
+          "6: a requeued key goes raw next, never through the engine again");
+    check(!q.requeueUnsent(g.keys, 13), "6: a second short-send is not requeued again");
+    check(q.empty(), "6: the dropped tail stays dropped");
+
+    //a fresh batch after the drop requeues normally
+    q.onReplayReturned();
+    q.admit(down(W), P, false, true, 100);
+    HeldFlush h = q.poll(HeldResolution::NotPasswordAnswered, 110);
+    check(h.route == HeldRoute::Engine && q.requeueUnsent(h.keys, 111),
+          "6: the next batch may requeue once again");
+}
+
 int main() {
     testWhatIsHeld();
     testFlushPerResolution();
     testChordClickOverflow();
     testOrder();
     testNoKeyLost();
+    testShortSendRequeue();
     std::printf("HeldKeyQueueTests: %d/%d passed\n", total - failures, total);
     return failures ? 1 : 0;
 }
