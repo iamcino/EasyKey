@@ -3,7 +3,7 @@
 # publish) on master, run by hand, or on a version tag such as 1.0.24.
 #
 # Runs on a self-hosted Windows runner tagged "easykey-windows" (shell executor, PowerShell)
-# with Visual Studio 2022 or its Build Tools, the Windows SDK and CMake.
+# with Visual Studio 2026 Build Tools (MSVC 14.52), the Windows SDK and CMake.
 #
 # Protected CI/CD variables used by the release job (Settings > CI/CD > Variables):
 #   EASYKEY_SIGN_PFX_BASE64    the signing PFX, base64 (masked, protected)
@@ -47,6 +47,21 @@ engine-tests:
     - cmake --build build/tests --config Release
     - if ($LASTEXITCODE -ne 0) { exit 1 }
     - ctest --test-dir build/tests -C Release --output-on-failure
+    - if ($LASTEXITCODE -ne 0) { exit 1 }
+
+# One-release fallback leg: keeps the engine building and passing at C++14
+# while C++23 settles. Remove after the first C++23 release.
+engine-tests-cpp14:
+  stage: test
+  rules:
+    - if: $CI_COMMIT_TAG == null
+  script:
+    - *vs
+    - cmake -S Sources/EasyKey/tests -B build/tests-cpp14 -DCMAKE_CXX_STANDARD=14
+    - if ($LASTEXITCODE -ne 0) { exit 1 }
+    - cmake --build build/tests-cpp14 --config Release
+    - if ($LASTEXITCODE -ne 0) { exit 1 }
+    - ctest --test-dir build/tests-cpp14 -C Release --output-on-failure
     - if ($LASTEXITCODE -ne 0) { exit 1 }
 
 build:

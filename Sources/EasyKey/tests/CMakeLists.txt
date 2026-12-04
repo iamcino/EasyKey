@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 project(EasyKeyEngineTests CXX)
 
-set(CMAKE_CXX_STANDARD 14)
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 23)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(ENGINE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
