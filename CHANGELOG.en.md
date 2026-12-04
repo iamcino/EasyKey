@@ -2,6 +2,12 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.2.0 - 2026-12-05
+
+### Changed
+
+- **C++23 build platform**: the codebase moves from C++14 to C++23, built with MSVC 14.52 (Visual Studio 2026); typing behavior, features, and settings are unchanged.
+
 ## 1.1.15 - 2026-12-04
 
 ### Added

@@ -2,6 +2,12 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.2.0 - 2026-12-05
+
+### Changed
+
+- **Nền tảng biên dịch C++23**: toàn bộ mã nguồn được nâng từ C++14 lên C++23 và biên dịch bằng MSVC 14.52 (Visual Studio 2026); cách gõ, tính năng và cài đặt giữ nguyên.
+
 ## 1.1.15 - 2026-12-04
 
 ### Added
