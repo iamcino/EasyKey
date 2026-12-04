@@ -2,6 +2,16 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.1.15 - 2026-12-04
+
+### Added
+
+- **Game Mode nhận sẵn Teamfight Tactics và League of Legends**: hai game này vào combat ngay mà không cần thêm thủ công vào danh sách (client TFT mới chạy dưới tên tiến trình khác nên trước đây phải tự thêm); game mặc định hiện trong Cài đặt và tắt được như game đã lưu.
+
+### Fixed
+
+- **Game Mode mất trạng thái đã vũ trang trong trường hợp hiếm**: khi cửa sổ game chưa từng được xác nhận, trạng thái vũ trang có thể bị coi là hết hạn ngay; nay trạng thái chỉ hết hạn sau khi đã được gắn với cửa sổ thật.
+
 ## 1.1.14 - 2026-12-03
 
 ### Fixed

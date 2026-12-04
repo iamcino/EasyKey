@@ -2,6 +2,16 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.1.15 - 2026-12-04
+
+### Added
+
+- **Game Mode recognizes Teamfight Tactics and League of Legends out of the box**: both games enter combat without manual setup (the new TFT client runs under a different process name, so it previously had to be added by hand); built-in games appear in Settings and can be switched off like saved games.
+
+### Fixed
+
+- **Game Mode could drop its armed state in a rare case**: when a game window had never been confirmed, the armed state could be treated as expired immediately; it now expires only after being bound to a real window.
+
 ## 1.1.14 - 2026-12-03
 
 ### Fixed

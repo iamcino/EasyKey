@@ -29,8 +29,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"• Sửa Game Mode: phím tắt trong game (như phím roll D trong TFT) không còn bị biến thành chữ tiếng Việt."
-#define WHATS_NEW_EN L"• Fixed Game Mode: in-game shortcut keys (such as the D roll key in TFT) are no longer turned into Vietnamese text."
+#define WHATS_NEW_VI L"• Game Mode nhận sẵn Teamfight Tactics và League of Legends, không cần thêm thủ công; tắt được trong Cài đặt. • Sửa lỗi Game Mode có thể mất trạng thái đã vũ trang trong trường hợp hiếm."
+#define WHATS_NEW_EN L"• Game Mode now recognizes Teamfight Tactics and League of Legends out of the box; built-in games can be switched off in Settings. • Fixed a rare case where Game Mode could drop its armed state."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
