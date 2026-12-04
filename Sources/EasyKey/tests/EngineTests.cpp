@@ -28,6 +28,7 @@
 #include "../app-core/VersionInfo.h"
 #include "../app-core/AppProfileState.h"
 #include "../app-core/ImeGate.h"
+#include "../app-core/DefaultGames.h"
 
 //engine settings: the engine now takes a vKeyConfig on every vKeyHandleEvent
 //call (see Engine.h). The suite keeps one shared config, initialized with the
@@ -4532,6 +4533,50 @@ static void testImeGate() {
     expectRobust("ime gate: Japanese IME closed does not bypass", !ImeGate::shouldBypassForIme(false, 0x0411));
 }
 
+// Built-in match executables count as saved games before the user adds
+// anything. LeagueClientUx.exe is the lobby and must stay out. A default
+// the user switched off is absent from the disabled list once switched
+// back on; an empty disabled list is that state.
+static void testDefaultGames() {
+    const vector<string> noUser;
+    const vector<string> noDisabled;
+    expectRobust("default game: TFTClient-Win64-Shipping.exe is a game with an empty user list",
+                 isGameApp("TFTClient-Win64-Shipping.exe", noUser, noDisabled));
+    expectRobust("default game: League of Legends.exe is a game with an empty user list",
+                 isGameApp("League of Legends.exe", noUser, noDisabled));
+
+    const vector<string> tftOff = { "TFTClient-Win64-Shipping.exe" };
+    const vector<string> lolOff = { "League of Legends.exe" };
+    expectRobust("default game: a default switched off is not a game, and switching it back on makes it a game",
+                 !isGameApp("TFTClient-Win64-Shipping.exe", noUser, tftOff) &&
+                 isGameApp("TFTClient-Win64-Shipping.exe", noUser, noDisabled) &&
+                 !isGameApp("League of Legends.exe", noUser, lolOff) &&
+                 isGameApp("League of Legends.exe", noUser, noDisabled));
+    expectRobust("default game: a default left on stays a game when another is switched off",
+                 isGameApp("League of Legends.exe", noUser, tftOff) &&
+                 isGameApp("TFTClient-Win64-Shipping.exe", noUser, lolOff));
+
+    const vector<string> user = { "SomeGame.exe" };
+    expectRobust("default game: a user saved exe is a game",
+                 isGameApp("SomeGame.exe", user, tftOff) &&
+                 isGameApp("somegame.exe", user, noDisabled));
+    expectRobust("default game: an unknown exe is not a game",
+                 !isGameApp("Unknown.exe", noUser, noDisabled) &&
+                 !isGameApp("Unknown.exe", user, noDisabled) &&
+                 !isGameApp("", noUser, noDisabled));
+
+    expectRobust("default game: case insensitive matching holds for defaults",
+                 isGameApp("tftclient-win64-shipping.exe", noUser, noDisabled) &&
+                 isGameApp("LEAGUE OF LEGENDS.EXE", noUser, noDisabled) &&
+                 !isGameApp("League of Legends.exe", noUser, vector<string>{ "league of legends.exe" }));
+
+    expectRobust("default game: LeagueClientUx.exe is not a game by default",
+                 !isGameApp("LeagueClientUx.exe", noUser, noDisabled) &&
+                 !isGameApp("leagueclientux.exe", noUser, noDisabled));
+    expectRobust("default game: TFTClient.exe is not a game by default",
+                 !isGameApp("TFTClient.exe", noUser, noDisabled));
+}
+
 static void testLiteralK() {
     //Part C (plan v2.2): a preserved literal k after exactly one supported
     //vowel unit. Before the fix, two gates refused every tone key there, so
@@ -5589,6 +5634,7 @@ int main(int argc, char** argv) {
     testConfigStoredCopy();
     testAppProfileState();
     testImeGate();
+    testDefaultGames();
     printf("%d/%d engine tests passed\n", total - failures, total);
     return failures == 0 ? 0 : 1;
 }

@@ -29,6 +29,7 @@ See LICENSE and NOTICE.
 #include "Updater.h"
 #include "ThemeHelper.h"
 #include "../../../app-core/AppProfileState.h"
+#include "../../../app-core/DefaultGames.h"
 
 #ifndef WM_DWMCOLORIZATIONCOLORCHANGED
 #define WM_DWMCOLORIZATIONCOLORCHANGED 0x0320
@@ -1336,9 +1337,15 @@ void SettingsWindow::showDropDown(const Item& item) {
 	InvalidateRect(hWnd, NULL, FALSE);
 }
 
-//the apps in game mode, checked; picking one takes it out. Running candidate windows and browse .exe can be added
+//running candidates and browse add a game. Built-in match exes stay in the
+//list, checked while on. A saved name that duplicates a built-in is not a
+//second row. Picking a saved name takes it out.
 void SettingsWindow::showGameApps(const Item& item) {
-	vector<string> apps = getGameApps();
+	vector<string> userOnly;
+	for (const string& name : getGameApps()) {
+		if (!isDefaultGameExe(name))
+			userOnly.push_back(name);
+	}
 	auto candidates = GameCandidateFinder::findTopCandidates(3);
 	string last = EasyKeyHelper::getLastStableAppExecuteName();
 	bool canAdd = EasyKeyHelper::isRealApp(last) && !isGameApp(last);
@@ -1370,13 +1377,14 @@ void SettingsWindow::showGameApps(const Item& item) {
 	AppendMenu(menu, MF_STRING, 50, T(_T("Duyệt file .exe…"), _T("Browse .exe file…")));
 	AppendMenu(menu, MF_SEPARATOR, 0, 0);
 
-	if (apps.empty()) {
-		AppendMenu(menu, MF_STRING | MF_GRAYED, 0,
-			T(_T("Chưa có game nào đã lưu"), _T("No saved games yet")));
-	} else {
-		for (size_t n = 0; n < apps.size(); n++)
-			AppendMenu(menu, MF_STRING | MF_CHECKED, 100 + (UINT)n, utf8ToWideString(apps[n]).c_str());
+	for (int i = 0; i < defaultGameExeCount(); ++i) {
+		const char* exe = defaultGameExe(i);
+		wstring text = utf8ToWideString(exe) + T(_T(" [có sẵn]"), _T(" [built-in]"));
+		UINT flags = MF_STRING | (isGameApp(exe) ? MF_CHECKED : MF_UNCHECKED);
+		AppendMenu(menu, flags, 1000 + (UINT)i, text.c_str());
 	}
+	for (size_t n = 0; n < userOnly.size(); n++)
+		AppendMenu(menu, MF_STRING | MF_CHECKED, 100 + (UINT)n, utf8ToWideString(userOnly[n]).c_str());
 
 	RECT field = toView(item.ctl);
 	MapWindowPoints(hWnd, NULL, (LPPOINT)&field, 2);
@@ -1446,9 +1454,19 @@ void SettingsWindow::showGameApps(const Item& item) {
 				}
 			}
 		}
-	} else if (command >= 100 && command - 100 < (int)apps.size()) {
-		setGameApp(apps[command - 100], false);
-		AppDelegate::getInstance()->showNotice(T(_T("Đã tắt chế độ game"), _T("Game mode off")), utf8ToWideString(apps[command - 100]));
+	} else if (command >= 1000 && command < 1000 + defaultGameExeCount()) {
+		const char* exe = defaultGameExe(command - 1000);
+		bool on = !isGameApp(exe);
+		setGameApp(exe, on);
+		wstring app = utf8ToWideString(exe);
+		if (on)
+			AppDelegate::getInstance()->showNotice(T(_T("Đã bật chế độ game"), _T("Game mode on")),
+				app + T(_T(": bấm Enter để chat tiếng Việt"), _T(": press Enter to chat in Vietnamese")));
+		else
+			AppDelegate::getInstance()->showNotice(T(_T("Đã tắt chế độ game"), _T("Game mode off")), app);
+	} else if (command >= 100 && command - 100 < (int)userOnly.size()) {
+		setGameApp(userOnly[command - 100], false);
+		AppDelegate::getInstance()->showNotice(T(_T("Đã tắt chế độ game"), _T("Game mode off")), utf8ToWideString(userOnly[command - 100]));
 	}
 }
 
