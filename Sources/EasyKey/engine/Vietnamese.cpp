@@ -20,7 +20,7 @@ Uint16 douKey[][2] = {
 
 map<Uint16, vector<vector<Uint16>>> _vowel = {
     {
-        KEY_A, {
+        Uint16(KEY_A), {
             {KEY_A, KEY_N, KEY_G}, {KEY_A, KEY_G | END_CONSONANT_MASK},
             {KEY_A, KEY_N},
             {KEY_A, KEY_M},
@@ -32,7 +32,7 @@ map<Uint16, vector<vector<Uint16>>> _vowel = {
             {KEY_A, KEY_C},
         }
     }, {
-        KEY_O, {
+        Uint16(KEY_O), {
             {KEY_O, KEY_N, KEY_G}, {KEY_O, KEY_G | END_CONSONANT_MASK},
             {KEY_O, KEY_N},
             {KEY_O, KEY_M},
@@ -43,7 +43,7 @@ map<Uint16, vector<vector<Uint16>>> _vowel = {
             {KEY_O}
         }
     }, {
-        KEY_E, {
+        Uint16(KEY_E), {
             {KEY_E, KEY_N, KEY_H}, {KEY_E, KEY_H | END_CONSONANT_MASK},
             {KEY_E, KEY_N, KEY_G}, {KEY_E, KEY_G | END_CONSONANT_MASK},
             {KEY_E, KEY_C, KEY_H}, {KEY_E, KEY_K | END_CONSONANT_MASK},
@@ -58,7 +58,7 @@ map<Uint16, vector<vector<Uint16>>> _vowel = {
             {KEY_E}
         }
     }, {
-        KEY_W, {
+        Uint16(KEY_W), {
             {KEY_O, KEY_N},
             
             {KEY_U, KEY_O, KEY_N, KEY_G}, {KEY_U, KEY_O, KEY_G | END_CONSONANT_MASK},
@@ -100,7 +100,7 @@ map<Uint16, vector<vector<Uint16>>> _vowel = {
 
 map<Uint16, vector<vector<Uint32>>> _vowelCombine = {
     {
-        KEY_A, {
+        Uint16(KEY_A), {
             //fist elem can has end consonant or not
             {0, KEY_A, KEY_I},
             {0, KEY_A, KEY_O},
@@ -110,12 +110,12 @@ map<Uint16, vector<vector<Uint32>>> _vowelCombine = {
             {0, KEY_A|TONE_MASK, KEY_Y},
         }
     }, {
-        KEY_E, {
+        Uint16(KEY_E), {
             {0, KEY_E, KEY_O},
             {0, KEY_E|TONE_MASK, KEY_U},
         }
     }, {
-        KEY_I, {
+        Uint16(KEY_I), {
             {1, KEY_I, KEY_E|TONE_MASK, KEY_U},
             {0, KEY_I, KEY_A},
             {1, KEY_I, KEY_E|TONE_MASK},
@@ -123,7 +123,7 @@ map<Uint16, vector<vector<Uint32>>> _vowelCombine = {
             
         }
     }, {
-        KEY_O, {
+        Uint16(KEY_O), {
             {0, KEY_O, KEY_A, KEY_I},
             {0, KEY_O, KEY_A, KEY_O},
             {0, KEY_O, KEY_A, KEY_Y},
@@ -138,7 +138,7 @@ map<Uint16, vector<vector<Uint32>>> _vowelCombine = {
             {1, KEY_O|TONE_MASK, KEY_O|TONE_MASK},
         }
     }, {
-        KEY_U, {
+        Uint16(KEY_U), {
             {0, KEY_U, KEY_Y, KEY_U},
             {1, KEY_U, KEY_Y, KEY_E|TONE_MASK},
             {0, KEY_U, KEY_Y, KEY_A},
@@ -162,7 +162,7 @@ map<Uint16, vector<vector<Uint32>>> _vowelCombine = {
             {1, KEY_U, KEY_Y},
         }
     }, {
-        KEY_Y, {
+        Uint16(KEY_Y), {
             {0, KEY_Y, KEY_E|TONE_MASK, KEY_U},
             {1, KEY_Y, KEY_E|TONE_MASK},
         }
@@ -245,7 +245,7 @@ vector<vector<Uint16>> _consonantD = {
 
 map<Uint16, vector<vector<Uint16>>> _vowelForMark = {
     {
-        KEY_A, {
+        Uint16(KEY_A), {
             {KEY_A, KEY_N, KEY_G}, {KEY_A, KEY_G | END_CONSONANT_MASK},
             {KEY_A, KEY_N},
             {KEY_A, KEY_N, KEY_H}, {KEY_A, KEY_H | END_CONSONANT_MASK},
@@ -261,7 +261,7 @@ map<Uint16, vector<vector<Uint16>>> _vowelForMark = {
             {KEY_A, KEY_C, KEY_H}, {KEY_A, KEY_K | END_CONSONANT_MASK},
         }
     }, {
-        KEY_O, {
+        Uint16(KEY_O), {
             {KEY_O, KEY_O, KEY_N, KEY_G}, {KEY_O, KEY_O, KEY_G | END_CONSONANT_MASK},
             {KEY_O, KEY_N, KEY_G}, {KEY_O, KEY_G | END_CONSONANT_MASK},
             {KEY_O, KEY_O, KEY_N},
@@ -276,7 +276,7 @@ map<Uint16, vector<vector<Uint16>>> _vowelForMark = {
             {KEY_O}
         }
     }, {
-        KEY_E, {
+        Uint16(KEY_E), {
             {KEY_E, KEY_N, KEY_H}, {KEY_E, KEY_H | END_CONSONANT_MASK},
             {KEY_E, KEY_N, KEY_G}, {KEY_E, KEY_G | END_CONSONANT_MASK},
             {KEY_E, KEY_C, KEY_H}, {KEY_E, KEY_K | END_CONSONANT_MASK},
@@ -291,7 +291,7 @@ map<Uint16, vector<vector<Uint16>>> _vowelForMark = {
             {KEY_E}
         }
     }, {
-        KEY_I, {
+        Uint16(KEY_I), {
             {KEY_I, KEY_N, KEY_H}, {KEY_I, KEY_H | END_CONSONANT_MASK},
             {KEY_I, KEY_C, KEY_H}, {KEY_I, KEY_K | END_CONSONANT_MASK},
             {KEY_I, KEY_N},
@@ -306,7 +306,7 @@ map<Uint16, vector<vector<Uint16>>> _vowelForMark = {
             {KEY_I},
         }
     }, {
-        KEY_U, {
+        Uint16(KEY_U), {
             { KEY_U, KEY_N, KEY_G}, {KEY_U, KEY_G | END_CONSONANT_MASK},
             { KEY_U, KEY_I},
             { KEY_U, KEY_O},
@@ -327,7 +327,7 @@ map<Uint16, vector<vector<Uint16>>> _vowelForMark = {
             { KEY_U}
         }
     }, {
-        KEY_Y, {
+        Uint16(KEY_Y), {
             {KEY_Y}
         }
     }
@@ -392,15 +392,15 @@ vector<vector<Uint16>> _doubleWAllowed = {
 };
 
 map<Uint16, vector<Uint16>> _quickStartConsonant = {
-    {KEY_F, {KEY_P, KEY_H}},
-    {KEY_J, {KEY_G, KEY_I}},
-    {KEY_W, {KEY_Q, KEY_U}},
+    {Uint16(KEY_F), {KEY_P, KEY_H}},
+    {Uint16(KEY_J), {KEY_G, KEY_I}},
+    {Uint16(KEY_W), {KEY_Q, KEY_U}},
 };
 
 map<Uint16, vector<Uint16>> _quickEndConsonant = {
-    {KEY_G, {KEY_N, KEY_G}},
-    {KEY_H, {KEY_N, KEY_H}},
-    {KEY_K, {KEY_C, KEY_H}},
+    {Uint16(KEY_G), {KEY_N, KEY_G}},
+    {Uint16(KEY_H), {KEY_N, KEY_H}},
+    {Uint16(KEY_K), {KEY_C, KEY_H}},
 };
 
 /*
