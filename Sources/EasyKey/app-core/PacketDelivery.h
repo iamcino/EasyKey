@@ -32,7 +32,25 @@ inline bool canInjectPacket(bool ctrlDown, bool altDown, bool winDown) {
 //the hook's backspace loop uses. Outside it the selection would stay behind
 //for the next key to delete.
 inline bool canSelectForBackspaces(int backspaceCount, int maxBackspaces) {
-    return backspaceCount > 0 && backspaceCount < maxBackspaces;
+    return backspaceCount > 0 && backspaceCount <= maxBackspaces;
+}
+
+//a packet is honored whole or dropped whole, never half. The engine's window
+//is MAX_BUFF inserts, so a count of exactly MAX_BUFF is a real packet (a
+//full-window word restored on Esc) and the hook sends its backspaces like any
+//other. A count past the window cannot be honored: sending the replacement
+//text without its backspaces would append the new word after the old one, so
+//the hook drops the packet and forgets the session instead.
+inline bool packetHonorable(int backspaceCount, int newCharCount, int maxBuff) {
+    return backspaceCount >= 0 && backspaceCount <= maxBuff &&
+           newCharCount >= 0 && newCharCount <= maxBuff;
+}
+
+//the key retyped after a restore packet takes the case the engine used for
+//the word: Shift XOR CapsLock. OR would retype it uppercase under
+//Shift+CapsLock, where the keyboard and the engine both say lowercase.
+inline bool restoreKeyIsCaps(bool shiftDown, bool capsLockOn) {
+    return shiftDown != capsLockOn;
 }
 
 #endif /* PacketDelivery_h */
