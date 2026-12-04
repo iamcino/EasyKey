@@ -49,8 +49,6 @@ engine-tests:
     - ctest --test-dir build/tests -C Release --output-on-failure
     - if ($LASTEXITCODE -ne 0) { exit 1 }
 
-# One-release fallback leg: keeps the engine building and passing at C++14
-# while C++23 settles. Remove after the first C++23 release.
 build:
   stage: build
   rules:
