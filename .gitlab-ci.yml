@@ -51,19 +51,6 @@ engine-tests:
 
 # One-release fallback leg: keeps the engine building and passing at C++14
 # while C++23 settles. Remove after the first C++23 release.
-engine-tests-cpp14:
-  stage: test
-  rules:
-    - if: $CI_COMMIT_TAG == null
-  script:
-    - *vs
-    - cmake -S Sources/EasyKey/tests -B build/tests-cpp14 -DCMAKE_CXX_STANDARD=14
-    - if ($LASTEXITCODE -ne 0) { exit 1 }
-    - cmake --build build/tests-cpp14 --config Release
-    - if ($LASTEXITCODE -ne 0) { exit 1 }
-    - ctest --test-dir build/tests-cpp14 -C Release --output-on-failure
-    - if ($LASTEXITCODE -ne 0) { exit 1 }
-
 build:
   stage: build
   rules:
