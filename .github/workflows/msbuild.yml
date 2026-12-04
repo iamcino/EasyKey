@@ -63,25 +63,6 @@ jobs:
         & build\tests\Release\UpdateSignatureTests.exe $signtool.FullName $exe
         if ($LASTEXITCODE -ne 0) { throw "The latest released EasyKey.exe does not pass the updater's signature check." }
 
-  #one-release C++14 fallback (mirrors engine-tests-cpp14 in .gitlab-ci.yml):
-  #keeps the engine building and passing at C++14 while C++23 settles;
-  #remove after the first C++23 release ships clean
-  engine-tests-cpp14:
-    name: Engine tests (C++14 fallback)
-    runs-on: ubuntu-latest
-
-    steps:
-    - uses: actions/checkout@v7
-
-    - name: Configure (C++14)
-      run: cmake -S Sources/EasyKey/tests -B build/tests-cpp14 -DCMAKE_CXX_STANDARD=14
-
-    - name: Build
-      run: cmake --build build/tests-cpp14 --config Release
-
-    - name: Test
-      run: ctest --test-dir build/tests-cpp14 -C Release --output-on-failure
-
   #the same suite under ASan/UBSan (refactor plan step 3.4): an out-of-bounds
   #read in the binary data parsers does not crash a normal build, so only a
   #sanitizer run turns the malformed-data tests into real evidence
