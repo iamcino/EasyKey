@@ -13,6 +13,16 @@
 #define DataType_h
 
 #include <vector>
+// The platform header must be included before the using-directive below:
+// windows.h declares a global byte typedef (rpcndr.h) that collides with
+// std::byte once using namespace std is in scope (C++17 and later).
+#ifdef LINUX
+#include "platforms/linux.h"
+#elif _WIN32
+#include "platforms/win32.h"
+#else
+#error "EasyKey builds for Windows; Linux is only used for the engine tests"
+#endif
 
 using namespace std;
 
@@ -83,13 +93,6 @@ struct vKeyHookState {
     vector<Uint32> macroData; //used for macro function; it is keycode data
 };
 
-#ifdef LINUX
-#include "platforms/linux.h"
-#elif _WIN32
-#include "platforms/win32.h"
-#else
-#error "EasyKey builds for Windows; Linux is only used for the engine tests"
-#endif
 
 //internal engine data
 #define CAPS_MASK                               0x10000

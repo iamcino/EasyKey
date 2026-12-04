@@ -11,6 +11,11 @@
 #ifndef OPENKEY_WIN32_H
 #define OPENKEY_WIN32_H
 #include <windows.h>
+// Parse the MIDL-generated COM headers now, while no using-directive is
+// in scope: they use the global byte typedef from rpcndr.h, which
+// collides with std::byte (C++17 and later) if a later header
+// (dwmapi.h, UIAutomation.h, ole2.h) is the first to pull them in.
+#include <ole2.h>
 
 //define Key code for Windows keyboard
 #define KEY_ESC                                 VK_ESCAPE

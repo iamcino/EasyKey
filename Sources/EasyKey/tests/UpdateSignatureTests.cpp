@@ -139,13 +139,13 @@ int wmain(int argc, wchar_t** argv) {
                 "renamed locked file still verifies");
             // Offset 512 is in the PE's hashed content, outside its checksum and
             // certificate directory. Flip a byte while retaining the signature.
-            BYTE byte = 0;
+            BYTE byteVal = 0;
             DWORD read = 0, written = 0;
             SetFilePointer(held, 512, nullptr, FILE_BEGIN);
-            bool readOk = ReadFile(held, &byte, 1, &read, nullptr) && read == 1;
-            byte ^= 1;
+            bool readOk = ReadFile(held, &byteVal, 1, &read, nullptr) && read == 1;
+            byteVal ^= 1;
             SetFilePointer(held, 512, nullptr, FILE_BEGIN);
-            bool changed = readOk && WriteFile(held, &byte, 1, &written, nullptr) && written == 1;
+            bool changed = readOk && WriteFile(held, &byteVal, 1, &written, nullptr) && written == 1;
             FlushFileBuffers(held);
             SetFilePointer(held, 0, nullptr, FILE_BEGIN);
             check(changed && !verifyUpdateSignature(moved ? renamed : copy, held, pin.data(), static_cast<DWORD>(pin.size())),

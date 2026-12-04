@@ -210,7 +210,7 @@ static void setRunValue(const bool& on) {
 	if (on) {
 		//quoted, or a path with spaces (C:\Users\Nguyen Van A\...) makes Windows try C:\Users\Nguyen.exe first
 		wstring path = L"\"" + EasyKeyHelper::getFullPath() + L"\"";
-		RegSetValueEx(runKey, _T("EasyKey"), 0, REG_SZ, (byte*)path.c_str(), ((DWORD)path.size() + 1) * sizeof(TCHAR));
+		RegSetValueEx(runKey, _T("EasyKey"), 0, REG_SZ, (BYTE*)path.c_str(), ((DWORD)path.size() + 1) * sizeof(TCHAR));
 	} else {
 		RegDeleteValue(runKey, _T("EasyKey"));
 	}
