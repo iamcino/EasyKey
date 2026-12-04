@@ -46,6 +46,9 @@
 //never starts the generation. Keys held when this timeout fires are exempt
 //from that cap until the answer, or until 250 ms after the timeout.
 constexpr uint64_t kPasswordPendingTimeoutMs = 60;
+//how soon after a typed key a web-content focus event on the control being
+//typed in still counts as typing churn and skips the probe
+constexpr uint64_t kPasswordTypingSuppressMs = 150;
 //a deadline tick that has not been armed. now >= this is not true for a tick
 //GetTickCount64 can return
 constexpr uint64_t kPasswordPendingDeadlineUnarmed = ~uint64_t{0};
@@ -141,6 +144,17 @@ bool passwordFocusLeaveMarksDirty(int previousState);
 //is dropped. A password state is never left this way
 bool passwordFocusReturnsToTypingField(int currentState, bool foregroundChange, bool freshNavigation,
                                        bool webInputContext, bool sameFieldAsNormalTyping);
+
+//a web-content focus event landed while the user is typing: suppress the
+//probe only when the event names the very control the last typed key went
+//to (sameControlAsLastChar). Chromium fires churn events for the field
+//being typed in, and probing each one would cut words. A script that moves
+//focus to a different control in the same host window (auto-advance into a
+//password field) is not churn: that control is probed, or it stays
+//unprobed for the whole stay (A5-1)
+bool passwordSuppressProbeForTyping(bool sameControlAsLastChar, bool foregroundChange,
+                                    bool freshNavigation, bool webInputContext,
+                                    uint64_t now, uint64_t lastCharTick);
 
 //how the hook resolves keys held across a probe, from the state word and the
 //generation whose probe answered "not a password". Pending and password are
