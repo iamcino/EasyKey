@@ -60,6 +60,9 @@
     <ClInclude Include="..\..\..\app-core\PacketDelivery.h">
       <Filter>app-core</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\..\app-core\CandidateScore.h">
+      <Filter>app-core</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\..\app-core\ImeGate.h">
       <Filter>app-core</Filter>
     </ClInclude>
@@ -186,6 +189,9 @@
       <Filter>app-core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\OwnWindowInputTests.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\CandidateScoreTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\PasswordFocusTests.cpp">
