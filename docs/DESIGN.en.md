@@ -2,9 +2,9 @@
 
 [Tiếng Việt](DESIGN.md) · **English**
 
-> Version 1.2.0 · Windows 11 x64 · C++ / Win32, Direct2D, DirectWrite
+> `version.json`: versionName 1.2.0, versionCode 41. Windows 11 x64. C++ / Win32, Direct2D, DirectWrite.
 
-This document explains how EasyKey works and how its source code is organized. It is for anyone who wants to read, change or contribute to the code. How to use EasyKey is in the [README](../README.en.md), how to build it in [BUILD](BUILD.en.md), contribution rules in [CONTRIBUTING](../CONTRIBUTING.md).
+This document says how EasyKey runs and where the code lives. How to use it is in the [README](../README.en.md). How to build it is in [BUILD](BUILD.en.md). How to contribute is in [CONTRIBUTING](../CONTRIBUTING.md#english).
 
 ## Contents
 1. [Goals](#1-goals)
@@ -24,254 +24,218 @@ This document explains how EasyKey works and how its source code is organized. I
 ## 1. Goals
 | Goal | How |
 |---|---|
-| One file, nothing to install | One x64 `EasyKey.exe`, statically linked CRT, fonts and icons embedded. No DLLs, no installer. |
-| No ENG/VIE indicator on the taskbar | EasyKey registers no keyboard layout or TSF service with Windows. It reads keys with a low-level hook. |
-| No administrator rights | Everything lives in `HKCU` and the user's folders. Admin rights are used only when the user turns on "Run as administrator". |
-| Windows 11 look | Custom-drawn windows: Mica, light/dark following Windows, accent color, DirectWrite, per-monitor DPI. |
-| Safe updates | HTTPS downloads from the release page only, SHA-256 check, always asks the user. |
+| One file, no installer | An x64 `EasyKey.exe`. Release links the CRT statically (`RuntimeLibrary` is `MultiThreaded`). The font and icons are resources in the file. No extra DLL is shipped. |
+| No ENG/VIE indicator on the taskbar | EasyKey does not register a keyboard or a TSF service. It reads keys with a low-level hook. |
+| No administrator rights required to run | Settings live in `HKCU` and in the user profile. Administrator rights are used only when **Run as administrator** is on. |
+| A Windows 11 interface | Owner-drawn windows: Mica, light and dark following Windows, an accent color, DirectWrite, per-monitor DPI. |
+| A checked update | HTTPS only, from the GitHub or GitLab release, SHA-256 compared, the pinned signature checked, and the user asked first. |
 
 ## 2. Overview
-EasyKey is a Win32 app written in C++, in two layers:
+EasyKey is a Win32 program written in C++. The text logic is separate from the Windows shell:
 
-- **Engine** (`Sources/EasyKey/engine`): plain C++ with no Windows API calls. It takes one key at a time and returns how many characters to delete and which new characters to send. Inherited from OpenKey, with tests that run on Windows and Linux.
-- **Windows app** (`Sources/EasyKey/win32/EasyKey/EasyKey`): reads keys, calls the engine, sends the result to the app being typed in, and handles the interface, settings and updates.
+- **Engine** (`Sources/EasyKey/engine`): plain C++, no Windows API. It takes one key and returns how many characters to delete and which characters to send. It comes from OpenKey. The tests run on Windows and on Linux.
+- **Win32-free core** (`Sources/EasyKey/app-core`): game-mode state, the built-in games, candidate scores, password-field state, version info.
+- **Windows application** (`Sources/EasyKey/win32/EasyKey/EasyKey`): the hooks, key injection, the interface, settings, and updates.
 
 ```mermaid
 flowchart LR
     K[Keyboard] --> H["Low-level keyboard hook<br/>keyboardHookProcess"]
-    H -->|ordinary keys, shortcuts| A[App being typed in]
+    H -->|plain keys, hotkeys| A[App being typed in]
     H -->|vKeyHandleEvent| E[Engine]
-    E -->|"keys to delete + new characters"| H
-    H -->|"SendInput: Backspace + Unicode characters<br/>or Shift+Insert through the clipboard"| A
+    E -->|"delete count + new characters"| H
+    H -->|"SendInput: Backspace + Unicode<br/>or Shift+Insert via the clipboard"| A
     M[Mouse hook] -->|click: start a new word| E
-    F[Foreground window change] -->|per app Vietnamese/English, encoding| H
+    F[Foreground change] -->|restore mode and encoding per app| H
 ```
 
-Everything runs on the main thread, which owns the message loop. Windows calls the low-level hooks on this thread for every key, so all work in the hook must be quick (see section 5). Slow work such as downloading an update runs on a separate thread.
+The message loop runs on the main thread. The low-level hook is called on that thread, so work inside the hook has to stay short (section 5). The update download runs on its own thread.
 
 ## 3. Handling a key
-EasyKey doesn't hold keys back to "compose" text like a TSF keyboard does. It lets keys reach the app as usual, and when a mark is needed it deletes the old text and sends the new text. For example, typing `g i u p s` in Telex:
+EasyKey does not compose text through TSF. The key reaches the app as usual. When a mark is needed, EasyKey deletes the old letters and sends the new ones. Telex `g i u p s`:
 
 | Key | Engine returns | EasyKey does | Screen |
 |---|---|---|---|
-| g, i, u, p | Nothing to do | Lets the key through | `giup` |
-| s | Delete 2, send `úp` | Blocks `s`, sends 2 Backspaces then `ú`, `p` | `giúp` |
+| g, i, u, p | Nothing | Lets the key through | `giup` |
+| s | Delete 2, send `úp` | Blocks `s`, sends 2 Backspaces, then `ú`, `p` | `giúp` |
 
-In detail, in `keyboardHookProcess` (`EasyKey.cpp`):
+`keyboardHookProcess` in `EasyKey.cpp`:
 
-1. Skip keys EasyKey sent itself (marked with `dwExtraInfo = EASYKEY_EXTRA_INFO`).
-2. Skip when the app has an IME open (Japanese, Chinese...).
-3. Update the modifier state (section 4) and check the shortcuts for switching Vietnamese/English, switching input method and quick convert.
-4. Game mode and English mode: let the key through (English mode still expands shortcuts if that is on).
-5. Call `vKeyHandleEvent` with the key code and upper/lower case. The result is in `vKeyHookState`: `code` (nothing, process, restore keys, shortcut), `backspaceCount`, `newCharCount`, `charData`.
-6. If there is work to do: send the Backspaces, then the new characters with `SendInput` and `KEYEVENTF_UNICODE` (default), or put the text on the clipboard and send Shift+Insert ("Send text through the clipboard" option). The original key is blocked (`return -1`).
+1. Ignore a key EasyKey itself sent (`dwExtraInfo = EASYKEY_EXTRA_INFO`, value `0x4F4B4559`).
+2. Ignore the key while the app has an IME open (Japanese, Chinese).
+3. Update modifier state (section 4) and test the mode switch, the input-method hotkey, and the convert hotkey.
+4. Outside game-mode chat, and in English mode, the key goes straight through. English mode still expands shortcuts when **Also use shortcuts in English mode** is on.
+5. Call `vKeyHandleEvent`. The result is in `vKeyHookState`: `code`, `backspaceCount`, `newCharCount`, `charData`.
+6. When the text must change: send Backspace, then the new characters with `SendInput` and `KEYEVENTF_UNICODE`. If **Send text through the clipboard** is on (`vSendKeyStepByStep == 0`), put the text on the clipboard and send Shift+Insert. The original key is swallowed (`return -1`).
 
-Legacy encodings (VNI Windows, Unicode combining) have characters two codes long, so EasyKey records the length of each character it sent (`_syncKey`) to send the right number of Backspaces.
+**VNI Windows** and **Unicode combining** use characters that take two code units. EasyKey records the length it sent (`_syncKey`) so the Backspace count matches.
 
 ## 4. Modifier key state
-The engine needs to know whether a key is upper or lower case, and the hook needs to know whether Ctrl, Alt or Win is held to recognize shortcuts. This state lives in `_flag`.
+The engine needs to know whether a letter is upper or lower case. The hook needs to know whether Ctrl, Alt, or Win is held. That state is `_flag`.
 
-- When Shift, Ctrl, Alt or Win is pressed or released, `SetModifierMask` / `UnsetModifierMask` update `_flag`. Shortcuts made only of modifiers (for example Ctrl + Shift) rely on these events.
-- Before every other key, `syncModifierMask` reads the real state again with `GetAsyncKeyState` (Shift, Ctrl, Alt, Win) and `GetKeyState(VK_CAPITAL) & 1` (Caps Lock). It also runs at start-up and when the hooks are put back.
+- `SetModifierMask` and `UnsetModifierMask` update `_flag` when Shift, Ctrl, Alt, or Win goes down or up. A hotkey made only of modifiers, such as Ctrl + Shift, depends on those events.
+- Before each letter, `syncModifierMask` reads `GetAsyncKeyState` (Shift, Ctrl, Alt, Win) and `GetKeyState(VK_CAPITAL) & 1` (Caps Lock). The same read runs at startup and when the hooks are put back.
 
-Why the second step: the hook never sees a key being released while it isn't running, for example when Windows removed it, or an elevated window or the lock screen is in front. Before this fix, a Shift "stuck" that way turned every letter EasyKey sent again into a capital ("giÚP tÔi hOÀN thIỆN"). The hook runs before the current key changes the global state, so for a letter key the state read is exact.
+The hook does not see a key-up that happened while it was not installed: Windows had removed it, or an elevated window or the lock screen was in front. A stuck Shift then makes every character EasyKey resends come out as a capital. The hook runs before the current key changes the async state, so for a letter the state it reads is the state of that press.
 
 ## 5. Keeping the hook alive
-Windows silently removes a low-level hook that answers slower than `LowLevelHooksTimeout`. Keys then reach the app untouched and the user sees raw keys ("chaats" instead of "chất"). EasyKey notices and puts the hook back in two ways:
+Windows removes a low-level hook that answers slower than `LowLevelHooksTimeout`. Keys then reach the app untouched. The user sees raw keys, for example "chaats" instead of "chất". EasyKey puts the hook back two ways:
 
-- **Raw input** (`onRawKeyboard`): EasyKey also receives every key from a real keyboard through `RegisterRawInputDevices` with `RIDEV_INPUTSINK`. Windows calls the hooks before it produces raw input, so if raw input counts more key presses than the hook did, the hook is gone.
-- **2 second timer** (`checkHooks`): if Windows got new input but neither hook ran for over a second, put them back.
+- **Raw input** (`onRawKeyboard`): `RegisterRawInputDevices` with `RIDEV_INPUTSINK` receives keys from a real keyboard. Windows calls the hook before it produces raw input. If the raw-input count leads the hook count by 2 or more, the hook is gone.
+- **A 2-second timer** (`checkHooks`, armed in `AppDelegate`). The timer does nothing if the last input is older than 3 seconds, or if the hook has run within 1 second of that input. Otherwise it reinstalls the hooks.
 
-Both skip the check while an elevated window is in front, because the hook not seeing keys is expected then. To keep the hook fast, every call that could wait (such as asking for the IME state) has a short limit (`SendMessageTimeout`, 50 ms).
+Both paths skip an elevated foreground window, because the hook is not allowed to see those keys. Calls that might wait, such as the IME-status query, use `SendMessageTimeout` at 50 ms.
 
 ## 6. Special cases
-| Case | Handling | Where |
+| Case | What happens | Where |
 |---|---|---|
-| Autocomplete boxes (browser address bars) | Chrome, Edge, Brave: select the last character with Shift+Left so the Backspace also removes the suggestion. Other apps: send an empty character (U+202F) and delete one more. | `keyboardHookProcess`, `_chromiumBrowser` |
-| Elevated apps | Windows doesn't let normal apps send keys to them. EasyKey tells the user once per app. The run-as-administrator option uses Task Scheduler to start with Windows without a UAC prompt. | `onElevatedWindow`, `registerAdminTask` |
-| Shortcuts with Alt or Win | The hook eats the letter of the shortcut, so the app thinks Alt/Win was pressed alone and opens its menu or Start. EasyKey sends an extra no-op key 0xE8 to prevent that. | `maskMenuKey` |
-| Game mode | For games on the list, keys go straight to the game. Enter opens chat in the current mode; Esc or a mouse click returns to combat; `/` commands stay raw. See [Game mode](#game-mode). | `_game.inGame`, `_game.chatOpen`, `exitGameChat` |
-| Password fields | Plain keys in password fields (Win32, Chrome/Edge/Firefox, Electron), detected on a background thread, never reading the field. See [Password fields](#password-fields). | `_passwordStateWord`, `updatePasswordFieldState`, `passwordProbeWorkerProc` |
-| Per app memory | When the foreground window changes (`EVENT_SYSTEM_FOREGROUND`), load the typing mode (Vietnamese, Mixed, English) and encoding saved for that exe and update the ticks in the tray menu. The exe name is read with `PROCESS_QUERY_LIMITED_INFORMATION`, which also works for apps that refuse memory reads. Store apps hosted in `ApplicationFrameHost.exe` are remembered by the process that owns the `CoreWindow` inside the frame. When the name can't be read, the current choice stays instead of being saved for the previous app. | `winEventProcCallback`, `getFrontMostAppExecuteName`, `SmartSwitchKey.cpp` |
-| Mouse click | Start a new word, since the caret may have moved. | `mouseHookProcess` |
+| A field that autocompletes (the address bar) | Chrome, Edge, and Brave (`chrome.exe`, `msedge.exe`, `brave.exe`): Shift+Left selects the last character so Backspace also deletes the suggestion. Other apps: send an empty character (U+202F), then one more delete. | `keyboardHookProcess`, `_chromiumBrowser` |
+| An app running as administrator | Windows does not let a normal app send keys into it. EasyKey warns once per app. **Run as administrator** uses Task Scheduler so startup does not show a UAC prompt. | `onElevatedWindow`, `registerAdminTask` |
+| A hotkey that includes Alt or Win | The hook eats the letter, so the app thinks Alt or Win was pressed alone and opens a menu or Start. EasyKey also sends an empty key, `0xE8`. | `maskMenuKey` |
+| Game mode | For a listed game, keys go straight through. Enter opens chat. Esc or a main mouse button closes it. A `/` command stays raw. See [Game mode](#game-mode). | `GameModeState`, `exitGameChat` |
+| A password field | Raw keys, and the field contents are not read. See [Password fields](#password-fields). | `_passwordStateWord`, `passwordProbeWorkerProc` |
+| Per-app memory | On `EVENT_SYSTEM_FOREGROUND`, restore the saved mode (Vietnamese, Mixed, English) and encoding for that exe, then update the tray checks. The exe name comes from `PROCESS_QUERY_LIMITED_INFORMATION`. A Store app inside `ApplicationFrameHost.exe` is remembered by the process that owns the inner `CoreWindow`. If the name cannot be read, the current choice stays. | `winEventProcCallback`, `SmartSwitchKey.cpp` |
+| A click | Starts a new word, because the caret may have moved. | `mouseHookProcess` |
 
 ## 7. Engine
-| File | Contents |
+| File | What it holds |
 |---|---|
-| `Engine.cpp/.h` | Entry point `vKeyHandleEvent`, the buffer of the word being typed, Telex/VNI/Simple Telex rules, spell check, key restore, quick typing. Options are global `v...` variables set by the app. |
-| `Vietnamese.cpp/.h` | Vowel and consonant tables, mark positions, character tables per encoding. |
-| `Macro.cpp/.h` | Shortcuts: storage, lookup, binary load/save. |
-| `SmartSwitchKey.cpp/.h` | Per app memory of typing mode and encoding. |
-| `MixedWords.cpp/.h`, `MixedWordsData.h` | Word list for the mixed English and Vietnamese mode (see below). `MixedWordsData.h` is generated by `tools/make_mixed_words.py`. |
-| `ConvertTool.cpp/.h` | Converting text between encodings, changing case, removing marks. |
-| `DataType.h` | `vKeyHookState` and shared constants. |
+| `Engine.cpp`, `Engine.h` | `vKeyHandleEvent`, the word buffer, Telex, VNI, Simple Telex, spelling, restoring keys, quick typing. Options are the `v...` variables the app sets. |
+| `Vietnamese.cpp`, `Vietnamese.h` | Vowels, consonants, mark positions, and the character tables. |
+| `Macro.cpp`, `Macro.h` | Shortcuts: store, find, read and write the binary form. |
+| `SmartSwitchKey.cpp`, `SmartSwitchKey.h` | Mode and encoding remembered per exe name. |
+| `MixedModeDecider.cpp`, `MixedModeDecider.h` | The order of Mixed-mode decisions. |
+| `MixedWords.cpp`, `MixedWords.h`, `MixedWordsData.h` | Word lists and phrase rules. `MixedWordsData.h` is generated by `tools/make_mixed_words.py`. |
+| `ConvertTool.cpp`, `ConvertTool.h` | Encoding conversion, case, removing marks. |
+| `DataType.h` | `vKeyHookState` and the shared constants. |
 
-Engine tests are in `Sources/EasyKey/tests/EngineTests.cpp` (Telex, VNI, conversion, mixed mode). When you fix an engine bug, add a test for it.
+Tests are in `Sources/EasyKey/tests`. When you fix the engine, add a case for that bug.
 
 ### Mixed mode
 
-The rule: **safe over clever**. EasyKey only gives back the English keys when
-the evidence is strong, and decides word by word at word boundaries without
-rewriting earlier words (`mixedFixLast` is off by default).
+EasyKey restores English keys only when it has a reason, and it decides when the word ends. `vMixedFixLast` is off by default and has no switch in Settings. While it is off, a finished word is not rewritten. While it is on, a word with a clear result can correct the word just before it, except under **VNI Windows** and **Unicode combining** (two code units per character).
 
-A finished word goes through these steps in order; the first one that reaches
-a verdict wins:
+`MixedModeDecider::decide` uses this order. The first step that can decide stops the rest:
 
-1. **Code-like strings**: `snake_case`, `camelCase`, letters mixed with digits, email addresses. Keep the keys.
-2. **All-caps acronyms** (`US`, `AI`, `UK`, `IF`, `OR`…) and a curated list of tech words (`qwen`, `claude`, `commit`…). Keep the keys.
-3. **Two-word phrase rules**: `xe bus`, `mập ú`, `một tô`, `bánh tét`, `thịt tét` are Vietnamese; `with us`, `me too`, `chạy test`, `unit test` are English.
-4. **Short and colloquial Vietnamese words are protected**: in a neutral context `bus` → `bú`, `us` → `ú`, `too` → `tô`.
-5. **Frequency score** of the word in each language, taking the previous word into account.
-6. Not enough evidence: **keep Vietnamese**.
+1. **A code-like token** (`isCodeLikeToken`): an underscore, an `@`, camelCase, or letters mixed with digits. VNI is the exception for letters mixed with digits, because VNI uses digits as marks. The keys stay as typed.
+2. **A curated English word** (`isCuratedSafeEnglish`) or an **all-caps acronym** of 2 to 4 letters in the acronym list (`isAllCapsEnglishAcronym`). The keys stay as typed.
+3. **A two-word phrase** (`checkMixedPhrase`). A few of the rules in the source: `bánh` or `thịt` before `test` is Vietnamese (`bánh tét`, `thịt tét`). `xe`, `tuyến`, `trạm`, `chuyến`, `đón`, `bắt`, or `đi` before `bus` keeps `bus`. `mập ú` is Vietnamese. `with us` and `for us` are English. `một tô` is Vietnamese. `me too` is English.
+4. **A protected short Vietnamese word** when the context is not already strongly English. The raw keys are `bus`, `doo`, `er`, `too`, and `us`. Alone, `bus` becomes bú, `us` becomes ú, `too` becomes tô, and `er` becomes ẻ.
+5. **Frequency scores** in `MixedWordsData.h`. English has to lead Vietnamese by at least `MIXED_VIETNAMESE_LEAN` (5), then the context bias is added (`MIXED_CONTEXT_WEIGHT` is 20).
+6. A word that changed into marked text, spells a real Vietnamese word, and is not in the list: keep Vietnamese.
 
-The word lists (`MixedWordsData.h`) are generated offline from wordfreq data by
-`tools/make_mixed_words.py` and filtered to drop tokens that aren't common
-English words. To get "tét" in other contexts, type `tets`.
-
-Known limits:
-- Tuned for Unicode.
-- URLs, domains and kebab-case (`read-only`, `end-to-end`) are handled piece by piece.
-- Very long strings aren't guaranteed in every case; Esc restores the raw keys of the current word.
+The word list is built offline from wordfreq by `tools/make_mixed_words.py`. URLs, domain names, and kebab-case are judged one segment at a time. Esc restores the keys of the current word.
 
 ### Game mode
 
-The goal: in a game, control keys (`W`, `A`, `S`, `D`, `Q`, `E`, `R`…) go
-straight to the game, while chat can still be typed in Vietnamese.
+In a game, control keys go straight to the game. Chat still goes through the engine.
 
-**Recognizing the game.** Games are listed by exe name (`gameApps`, case
-insensitive). When a game window comes to the front, EasyKey binds game state
-to that exact window (`HWND + PID`). The binding lasts for the window's
-lifetime and is dropped only when the window closes (`IsWindow`), the PID
-changes, the game is removed from the list, or EasyKey binds to another game
-window. After Alt+Tab back, the hook rebinds on the first key without heavy API
-calls; a game that recreates its window is rebound too. Launcher or lobby
-windows with real input fields (Edit, ComboBox, Chrome-based) are not treated
-as the game and type like a normal app.
+**Which exe is a game.** `isGameApp` in `DefaultGames.h`: a saved name (`gameApps`) is a game. Two built-in names are games too, unless they are listed in `disabledDefaultGames`: `TFTClient-Win64-Shipping.exe` and `League of Legends.exe`. An empty disabled list means both are on. `LeagueClientUx.exe` is the lobby and is not built in. `TFTClient.exe` is not the match file. The compare ignores case.
 
-**In combat.** Keys pass straight through and EasyKey's hotkeys are ignored.
-Modifier state is still tracked and is cleared when entering or leaving the
-game, so Alt+Enter or Ctrl+Enter don't open chat by mistake.
+When a game window comes to the front, `GameModeState` binds that window and its PID. The binding lasts until the window closes, the PID changes, the game is removed from the list, or EasyKey binds a different game window. Alt+Tab back is picked up on the first key, without a heavy API call.
 
-**Chat.** Enter opens chat; from then on keys go through the engine in the
-current mode (Vietnamese, Mixed or English). Enter is also passed through the
-engine before chat closes so the last word gets its marks. Esc closes chat and
-clears the buffer; a left, right or middle click returns keys to combat right
-away (mouse moves, the wheel and side buttons don't). Commands starting with
-`/` stay raw until Space or Enter. For games that ignore simulated keys
-(`SendInput`), the user switches to English to chat.
+**In the match.** Keys go straight through. EasyKey hotkeys do not run. Modifier state is still tracked and is cleared on entering or leaving the game, so Alt+Enter and Ctrl+Enter do not open chat.
 
-**Kept apart from per-app memory.** Game mode writes nothing to
-`smartSwitchKey`: changing mode in chat doesn't overwrite what other apps
-remember, and Alt+Tab to Chrome or Word lands in the remembered mode.
+**Chat.** Enter without Alt or Ctrl opens chat. From then on, keys go through the engine in the current mode. The next Enter is passed through the engine before chat closes, so the last word gets its marks. Esc closes chat and clears the buffer. A left, right, or middle click closes chat. Mouse moves, the wheel, and the side buttons do not. A `/` at the start of a token stays raw until Space or Enter. If the game ignores `SendInput`, the user switches to English for chat. Game mode does not write `smartSwitchKey`.
 
-**Game suggestions** (`GameCandidateFinder.cpp`). Run only when the user opens
-the tray menu or Settings, never in the hook. Ranks three windows: recently in
-front (+100), full screen (+30), excluding system processes and office apps.
-Titles are read only for the final candidates, with a 50 ms
-`SendMessageTimeout` and `SMTO_ABORTIFHUNG`, so a hung app can't freeze the
-menu. Titles stay in memory and are never written to disk. Games running as
-administrator are marked `[Admin required]` and EasyKey tells the user; it
-never elevates itself. "Browse .exe file…" is the fallback, with a reminder to
-pick the match executable rather than the launcher.
+**Suggestions when the menu opens.** `GameCandidateFinder::findTopCandidates(3)` runs only when the user opens the tray menu or **Games**, never inside the hook. Each window is scored in `CandidateScore.h`:
 
-Known limits:
-- Games that share an exe name share one setting.
-- Some Microsoft Store games (hosted in `ApplicationFrameHost.exe`) may not be suggested, and the `WindowsApps` folder may not be browsable.
-- Games with kernel anti-cheat, exclusive full screen or their own input handling can behave differently. Automated tests cover the state logic only; individual games are tested by hand.
+| Fact | Score |
+|---|---|
+| It is the last real foreground window | +100 |
+| It covers at least 90% of its monitor, or sits within 4 pixels of the monitor edges | +30 |
+| It is a known game: built-in or saved | +5 |
+| It runs as administrator while EasyKey does not | -50 |
+
+When the other weights tie, a known game ranks ahead of an unknown app. System and office windows are dropped (`explorer.exe`, `notepad.exe`, `winword.exe`, and the lists in `isSystemProcess` / `isOfficeApp`), along with tool windows, cloaked windows, minimized windows, and windows smaller than 150×150. The same exe name keeps the higher score. Titles are read only for the final three candidates, with `SendMessageTimeout` at 50 ms and `SMTO_ABORTIFHUNG`. Titles stay in memory. An elevated game is labeled **[Admin required]**. EasyKey does not elevate itself. **Browse .exe file…** is the fallback, and the notice asks for the match executable rather than the launcher.
+
+Limits: games that share an exe name share one entry. Some Microsoft Store games hosted in `ApplicationFrameHost.exe` may not be suggested, and the `WindowsApps` folder may not be browsable. A game with kernel anti-cheat, exclusive fullscreen, or its own input path can behave differently. The automated tests check state, not a particular game.
 
 ### Password fields
 
-When the cursor is in a password field, EasyKey sends plain keys: no marks,
-Mixed mode, shortcuts, quick typing, auto-capitalization or buffer restore. Esc
-and Enter go straight to the app.
+When the caret is in a password field, EasyKey sends raw keys: no marks, no Mixed mode, no shortcuts, no quick typing, no sentence capitals. Esc and Enter go straight to the app. Nothing on this path blocks the hook while it waits.
 
-How password fields are detected, without ever blocking the hook:
+1. **Win32.** An `Edit` control with `ES_PASSWORD` is recognized at once.
+2. **Web and Electron.** A background thread (COM MTA) asks UI Automation for `UIA_IsPasswordPropertyId`. If that does not say yes, it asks MSAA for `STATE_SYSTEM_PROTECTED`. The source has no separate Firefox list.
+3. **`_passwordStateWord`.** `PW_NORMAL`, `PW_PASSWORD`, or `PW_PENDING`. The wait, once the worker starts the attempt, is 60 ms (`kPasswordPendingTimeoutMs`). During that wait the first keys stay raw. If the wait ends with no answer, the state returns to `PW_NORMAL`. A generation counter drops a late answer after focus has moved.
+4. **Show or hide password** on the same field keeps the state.
+5. **Fast typing** (under 150 ms between keys, `kPasswordTypingSuppressMs`) does not start a probe, so a search box is not delayed. A mouse-up in a web page probes again, at most once per 100 ms, after a 40 ms pause.
 
-1. **Win32**: an `Edit` control with `ES_PASSWORD` is recognized immediately.
-2. **Browsers, Electron**: a background thread (COM MTA) asks UI Automation (`UIA_IsPasswordPropertyId`), falling back to MSAA (`STATE_SYSTEM_PROTECTED`).
-3. **Atomic state** `_passwordStateWord`: `PW_NORMAL`, `PW_PASSWORD` or `PW_PENDING`. During the 60 ms wait for an answer, the first key stays raw. A generation counter discards stale answers after focus moves.
-4. **Sticky across Show/Hide password** on the same field.
-5. **No probing during fast typing** (< 150 ms between keys, so search boxes stay snappy); re-probe on mouse-up in web content (100 ms throttle, 40 ms debounce).
+The hooks only read a flag that is already set. EasyKey does not read the field, does not record the keys, and does not store password state per app. Turn it off under Advanced › Typing, with **Auto-raw in password fields** (`vPasswordFieldBypass`). The web half is also turned off by `vPasswordFieldUIA = 0` in the registry. That value has no switch in the interface.
 
-The keyboard and mouse hooks only read a cached flag. EasyKey never reads the
-field's contents, logs keys or stores state per app. Turn it off in Settings ›
-Advanced › Typing (`vPasswordFieldBypass`); the browser part alone can be
-turned off with the registry value `vPasswordFieldUIA = 0`.
-
-Known limits: the Windows sign-in screen, UAC prompts and the secure desktop
-are out of reach; custom-drawn fields, complex shadow DOM or cross-origin
-iframes that don't expose the password property aren't detected.
+The Windows sign-in screen, the UAC dialog, and the secure desktop are out of reach. A custom-drawn field, a complicated shadow DOM, or a cross-origin iframe that does not expose the password property is not recognized.
 
 ### Tests
 
-- Engine tests (`Sources/EasyKey/tests`) use only made-up data, make no network calls, don't read the real registry and write only to temp folders.
-- When you fix an engine bug, add a test case for exactly that bug.
+`Sources/EasyKey/tests` uses data the tests create. They do not call the network, do not read the real registry, and do not write files outside the temp directory. When you fix an engine bug, add a case for that bug.
 
 ## 8. User interface
-The interface doesn't use classic Win32 dialogs; it is custom drawn to look like Windows 11 with a compact layout (210px minimum height, single-line `V` · `EV` · `E` mode buttons that rebalance to 2 buttons when `vTwoModesOnly` is on, and a flat input method tab bar with a 2px accent underline):
+The interface is owner-drawn. The two languages are chosen with `TR("tiếng Việt", "English")`, or with a `_T()` pair in the `SettingsWindow` row table. The label a user sees comes from that table and from `SystemTrayHelper::menuText`, not from `EasyKeyManager::getTableCode`. That function is not called, and its encoding strings differ from the labels on screen.
 
 | File | Role |
 |---|---|
-| `FluentWindow` | Base for windows: Mica, dark/light title bar, per-monitor DPI, buttons, toggles, choice boxes. |
-| `FluentText` | Text drawn with DirectWrite (smooth at every scale), measure-to-fit font sizing with floor (`createFluentFontFit`), with the Be Vietnam Pro font embedded in the exe. |
-| `FluentUi` | Shared colors, corner radii, sizes. |
-| `ThemeHelper` | Reads Windows light/dark mode and accent color, accent presets, contrast checks. |
-| `SettingsWindow` | The Settings window: main screen and Advanced (the item list is declared at the top of the file). |
-| `FlyoutWindow` | The small popup when switching Vietnamese/English and for notices, drawn with Direct2D (the `EV` badge shrinks to fit via `IDWriteTextLayout::GetMetrics`). |
-| `MessageWindow` | Question and notice dialogs in the same style. |
-| `SystemTrayHelper`, `TrayGlyph` | The tray icon (a rounded key like the app icon, drawn at the exact pixel size for the DPI for `V`/`EV`/`E`) and the right-click menu. |
-| `AboutWindow`, `MacroWindow`, `ConvertToolWindow` | About, Shortcut list, Convert text. |
+| `FluentWindow` | Window base: Mica, caption, DPI, buttons, switches, choices. |
+| `FluentText` | DirectWrite, with Be Vietnam Pro embedded in the exe. |
+| `FluentUi` | Shared colors, radii, and sizes. No labels. |
+| `ThemeHelper` | Windows light/dark and the Windows accent. Seven presets, then **Custom**. |
+| `SettingsWindow` | The Settings window. The row list is declared at the top of the file. |
+| `FlyoutWindow` | The popup shown when the mode changes. `isFullScreenBusy` skips drawing when `SHQueryUserNotificationState` returns `QUNS_BUSY`, `QUNS_RUNNING_D3D_FULL_SCREEN`, or `QUNS_PRESENTATION_MODE`. |
+| `MessageWindow` | Question and notice dialogs. |
+| `SystemTrayHelper`, `TrayGlyph` | The tray icon (`V`, `EV`, `E`) and the right-click menu. A newer version adds a green arrow. |
+| `AboutWindow`, `MacroWindow`, `ConvertToolWindow` | About, **Shortcut list**, **Convert text**. |
 
-Interface text comes in two languages, picked with the `TR("Vietnamese", "English")` macro or the `_T()` pairs in the `SettingsWindow` item table.
+**CP 1258** is always in **Typing encoding**. The tray menu's **Character encoding** submenu adds **CP 1258** only while that encoding is the one in use.
 
 ## 9. Settings storage
-- All settings live in `HKCU\Software\EasyKey`. Each option is a `REG_DWORD` value named after its variable (for example `vInputType`, `vCodeTable`, `vSwitchKeyStatus`), read with `APP_GET_DATA` and written with `APP_SET_DATA`.
-- Larger data is stored as binary: `macroData` (shortcut list), `smartSwitchKey` (per app memory), `gameApps` (game exe names, one per line).
-- On the first start, if `HKCU\Software\TuyenMai\OpenKey` exists, EasyKey copies it.
-- Start with Windows: an `EasyKey` value under `HKCU\...\CurrentVersion\Run`, or a Task Scheduler task when run as administrator is on.
-- "Remove EasyKey from Windows" deletes `HKCU\Software\EasyKey`, the startup entry and the shortcut.
+- Everything is under `HKCU\Software\EasyKey`. Each option is a `REG_DWORD` with the variable's name, read with `APP_GET_DATA` and written with `APP_SET_DATA`.
+- Binary values: `macroData` (the shortcut list), `smartSwitchKey` (per-app memory). `gameApps` and `disabledDefaultGames` are exe names, one per line.
+- On the first run, if `HKCU\Software\TuyenMai\OpenKey` exists, EasyKey copies it.
+- **Start with Windows**: the `EasyKey` value under `HKCU\...\CurrentVersion\Run`. With **Run as administrator** also on, startup is a Task Scheduler task.
+- **Remove EasyKey from Windows** deletes the `HKCU\Software\EasyKey` key (the shortcut list included), the startup entry, and the desktop shortcut.
+- **Reset all settings** does not delete `macroData`.
 
 ## 10. Updates
-Updates live in `Updater.cpp` and run on a separate thread so the keyboard and mouse never stall:
+`Updater.cpp` runs on its own thread.
 
-1. Read `version.json` on the `master` branch (`latestWinVersion.versionName`) and compare it with the running version. Checked at start-up and every 6 hours when automatic checks are on.
-2. When the user agrees, download `EasyKey.exe` and `EasyKey.exe.sha256` from `releases/download/<version>/`. Refuse if the SHA-256 doesn't match or the file doesn't start with `MZ`.
-3. Write `EasyKey.new.<random>.exe` (created fresh, never over an existing file) and keep its handle open, denying writes and deletes. Check its Authenticode signature through that handle (`UpdateSignature.cpp`): exactly one SHA-256 signature, a signer certificate byte-identical to `docs/signing/EasyKey-codesign.cer` embedded in the exe, a chain built in memory that trusts only that certificate (nothing is added to the Windows certificate stores), and a mandatory RFC 3161 timestamp Windows trusts. On failure, delete the file and report it. The SHA-256 file sits next to the exe on GitHub, so it only catches a broken download; the signature is what stops a swapped exe.
-4. Rename the running file to `EasyKey.old.exe` (Windows allows renaming a running exe but not overwriting it), then rename the verified file to `EasyKey.exe` through the same handle. If any step fails, put things back.
-5. Remove the hooks, start the new version with an update argument and quit. The new version waits for the old process to exit; once its engine and tray are up it deletes `EasyKey.old.exe` on a background thread (retrying for up to a minute while the file is locked, e.g. by an antivirus scan, otherwise on the next start).
+1. Read `version.json`, field `latestWinVersion.versionName`, and compare it with the running build. Try `raw.githubusercontent.com/iamcino/EasyKey/master/version.json` first, then `gitlab.com/cino-group/easykey/-/raw/master/version.json`. The check runs at startup and every 6 hours while **Check for updates automatically** is on (`UPDATE_CHECK_INTERVAL`).
+2. **Update** downloads `EasyKey.exe` and `EasyKey.exe.sha256` from the host that answered the check. The checksum file is `<64 hex digits>  EasyKey.exe`. The download is rejected if the SHA-256 does not match or the file does not start with `MZ`.
+3. Write `EasyKey.new.<random>.exe` with `CREATE_NEW` and keep the handle, which denies other writers and deleters. `UpdateSignature.cpp` checks the signature on that handle: one SHA-256 signature, a certificate byte-for-byte equal to the embedded `docs/signing/EasyKey-codesign.cer`, a chain built in memory that trusts only that certificate, and a required RFC 3161 timestamp that Windows trusts. A failure deletes the file. The SHA-256 only catches a broken download. The signature is what rejects a swapped exe.
+4. Rename the running file to `EasyKey.old.exe`, then rename the new file to `EasyKey.exe` through the handle that was checked. On failure, the old name is put back.
+5. Remove the hooks, start the new exe with `--updated`, and exit. The new process waits until the old one has left. After the engine and the tray are up, a background thread deletes `EasyKey.old.exe`, up to 120 attempts, 500 ms apart. A file that is still locked is tried again on the next start.
 
 ## 11. Build and release
-- Visual Studio 2022 project (toolset v143); only `Release|x64` is released. Details in [BUILD](BUILD.en.md).
-- CI (`.github/workflows/msbuild.yml`): runs the engine tests on Windows and Linux, builds x64, uploads the exe as an artifact and creates a provenance attestation.
-- Releasing: raise `versionName` and `versionCode` in `version.json` and add a section to both CHANGELOG files, merge into `master`, then run the MSBuild workflow by hand (Actions › MSBuild › Run workflow). It tags `versionName`, builds, digitally signs the binary using an ECDSA P-256 Authenticode certificate (`tools/signing/sign.ps1`) with RFC 3161 timestamping, pins the thumbprint against `docs/signing/EasyKey-codesign.cer`, generates `signature.json`, computes `EasyKey.exe.sha256` after signing, packages the zip, creates provenance attestations, and publishes the release.
-- Every release is published on both GitHub and GitLab (`gitlab.com/cino-group/easykey`). On GitLab, `.gitlab-ci.yml` runs the tests and a build on a self-hosted Windows runner (tag `easykey-windows`); the `release` job (manual on `master`, or automatic on a version tag) calls `tools\release-gitlab.ps1` to build, sign with the key from protected CI variables, check the signature the way the updater does, package and create the Release. By hand: `tools\release-gitlab.ps1 -FromGitHub` publishes exactly the GitHub release's files on GitLab, `-Ref <commit>` builds and signs locally; the script reads the GitLab token from `%LOCALAPPDATA%\EasyKey-signing\gitlab-token.clixml` or asks for it.
-- Running copies read `version.json` on `master` too, so change the version there only when the matching release is about to be published.
+- `EasyKey.vcxproj` sets `PlatformToolset` to `v145` and `LanguageStandard` to `stdcpp23`. Only `Release|x64` is published. Visual Studio 2022's toolset is v143, so that version cannot build this tree. The commands are in [BUILD](BUILD.en.md).
+- GitHub (`.github/workflows/msbuild.yml`): a push or a pull request to `master` runs the engine tests on Windows and Linux, plus an ASan/UBSan run on Linux, then builds x64 and uploads an `EasyKey` artifact.
+- A GitHub release: a tag `x.y.z` must match `versionName`, or someone runs the MSBuild workflow by hand on `master`. The workflow builds, signs with an ECDSA P-256 Authenticode certificate (`tools/signing/sign.ps1`), adds an RFC 3161 timestamp, checks the thumbprint against `docs/signing/EasyKey-codesign.cer`, writes `signature.json`, computes `EasyKey.exe.sha256` after signing, packs the zip, and publishes the attestation and the release.
+- GitLab (`.gitlab-ci.yml`): tests and the build run on a self-hosted Windows runner tagged `easykey-windows`. The file's comment says that runner uses Visual Studio 2026 Build Tools (MSVC 14.52). The `release` job is manual, on `master` only, tagged `easykey-release`, and it calls `tools\release-gitlab.ps1 -Ref` with that commit. Pushing a version tag does not create a GitLab pipeline. `.\tools\release-gitlab.ps1 -FromGitHub` publishes the GitHub release files on GitLab unchanged. The token comes from `GITLAB_TOKEN` or `%LOCALAPPDATA%\EasyKey-signing\gitlab-token.clixml`.
+- The running build reads `version.json` on `master`. Change `versionName` only when the matching release is about to exist.
 
 ## 12. Source map
 ```
 Sources/EasyKey/
-├── engine/                 Vietnamese typing engine (plain C++, shared)
-├── tests/                  engine tests (CMake)
+├── engine/                 Vietnamese typing, Mixed mode, conversion
+├── app-core/               GameModeState, DefaultGames, CandidateScore,
+│                           PasswordState, VersionInfo
+├── tests/                  CMake
 └── win32/EasyKey/
     ├── EasyKey.sln
     └── EasyKey/
-        ├── main.cpp            entry point, restarts as administrator when that is on
-        ├── AppDelegate         app lifetime, timers, first start, notices
-        ├── EasyKey.cpp         keyboard/mouse hooks, sending keys, hook watchdog
-        ├── EasyKeyManager      starts/stops the engine
-        ├── EasyKeyHelper       registry, start with Windows, paths, clipboard
-        ├── Updater             self update
-        ├── *Window, Fluent*    interface (section 8)
-        └── fonts/              Be Vietnam Pro (embedded in the exe)
-docs/                       documentation and screenshots
-tools/                      scripts that make the icons, the font and the mixed mode word list
-version.json                latest version, read by running copies to find updates
+        ├── main.cpp            entry, relaunches as administrator when that option is on
+        ├── AppDelegate         lifetime, timers, first run
+        ├── EasyKey.cpp         hooks, injected keys, hook watch
+        ├── SystemTrayHelper    tray menu
+        ├── SettingsWindow      Settings
+        ├── Updater             self-update
+        ├── UpdateSignature     checks a downloaded signature
+        └── fonts/              Be Vietnam Pro, embedded in the exe
+docs/                       documents, screenshots, the public certificate
+tools/                      signing, release, the Mixed-mode word list
+version.json                versionName and versionCode of the newest build
 ```
 
-License: the whole project is GPL-3.0. The newly written interface files (`Fluent*`, `FlyoutWindow`, `MessageWindow`, `ThemeHelper`, `TrayGlyph`, `Updater`) are also offered under MIT, as stated in the `SPDX-License-Identifier` line at the top of each file.
+The project is GPL-3.0. Interface files written for EasyKey (`Fluent*`, `FlyoutWindow`, `MessageWindow`, `ThemeHelper`, `TrayGlyph`, `Updater`) are also MIT, named in the `SPDX-License-Identifier` line at the top of the file.
 
 ## 13. Known limits
-- **Hook instead of TSF.** Deleting and resending text can show in apps that track every key themselves (typing tests, some games). In exchange there is no ENG/VIE indicator on the taskbar. TSF is kept for a separate product later.
-- **Elevated apps** can be typed in only when EasyKey also runs as administrator.
-- **Self-issued signing certificate.** Releases are signed with the project's own certificate and the updater pins it. Because it isn't a commercial certificate, SmartScreen may still say "Unknown publisher". The certificate expires on 2 November 2028; a release that accepts both the old and the new certificate must ship before then.
-- **Windows x64 only.** No x86, ARM64, macOS or Linux build.
+- **A hook, not TSF.** Delete-and-resend can show up in a typing tutor and in a game that watches each key. The trade is that there is no ENG/VIE indicator. TSF is not in this build.
+- **An app running as administrator** receives keys only when EasyKey is running as administrator too.
+- **A self-issued certificate.** The updater pins the certificate in `docs/signing/EasyKey-codesign.cer`. The SHA-1 thumbprint is `073FF7FEF09B3E51C8863CA5B2168A79D396976A`. The certificate expires at `2028-11-02T06:53:24Z`. It is not a commercial certificate, so SmartScreen can still say "Unknown publisher".
+- **Windows x64 only.** There is no x86, ARM64, macOS, or Linux build.
