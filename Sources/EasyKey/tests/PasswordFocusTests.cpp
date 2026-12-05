@@ -171,6 +171,57 @@ int main() {
     check(!passwordSuppressProbeForTyping(true, false, false, true, 900, 1000),
           "a clock reading before the last key does not suppress");
 
+    //4. web context grades. Chromium only tags focus events with DOM element
+    //ids once its accessibility tree is active, and the tree activates when
+    //a UIA/MSAA client queries the browser. The probe is that client, so a
+    //bare container focus (no DOM ids yet) must still be probe-grade or a
+    //cold browser is never probed at all. Suppression-grade stays the old
+    //DOM-id rule: only those events identify the control well enough for
+    //the typing-field comparisons above
+    PasswordWebContext coldContainer = passwordWebContext(false, true, true, false, false);
+    check(!coldContainer.suppressionGrade && coldContainer.probeGrade,
+          "cold container focus: probe it, but do not trust it for typing comparisons");
+    PasswordWebContext warmContainer = passwordWebContext(false, true, true, true, false);
+    check(warmContainer.suppressionGrade && warmContainer.probeGrade,
+          "container focus with a DOM object id: full web context");
+    PasswordWebContext warmChild = passwordWebContext(false, true, true, false, true);
+    check(warmChild.suppressionGrade && warmChild.probeGrade,
+          "container focus with a DOM child id: full web context");
+    PasswordWebContext contentWidget = passwordWebContext(true, false, true, false, false);
+    check(contentWidget.suppressionGrade && contentWidget.probeGrade,
+          "dedicated content widget: full web context without DOM ids");
+    PasswordWebContext unaccepted = passwordWebContext(false, true, false, true, true);
+    check(!unaccepted.suppressionGrade && !unaccepted.probeGrade,
+          "an object id the focus path does not accept is not web context");
+    PasswordWebContext unrelated = passwordWebContext(false, false, true, true, true);
+    check(!unrelated.suppressionGrade && !unrelated.probeGrade,
+          "a window that is neither content widget nor browser container is not web context");
+
+    //5. probe outcomes. The first UIA query into a cold Chromium activates
+    //its accessibility tree but answers with the top-level window element,
+    //which reads as a definitive not-password. A window-level answer with
+    //no DOM target is a cold tree, not an answer: probe again once the
+    //tree exists. An element-level answer, or an MSAA answer for a DOM
+    //child, is definitive
+    check(passwordProbeOutcome(true, true, false, false, false, false) == PasswordProbeOutcome::Password,
+          "UIA says password: password");
+    check(passwordProbeOutcome(false, false, false, true, true, false) == PasswordProbeOutcome::Password,
+          "MSAA says protected: password");
+    check(passwordProbeOutcome(true, false, false, true, false, false) == PasswordProbeOutcome::NotPassword,
+          "UIA answered for a real element: not a password");
+    check(passwordProbeOutcome(true, false, true, true, false, true) == PasswordProbeOutcome::NotPassword,
+          "MSAA answered for a DOM child: not a password even if UIA saw the window");
+    check(passwordProbeOutcome(false, false, false, true, false, true) == PasswordProbeOutcome::NotPassword,
+          "MSAA answered for a DOM child while UIA failed: not a password");
+    check(passwordProbeOutcome(true, false, true, true, false, false) == PasswordProbeOutcome::RetryColdTree,
+          "UIA saw only the window and MSAA had no DOM child: cold tree, probe again");
+    check(passwordProbeOutcome(true, false, true, false, false, false) == PasswordProbeOutcome::RetryColdTree,
+          "UIA saw only the window and MSAA failed: cold tree, probe again");
+    check(passwordProbeOutcome(false, false, false, true, false, false) == PasswordProbeOutcome::RetryColdTree,
+          "MSAA answered for the window only: cold tree, probe again");
+    check(passwordProbeOutcome(false, false, false, false, false, false) == PasswordProbeOutcome::RetryError,
+          "both queries failed: retry as an error");
+
     std::printf("%d/%d password focus tests passed\n", total - failures, total);
     return failures == 0 ? 0 : 1;
 }

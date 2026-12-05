@@ -178,4 +178,39 @@ PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen
 //not a password
 uint64_t passwordFastPathNotPasswordGeneration(uint64_t generationBeforeBump);
 
+//how far a focus event on a browser window can be trusted. Chromium tags
+//focus events with DOM element ids only once its accessibility tree is
+//active, and the tree activates when a UIA/MSAA client queries the browser.
+//The probe is that client: a bare container focus with no DOM ids yet must
+//still be probe-grade, or a cold browser is never probed and its password
+//fields stay unprotected until some other client warms the tree.
+//Suppression-grade is the older, stricter rule (content widget, or a
+//container event carrying a DOM object or child id): only those events
+//identify the control well enough for the typing-field comparisons, which
+//compare focus keys that are all identical while the tree is cold
+struct PasswordWebContext {
+    bool suppressionGrade = false;
+    bool probeGrade = false;
+};
+
+PasswordWebContext passwordWebContext(bool contentWidgetClass, bool containerClass,
+                                      bool acceptedObjectId, bool domObjectId, bool domChildId);
+
+//what one UIA/MSAA probe attempt decided. The first UIA query into a cold
+//Chromium activates its accessibility tree but answers with the top-level
+//window element, which reads as a definitive not-password; a window-level
+//answer with no DOM target is a cold tree, not an answer, and the worker
+//probes again once the tree exists. An element-level UIA answer, or an
+//MSAA answer for a DOM child, is definitive. Both queries failing is a
+//plain error retry
+enum class PasswordProbeOutcome {
+    Password,
+    NotPassword,
+    RetryColdTree,
+    RetryError
+};
+
+PasswordProbeOutcome passwordProbeOutcome(bool uiaOk, bool uiaIsPass, bool uiaFocusedWindowLevel,
+                                          bool msaaOk, bool msaaIsPass, bool targetDomIds);
+
 #endif /* PasswordState_h */
