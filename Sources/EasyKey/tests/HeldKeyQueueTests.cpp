@@ -4,8 +4,8 @@ Copyright (C) 2026 Cino
 
 SPDX-License-Identifier: GPL-3.0-only
 
-Hold-and-reinject for the Ctrl+T pending race (app-core/HeldKeyQueue,
-design in debate/claude-omnibox5-design.md). While the password probe is
+Hold-and-reinject for the Ctrl+T pending race (app-core/HeldKeyQueue).
+While the password probe is
 pending, plain typing keys are held. When it settles they are injected
 again: through the engine only on a "not a password" answer for the current
 focus, raw on password, an unconfirmed normal, or any doubt. A pending

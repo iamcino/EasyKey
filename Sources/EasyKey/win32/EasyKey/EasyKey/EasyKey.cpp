@@ -1133,7 +1133,7 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 	return state != PW_NORMAL;
 }
 
-//---- hold-and-reinject (design: debate/claude-omnibox5-design.md) ----
+//---- hold-and-reinject ----
 //Hook thread only: keyboardHookProcess, mouseHookProcess and the thread timer
 //below all run on s_hookThreadId, so the queue needs no lock.
 //s_heldKeys is defined above isPasswordRawActiveOnHookThread.

@@ -5,8 +5,8 @@ Copyright (C) 2026 Cino
 SPDX-License-Identifier: GPL-3.0-only
 
 Which key events hold-and-reinject may hold (app-core/HeldKeyAdmit.h).
-Production admits physical keys only (design debate/claude-omnibox5-design.md
-section 2). The live rig types with SendInput, so all its keys are injected;
+Production admits physical keys only, by design. The live rig types
+with SendInput, so all its keys are injected;
 a test-only registry switch, default OFF, lets the hook also admit injected
 keys stamped with the rig marker, and only those:
  1. flag OFF: injected keys are never admitted, whatever they carry;

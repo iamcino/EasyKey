@@ -22,7 +22,8 @@
 //  generation. Those keys stay queued until the answer for that generation
 //  is applied (the hold queue's NotPasswordAnswered arm engine-flushes them)
 //  or until the queue retires the wait. Bumping at the timeout is what made
-//  the late answer stale and flushed the held key raw (R1-VERDICT.md). An
+//  the late answer stale and flushed the held key raw (the residual-1
+//  verdict). An
 //  empty queue still bumps, so a late answer for a probe nobody typed
 //  through is discarded. The stale-generation comparison itself is unchanged.
 //

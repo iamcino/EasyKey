@@ -4,7 +4,7 @@ Copyright (C) 2026 Cino
 
 SPDX-License-Identifier: GPL-3.0-only
 
-The residual-1 timeout-to-flush decision (R1-VERDICT.md, branch
+The residual-1 timeout-to-flush decision (residual-1 verdict, branch
 viktor/residual1-diag @14d0355). Characterized first against the old
 behavior (timeout with held keys bumped and raw-flushed on that tick).
 The contract below is the fix:
