@@ -120,6 +120,14 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME PasswordFocusTests COMMAND PasswordFocusTests)
 
+#autostart is always the unelevated Run value; the elevated logon task is never
+#registered again and any existing one is deleted (S3-B)
+add_executable(AutostartPlanTests
+    AutostartPlanTests.cpp
+)
+target_include_directories(AutostartPlanTests PRIVATE ${APP_CORE_DIR})
+add_test(NAME AutostartPlanTests COMMAND AutostartPlanTests)
+
 #Chromium address bar, EV mode: the mixed-mode context from words typed before a
 #Ctrl/Alt chord (Ctrl+T, Ctrl+W, Alt+D) must not steer the first word after it
 add_executable(MixedContextTests
