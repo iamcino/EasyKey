@@ -107,7 +107,7 @@ In Chrome, Edge, and Brave, EasyKey selects the last character before deleting i
 
 **Send text through the clipboard** is off by default (Advanced › Apps). When it is on, each time a mark is added EasyKey puts the text on the clipboard and sends Shift+Insert. That replaces whatever you had copied. Turn it on only for an app that mangles marked text.
 
-Windows does not let a normal program send keys into an app that is running as administrator. EasyKey tells you once per such app, and points you at **Run as administrator**. That option is off by default. If it is on together with **Start with Windows**, EasyKey uses Task Scheduler so Windows does not show a UAC prompt at every sign-in.
+Windows does not let a normal program send keys into an app that is running as administrator. EasyKey tells you once per such app, and points you at **Run as administrator**. That option is off by default. EasyKey no longer uses a Task Scheduler task: a task an older version created is deleted - Windows lets only an elevated process delete it, so the deletion completes on the first elevated run, at the latest the next logon. With **Run as administrator** on, EasyKey starts unelevated and relaunches itself as administrator after verifying its own signature, so Windows asks for UAC approval each session.
 
 **Warn when another Vietnamese keyboard runs** is on by default (Advanced › System). EasyKey looks for UniKey, EVKey, OpenKey, GoTiengViet, Vietkey, and the Windows Vietnamese keyboard. Two input methods at once often add marks twice, for example "vieejt". Turn the other one off. You do not have to uninstall it.
 
@@ -121,7 +121,7 @@ The main screen has the mode buttons (**Vietnamese**, **Mixed**, **English**), t
 
 **Show a notice when switching** is on by default. The popup stays hidden while Windows reports a full-screen game, video, or presentation. **Beep when switching** is off by default.
 
-The tray icon shows **V** for Vietnamese, **EV** for Mixed, and **E** for English. A green arrow means a newer version is available. The tooltip reads like "EasyKey: typing Vietnamese".
+The tray icon shows **V** for Vietnamese, **EV** for Mixed, and **E** for English. A green arrow means a newer version is available. A red dot on the icon means the key log is recording (see [Wrong text](#wrong-text)); the dot takes the arrow's place when both apply. The tooltip reads like "EasyKey: typing Vietnamese", and adds "recording key log" while the log is on.
 
 ## Updates
 
@@ -210,7 +210,7 @@ If the wrong text keeps coming back, for example raw keys such as "chaats" or ca
 3. Type until the problem shows up. The log is `%TEMP%\EasyKeyKeyLog.txt`. Every 2000 lines the previous file is renamed to `EasyKeyKeyLog.old.txt`.
 4. Turn it off with `reg delete HKCU\Software\EasyKey /v vDebugKeyLog /f`, then start EasyKey again.
 
-The log records the keys you press. Do not type passwords while it is on, and read the file before you send it.
+The log records the keys you press. Do not type passwords while it is on, and read the file before you send it. The log turns itself off after 30 minutes: EasyKey writes `vDebugKeyLog` back to 0, so restarting EasyKey does not resume logging. To record again, set `vDebugKeyLog` to 1 as in step 1 and restart EasyKey. While it is on, the tray icon carries a red dot and its tooltip says the key log is recording.
 
 "chaats" is usually Windows removing the keyboard hook after the hook answered too slowly. EasyKey puts the hook back when keys from a real keyboard stop passing through it, and a 2-second timer checks as well. An elevated window is invisible to the hook. That is a Windows limit, not a dropped hook.
 
