@@ -2,6 +2,20 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.2.3 - 2026-12-05
+
+### Changed
+
+- **Chạy với quyền Admin** không còn dùng tác vụ đăng nhập nâng quyền. EasyKey khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký của chính nó, nên Windows hỏi UAC mỗi phiên. Tác vụ cũ mà bản trước tạo bị xoá ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp.
+
+### Fixed
+
+- Vá các điểm yếu bảo mật quanh cập nhật và nâng quyền: file cập nhật đã xác minh được giữ không bị tráo cho tới khi chạy, và EasyKey chỉ nâng quyền sau khi xác minh chữ ký của chính nó.
+- Nhật ký phím chẩn đoán tự tắt sau 30 phút; khi đang ghi, biểu tượng khay có chấm đỏ và dòng gợi ý cho biết đang ghi.
+- Kiểm tra cập nhật không còn dừng ở máy chủ đầu tiên báo bản cũ hơn bản đang chạy; bản thấp nhất được chấp nhận nâng lên 1.2.2.
+- Danh sách gõ tắt nạp từ file không còn đưa dòng dài bất thường vào bộ nhớ.
+- Gõ trong ứng dụng dùng bộ gõ IME (tiếng Nhật, Trung, Hàn) mượt hơn nhờ bớt truy vấn trạng thái IME lặp lại.
+
 ## 1.2.2 - 2026-12-05
 
 ### Fixed
