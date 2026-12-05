@@ -41,6 +41,8 @@
     </ClInclude>
     <ClInclude Include="..\..\..\app-core\PasswordState.h">
     <ClInclude Include="..\..\..\app-core\AutostartPlan.h">
+    <ClInclude Include="..\..\..\app-core\CmdLineToken.h">
+    <ClInclude Include="..\..\..\app-core\DebugLogTtl.h">
       <Filter>app-core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\..\app-core\HeldKeyQueue.h">

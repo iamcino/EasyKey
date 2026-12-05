@@ -24,6 +24,8 @@ See LICENSE and NOTICE.
 #include "../../../app-core/AppProfileState.h"
 #include "../../../app-core/PacketDelivery.h"
 #include "../../../app-core/ImeGate.h"
+#include "../../../app-core/DebugLogTtl.h"
+#include "SystemTrayHelper.h"
 #include "../../../app-core/HeldKeyQueue.h"
 #include "../../../app-core/HeldKeyAdmit.h"
 #include "../../../app-core/EntryVkRead.h"
@@ -66,6 +68,8 @@ static_assert(kEntryFlagInjected == LLKHF_INJECTED, "kEntryFlagInjected must be 
 //read at hook install, default OFF. When ON, injected keys stamped EASYKEY_RIG_MARKER
 //are admitted to hold-and-reinject like physical keys; nothing else changes
 static bool s_rigAdmitInjected = false;
+static ImeGate::ImeOpenCache s_imeCache;
+static bool s_imeCacheMouseUp = false;
 
 static vector<string> _chromiumBrowser = {
 	"chrome.exe", "brave.exe", "msedge.exe"
@@ -493,7 +497,11 @@ void EasyKeyInit() {
 	loadExeNameList(_T("disabledDefaultGames"), _disabledDefaultGames);
 
 	//init hook
+#ifdef EASYKEY_TEST_RIG
+	//test rigs only: a shipped build never reads this switch, so no registry
+	//value can make it admit injected keys
 	s_rigAdmitInjected = rigAdmitSwitchFromRegValue(EasyKeyHelper::getRegInt(_T("TestOnlyRigAdmitInjected"), 0));
+#endif
 	HINSTANCE hInstance = GetModuleHandle(NULL);
 	hKeyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, keyboardHookProcess, hInstance, 0);
 	s_hookThreadId = GetCurrentThreadId();
@@ -2148,6 +2156,8 @@ static bool UnsetModifierMask(const Uint16& vkCode) {
 
 //diagnostic log, enabled by setting registry value vDebugKeyLog = 1. It keeps going so a rare
 //wrong word can be caught: every 2000 lines the file moves to EasyKeyKeyLog.old.txt
+static uint64_t _debugLogOpenedAt = 0;
+
 static bool openDebugLog() {
 	if (_debugLogFile != NULL && _debugLogCount < 2000)
 		return true;
@@ -2162,7 +2172,34 @@ static bool openDebugLog() {
 		MoveFileEx(path, oldPath, MOVEFILE_REPLACE_EXISTING);
 	}
 	_debugLogCount = 0;
-	return _wfopen_s(&_debugLogFile, path, L"w") == 0;
+	bool opened = _wfopen_s(&_debugLogFile, path, L"w") == 0;
+	if (opened && _debugLogOpenedAt == 0) {
+		//the TTL runs from the first open; rotation keeps the same clock
+		_debugLogOpenedAt = GetTickCount64();
+		SystemTrayHelper::updateData();
+	}
+	return opened;
+}
+
+bool isDebugKeyLogOpen() {
+	return _debugLogFile != NULL;
+}
+
+//stops the key log at its TTL: sentinel line, file closed, registry switch
+//back to 0 so a restart does not resume recording, tray dot off
+void checkDebugLogTtl() {
+	if (_debugLogFile == NULL || !debugLogTtlExpired(_debugLogOpenedAt, GetTickCount64()))
+		return;
+	fprintf(_debugLogFile, "t=%lu logging stopped (ttl)\n", GetTickCount());
+	fflush(_debugLogFile);
+	closeDebugLog();
+	APP_SET_DATA(vDebugKeyLog, 0);
+	SystemTrayHelper::updateData();
+}
+
+static bool debugLogAlive() {
+	checkDebugLogTtl();
+	return vDebugKeyLog != 0;
 }
 
 static void writeDebugLine(const char* text) {
@@ -2174,7 +2211,7 @@ static void writeDebugLine(const char* text) {
 }
 
 static void writeDebugKeyLog(WPARAM wParam, DWORD_PTR isImeON) {
-	if (!openDebugLog())
+	if (!debugLogAlive() || !openDebugLog())
 		return;
 	fprintf(_debugLogFile, "t=%lu msg=%04X vk=%02X scan=%02X flags=%02X injected=%d extra=%llX ime=%d mods=%X lang=%d app=%s\n",
 		GetTickCount(), (unsigned)wParam, keyboardData->vkCode, keyboardData->scanCode, keyboardData->flags,
@@ -2202,7 +2239,7 @@ static void reinstallHooks(const char* reason) {
 }
 
 void writeDebugProfileSave(const string& exe, int8_t packed) {
-	if (!vDebugKeyLog || !openDebugLog())
+	if (!debugLogAlive() || !openDebugLog())
 		return;
 	fprintf(_debugLogFile, "FG_WRITE t=%llu exe=%s packed=0x%02X\n", (unsigned long long)GetTickCount64(), exe.c_str(), (unsigned char)packed);
 	_debugLogCount++;
@@ -2213,6 +2250,7 @@ void closeDebugLog() {
 		fclose(_debugLogFile);
 		_debugLogFile = NULL;
 		_debugLogCount = 0;
+		_debugLogOpenedAt = 0;
 	}
 }
 
@@ -2220,7 +2258,7 @@ static void writeDebugForegroundLog(HWND eventHwnd, HWND rootHwnd, const char* c
 	const string& exe, HWND currentFg, const char* decision,
 	const string& exeRead, const string& exeWritten, bool inGame)
 {
-	if (!vDebugKeyLog || !openDebugLog())
+	if (!debugLogAlive() || !openDebugLog())
 		return;
 	fprintf(_debugLogFile, "FG t=%llu evtHwnd=%p root=%p class=%s pid=%lu exe=%s curFg=%p dec=%s readProf=%s writeProf=%s inGame=%d\n",
 		(unsigned long long)GetTickCount64(), eventHwnd, rootHwnd, className ? className : "", pid,
@@ -2657,19 +2695,32 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	DWORD foregroundThread = GetWindowThreadProcessId(hWnd, &foregroundProcess);
 	//EasyKey's own windows (the shortcut list) take Vietnamese and never an IME
 	if (foregroundProcess != GetCurrentProcessId()) {
-		HWND hIME = ImmGetDefaultIMEWnd(hWnd);
-		//don't block the hook on a hung window, Windows removes hooks that exceed LowLevelHooksTimeout
-		SendMessageTimeout(hIME, WM_IME_CONTROL, IMC_GETOPENSTATUS, 0, SMTO_ABORTIFHUNG, 50, &isImeON);
+		uint16_t langId = (uint16_t)LOWORD((DWORD_PTR)GetKeyboardLayout(foregroundThread));
+		//the open-status answer is cached per foreground thread and layout:
+		//the query is a cross-process message on the hook path, and the
+		//answer only changes with the foreground, the layout, an IME toggle
+		//key, or a mouse toggle on the language bar
+		bool toggleKey = keyboardData->vkCode == VK_PROCESSKEY ||
+			(keyboardData->vkCode == VK_SPACE && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) ||
+			(keyboardData->vkCode == VK_OEM_3 && (GetAsyncKeyState(VK_MENU) & 0x8000));
+		ImeGate::ImeCacheEvent event = s_imeCacheMouseUp ? ImeGate::ImeCacheEvent::MouseUp
+			: toggleKey ? ImeGate::ImeCacheEvent::ToggleKey : ImeGate::ImeCacheEvent::None;
+		s_imeCacheMouseUp = false;
+		if (ImeGate::imeCacheNeedsQuery(s_imeCache, foregroundThread, langId, event)) {
+			HWND hIME = ImmGetDefaultIMEWnd(hWnd);
+			DWORD_PTR open = 0;
+			//don't block the hook on a hung window, Windows removes hooks that exceed LowLevelHooksTimeout
+			SendMessageTimeout(hIME, WM_IME_CONTROL, IMC_GETOPENSTATUS, 0, SMTO_ABORTIFHUNG, 50, &open);
+			s_imeCache = {foregroundThread, langId, true, open != 0};
+		}
+		isImeON = s_imeCache.open ? 1 : 0;
+		//PowerPoint reports the IME as open on a plain en-US layout: only an open
+		//IME on a CJK or Windows Vietnamese keyboard is composing and needs the keys
+		if (isImeON && !ImeGate::shouldBypassForIme(true, langId))
+			isImeON = 0;
 	}
 	if (vDebugKeyLog) {
 		writeDebugKeyLog(wParam, isImeON);
-	}
-	//PowerPoint reports the IME as open on a plain en-US layout: only an open
-	//IME on a CJK or Windows Vietnamese keyboard is composing and needs the keys
-	if (isImeON) {
-		HKL foregroundLayout = GetKeyboardLayout(foregroundThread);
-		if (!ImeGate::shouldBypassForIme(true, (uint16_t)LOWORD((DWORD_PTR)foregroundLayout)))
-			isImeON = 0;
 	}
 	if (isImeON) {
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
@@ -2871,6 +2922,8 @@ LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN || wParam == WM_LBUTTONUP) {
 		recordNavigationSignal(nowTick);
 	}
+	if (wParam == WM_LBUTTONUP || wParam == WM_RBUTTONUP || wParam == WM_MBUTTONUP)
+		s_imeCacheMouseUp = true; //the language bar toggles the IME by mouse
 	if (wParam == WM_LBUTTONUP) {
 		scheduleMouseUpReprobeIfNeeded(nowTick, mouseData->pt);
 	}

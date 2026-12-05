@@ -119,7 +119,7 @@ int AppDelegate::run(HINSTANCE hInstance) {
 	flyout = new FlyoutWindow(hInstance);
 
 	//put the keyboard hooks back if Windows drops them
-	SetTimer(NULL, 0, 2000, [](HWND, UINT, UINT_PTR, DWORD) { checkHooks(); });
+	SetTimer(NULL, 0, 2000, [](HWND, UINT, UINT_PTR, DWORD) { checkHooks(); checkDebugLogTtl(); });
 
 	//create system tray
 	SystemTrayHelper::createSystemTrayIcon(hInstance);
