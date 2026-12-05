@@ -57,8 +57,10 @@ build:
     - *vs
     - .\tools\check-elevation-invariant.ps1 -Root Sources
     - if ($LASTEXITCODE -ne 0) { exit 1 }
-    - .\tools\check-elevation-invariant.ps1 -Root tools\elevation-guard-fixture
-    - if ($LASTEXITCODE -eq 0) { Write-Host 'elevation guard failed to catch the planted callsite'; exit 1 }
+    # One command line: gitlab-runner's powershell executor checks $LASTEXITCODE
+    # after every command, so the expected failure must be consumed and reset
+    # inside the same command or the job dies at the fixture line.
+    - .\tools\check-elevation-invariant.ps1 -Root tools\elevation-guard-fixture; if ($LASTEXITCODE -eq 0) { Write-Host 'elevation guard failed to catch the planted callsite'; exit 1 }; $global:LASTEXITCODE = 0
     - msbuild /m /nologo /v:minimal /t:Rebuild /p:Configuration=Release /p:Platform=x64 $env:SOLUTION
     - if ($LASTEXITCODE -ne 0) { exit 1 }
   artifacts:
