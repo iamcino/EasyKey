@@ -341,19 +341,32 @@ void readFromFile(const string& path, const bool& append) {
     string line;
     int k = 0;
     int ch;
+    //a valid row holds at most a 255-byte name and 65535-byte content, so a
+    //line far beyond that is refused without being stored: the rest of the
+    //line is consumed and skipped, and later rows still parse
+    const size_t maxLineBytes = 128 * 1024;
+    bool lineTooLong = false;
     while ((ch = fgetc(myfile)) != EOF) {
         if (ch == '\n') {
             if (!line.empty() && line.back() == '\r') {
                 line.pop_back();
             }
             k++;
-            parseLine(k, line);
+            if (!lineTooLong)
+                parseLine(k, line);
             line.clear();
-        } else {
-            line.push_back((char)ch);
+            lineTooLong = false;
+        } else if (!lineTooLong) {
+            if (line.size() >= maxLineBytes) {
+                lineTooLong = true;
+                line.clear();
+                line.shrink_to_fit();
+            } else {
+                line.push_back((char)ch);
+            }
         }
     }
-    if (!line.empty()) {
+    if (!line.empty() && !lineTooLong) {
         if (line.back() == '\r') {
             line.pop_back();
         }

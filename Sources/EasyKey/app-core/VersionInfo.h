@@ -38,10 +38,28 @@ uint32_t versionNumber(const std::string& version);
  * Raise it only, and only to a release the project is willing to make the
  * permanent minimum.
  */
-const char* const MIN_ACCEPTED_VERSION = "1.1.6";
+const char* const MIN_ACCEPTED_VERSION = "1.2.2";
 
 //true when version is a valid version name at or above MIN_ACCEPTED_VERSION
 bool meetsVersionFloor(const std::string& version);
+
+/*
+ * Scanning the update hosts for the latest version. A candidate at or above
+ * the running version ends the scan: one connection, the footprint
+ * PRIVACY.md describes. A candidate below the running version is an
+ * anomaly - a stale or compromised host must not end the search while the
+ * other host may be current - so the scan continues and the highest
+ * candidate at or above the floor wins. Candidates below the floor never
+ * win. read records that some host answered with a valid version name.
+ */
+struct UpdateHostScan {
+    bool read = false;
+    std::string best;
+    int bestHost = -1;
+};
+
+//feeds one host's candidate into the scan; true when the scan should stop
+bool scanUpdateHost(UpdateHostScan& scan, const std::string& candidate, int hostIndex, uint32_t currentNumber);
 
 /*
  * Read the version of "latestWinVersion" out of the text of version.json.

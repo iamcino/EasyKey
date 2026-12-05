@@ -10,9 +10,9 @@ EasyKey không có tài khoản, không thu thập dữ liệu sử dụng, khô
 
 EasyKey đọc phím bấm để bỏ dấu. Nó giữ trong bộ nhớ các phím của từ đang gõ, và từ ngay trước đó khi đang ở **Anh–Việt**, rồi bỏ đi. Phím không được gửi qua mạng.
 
-Phím không được ghi ra file, trừ khi bạn tự bật nhật ký. Nhật ký tắt cho đến khi giá trị `vDebugKeyLog` trong `HKCU\Software\EasyKey` khác 0. Cách bật và tắt nằm ở mục [Gõ ra chữ sai](README.md#gõ-ra-chữ-sai). File là `%TEMP%\EasyKeyKeyLog.txt`. Nhật ký ghi phím bạn bấm. Đừng gõ mật khẩu khi đang bật.
+Phím không được ghi ra file, trừ khi bạn tự bật nhật ký. Nhật ký tắt cho đến khi giá trị `vDebugKeyLog` trong `HKCU\Software\EasyKey` khác 0. Cách bật và tắt nằm ở mục [Gõ ra chữ sai](README.md#gõ-ra-chữ-sai). File là `%TEMP%\EasyKeyKeyLog.txt`. Nhật ký ghi phím bạn bấm. Đừng gõ mật khẩu khi đang bật. Nhật ký tự tắt sau 30 phút (giá trị `vDebugKeyLog` về 0), và khi đang ghi, biểu tượng khay có chấm đỏ.
 
-**Ô mật khẩu.** **Tự động gõ thô trong ô mật khẩu** bật mặc định. Khi bật, EasyKey hỏi Windows ô đang có con trỏ có phải ô mật khẩu không. Nó chỉ đọc loại ô, không đọc chữ trong ô, và không ghi kết quả xuống đĩa.
+**Ô mật khẩu.** **Tự động gõ thô trong ô mật khẩu** bật mặc định. Khi bật, EasyKey hỏi Windows ô đang có con trỏ có phải ô mật khẩu không. Nó chỉ đọc loại ô, không đọc chữ trong ô, và không ghi kết quả xuống đĩa. Việc hỏi này có thể khiến trình duyệt Chromium bật cây trợ năng (accessibility) của nó; EasyKey không đọc nội dung cây đó.
 
 **Chế độ game.** Khi bạn mở menu **Chế độ game**, EasyKey xem các cửa sổ đang mở để gợi ý. Menu hiện tên file (ví dụ `game.exe`) và có thể kèm tiêu đề cửa sổ, rút ngắn. Tiêu đề chỉ nằm trong bộ nhớ. EasyKey chỉ lưu tên file của game bạn bật, trong giá trị `gameApps`.
 
@@ -26,7 +26,7 @@ Phím không được ghi ra file, trừ khi bạn tự bật nhật ký. Nhật
 | Bảng gõ tắt | giá trị `macroData` trong khoá đó |
 | Chế độ gõ và bảng mã nhớ theo ứng dụng (tên file exe, ví dụ `chrome.exe`) | giá trị `smartSwitchKey` trong khoá đó |
 | Danh sách game | giá trị `gameApps` và `disabledDefaultGames` (tên file exe) |
-| Chạy cùng Windows, nếu bật | giá trị `EasyKey` trong `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Khi đồng thời bật **Chạy với quyền Admin** và tác vụ tạo được, EasyKey dùng tác vụ `EasyKey` trong Task Scheduler và xoá giá trị Run. Không tạo được thì vẫn dùng giá trị Run |
+| Chạy cùng Windows, nếu bật | giá trị `EasyKey` trong `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. EasyKey không còn dùng tác vụ Task Scheduler: tác vụ `EasyKey` mà bản cũ tạo sẽ bị xoá - Windows chỉ cho tiến trình nâng quyền xoá tác vụ đó, nên việc xoá hoàn tất ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp. Khi bật **Chạy với quyền Admin**, EasyKey khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký của chính nó, nên Windows hỏi UAC mỗi phiên |
 | Lối tắt trên màn hình nền, nếu bật | `EasyKey.lnk` trên Desktop |
 | Nhật ký phím, chỉ khi bạn bật `vDebugKeyLog` | `%TEMP%\EasyKeyKeyLog.txt` |
 
@@ -57,9 +57,9 @@ EasyKey has no account, telemetry, analytics, crash reporting or advertising. Ke
 
 EasyKey reads key presses so it can add marks. It keeps the keys of the word you are typing in memory, and the word before that while **Mixed** is on, then drops them. Keys are not sent over the network.
 
-Keys are not written to a file unless you turn the log on yourself. The log stays off until the value `vDebugKeyLog` under `HKCU\Software\EasyKey` is not zero. How to turn it on and off is in [Wrong text](README.en.md#wrong-text). The file is `%TEMP%\EasyKeyKeyLog.txt`. It records the keys you press. Do not type a password while it is on.
+Keys are not written to a file unless you turn the log on yourself. The log stays off until the value `vDebugKeyLog` under `HKCU\Software\EasyKey` is not zero. How to turn it on and off is in [Wrong text](README.en.md#wrong-text). The file is `%TEMP%\EasyKeyKeyLog.txt`. It records the keys you press. Do not type a password while it is on. The log stops by itself after 30 minutes (the `vDebugKeyLog` value goes back to 0), and while it records the tray icon carries a red dot.
 
-**Password fields.** **Auto-raw in password fields** is on by default. While it is on, EasyKey asks Windows whether the control with the cursor is a password field. It reads the kind of control, not the text in it, and it does not save the answer to disk.
+**Password fields.** **Auto-raw in password fields** is on by default. While it is on, EasyKey asks Windows whether the control with the cursor is a password field. It reads the kind of control, not the text in it, and it does not save the answer to disk. Asking can make a Chromium browser switch on its accessibility tree; EasyKey does not read that tree's contents.
 
 **Game mode.** When you open the **Game mode** menu, EasyKey looks at open windows for suggestions. The menu shows the file name (such as `game.exe`) and may add a shortened window title. The title stays in memory. EasyKey stores only the file name of a game you turn on, in the value `gameApps`.
 
@@ -73,7 +73,7 @@ Keys are not written to a file unless you turn the log on yourself. The log stay
 | Shortcut list | value `macroData` in that key |
 | Typing mode and character encoding remembered per app (the exe file name, such as `chrome.exe`) | value `smartSwitchKey` in that key |
 | Game list | values `gameApps` and `disabledDefaultGames` (exe file names) |
-| Start with Windows, if on | value `EasyKey` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. When **Run as administrator** is also on and the task is created, EasyKey uses the Task Scheduler task `EasyKey` and removes the Run value. If the task is not created, the Run value stays |
+| Start with Windows, if on | value `EasyKey` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. EasyKey no longer uses a Task Scheduler task: a task an older version created is deleted - Windows lets only an elevated process delete it, so the deletion completes on the first elevated run, at the latest the next logon. With **Run as administrator** on, EasyKey starts unelevated and relaunches itself as administrator after verifying its own signature, so Windows asks for UAC approval each session |
 | Desktop shortcut, if on | `EasyKey.lnk` on the desktop |
 | Key log, only when you set `vDebugKeyLog` | `%TEMP%\EasyKeyKeyLog.txt` |
 

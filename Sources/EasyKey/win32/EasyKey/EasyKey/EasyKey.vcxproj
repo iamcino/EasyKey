@@ -99,6 +99,9 @@
     <ClInclude Include="..\..\..\app-core\VersionInfo.h" />
     <ClInclude Include="..\..\..\app-core\GameModeState.h" />
     <ClInclude Include="..\..\..\app-core\PasswordState.h" />
+    <ClInclude Include="..\..\..\app-core\AutostartPlan.h" />
+    <ClInclude Include="..\..\..\app-core\CmdLineToken.h" />
+    <ClInclude Include="..\..\..\app-core\DebugLogTtl.h" />
     <ClInclude Include="..\..\..\app-core\HeldKeyQueue.h" />
     <ClInclude Include="..\..\..\app-core\HeldKeyAdmit.h" />
     <ClInclude Include="..\..\..\app-core\EntryVkRead.h" />
@@ -190,6 +193,9 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\PasswordFocusTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\AutostartPlanTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\MixedContextTests.cpp">

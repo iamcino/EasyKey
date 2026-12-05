@@ -119,7 +119,7 @@ int AppDelegate::run(HINSTANCE hInstance) {
 	flyout = new FlyoutWindow(hInstance);
 
 	//put the keyboard hooks back if Windows drops them
-	SetTimer(NULL, 0, 2000, [](HWND, UINT, UINT_PTR, DWORD) { checkHooks(); });
+	SetTimer(NULL, 0, 2000, [](HWND, UINT, UINT_PTR, DWORD) { checkHooks(); checkDebugLogTtl(); });
 
 	//create system tray
 	SystemTrayHelper::createSystemTrayIcon(hInstance);
@@ -283,7 +283,12 @@ bool AppDelegate::offerToMoveApp() {
 			TR("Không chép được vào ", "Could not copy it to ") + folder + TR(". EasyKey vẫn chạy từ chỗ cũ.", ". EasyKey keeps running from where it is."));
 		return false;
 	}
-	Updater::restartAs(target);
+	//the copy is executed only after it verifies, held across exec like an update
+	if (!Updater::restartAsVerified(target)) {
+		MessageWindow::notice(NULL, TR("Chưa chuyển được EasyKey", "EasyKey was not moved"),
+			TR("Không xác minh được chữ ký của bản sao. EasyKey vẫn chạy từ chỗ cũ.", "The copy's signature could not be verified. EasyKey keeps running from where it is."));
+		return false;
+	}
 	return true;
 }
 

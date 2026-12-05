@@ -21,6 +21,7 @@ the MIT license, see LICENSES/MIT.txt.
 #include "UpdateCleanup.h"
 #include "UpdateSignature.h"
 #include "../../../app-core/VersionInfo.h"
+#include "../../../app-core/CmdLineToken.h"
 #include "AppDelegate.h"
 #include "EasyKeyManager.h"
 #include "MessageWindow.h"
@@ -72,6 +73,18 @@ static bool httpGet(const wstring& url, string& body) {
 
 	bool ok = false;
 	HINTERNET session = WinHttpOpen(L"EasyKey", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	//TLS 1.2 or newer only, stated explicitly instead of inherited from
+	//system defaults a policy change could weaken
+	if (session) {
+		DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+		if (!WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols))) {
+			protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+			if (!WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols))) {
+				WinHttpCloseHandle(session);
+				session = NULL;
+			}
+		}
+	}
 	//bound every phase: the defaults leave name resolution unbounded and a dead
 	//host would hold the one update worker (and the fallback to the other host)
 	if (session && !WinHttpSetTimeouts(session, 15000, 20000, 30000, 30000)) {
@@ -81,6 +94,15 @@ static bool httpGet(const wstring& url, string& body) {
 	HINTERNET connection = session ? WinHttpConnect(session, host, parts.nPort, 0) : NULL;
 	HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", path, NULL, WINHTTP_NO_REFERER,
 		WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : NULL;
+	//redirects are followed (release files live on another host) but never
+	//from HTTPS down to HTTP, stated explicitly rather than by default
+	if (request) {
+		DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+		if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy))) {
+			WinHttpCloseHandle(request);
+			request = NULL;
+		}
+	}
 	if (request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
 		WinHttpReceiveResponse(request, NULL)) {
 		DWORD status = 0, size = sizeof(status);
@@ -123,30 +145,26 @@ static string sha256Hex(const string& data) {
 //version names, their packed numbers and the version.json parse live in
 //app-core/VersionInfo.cpp, where the test suite can reach them
 bool Updater::check(string& newVersion, bool& failed) {
+	DWORD current = EasyKeyHelper::getVersionNumber(); //major | minor << 8 | patch << 16
+	DWORD currentNumber = ((current & 0xFF) << 16) | (current & 0xFF00) | ((current >> 16) & 0xFF);
 	string data;
-	failed = true;
-	bool found = false;
-	bool read = false;
-	for (LONG index = 0; index < hostCount && !found; index++) {
+	UpdateHostScan scan;
+	for (LONG index = 0; index < hostCount; index++) {
 		string candidate;
-		if (httpGet(hosts[index].versionUrl, data) && parseLatestVersionName(data, candidate)) {
-			read = true;
-			//a host below the rollback floor does not end the search: the other host may be current
-			if (meetsVersionFloor(candidate)) {
-				newVersion = candidate;
-				InterlockedExchange(&workingHost, index);
-				found = true;
-			}
-		}
+		//a candidate below the running version is an anomaly: scanUpdateHost
+		//keeps the search going so a stale or compromised host cannot hide a
+		//newer release on the other host
+		if (httpGet(hosts[index].versionUrl, data) && parseLatestVersionName(data, candidate) &&
+			scanUpdateHost(scan, candidate, (int)index, currentNumber))
+			break;
 	}
-	if (!found) {
-		failed = !read;
+	if (scan.best.empty()) {
+		failed = !scan.read;
 		return false;
 	}
 	failed = false;
-
-	DWORD current = EasyKeyHelper::getVersionNumber(); //major | minor << 8 | patch << 16
-	DWORD currentNumber = ((current & 0xFF) << 16) | (current & 0xFF00) | ((current >> 16) & 0xFF);
+	newVersion = scan.best;
+	InterlockedExchange(&workingHost, scan.bestHost);
 	return versionNumber(newVersion) > currentNumber;
 }
 
@@ -181,6 +199,11 @@ struct Job {
 	string version, exe;
 	wstring path; //where the new exe went
 	int result = DOWNLOAD_OK;
+	HANDLE installedFile = INVALID_HANDLE_VALUE; //verified install handle, held until exec
+	~Job() {
+		if (installedFile != INVALID_HANDLE_VALUE)
+			CloseHandle(installedFile);
+	}
 };
 
 static HWND messageWindow = NULL;
@@ -191,7 +214,31 @@ static string available;
 //written and moved, which can take a while. Before that, its Authenticode signature must
 //come from the EasyKey certificate compiled into this exe (docs/signing/EasyKey-codesign.cer):
 //the .sha256 file sits next to the exe on GitHub, so it only catches a broken download
-static int install(const string& exe, wstring& path) {
+//the pinned EasyKey certificate compiled into this exe as a resource
+static bool loadPinnedCert(const BYTE*& pin, DWORD& pinSize) {
+	HRSRC resource = FindResource(NULL, MAKEINTRESOURCE(IDR_UPDATER_CERT), RT_RCDATA);
+	HGLOBAL loaded = resource ? LoadResource(NULL, resource) : NULL;
+	pin = loaded ? static_cast<const BYTE*>(LockResource(loaded)) : NULL;
+	pinSize = resource ? SizeofResource(NULL, resource) : 0;
+	return pin != NULL && pinSize != 0;
+}
+
+//closes the install handle on every exit path unless ownership is released
+struct FileGuard {
+	HANDLE file = INVALID_HANDLE_VALUE;
+	~FileGuard() {
+		if (file != INVALID_HANDLE_VALUE)
+			CloseHandle(file);
+	}
+	HANDLE release() {
+		HANDLE held = file;
+		file = INVALID_HANDLE_VALUE;
+		return held;
+	}
+};
+
+static int install(const string& exe, wstring& path, HANDLE& heldFile) {
+	heldFile = INVALID_HANDLE_VALUE;
 	path = EasyKeyHelper::getFullPath();
 	wstring folder = folderOf(path);
 	//a random name created fresh, never an existing file or link someone placed there
@@ -206,20 +253,23 @@ static int install(const string& exe, wstring& path) {
 	}
 	wstring newPath = folder + L"EasyKey.new." + suffix + L".exe", oldPath = folder + L"EasyKey.old.exe";
 	//the handle stays open, denying other writers and deleters, from writing through
-	//verification to the final rename, so the file checked is the file installed
-	HANDLE file = CreateFile(newPath.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE,
+	//verification and the final rename until the new exe is executed, so the file
+	//checked is the file installed and the file run
+	FileGuard guard;
+	guard.file = CreateFile(newPath.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE,
 		FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
-	if (file == INVALID_HANDLE_VALUE)
+	if (guard.file == INVALID_HANDLE_VALUE)
 		return INSTALL_FAILED;
+	HANDLE file = guard.file;
 	DWORD written = 0;
 	bool saved = WriteFile(file, exe.data(), (DWORD)exe.size(), &written, NULL) && written == exe.size() && FlushFileBuffers(file);
 	LARGE_INTEGER beginning = {};
 	saved = saved && SetFilePointerEx(file, beginning, NULL, FILE_BEGIN);
-	HRSRC resource = FindResource(NULL, MAKEINTRESOURCE(IDR_UPDATER_CERT), RT_RCDATA);
-	HGLOBAL loaded = resource ? LoadResource(NULL, resource) : NULL;
-	const BYTE* pin = loaded ? static_cast<const BYTE*>(LockResource(loaded)) : NULL;
-	DWORD pinSize = resource ? SizeofResource(NULL, resource) : 0;
-	if (!saved || !verifyUpdateSignature(newPath, file, pin, pinSize)) {
+	const BYTE* pin = NULL;
+	DWORD pinSize = 0;
+	bool pinned = loadPinnedCert(pin, pinSize);
+	if (!saved || !pinned || !verifyUpdateSignature(newPath, file, pin, pinSize)) {
+		guard.release();
 		CloseHandle(file);
 		DeleteFile(newPath.c_str());
 		return saved ? SIGNATURE_INVALID : INSTALL_FAILED;
@@ -238,10 +288,15 @@ static int install(const string& exe, wstring& path) {
 		MoveFileEx(oldPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
 		swapped = false;
 	}
-	CloseHandle(file);
-	if (!swapped)
+	if (!swapped) {
+		guard.release();
+		CloseHandle(file);
 		DeleteFile(newPath.c_str());
-	return swapped ? DOWNLOAD_OK : INSTALL_FAILED;
+		return INSTALL_FAILED;
+	}
+	//the handle stays with the job until restartAs has executed the file
+	heldFile = guard.release();
+	return DOWNLOAD_OK;
 }
 
 static void download(Job* job) {
@@ -274,7 +329,7 @@ static void download(Job* job) {
 	if (expected.size() != 64 || sha256Hex(exe) != expected || exe.size() < 2 || exe[0] != 'M' || exe[1] != 'Z')
 		job->result = DOWNLOAD_MISMATCH;
 	else
-		job->result = install(exe, job->path);
+		job->result = install(exe, job->path, job->installedFile);
 }
 
 static DWORD WINAPI runJob(LPVOID param) {
@@ -298,18 +353,59 @@ static void startJob(Job* job) {
 	}
 }
 
-void Updater::restartAs(const wstring& path) {
+void Updater::restartAs(const wstring& path, HANDLE heldFile) {
 	//the hooks go first: starting a new exe makes antivirus scan it while this thread waits,
 	//and input would wait with it. CreateProcess, unlike ShellExecute, does not run the shell
 	EasyKeyManager::freeEngine();
 	wstring commandLine = L"\"" + path + L"\" " UPDATED_ARGUMENT;
 	STARTUPINFO startup = { sizeof(startup) };
 	PROCESS_INFORMATION process = {};
-	if (CreateProcess(path.c_str(), &commandLine[0], NULL, NULL, FALSE, 0, NULL, folderOf(path).c_str(), &startup, &process)) {
+	//heldFile stays open across CreateProcess: share-read denies writers and
+	//deleters, so nothing can swap the verified file before the loader maps it
+	bool started = CreateProcess(path.c_str(), &commandLine[0], NULL, NULL, FALSE, 0, NULL, folderOf(path).c_str(), &startup, &process) != FALSE;
+	if (heldFile != INVALID_HANDLE_VALUE)
+		CloseHandle(heldFile);
+	if (started) {
 		CloseHandle(process.hThread);
 		CloseHandle(process.hProcess);
 	}
 	AppDelegate::getInstance()->onEasyKeyExit();
+}
+
+bool Updater::restartAsVerified(const wstring& path) {
+	const BYTE* pin = NULL;
+	DWORD pinSize = 0;
+	if (!loadPinnedCert(pin, pinSize))
+		return false;
+	HANDLE heldFile = INVALID_HANDLE_VALUE;
+	if (!openVerifiedImage(path, pin, pinSize, heldFile))
+		return false;
+	restartAs(path, heldFile);
+	return true;
+}
+
+bool Updater::launchElevatedVerified() {
+	const BYTE* pin = NULL;
+	DWORD pinSize = 0;
+	if (!loadPinnedCert(pin, pinSize))
+		return false;
+	wstring path = EasyKeyHelper::getFullPath();
+	HANDLE heldFile = INVALID_HANDLE_VALUE;
+	if (!openVerifiedImage(path, pin, pinSize, heldFile))
+		return false;
+	SHELLEXECUTEINFO info = { sizeof(info) };
+	info.fMask = SEE_MASK_NOCLOSEPROCESS;
+	info.lpVerb = L"runas";
+	info.lpFile = path.c_str();
+	info.nShow = SW_SHOWNORMAL;
+	//the verified handle stays open until ShellExecuteEx returns: the elevated
+	//process exists by then and its image is mapped, so the verify-to-exec
+	//window is closed the same way as on the update path
+	bool launched = ShellExecuteEx(&info) != FALSE;
+	CloseHandle(heldFile);
+	if (info.hProcess)
+		CloseHandle(info.hProcess);
+	return launched;
 }
 
 static void finishJob(Job* job) {
@@ -369,8 +465,10 @@ static void finishJob(Job* job) {
 	else if (job->result == INSTALL_FAILED)
 		showError(owner, TR("Không ghi được vào thư mục của EasyKey, có thể cần quyền Admin. Mở trang tải về để tải thủ công?",
 			"Could not write to the EasyKey folder, it may need admin rights. Open the download page to get it yourself?"));
-	else
-		Updater::restartAs(job->path);
+	else {
+		Updater::restartAs(job->path, job->installedFile);
+		job->installedFile = INVALID_HANDLE_VALUE;
+	}
 	delete job;
 }
 
@@ -423,7 +521,7 @@ const string& Updater::availableVersion() {
 }
 
 void Updater::finishPreviousUpdate() {
-	if (wcsstr(GetCommandLineW(), UPDATED_ARGUMENT)) {
+	if (commandLineHasToken(GetCommandLineW(), UPDATED_ARGUMENT)) {
 		//the old EasyKey exits right after starting this one. Wait for the process,
 		//not just its window: the image can stay locked after the window is gone.
 		//Hooks are not installed in this process yet.

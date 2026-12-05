@@ -18,6 +18,7 @@ See LICENSE and NOTICE.
 #include "AppDelegate.h"
 #include "ThemeHelper.h"
 #include "Updater.h"
+#include "EasyKeyManager.h"
 #include "TrayGlyph.h"
 #include "GameCandidateFinder.h"
 #include <commdlg.h>
@@ -497,8 +498,46 @@ static void drawGlowingArrow(vector<float>& pixels, const int& width, const int&
 	}
 }
 
-//source with a glowing green up arrow in its top right corner; the caller destroys it
-static HICON withUpdateArrow(const HICON& source) {
+//how much of a pixel the recording dot covers, 0..1, sampled 4x4: a filled
+//circle in the unit square, the "recording" signal while the key log is open
+static float recordingDotCoverage(const int& px, const int& py, const int& size) {
+	int hits = 0;
+	for (int sy = 0; sy < 4; sy++)
+		for (int sx = 0; sx < 4; sx++) {
+			float x = (px + (sx + 0.5f) / 4) / size - 0.5f;
+			float y = (py + (sy + 0.5f) / 4) / size - 0.5f;
+			hits += x * x + y * y <= 0.42f * 0.42f ? 1 : 0;
+		}
+	return hits / 16.0f;
+}
+
+//lays the red recording dot over premultiplied pixels, in the dotSize square
+//at (left, top): a white ring so it reads on any tile color, red inside
+static void drawRecordingDot(vector<float>& pixels, const int& width, const int& height, const int& left, const int& top,
+							 const int& dotSize) {
+	for (int y = 0; y < dotSize; y++)
+		for (int x = 0; x < dotSize; x++) {
+			if (left + x < 0 || left + x >= width || top + y < 0 || top + y >= height)
+				continue;
+			float coverage = recordingDotCoverage(x, y, dotSize);
+			if (coverage <= 0)
+				continue;
+			float dx = (x + 0.5f) / dotSize - 0.5f, dy = (y + 0.5f) / dotSize - 0.5f;
+			bool ring = dx * dx + dy * dy > 0.30f * 0.30f;
+			float* p = &pixels[((top + y) * width + left + x) * 4];
+			float r = ring ? 1.0f : 0xE8 / 255.0f, g = ring ? 1.0f : 0x11 / 255.0f, b = ring ? 1.0f : 0x23 / 255.0f;
+			p[0] = b * coverage + p[0] * (1 - coverage);
+			p[1] = g * coverage + p[1] * (1 - coverage);
+			p[2] = r * coverage + p[2] * (1 - coverage);
+			p[3] = coverage + p[3] * (1 - coverage);
+		}
+}
+
+//source with a badge in its top right corner: the glowing green up arrow
+//for an update, or the red recording dot while the key log is open. The
+//security signal wins over the convenience one, so the caller picks the dot
+//whenever the log is open. The caller destroys the result.
+static HICON withBadge(const HICON& source, const bool& recordingDot) {
 	ICONINFO info;
 	if (!GetIconInfo(source, &info))
 		return NULL;
@@ -525,12 +564,17 @@ static HICON withUpdateArrow(const HICON& source) {
 			layer[i * 4 + 2] = ((pixels[i] >> 16) & 0xFF) / 255.0f * a;
 			layer[i * 4 + 3] = a;
 		}
-		//bright on a dark taskbar; a deeper green keeps its edge on a light one, where a glow shows less
-		bool dark = ThemeHelper::isTaskbarDarkMode();
-		int size = bm.bmWidth * 7 / 16 + 1;
-		drawGlowingArrow(layer, bm.bmWidth, bm.bmHeight, bm.bmWidth - size, 0, size,
-			dark ? RGB(0x86, 0xEF, 0xAC) : RGB(0x4A, 0xDE, 0x80), dark ? RGB(0x22, 0xC5, 0x5E) : RGB(0x16, 0xA3, 0x4A),
-			dark ? RGB(0x4A, 0xDE, 0x80) : RGB(0x22, 0xC5, 0x5E), dark ? 0.85f : 0.7f);
+		if (recordingDot) {
+			int size = bm.bmWidth * 7 / 16 + 1;
+			drawRecordingDot(layer, bm.bmWidth, bm.bmHeight, bm.bmWidth - size, 0, size);
+		} else {
+			//bright on a dark taskbar; a deeper green keeps its edge on a light one, where a glow shows less
+			bool dark = ThemeHelper::isTaskbarDarkMode();
+			int size = bm.bmWidth * 7 / 16 + 1;
+			drawGlowingArrow(layer, bm.bmWidth, bm.bmHeight, bm.bmWidth - size, 0, size,
+				dark ? RGB(0x86, 0xEF, 0xAC) : RGB(0x4A, 0xDE, 0x80), dark ? RGB(0x22, 0xC5, 0x5E) : RGB(0x16, 0xA3, 0x4A),
+				dark ? RGB(0x4A, 0xDE, 0x80) : RGB(0x22, 0xC5, 0x5E), dark ? 0.85f : 0.7f);
+		}
 		for (int i = 0; i < count; i++) {
 			float a = layer[i * 4 + 3];
 			auto channel = [&](const int& c) { return a > 0 ? (DWORD)(layer[i * 4 + c] / a * 255 + 0.5f) : 0; };
@@ -602,12 +646,20 @@ static void loadTrayIcon() {
 	HICON previous = glyph, previousBadged = badged;
 	glyph = createTrayIcon(trayIconSize(), TYPING_MODE == 2 ? TRAY_GLYPH_EV : vLanguage ? TRAY_GLYPH_V : TRAY_GLYPH_E, tileTopColor, tileColor, letterColor);
 	nid.hIcon = glyph;
-	//a newer version is out: a glowing green arrow on the icon
+	//the key log is open: a red recording dot, which outranks the update
+	//arrow. The dot mirrors the real file state, so it goes out with the
+	//sentinel when the TTL stops the log.
 	const string& update = Updater::availableVersion();
-	badged = update.empty() ? NULL : withUpdateArrow(nid.hIcon);
-	if (badged) {
+	bool logging = isDebugKeyLogOpen();
+	badged = logging ? withBadge(nid.hIcon, true) : update.empty() ? NULL : withBadge(nid.hIcon, false);
+	if (badged)
 		nid.hIcon = badged;
-		wstring tip = wstring(nid.szTip) + TR(" · có bản ", " · version ") + utf8ToWideString(update) + TR("", " is out");
+	if (logging || !update.empty()) {
+		wstring tip = nid.szTip;
+		if (logging)
+			tip += TR(" · đang ghi nhật ký phím", " · key log on");
+		if (!update.empty())
+			tip += TR(" · có bản ", " · version ") + utf8ToWideString(update) + TR("", " is out");
 		lstrcpyn(nid.szTip, tip.c_str(), 128);
 	}
 	//the tray copies the icon, so the old one can go once the new one is set

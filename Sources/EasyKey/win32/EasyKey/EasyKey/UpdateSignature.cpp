@@ -39,7 +39,7 @@ HRESULT WINAPI pinnedPolicy(PCRYPT_PROVIDER_DATA, DWORD stepError, DWORD,
     DWORD signerCount, PWTD_GENERIC_CHAIN_POLICY_SIGNER_INFO* signers, void* pin) {
     auto& context = *static_cast<PolicyContext*>(pin);
     if (stepError != ERROR_SUCCESS)
-        return static_cast<HRESULT>(stepError);
+        return HRESULT_FROM_WIN32(stepError);
     // Release tooling produces one primary signature. Fail closed on ambiguous
     // multi-signatures rather than accidentally accepting an unrelated signer.
     if (signerCount != 1 || !signers || !signers[0])
@@ -63,14 +63,21 @@ HRESULT WINAPI pinnedPolicy(PCRYPT_PROVIDER_DATA, DWORD stepError, DWORD,
         signer->pChainContext, &policy, &status) || status.dwError != ERROR_SUCCESS)
         return TRUST_E_SUBJECT_NOT_TRUSTED;
 
-    bool rfc3161 = false;
+    // Exactly one timestamp, and it must be the RFC 3161 one: a legacy
+    // countersignature next to it would let the loop below accept a chain
+    // the RFC 3161 requirement never vetted.
+    int rfc3161Count = 0, legacyCount = 0;
     const auto& attributes = signer->pMsgSignerInfo->UnauthAttrs;
     for (DWORD i = 0; i < attributes.cAttr; ++i) {
         const char* oid = attributes.rgAttr[i].pszObjId;
-        if (oid && std::strcmp(oid, szOID_RFC3161_counterSign) == 0)
-            rfc3161 = true;
+        if (!oid)
+            continue;
+        if (std::strcmp(oid, szOID_RFC3161_counterSign) == 0)
+            rfc3161Count++;
+        else if (std::strcmp(oid, "1.2.840.113549.1.9.6" /*legacy countersignature*/) == 0)
+            legacyCount++;
     }
-    if (!rfc3161 || !signer->rgpCounterSigner)
+    if (rfc3161Count != 1 || legacyCount != 0 || signer->cCounterSigner != 1 || !signer->rgpCounterSigner)
         return TRUST_E_TIME_STAMP;
 
     // WinTrust verifies the countersignature's cryptography and builds the
@@ -170,4 +177,19 @@ bool verifyUpdateSignature(const std::wstring& path, HANDLE file,
     if (roots) CertCloseStore(roots, 0);
     CertFreeCertificateContext(pin);
     return valid;
+}
+
+bool openVerifiedImage(const std::wstring& path, const BYTE* pinnedDer,
+    DWORD pinnedSize, HANDLE& heldFile) {
+    heldFile = INVALID_HANDLE_VALUE;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    if (!verifyUpdateSignature(path, file, pinnedDer, pinnedSize)) {
+        CloseHandle(file);
+        return false;
+    }
+    heldFile = file;
+    return true;
 }

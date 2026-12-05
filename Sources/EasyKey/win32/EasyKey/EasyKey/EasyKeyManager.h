@@ -31,3 +31,7 @@ public:
 	static void removeDesktopShortcut();
 	static bool hasDesktopShortcut();
 };
+//the diagnostic key log: real open state for the tray indicator, and the
+//30-minute stop the house timer drives
+bool isDebugKeyLogOpen();
+void checkDebugLogTtl();

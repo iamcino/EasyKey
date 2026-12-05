@@ -119,6 +119,13 @@ int wmain(int argc, wchar_t** argv) {
             check(writer == INVALID_HANDLE_VALUE, "staging lock denies concurrent writes");
             if (writer != INVALID_HANDLE_VALUE) CloseHandle(writer);
             check(!DeleteFileW(copy), "staging lock denies deletion");
+            const std::wstring movedPath = std::wstring(copy) + L".moved";
+            check(!MoveFileExW(copy, movedPath.c_str(), MOVEFILE_REPLACE_EXISTING),
+                "staging lock denies rename by another opener");
+            HANDLE writerDeleter = CreateFileW(copy, GENERIC_WRITE | DELETE, FILE_SHARE_READ |
+                FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            check(writerDeleter == INVALID_HANDLE_VALUE, "staging lock denies write+delete open");
+            if (writerDeleter != INVALID_HANDLE_VALUE) CloseHandle(writerDeleter);
 
             // Rename using the held handle, exactly the OS operation required to
             // install without reopening the already verified path.
@@ -152,6 +159,22 @@ int wmain(int argc, wchar_t** argv) {
                 "tampered executable rejected even with matching signer certificate");
             CloseHandle(held);
             if (moved) DeleteFileW(renamed.c_str());
+
+            // openVerifiedImage: the elevation path opens share-read, verifies,
+            // and keeps the handle so nothing can swap the file before exec.
+            HANDLE verified = INVALID_HANDLE_VALUE;
+            check(CopyFileW(fixture.c_str(), copy, FALSE) != FALSE, "fixture copied for elevation check");
+            check(openVerifiedImage(copy, pin.data(), static_cast<DWORD>(pin.size()), verified),
+                "openVerifiedImage accepts the signed fixture");
+            check(verified != INVALID_HANDLE_VALUE, "openVerifiedImage returns the held handle");
+            if (verified != INVALID_HANDLE_VALUE) {
+                check(!MoveFileExW(copy, movedPath.c_str(), MOVEFILE_REPLACE_EXISTING),
+                    "elevation handle denies rename before exec");
+                CloseHandle(verified);
+            }
+            check(MoveFileExW(copy, movedPath.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE,
+                "rename works again after the elevation handle closes");
+            DeleteFileW(movedPath.c_str());
         }
     }
 

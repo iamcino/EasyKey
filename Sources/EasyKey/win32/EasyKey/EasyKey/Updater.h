@@ -36,6 +36,19 @@ public:
 	static void finishPreviousUpdate();
 	//once the engine and tray are up: delete EasyKey.old.exe in the background
 	static void cleanupPreviousUpdate();
-	//start the EasyKey at path, which waits for this one, and exit
-	static void restartAs(const wstring& path);
+	//start the EasyKey at path, which waits for this one, and exit.
+	//heldFile is the verified install handle, kept open across
+	//CreateProcess so the file cannot be swapped between verify and
+	//exec; restartAs closes it. INVALID_HANDLE_VALUE when not held.
+	static void restartAs(const wstring& path, HANDLE heldFile);
+	//relaunch this exe elevated after verifying its signature against
+	//the pinned certificate, holding the verified handle across
+	//ShellExecuteEx. False when verification or the launch fails;
+	//nothing is elevated unverified.
+	static bool launchElevatedVerified();
+	//restart into the EasyKey at path (a fresh copy of this exe) after
+	//verifying it against the pinned certificate and holding the
+	//verified handle across CreateProcess. False when verification
+	//fails; the current instance keeps running.
+	static bool restartAsVerified(const wstring& path);
 };

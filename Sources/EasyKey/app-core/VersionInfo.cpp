@@ -85,3 +85,17 @@ bool parseLatestVersionName(const std::string& data, std::string& version) {
     version = found;
     return true;
 }
+
+bool scanUpdateHost(UpdateHostScan& scan, const std::string& candidate, int hostIndex, uint32_t currentNumber) {
+    if (!isVersionName(candidate))
+        return false;
+    scan.read = true;
+    if (!meetsVersionFloor(candidate))
+        return false;
+    uint32_t candidateNumber = versionNumber(candidate);
+    if (scan.best.empty() || candidateNumber > versionNumber(scan.best)) {
+        scan.best = candidate;
+        scan.bestHost = hostIndex;
+    }
+    return candidateNumber >= currentNumber;
+}

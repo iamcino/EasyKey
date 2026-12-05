@@ -35,6 +35,24 @@ namespace ImeGate {
     inline bool shouldBypassForIme(bool imeOpen, uint16_t keyboardLangId) {
         return imeOpen && layoutUsesComposingIme(keyboardLangId);
     }
+
+    // The open-status query is a cross-process SendMessageTimeout on the hook
+    // path, so its answer is cached per foreground thread and layout. The
+    // cache refreshes when the thread or layout changes, when a key that can
+    // toggle the IME goes by, and on mouse-up (the language bar toggles the
+    // IME by mouse without a foreground change).
+    enum class ImeCacheEvent { None, ToggleKey, MouseUp };
+
+    struct ImeOpenCache {
+        uint32_t threadId = 0;
+        uint16_t langId = 0;
+        bool valid = false;
+        bool open = false;
+    };
+
+    inline bool imeCacheNeedsQuery(const ImeOpenCache& cache, uint32_t threadId, uint16_t langId, ImeCacheEvent event) {
+        return !cache.valid || cache.threadId != threadId || cache.langId != langId || event != ImeCacheEvent::None;
+    }
 }
 
 #endif /* ImeGate_h */
