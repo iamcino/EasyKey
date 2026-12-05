@@ -5,7 +5,7 @@
 - Branch gated: `yumi/release-ps1-vs2026` at tip `e6e8253` (`e6e82533b129e58295faf18c4c17594feff67d9f`)
 - Fix commit: `e620084` (`docs: name Visual Studio 2026 Build Tools (MSVC 14.52, v145) in release-gitlab.ps1`)
 - Base master at branch creation: `1429be0`, merged master: `11cc4ff`
-- Gateway task: `20261205T060249-6680db` (note: `gw show` returned `no such item` and `gw inbox` was empty at gate time; gates executed directly against `e6e8253`)
+- Gateway task: `20261205T060249-6680db` from `garen` (read via `gw show`, claimed, heartbeated, milestones posted)
 
 ## Overall Verdict: PASS
 
@@ -27,7 +27,7 @@
 - Only two lines changed in `tools/release-gitlab.ps1`:
   - Line 8 (`.DESCRIPTION`): `Run it on a Windows machine with Visual Studio 2026 Build Tools (MSVC 14.52, toolset v145) and the Windows SDK.`
   - Line 130 (`throw` string): `if (-not $msbuild) { throw 'MSBuild not found. Install Visual Studio 2026 Build Tools (MSVC 14.52, toolset v145) with Desktop development with C++.' }`
-- Note: after `e6e8253` was created, `origin/master` advanced to `9176a95` (PR 122 touching `CONTRIBUTING.md`, `DISCLAIMER.md`, `PRIVACY.md`, `SECURITY.md`). Those 4 files are in `origin/master` (`11cc4ff..9176a95`), not in `e6e8253`.
+- Note: after `e6e8253` was created, `origin/master` advanced to `1489bab` (PR 122 `9176a95` and PR 124 `1489bab`, touching 18 files). Those commits are in `origin/master` (`11cc4ff..1489bab`), not in `e6e8253`. Two-dot `git diff origin/master..e6e8253` reflects those newer `origin/master` PRs; three-dot `git diff origin/master...e6e8253` and `git diff 11cc4ff..e6e8253` show only `tools/release-gitlab.ps1` (2 insertions, 2 deletions).
 
 ### 2. Syntax - PASS
 - Command:
@@ -57,4 +57,4 @@
 
 ### 5. Logic unchanged - PASS
 - `git diff 11cc4ff..e6e8253 -- tools/release-gitlab.ps1` shows only the two string replacements on lines 8 and 130.
-- The `$vswhere` path construction, `$msbuild` discovery via `vswhere.exe -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe'`, `$sln`, `Run $msbuild ...`, and all surrounding statements are byte-identical to `11cc4ff` (and `9176a95`).
+- The `$vswhere` path construction, `$msbuild` discovery via `vswhere.exe -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe'`, `$sln`, `Run $msbuild ...`, and all surrounding statements are byte-identical to `11cc4ff`.
