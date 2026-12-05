@@ -107,6 +107,21 @@ jobs:
         }
         Write-Host "Version consistency check ($ver): PASS"
 
+    - name: Elevation invariant guard
+      shell: pwsh
+      run: |
+        .\tools\check-elevation-invariant.ps1 -Root Sources
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    #the guard must FAIL on the planted fixture; reset LASTEXITCODE afterwards because
+    #the pwsh shell wrapper exits with it, which would fail the step on the expected 1
+    - name: Elevation guard negative test
+      shell: pwsh
+      run: |
+        .\tools\check-elevation-invariant.ps1 -Root tools\elevation-guard-fixture
+        if ($LASTEXITCODE -eq 0) { Write-Host 'elevation guard failed to catch the planted callsite'; exit 1 }
+        $global:LASTEXITCODE = 0
+
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
 
