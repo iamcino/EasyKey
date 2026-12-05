@@ -5,7 +5,7 @@
   signature.json and release notes taken from both changelogs (Vietnamese first).
 
 .DESCRIPTION
-  Run it on a Windows machine with Visual Studio 2022 (or its Build Tools) and the Windows SDK.
+  Run it on a Windows machine with Visual Studio 2026 Build Tools (MSVC 14.52, toolset v145) and the Windows SDK.
   The release is built from a clean temporary worktree of -Ref, so your own checkout is not touched.
 
   Signing, first match wins:
@@ -127,7 +127,7 @@ try {
         Step 'Building Release|x64'
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
         $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-        if (-not $msbuild) { throw 'MSBuild not found. Install Visual Studio 2022 with Desktop development with C++.' }
+        if (-not $msbuild) { throw 'MSBuild not found. Install Visual Studio 2026 Build Tools (MSVC 14.52, toolset v145) with Desktop development with C++.' }
         $sln = 'Sources\EasyKey\win32\EasyKey\EasyKey.sln'
         # slash switches: PowerShell splits "-name:value" arguments passed through a function
         Run $msbuild /m /nologo /v:minimal /t:Rebuild /p:Configuration=Release /p:Platform=x64 $sln
