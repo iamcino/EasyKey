@@ -15,6 +15,7 @@ released under the GNU General Public License version 3.
 See LICENSE and NOTICE.
 -----------------------------------------------------------*/
 #include "EasyKeyHelper.h"
+#include "../../../app-core/AutostartPlan.h"
 #include <dwmapi.h>
 #include "../../../app-core/AppProfileState.h"
 #include <stdarg.h>
@@ -107,87 +108,6 @@ BYTE * EasyKeyHelper::getRegBinary(LPCTSTR key, DWORD& outSize) {
 	return _regData;
 }
 
-//the "EasyKey" task in the root of Task Scheduler starts EasyKey as admin at logon.
-//Made through the Task Scheduler API instead of schtasks.exe: schtasks gives no error back and its
-//defaults stop the task after 72 hours and skip it on battery
-static bool registerAdminTask(const wstring& path) {
-	HRESULT comInit = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-	bool ok = false;
-	ITaskService* service = NULL;
-	ITaskFolder* folder = NULL;
-	ITaskDefinition* task = NULL;
-	ITriggerCollection* triggers = NULL;
-	ITrigger* trigger = NULL;
-	ILogonTrigger* logonTrigger = NULL;
-	IPrincipal* principal = NULL;
-	ITaskSettings* settings = NULL;
-	IActionCollection* actions = NULL;
-	IAction* action = NULL;
-	IExecAction* execAction = NULL;
-	IRegisteredTask* registered = NULL;
-
-	//only the logon of the user who turned the option on
-	TCHAR user[256 + 1 + 256];
-	ULONG userSize = _countof(user);
-	if (!GetUserNameEx(NameSamCompatible, user, &userSize))
-		goto done;
-
-	if (FAILED(CoCreateInstance(CLSID_TaskScheduler, NULL, CLSCTX_INPROC_SERVER, IID_ITaskService, (void**)&service)))
-		goto done;
-	if (FAILED(service->Connect(_variant_t(), _variant_t(), _variant_t(), _variant_t())))
-		goto done;
-	if (FAILED(service->GetFolder(_bstr_t(L"\\"), &folder)))
-		goto done;
-	if (FAILED(service->NewTask(0, &task)))
-		goto done;
-
-	if (FAILED(task->get_Triggers(&triggers)) || FAILED(triggers->Create(TASK_TRIGGER_LOGON, &trigger)) ||
-		FAILED(trigger->QueryInterface(IID_ILogonTrigger, (void**)&logonTrigger)) ||
-		FAILED(logonTrigger->put_UserId(_bstr_t(user))))
-		goto done;
-
-	if (FAILED(task->get_Principal(&principal)) ||
-		FAILED(principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN)) ||
-		FAILED(principal->put_RunLevel(TASK_RUNLEVEL_HIGHEST)))
-		goto done;
-
-	if (FAILED(task->get_Settings(&settings)))
-		goto done;
-	settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE);
-	settings->put_StopIfGoingOnBatteries(VARIANT_FALSE);
-	settings->put_ExecutionTimeLimit(_bstr_t(L"PT0S")); //no time limit
-	settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW);
-	settings->put_StartWhenAvailable(VARIANT_FALSE);
-
-	if (FAILED(task->get_Actions(&actions)) || FAILED(actions->Create(TASK_ACTION_EXEC, &action)) ||
-		FAILED(action->QueryInterface(IID_IExecAction, (void**)&execAction)) ||
-		FAILED(execAction->put_Path(_bstr_t(path.c_str()))))
-		goto done;
-
-	ok = SUCCEEDED(folder->RegisterTaskDefinition(_bstr_t(L"EasyKey"), task, TASK_CREATE_OR_UPDATE,
-		_variant_t(user), _variant_t(), TASK_LOGON_INTERACTIVE_TOKEN, _variant_t(L""), &registered));
-
-done:
-	if (registered) registered->Release();
-	if (execAction) execAction->Release();
-	if (action) action->Release();
-	if (actions) actions->Release();
-	if (settings) settings->Release();
-	if (principal) principal->Release();
-	if (logonTrigger) logonTrigger->Release();
-	if (trigger) trigger->Release();
-	if (triggers) triggers->Release();
-	if (task) task->Release();
-	if (folder) folder->Release();
-	if (service) service->Release();
-	if (SUCCEEDED(comInit))
-		CoUninitialize();
-	if (!ok) {
-		LOG(L"Can't register the EasyKey task\n");
-	}
-	return ok;
-}
-
 static void deleteAdminTask() {
 	HRESULT comInit = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
 	ITaskService* service = NULL;
@@ -218,17 +138,14 @@ static void setRunValue(const bool& on) {
 }
 
 void EasyKeyHelper::registerRunOnStartup(const int& val) {
-	if (val) {
-		//the task needs EasyKey running as admin; when that fails, start without admin rather than not at all
-		if (vRunAsAdmin && registerAdminTask(getFullPath())) {
-			setRunValue(false);
-		} else {
-			setRunValue(true);
-		}
-	} else {
-		setRunValue(false);
+	//autostart is always the unelevated Run value; the elevated logon task an
+	//older version may have registered is deleted here, on the first run of
+	//this build. Admin mode still starts: the unelevated instance relaunches
+	//itself elevated after verifying its signature (Updater::launchElevatedVerified)
+	AutostartPlan plan = autostartPlan(val != 0);
+	setRunValue(plan.runValue);
+	if (plan.deleteAdminTask)
 		deleteAdminTask();
-	}
 }
 
 LPTSTR EasyKeyHelper::getExecutePath() {

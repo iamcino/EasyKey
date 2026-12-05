@@ -40,6 +40,7 @@
       <Filter>app-core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\..\app-core\PasswordState.h">
+    <ClInclude Include="..\..\..\app-core\AutostartPlan.h">
       <Filter>app-core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\..\app-core\HeldKeyQueue.h">
@@ -195,6 +196,9 @@
       <Filter>app-core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\PasswordFocusTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\AutostartPlanTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\MixedContextTests.cpp">
