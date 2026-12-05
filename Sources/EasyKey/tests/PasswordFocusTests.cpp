@@ -148,6 +148,29 @@ int main() {
     check(isPassword.changesWord && isPassword.nextState == kStatePassword && isPassword.nextSource == 2,
           "a password probe result settles pending as password");
 
+    //3. continuous typing suppresses the probe only for the control the last
+    //typed key went to. A script that moves focus to a different control in
+    //the same host window (auto-advance into a password field) is not churn:
+    //the new control is probed (A5-1)
+    check(passwordSuppressProbeForTyping(true, false, false, true, 1000, 900),
+          "focus churn on the control being typed in: no probe");
+    check(!passwordSuppressProbeForTyping(false, false, false, true, 1000, 900),
+          "script moved focus to a different control while typing: probe it");
+    check(!passwordSuppressProbeForTyping(true, false, false, true, 1000 + kPasswordTypingSuppressMs, 1000),
+          "the typing window has closed: probe");
+    check(passwordSuppressProbeForTyping(true, false, false, true, 1000 + kPasswordTypingSuppressMs - 1, 1000),
+          "inside the typing window: no probe");
+    check(!passwordSuppressProbeForTyping(true, true, false, true, 1000, 900),
+          "a foreground change always probes");
+    check(!passwordSuppressProbeForTyping(true, false, true, true, 1000, 900),
+          "Tab, Enter, arrows or a click before the focus event always probe");
+    check(!passwordSuppressProbeForTyping(true, false, false, false, 1000, 900),
+          "non-web focus is never suppressed by typing");
+    check(!passwordSuppressProbeForTyping(true, false, false, true, 1000, 0),
+          "no typed key yet: probe");
+    check(!passwordSuppressProbeForTyping(true, false, false, true, 900, 1000),
+          "a clock reading before the last key does not suppress");
+
     std::printf("%d/%d password focus tests passed\n", total - failures, total);
     return failures == 0 ? 0 : 1;
 }

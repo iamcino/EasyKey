@@ -753,7 +753,7 @@ struct PasswordFocusKey {
 	}
 };
 
-static constexpr uint64_t PW_TYPING_SUPPRESS_MS = 150;
+
 static constexpr uint64_t PW_NAVIGATION_SIGNAL_TTL_MS = 250;
 static constexpr uint64_t PW_MOUSE_REPROBE_THROTTLE_MS = 100;
 static constexpr DWORD PW_MOUSE_REPROBE_DEBOUNCE_MS = 40;
@@ -1454,16 +1454,12 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 		}
 		return;
 	}
-	bool sameHostWindow = (_lastCharFocusKey.hwnd != NULL &&
-		focusedControl == _lastCharFocusKey.hwnd &&
-		pid == _lastCharFocusKey.pid);
-	bool suppressContinuousTyping = !isForegroundChange &&
-		!hasFreshNavigationSignal(nowTick) &&
-		isWebCtx &&
-		sameHostWindow &&
-		_lastCharKeyTick != 0 &&
-		nowTick >= _lastCharKeyTick &&
-		(nowTick - _lastCharKeyTick) < PW_TYPING_SUPPRESS_MS;
+	//the suppression covers churn on the control being typed in only; a
+	//script move to another control in this host window is probed (A5-1)
+	bool sameControlAsLastChar = (_lastCharFocusKey.hwnd != NULL &&
+		currentKey == _lastCharFocusKey);
+	bool suppressContinuousTyping = passwordSuppressProbeForTyping(sameControlAsLastChar,
+		isForegroundChange, hasFreshNavigationSignal(nowTick), isWebCtx, nowTick, _lastCharKeyTick);
 
 	_lastFocusKey = currentKey;
 	if (suppressContinuousTyping) {
@@ -1907,7 +1903,7 @@ static void SendKeyCode(Uint32 data) {
 
 static void SendBackspace() {
 	SendInput(2, backspaceEvent, sizeof(INPUT));
-	if (IS_DOUBLE_CODE(vCodeTable)) { //VNI or Unicode Compound
+	if (IS_DOUBLE_CODE(vCodeTable) && !_syncKey.empty()) { //VNI or Unicode Compound
 		if (_syncKey.back() > 1) {
 			/*if (!(vCodeTable == 3 && containUnicodeCompoundApp(FRONT_APP))) {
 				SendInput(2, backspaceEvent, sizeof(INPUT));
@@ -1990,7 +1986,7 @@ static void SendNewCharString(const bool& dataFromMacro = false) {
 	if (pData->code == vRestore || pData->code == vRestoreAndStartNewSession) { //if is restore
 		if (keyCodeToCharacter(_keycode) != 0) {
 			_newCharSize++;
-			_newCharString[_j++] = keyCodeToCharacter(_keycode | ((_flag & MASK_SHIFT) || (_flag & MASK_CAPITAL) ? CAPS_MASK : 0));
+			_newCharString[_j++] = keyCodeToCharacter(_keycode | (restoreKeyIsCaps((_flag & MASK_SHIFT) != 0, (_flag & MASK_CAPITAL) != 0) ? CAPS_MASK : 0));
 		} else {
 			_willSendControlKey = true;
 		}
@@ -2824,6 +2820,12 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 		} else if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) { //handle result signal
 			_escapeRestored = _keycode == VK_ESCAPE;
+			//a count past the engine window cannot be honored; drop the whole
+			//packet rather than send its text without its backspaces
+			if (!packetHonorable(pData->backspaceCount, pData->newCharCount, MAX_BUFF)) {
+				startNewSession();
+				return -1; //consume event
+			}
 			//fix autocomplete
 			if (vFixRecommendBrowser && pData->extCode != 4) {
 				if (vFixChromiumBrowser && 
@@ -2841,8 +2843,9 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 				}
 			}
 			
-			//send backspace
-			if (pData->backspaceCount > 0 && pData->backspaceCount < MAX_BUFF) {
+			//send backspace (the honorable check above bounds the count to the
+			//engine window; the empty-character fix may have added one more)
+			if (pData->backspaceCount > 0) {
 				for (_i = 0; _i < pData->backspaceCount; _i++) {
 					SendBackspace();
 				}
@@ -2858,7 +2861,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 					}
 				}
 				if (pData->code == vRestore || pData->code == vRestoreAndStartNewSession) {
-					SendKeyCode(_keycode | ((_flag & MASK_CAPITAL) || (_flag & MASK_SHIFT) ? CAPS_MASK : 0));
+					SendKeyCode(_keycode | (restoreKeyIsCaps((_flag & MASK_SHIFT) != 0, (_flag & MASK_CAPITAL) != 0) ? CAPS_MASK : 0));
 				}
 				if (pData->code == vRestoreAndStartNewSession) {
 					startNewSession();
