@@ -2,6 +2,12 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.2.4
+
+### Changed
+
+- Maintenance release: release pages now carry `version.json` so a later version can read the version number from the release itself; typing behavior and every option are unchanged.
+
 ## 1.2.3 - 2026-12-05
 
 ### Changed

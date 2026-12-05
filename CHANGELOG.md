@@ -2,6 +2,12 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.2.4
+
+### Thay đổi
+
+- Bản bảo trì: trang phát hành nay đính kèm `version.json` để bản sau đọc số phiên bản từ chính bản phát hành; cách gõ và mọi tuỳ chọn giữ nguyên.
+
 ## 1.2.3 - 2026-12-05
 
 ### Changed
