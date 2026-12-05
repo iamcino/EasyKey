@@ -137,6 +137,13 @@ public:
     bool answerInFlight() const { return answerInFlight_; }
     uint64_t answerRetireAt() const { return answerRetireAt_; }
 
+    //a SendInput short-send left these keys unsent: take them back at the
+    //head of the queue, once. They stop counting as in flight, and the next
+    //poll sends them raw - a key the system refused once does not go through
+    //the engine again. Returns false when this batch already requeued once;
+    //the caller then drops the tail and resyncs the session (A2-1)
+    bool requeueUnsent(const std::vector<HeldKey>& keys, uint64_t now);
+
     //one of our replayed keys came back through the hook
     void onReplayReturned();
 
@@ -159,6 +166,7 @@ private:
     bool heldWhilePending_ = false;
     bool answerInFlight_ = false;
     uint64_t answerRetireAt_ = 0;
+    bool requeued_ = false;
 };
 
 #endif /* HeldKeyQueue_h */

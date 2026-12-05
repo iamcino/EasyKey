@@ -26,8 +26,11 @@ HeldAdmit HeldKeyQueue::admit(const HeldKey& key, HeldKeyKind kind, bool chordDo
     }
     if (held_.size() >= kMaxHeld)
         return HeldAdmit::FlushThenInject;
-    if (held_.empty())
+    if (held_.empty()) {
         firstHoldTick_ = now;
+        if (inFlight_ == 0)
+            requeued_ = false; //a fresh burst may requeue once again
+    }
     if (pending)
         heldWhilePending_ = true;
     held_.push_back(key);
@@ -95,7 +98,7 @@ HeldFlush HeldKeyQueue::poll(HeldResolution resolution, uint64_t now) {
         //answer can still be applied. Password stays raw. Unconfirmed stays
         //queued until the retirement bound, then raw. Never the engine.
         if (resolution == HeldResolution::NotPasswordAnswered)
-            return take(HeldRoute::Engine, now);
+            return take(requeued_ ? HeldRoute::Raw : HeldRoute::Engine, now);
         if (resolution == HeldResolution::Password)
             return take(HeldRoute::Raw, now);
         if (resolution == HeldResolution::NormalUnconfirmed) {
@@ -114,13 +117,26 @@ HeldFlush HeldKeyQueue::poll(HeldResolution resolution, uint64_t now) {
     case HeldResolution::Password:
         return take(HeldRoute::Raw, now);
     case HeldResolution::NotPasswordAnswered:
-        return take(HeldRoute::Engine, now);
+        return take(requeued_ ? HeldRoute::Raw : HeldRoute::Engine, now);
     case HeldResolution::NormalUnconfirmed:
     default:
         //keys held only to stay behind injected ones were typed into a field
         //already known normal; keys held while pending need an answer
         return take(heldWhilePending_ ? HeldRoute::Raw : HeldRoute::Engine, now);
     }
+}
+
+bool HeldKeyQueue::requeueUnsent(const std::vector<HeldKey>& keys, uint64_t now) {
+    if (keys.empty() || requeued_)
+        return false;
+    inFlight_ = inFlight_ >= keys.size() ? inFlight_ - keys.size() : 0;
+    held_.insert(held_.begin(), keys.begin(), keys.end());
+    firstHoldTick_ = now;
+    heldWhilePending_ = true;
+    answerInFlight_ = false;
+    answerRetireAt_ = 0;
+    requeued_ = true;
+    return true;
 }
 
 void HeldKeyQueue::onReplayReturned() {

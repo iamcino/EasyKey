@@ -274,54 +274,13 @@ static bool isGameProcessAlive(bool boundWindowAlive) {
 	return true;
 }
 
-struct ChildScanResult {
-	bool hasForbiddenChild = false;
-};
-
-static BOOL CALLBACK EnumGameChildProc(HWND child, LPARAM lParam) {
-	ChildScanResult* result = (ChildScanResult*)lParam;
-	char cls[64] = { 0 };
-	if (GetClassNameA(child, cls, sizeof(cls)) > 0) {
-		if (strncmp(cls, "Chrome_WidgetWin_", 17) == 0) {
-			result->hasForbiddenChild = true;
-			return FALSE;
-		}
-		if (_stricmp(cls, "Edit") == 0 || _stricmp(cls, "ComboBox") == 0) {
-			LONG_PTR style = GetWindowLongPtr(child, GWL_STYLE);
-			if ((style & WS_VISIBLE) && !(style & WS_DISABLED)) {
-				result->hasForbiddenChild = true;
-				return FALSE;
-			}
-		}
-	}
-	return TRUE;
-}
-
-static bool isEligibleGameWindow(HWND hwnd) {
-	if (!hwnd || !IsWindow(hwnd))
-		return false;
-	if (!IsWindowVisible(hwnd))
-		return false;
-	if (GetAncestor(hwnd, GA_ROOT) != hwnd)
-		return false;
-	if (GetWindow(hwnd, GW_OWNER) != NULL)
-		return false;
-	LONG_PTR exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-	if (exStyle & WS_EX_TOOLWINDOW)
-		return false;
-	DWORD pid = 0;
-	GetWindowThreadProcessId(hwnd, &pid);
-	if (!pid || pid == GetCurrentProcessId())
-		return false;
-	return true;
-}
-
-// Review Points 1 & 5: Foreground candidate cache {rootHwnd, pid} -> (eligible, exeIsGame)
-// Updated once when the root foreground window changes; avoids OpenProcess/EnumChildWindows on every key!
+// Foreground candidate cache {rootHwnd, pid} -> exeIsGame. Updated once when
+// the root foreground window changes; avoids OpenProcess on every key. The
+// lobby-filter eligibility bit and its child-window scan are gone (A4-1):
+// a saved game wins over the filter, so nothing read the bit.
 struct ForegroundGameCandidateCache {
 	HWND rootHwnd = NULL;
 	DWORD pid = 0;
-	bool eligible = false;
 	bool exeIsGame = false;
 };
 static ForegroundGameCandidateCache s_fgCandidateCache;
@@ -330,7 +289,6 @@ static void updateForegroundCandidateCache(HWND fg) {
 	if (!fg || !IsWindow(fg)) {
 		s_fgCandidateCache.rootHwnd = NULL;
 		s_fgCandidateCache.pid = 0;
-		s_fgCandidateCache.eligible = false;
 		s_fgCandidateCache.exeIsGame = false;
 		return;
 	}
@@ -348,7 +306,6 @@ static void updateForegroundCandidateCache(HWND fg) {
 	// Root changed: invalidate and scan once
 	s_fgCandidateCache.rootHwnd = root;
 	s_fgCandidateCache.pid = pid;
-	s_fgCandidateCache.eligible = false;
 	s_fgCandidateCache.exeIsGame = false;
 
 	if (pid == 0 || pid == GetCurrentProcessId()) {
@@ -364,20 +321,8 @@ static void updateForegroundCandidateCache(HWND fg) {
 		s_fgCandidateCache.exeIsGame = isGameApp(exe);
 	}
 
-	if (!isEligibleGameWindow(root)) {
-		return;
-	}
-
-	ChildScanResult res;
-	res.hasForbiddenChild = false;
-	EnumChildWindows(root, EnumGameChildProc, (LPARAM)&res);
-	s_fgCandidateCache.eligible = !res.hasForbiddenChild;
 }
 
-static bool isCandidateEligibleCached(HWND hwnd) {
-	updateForegroundCandidateCache(hwnd);
-	return s_fgCandidateCache.eligible;
-}
 //Esc that put back the typed keys: its key up is swallowed too, web chats (Facebook...) act on it
 static bool _escapeRestored = false;
 
@@ -1219,9 +1164,9 @@ static void updateHeldTimer() {
 	}
 }
 
-static void sendHeldKeys(const std::vector<HeldKey>& keys, ULONG_PTR marker) {
+static size_t sendHeldKeys(const std::vector<HeldKey>& keys, ULONG_PTR marker) {
 	if (keys.empty())
-		return;
+		return 0;
 	std::vector<INPUT> inputs(keys.size());
 	for (size_t i = 0; i < keys.size(); i++) {
 		INPUT& in = inputs[i];
@@ -1232,13 +1177,30 @@ static void sendHeldKeys(const std::vector<HeldKey>& keys, ULONG_PTR marker) {
 		in.ki.dwFlags = (keys[i].keyUp ? KEYEVENTF_KEYUP : 0) | ((keys[i].flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0);
 		in.ki.dwExtraInfo = marker;
 	}
-	SendInput((UINT)inputs.size(), inputs.data(), sizeof(INPUT));
+	return SendInput((UINT)inputs.size(), inputs.data(), sizeof(INPUT));
 }
 
 static void flushHeld(const HeldFlush& flush) {
 	assertHeldKeyThread();
-	if (flush.route != HeldRoute::None && !flush.keys.empty())
-		sendHeldKeys(flush.keys, flush.route == HeldRoute::Engine ? EASYKEY_REPLAY_ENGINE : EASYKEY_REPLAY_RAW);
+	if (flush.route != HeldRoute::None && !flush.keys.empty()) {
+		ULONG_PTR marker = flush.route == HeldRoute::Engine ? EASYKEY_REPLAY_ENGINE : EASYKEY_REPLAY_RAW;
+		size_t sent = sendHeldKeys(flush.keys, marker);
+		if (sent < flush.keys.size()) {
+			//a short send (a full input queue, UIPI): one immediate retry of
+			//the tail, then the loss stops being silent (A2-1)
+			std::vector<HeldKey> tail(flush.keys.begin() + sent, flush.keys.end());
+			size_t resent = sendHeldKeys(tail, marker);
+			if (resent < tail.size()) {
+				tail.erase(tail.begin(), tail.begin() + resent);
+				//the engine's word no longer matches the screen either way
+				_inputBypassedEngine = true;
+				if (flush.route == HeldRoute::Engine)
+					s_heldKeys.requeueUnsent(tail, GetTickCount64());
+				//a raw short-send is the last resort failing: drop the tail,
+				//the resync above keeps the next word honest
+			}
+		}
+	}
 	updateHeldTimer();
 }
 
@@ -2590,7 +2552,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		bool processAlive = isGameProcessAlive(boundAlive);
 		uint64_t fgId = gameWindowId(fgHwnd);
 		DWORD fgPid = s_fgCandidateCache.pid;
-		bool candidateEligible = s_fgCandidateCache.eligible;
+		bool candidateEligible = false; //lobby-filter bit removed (A4-1); GameModeState ignores it
 		bool candidateExeIsGame = s_fgCandidateCache.exeIsGame;
 
 		GameModeState::BindingCheck check = _game.onKeyboardBindingCheck(
@@ -2908,7 +2870,7 @@ LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			bool processAlive = isGameProcessAlive(boundAlive);
 			uint64_t fgId = gameWindowId(fg);
 			DWORD fgPid = s_fgCandidateCache.pid;
-			bool candidateEligible = s_fgCandidateCache.eligible;
+			bool candidateEligible = false; //lobby-filter bit removed (A4-1); GameModeState ignores it
 			bool candidateExeIsGame = s_fgCandidateCache.exeIsGame;
 
 			GameModeEffects fx = _game.onMouseBindingCheck(
