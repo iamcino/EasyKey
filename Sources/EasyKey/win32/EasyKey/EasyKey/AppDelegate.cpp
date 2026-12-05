@@ -29,8 +29,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"• 1.2.2 sửa lỗi ô mật khẩu trên trình duyệt Chromium vừa mở không được nhận diện."
-#define WHATS_NEW_EN L"• 1.2.2 fixes password fields in a freshly opened Chromium browser not being detected."
+#define WHATS_NEW_VI L"• 1.2.3 vá bảo mật quanh cập nhật và nâng quyền: không còn tác vụ đăng nhập nâng quyền, Windows hỏi UAC mỗi phiên khi bật Chạy với quyền Admin.\n• Nhật ký phím chẩn đoán tự tắt sau 30 phút, biểu tượng khay có chấm đỏ khi đang ghi."
+#define WHATS_NEW_EN L"• 1.2.3 hardens updating and elevation: no more elevated logon task, Windows asks for UAC approval each session with Run as administrator on.\n• The diagnostic key log stops itself after 30 minutes, with a red dot on the tray icon while it records."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)

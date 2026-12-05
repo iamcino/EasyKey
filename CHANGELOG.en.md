@@ -2,6 +2,20 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.2.3 - 2026-12-05
+
+### Changed
+
+- **Run as administrator** no longer uses an elevated logon task. EasyKey starts unelevated and relaunches itself as administrator after verifying its own signature, so Windows asks for UAC approval each session. A task an older version created is deleted on the first elevated run, at the latest the next logon.
+
+### Fixed
+
+- Closed security weaknesses around updating and elevation: a verified update file is held so it cannot be swapped before it runs, and EasyKey elevates only after verifying its own signature.
+- The diagnostic key log now stops itself after 30 minutes; while it records, the tray icon carries a red dot and the tooltip says so.
+- The update check no longer stops at the first host reporting an older version than the one running; the lowest accepted version rises to 1.2.2.
+- Shortcut lists loaded from a file no longer pull abnormally long lines into memory.
+- Typing in apps that use an IME (Japanese, Chinese, Korean) is smoother, with fewer repeated IME state queries.
+
 ## 1.2.2 - 2026-12-05
 
 ### Fixed
