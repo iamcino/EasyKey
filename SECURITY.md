@@ -4,65 +4,57 @@
 
 ## Phiên bản được hỗ trợ
 
-Chỉ bản phát hành mới nhất được sửa lỗi bảo mật. EasyKey tự báo khi có bản mới,
-nên hãy cập nhật trước khi báo lỗi.
+Chỉ bản phát hành mới nhất được sửa lỗi bảo mật. EasyKey báo khi có bản mới. Hãy cập nhật trước khi báo lỗi.
 
 ## Báo cáo lỗ hổng
 
-Vui lòng **không** mở issue công khai cho vấn đề bảo mật. Hãy báo riêng qua
-[báo cáo lỗ hổng riêng tư](https://github.com/iamcino/EasyKey/security/advisories/new)
-của GitHub, hoặc gửi email tới duongtheson@proton.me.
+Không mở issue công khai cho lỗi bảo mật. Báo riêng qua [báo cáo lỗ hổng riêng tư](https://github.com/iamcino/EasyKey/security/advisories/new) của GitHub, hoặc gửi email tới duongtheson@proton.me.
 
-Ghi rõ phiên bản EasyKey, phiên bản Windows (`winver`), các bước tái hiện và
-ảnh hưởng bạn thấy. Bạn sẽ nhận phản hồi đầu tiên trong vòng 7 ngày. Khi bản
-sửa được phát hành, thông báo bảo mật sẽ được công bố và ghi công bạn, trừ khi
-bạn không muốn.
+Ghi phiên bản EasyKey (Cài đặt › **Giới thiệu**), bản Windows (`winver`), các bước tái hiện và ảnh hưởng bạn thấy. Bạn nhận phản hồi đầu tiên trong vòng 7 ngày. Khi bản sửa được phát hành, thông báo bảo mật được công bố và ghi công bạn, trừ khi bạn không muốn.
 
-Những gì thuộc phạm vi: `EasyKey.exe`, quá trình cập nhật, và mọi lỗi có thể
-làm lộ phím đã gõ, cho phép chương trình khác lạm dụng EasyKey (nhất là khi
-EasyKey chạy quyền Admin), hoặc khiến EasyKey cài một file không phải bản phát
-hành chính thức.
+Phạm vi: `EasyKey.exe`, quá trình cập nhật, và lỗi có thể làm lộ phím đã gõ, để chương trình khác lạm dụng EasyKey (nhất là khi EasyKey chạy quyền Admin), hoặc khiến EasyKey cài một file không phải bản phát hành chính thức.
 
 ## Kiểm tra bản tải về
 
-Mỗi bản phát hành được đăng ở cả [GitHub](https://github.com/iamcino/EasyKey/releases)
-và [GitLab](https://gitlab.com/cino-group/easykey/-/releases), cùng những file đã ký số, kèm các file để bạn tự kiểm chứng.
+Mỗi bản phát hành được đăng ở cả [GitHub](https://github.com/iamcino/EasyKey/releases) và [GitLab](https://gitlab.com/cino-group/easykey/-/releases), cùng các file đã ký và các file để tự kiểm.
 
-**Chữ ký số.** `EasyKey.exe` được ký Authenticode (ECDSA P-256, SHA-256) và
-đóng dấu thời gian RFC 3161. Chứng chỉ là chứng chỉ tự cấp của dự án:
+**Chữ ký số.** `EasyKey.exe` được ký Authenticode. Authenticode là chữ ký số của Windows cho file chương trình. Khoá là ECDSA P-256, mã băm là SHA-256, và chữ ký có dấu thời gian RFC 3161 (một bên thứ ba ghi nhận lúc ký). Chứng chỉ là chứng chỉ tự cấp của dự án, chưa phải chứng chỉ thương mại. Chứng chỉ hết hạn `2028-11-02T06:53:24Z`.
 
-- Chứng chỉ công khai: [`docs/signing/EasyKey-codesign.cer`](docs/signing/EasyKey-codesign.cer)
+- Chứng chỉ công khai: [`docs/signing/EasyKey-codesign.cer`](docs/signing/EasyKey-codesign.cer). Bản phát hành cũng đính kèm file này.
 - Thumbprint (SHA-1): `073FF7FEF09B3E51C8863CA5B2168A79D396976A`
-- Kiểm tra trong PowerShell:
+- Kiểm tra trong PowerShell, đứng ở thư mục chứa file:
+
   ```powershell
   (Get-AuthenticodeSignature .\EasyKey.exe).SignerCertificate.Thumbprint
   ```
-  Kết quả phải trùng thumbprint ở trên. Trạng thái chữ ký có thể báo "không
-  tin cậy" vì chứng chỉ không nằm trong danh sách của Microsoft; điều đó là
-  bình thường. **Đừng** cài chứng chỉ này vào Trusted Root của Windows.
 
-Trình cập nhật trong EasyKey (từ bản 1.0.23) chỉ cài file có chữ ký từ đúng
-chứng chỉ này. File bị tráo hay bị sửa sẽ bị từ chối.
+  Kết quả phải trùng thumbprint ở trên. Trạng thái chữ ký có thể báo không tin cậy, vì chứng chỉ không nằm trong danh sách của Microsoft. Điều đó là bình thường với chứng chỉ này. Đừng cài chứng chỉ này vào Trusted Root của Windows.
 
-**Mã SHA-256.** Mỗi bản phát hành kèm `SHA256SUMS.txt` và file `.sha256` cho
-từng file tải về:
+Trình cập nhật chỉ cài file có chứng chỉ trùng từng byte với chứng chỉ trên, và có dấu thời gian hợp lệ. File bị tráo hoặc bị sửa thì bị từ chối.
+
+**SHA-256.** Mỗi bản phát hành có `EasyKey.exe.sha256`, file `.sha256` của gói zip, và `SHA256SUMS.txt` (cả hai mã). Trình cập nhật đọc dòng trong `EasyKey.exe.sha256`. Đối chiếu tay:
 
 ```powershell
 Get-FileHash .\EasyKey.exe -Algorithm SHA256
 ```
 
-**Chứng thực nguồn gốc.** Với bản build trên GitHub Actions, chứng minh file được
-build từ repo này. Kiểm tra bằng [GitHub CLI](https://cli.github.com):
+**signature.json.** File này được ghi sau khi ký. Trong đó có tên file, mã SHA-256, tên người ký, thumbprint và nơi cấp dấu thời gian. Mở file và so thumbprint với giá trị ở trên.
+
+**Chứng thực nguồn gốc.** Bản build trên GitHub Actions được GitHub ghi nhận: `EasyKey.exe` và file zip được build từ repo này. Tên zip là `EasyKey` cộng số phiên bản cộng `-Windows.zip`, ví dụ `EasyKey1.2.0-Windows.zip`. Kiểm tra file tải từ trang phát hành GitHub bằng [GitHub CLI](https://cli.github.com):
 
 ```
-gh attestation verify EasyKey<phiên bản>-Windows.zip --repo iamcino/EasyKey
+gh attestation verify EasyKey.exe --repo iamcino/EasyKey
 ```
 
-**Quét virus.** File `virustotal-<phiên bản>.json` trong mỗi bản phát hành có
-đường dẫn tới kết quả quét trên VirusTotal.
+```
+gh attestation verify EasyKey1.2.0-Windows.zip --repo iamcino/EasyKey
+```
 
-Vì chưa dùng chứng chỉ thương mại, Windows SmartScreen vẫn có thể báo
-"Unknown publisher". Xem [Cảnh báo của Windows](README.md#cảnh-báo-của-windows).
+Đổi `1.2.0` thành số phiên bản của file bạn tải. Bản GitLab chép nguyên các file từ GitHub thì lệnh vẫn đúng, vì lệnh so từng byte. Bản GitLab tự build không có chứng thực này. Khi đó dùng thumbprint và SHA-256.
+
+**Quét virus.** Sau khi quét, bản phát hành được gắn `virustotal-<phiên bản>.json`, ví dụ `virustotal-1.2.0.json`. Trong file có đường dẫn tới kết quả quét `EasyKey.exe` trên VirusTotal. Nếu lần quét không chạy, file này không có. Chữ ký và SHA-256 vẫn kiểm được.
+
+Vì chứng chỉ chưa phải chứng chỉ thương mại, Windows SmartScreen vẫn có thể báo "Unknown publisher". Xem [Cảnh báo của Windows](README.md#cảnh-báo-của-windows).
 
 ---
 
@@ -70,64 +62,54 @@ Vì chưa dùng chứng chỉ thương mại, Windows SmartScreen vẫn có th�
 
 ### Supported versions
 
-Only the latest release gets security fixes. EasyKey tells you when a new
-version is out, so please update before reporting.
+Only the latest release gets security fixes. EasyKey tells you when a new version is out. Update before you report a problem.
 
 ### Reporting a vulnerability
 
-Please **do not** open a public issue for security problems. Report them
-privately through GitHub's
-[private vulnerability reporting](https://github.com/iamcino/EasyKey/security/advisories/new),
-or by email to duongtheson@proton.me.
+Do not open a public issue for a security problem. Report it privately through GitHub's [private vulnerability reporting](https://github.com/iamcino/EasyKey/security/advisories/new), or by email to duongtheson@proton.me.
 
-Include the EasyKey version, your Windows version (`winver`), steps to
-reproduce and the impact you saw. You should get a first reply within 7 days.
-Once a fix is released, the advisory is published and you are credited unless
-you prefer otherwise.
+Include the EasyKey version (Settings › **About**), your Windows version (`winver`), the steps to reproduce and the impact you saw. You should get a first reply within 7 days. When a fix is released, the advisory is published and you are credited, unless you prefer not to be.
 
-In scope: `EasyKey.exe`, the update process, and anything that could leak
-typed keys, let another program abuse EasyKey (especially when it runs as
-administrator), or make EasyKey install a file that is not an official
-release.
+In scope: `EasyKey.exe`, the update process, and a flaw that could leak typed keys, let another program abuse EasyKey (especially while EasyKey runs as administrator), or make EasyKey install a file that is not an official release.
 
 ### Verifying a download
 
-Every release is published on both [GitHub](https://github.com/iamcino/EasyKey/releases)
-and [GitLab](https://gitlab.com/cino-group/easykey/-/releases), with the same signed files and files you can check yourself.
+Every release is published on both [GitHub](https://github.com/iamcino/EasyKey/releases) and [GitLab](https://gitlab.com/cino-group/easykey/-/releases), with the same signed files and the files you can check yourself.
 
-**Digital signature.** `EasyKey.exe` is Authenticode-signed (ECDSA P-256,
-SHA-256) and timestamped (RFC 3161). The certificate is the project's own,
-self-issued certificate:
+**Digital signature.** `EasyKey.exe` is Authenticode-signed. Authenticode is Windows' digital signature for a program file. The key is ECDSA P-256, the hash is SHA-256, and the signature carries an RFC 3161 timestamp (a third party records the time of signing). The certificate is the project's own, not a commercial one. It expires at `2028-11-02T06:53:24Z`.
 
-- Public certificate: [`docs/signing/EasyKey-codesign.cer`](docs/signing/EasyKey-codesign.cer)
+- Public certificate: [`docs/signing/EasyKey-codesign.cer`](docs/signing/EasyKey-codesign.cer). The release attaches this file as well.
 - Thumbprint (SHA-1): `073FF7FEF09B3E51C8863CA5B2168A79D396976A`
-- Check it in PowerShell:
+- Check it in PowerShell, in the folder that contains the file:
+
   ```powershell
   (Get-AuthenticodeSignature .\EasyKey.exe).SignerCertificate.Thumbprint
   ```
-  The output must match the thumbprint above. The signature status may say it
-  isn't trusted, because the certificate is not on Microsoft's list; that is
-  expected. **Do not** install this certificate into your Trusted Root store.
 
-From 1.0.23 on, EasyKey's built-in updater only installs files signed with
-exactly this certificate. A swapped or modified file is rejected.
+  The output must match the thumbprint above. The signature status may say it is not trusted, because the certificate is not on Microsoft's list. That is expected for this certificate. Do not install this certificate into the Windows Trusted Root store.
 
-**SHA-256 hashes.** Each release includes `SHA256SUMS.txt` and a `.sha256` file
-for every download:
+The updater installs a file only when its certificate matches this one byte for byte and the timestamp checks. A swapped or modified file is rejected.
+
+**SHA-256.** Each release includes `EasyKey.exe.sha256`, a `.sha256` file for the zip, and `SHA256SUMS.txt` (both hashes). The updater reads the line in `EasyKey.exe.sha256`. To compare by hand:
 
 ```powershell
 Get-FileHash .\EasyKey.exe -Algorithm SHA256
 ```
 
-**Build provenance.** For builds made on GitHub Actions, proves the file was
-built from this repository. Check it with the [GitHub CLI](https://cli.github.com):
+**signature.json.** This file is written after signing. It records the file name, the SHA-256, the signer, the thumbprint and the timestamp authority. Open it and compare the thumbprint with the value above.
+
+**Build provenance.** A GitHub Actions build is recorded by GitHub: `EasyKey.exe` and the zip were built from this repository. The zip name is `EasyKey`, then the version, then `-Windows.zip`, for example `EasyKey1.2.0-Windows.zip`. Check a file from the GitHub release page with the [GitHub CLI](https://cli.github.com):
 
 ```
-gh attestation verify EasyKey<version>-Windows.zip --repo iamcino/EasyKey
+gh attestation verify EasyKey.exe --repo iamcino/EasyKey
 ```
 
-**Virus scan.** The `virustotal-<version>.json` file in each release links to
-its VirusTotal results.
+```
+gh attestation verify EasyKey1.2.0-Windows.zip --repo iamcino/EasyKey
+```
 
-Because the certificate is not a commercial one, Windows SmartScreen may still
-say "Unknown publisher". See [Windows warnings](README.en.md#windows-warnings).
+Replace `1.2.0` with the version of the file you downloaded. A GitLab release that copies those GitHub files still matches, because the command compares the bytes. A release GitLab built itself has no such record. Use the thumbprint and the SHA-256 for that file.
+
+**Virus scan.** After the scan, the release gets `virustotal-<version>.json`, for example `virustotal-1.2.0.json`. The file contains a link to the VirusTotal report for `EasyKey.exe`. If that scan does not run, the file is absent. The signature and the SHA-256 can still be checked.
+
+Because the certificate is not a commercial one, Windows SmartScreen may still say "Unknown publisher". See [Windows warnings](README.en.md#windows-warnings).

@@ -2,109 +2,92 @@
 
 **Tiếng Việt** · [English](#english)
 
-Cảm ơn bạn đã quan tâm tới EasyKey! Mọi báo lỗi, góp ý và pull request đều
-được hoan nghênh.
+Báo lỗi, góp ý và pull request đều được nhận.
 
 ## Báo lỗi
 
-Mở [issue](https://github.com/iamcino/EasyKey/issues) kèm:
+Mở [issue](https://github.com/iamcino/EasyKey/issues) và ghi:
 
-- phiên bản EasyKey (Cài đặt › Giới thiệu) và Windows (`winver`)
-- chế độ (Tiếng Việt, Anh–Việt, chế độ game), kiểu gõ, bảng mã và ứng dụng hoặc game đang gõ
-- bạn đã gõ phím gì, mong đợi gì và thực tế ra gì
-- với lỗi gõ ra chữ sai, nhật ký phím (xem
-  [Gõ ra chữ sai](README.md#gõ-ra-chữ-sai))
+- phiên bản EasyKey (Cài đặt › **Giới thiệu**, dòng **Phiên bản**) và bản Windows (`winver`)
+- chế độ (**Tiếng Việt**, **Anh–Việt** hoặc **Tiếng Anh**), có bật **Chế độ game** không, **Kiểu gõ**, **Bảng mã**, và ứng dụng hoặc game đang gõ
+- phím đã gõ, kết quả mong đợi và kết quả thực tế
+- với lỗi gõ ra chữ sai, nhật ký phím theo mục [Gõ ra chữ sai](README.md#gõ-ra-chữ-sai)
 
-Vấn đề bảo mật vui lòng báo theo [SECURITY.md](SECURITY.md), không mở issue
-công khai.
+Lỗi bảo mật báo theo [SECURITY.md](SECURITY.md). Không mở issue công khai.
 
 ## Phát triển
 
-1. Cài Visual Studio 2022 với workload **Desktop development with C++** (xem
-   [docs/BUILD.md](docs/BUILD.md)).
-2. Mở `Sources/EasyKey/win32/EasyKey/EasyKey.sln`, build `Release|x64` và chạy.
-   Nhớ thoát bản EasyKey đang chạy trước.
-3. Đọc [tài liệu thiết kế](docs/DESIGN.md) để hiểu đường đi của một phím.
+1. Cài Visual Studio với workload **Desktop development with C++** và toolset **v145**. Visual Studio 2022 không build được cây mã này. Các bước nằm ở [docs/BUILD.md](docs/BUILD.md).
+2. Mở `Sources/EasyKey/win32/EasyKey/EasyKey.sln`, build `Release|x64` rồi chạy. Thoát bản EasyKey đang chạy trước.
+3. Đọc [tài liệu thiết kế](docs/DESIGN.md) để theo một phím đi qua chương trình.
 4. Trước khi mở pull request:
-   - chạy test engine (`cmake -S Sources/EasyKey/tests -B build`,
-     `cmake --build build`, `ctest --test-dir build`), chạy được cả trên Linux
-   - thử trên Windows 11 thật ở vài ứng dụng: Notepad, một trình duyệt
-     Chromium, một ứng dụng Electron (Discord, VS Code)
-   - ghi rõ bạn đã thử những gì, trên bản Windows nào
+   - chạy test engine. Lệnh này chạy được trên Windows và trên Linux:
+
+     ```
+     cmake -S Sources/EasyKey/tests -B build
+     cmake --build build --config Release
+     ctest --test-dir build -C Release
+     ```
+
+   - thử trên Windows 11 ở vài ứng dụng: Notepad, một trình duyệt Chromium, một ứng dụng Electron (Discord, VS Code)
+   - ghi rõ đã thử gì và trên bản Windows nào
 
 Nguyên tắc:
 
-- **Một file, gọn nhẹ.** Không thêm DLL, runtime hay trình cài đặt. Tài nguyên
-  (font, biểu tượng, dữ liệu) nhúng vào `EasyKey.exe`.
-- **Hook phải nhanh.** Không gọi mạng, đọc file hay chờ lâu trong hook bàn
-  phím; việc chậm chạy ở luồng riêng.
-- **Engine thuần C++.** `Sources/EasyKey/engine` không gọi Windows API. Sửa
-  engine thì thêm ca test cho lỗi vừa sửa vào `EngineTests.cpp`.
-- **Giao diện song ngữ.** Mọi chữ mới trên giao diện cần cả bản tiếng Việt và
-  tiếng Anh (`TR("…", "…")`). Phần tiếng Anh dùng "character encoding", không
-  dùng "code table".
-- **Không cần quyền Admin.** Chỉ ghi vào `HKCU` và thư mục của người dùng.
-- **Nhật ký thay đổi.** Ghi thay đổi người dùng thấy được vào cả
-  [CHANGELOG.md](CHANGELOG.md) và [CHANGELOG.en.md](CHANGELOG.en.md), viết cho
-  người dùng chứ không phải cho lập trình viên.
-- **Tài liệu.** Tài liệu trong repo mô tả EasyKey hiện tại cho người dùng và người đóng góp. Kế hoạch, ghi chú review hay nháp thiết kế nội bộ không đưa vào repo. Sửa README thì sửa cả bản tiếng Việt lẫn tiếng Anh, và giữ nguyên tiêu đề "Kiểm tra chính tả tiếng Việt" vì ứng dụng liên kết tới đó.
-- **Ghi công.** Giữ nguyên dòng bản quyền OpenKey ở đầu các file có sẵn.
+- **Một file.** Không thêm DLL, runtime hay trình cài đặt. Font, biểu tượng và dữ liệu nằm trong `EasyKey.exe`.
+- **Hook phải nhanh.** Đừng thêm lệnh gọi mạng, đọc file hay chờ lâu trong hook bàn phím. Việc chậm chạy ở luồng khác.
+- **Engine không gọi Windows API.** `Sources/EasyKey/engine` nhận một phím và trả về chữ cần gửi. Sửa engine thì thêm ca cho lỗi vừa sửa trong `Sources/EasyKey/tests/EngineTests.cpp`.
+- **Giao diện song ngữ.** Chữ mới trên giao diện cần cả tiếng Việt và tiếng Anh (`TR("…", "…")`). Bản tiếng Anh viết "character encoding", không viết "code table".
+- **Không cần quyền Admin để dùng.** Cài đặt chỉ ghi vào `HKCU\Software\EasyKey`. Không ghi `HKLM`. **Chạy cùng Windows** dùng giá trị `EasyKey` trong `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Khi đồng thời bật **Chạy với quyền Admin** và tác vụ tạo được, EasyKey dùng tác vụ Task Scheduler tên `EasyKey` thay cho giá trị đó.
+- **Nhật ký thay đổi.** Thay đổi người dùng thấy được ghi vào cả [CHANGELOG.md](CHANGELOG.md) và [CHANGELOG.en.md](CHANGELOG.en.md), viết cho người dùng.
+- **Tài liệu.** Tài liệu trong repo mô tả EasyKey hiện tại. Kế hoạch, ghi chú review và nháp nội bộ không đưa vào repo. Sửa README thì sửa cả bản tiếng Việt và bản tiếng Anh. Giữ nguyên tiêu đề "Kiểm tra chính tả tiếng Việt" và "Vietnamese spell check": ứng dụng mở đúng mục tiếng Việt đó.
+- **Ghi công.** Giữ dòng bản quyền OpenKey ở đầu các file có sẵn.
 
-Khi đóng góp, bạn đồng ý rằng phần đóng góp được cấp phép theo
-[GNU GPL phiên bản 3](LICENSE) (và MIT với các file ghi
-`GPL-3.0-only OR MIT`).
+Khi đóng góp, bạn đồng ý phần đóng góp được cấp phép theo [GNU GPL phiên bản 3](LICENSE). File có dòng `GPL-3.0-only OR MIT` còn được dùng theo [MIT](LICENSES/MIT.txt).
 
 ---
 
 ## English
 
-Thanks for your interest in EasyKey! Bug reports, ideas and pull requests are
-all welcome.
+Bug reports, suggestions and pull requests are welcome.
 
 ### Reporting bugs
 
-Open an [issue](https://github.com/iamcino/EasyKey/issues) with:
+Open an [issue](https://github.com/iamcino/EasyKey/issues) and include:
 
-- the EasyKey version (Settings › About) and Windows version (`winver`)
-- the mode (Vietnamese, Mixed, game mode), input method, encoding and the app or game you typed in
+- the EasyKey version (Settings › **About**, the **Version** line) and the Windows version (`winver`)
+- the mode (**Vietnamese**, **Mixed** or **English**), whether **Game mode** is on, the **Input method**, the **Character encoding**, and the app or game you typed in
 - the keys you typed, what you expected and what you got
-- for wrong text, a key log (see [Wrong text](README.en.md#wrong-text))
+- for wrong text, a key log as described in [Wrong text](README.en.md#wrong-text)
 
-Security problems go through [SECURITY.md](SECURITY.md), not public issues.
+Security problems go through [SECURITY.md](SECURITY.md). Do not open a public issue.
 
 ### Development
 
-1. Install Visual Studio 2022 with the **Desktop development with C++**
-   workload (see [docs/BUILD.en.md](docs/BUILD.en.md)).
-2. Open `Sources/EasyKey/win32/EasyKey/EasyKey.sln`, build `Release|x64` and
-   run it. Quit the EasyKey you already run first.
-3. Read the [design document](docs/DESIGN.en.md) to follow a key through the
-   app.
+1. Install Visual Studio with the **Desktop development with C++** workload and the **v145** toolset. Visual Studio 2022 cannot build this tree. The steps are in [docs/BUILD.en.md](docs/BUILD.en.md).
+2. Open `Sources/EasyKey/win32/EasyKey/EasyKey.sln`, build `Release|x64` and run it. Quit the EasyKey that is already running first.
+3. Read the [design document](docs/DESIGN.en.md) to follow one key through the program.
 4. Before opening a pull request:
-   - run the engine tests (`cmake -S Sources/EasyKey/tests -B build`,
-     `cmake --build build`, `ctest --test-dir build`); they also run on Linux
-   - try it on real Windows 11 in a few apps: Notepad, a Chromium browser, an
-     Electron app (Discord, VS Code)
-   - say what you tried and on which Windows build
+   - run the engine tests. These commands work on Windows and on Linux:
+
+     ```
+     cmake -S Sources/EasyKey/tests -B build
+     cmake --build build --config Release
+     ctest --test-dir build -C Release
+     ```
+
+   - try it on Windows 11 in a few apps: Notepad, a Chromium browser, an Electron app (Discord, VS Code)
+   - say what you tried and which Windows build you used
 
 Guidelines:
 
-- **One small file.** No extra DLLs, runtimes or installer. Resources (fonts,
-  icons, data) are embedded in `EasyKey.exe`.
-- **Keep the hook fast.** No network, file access or long waits inside the
-  keyboard hook; slow work runs on its own thread.
-- **Plain C++ engine.** `Sources/EasyKey/engine` makes no Windows API calls.
-  When you fix the engine, add a test case for the bug to `EngineTests.cpp`.
-- **Bilingual interface.** Every new piece of UI text needs a Vietnamese and an
-  English version (`TR("…", "…")`). English text says "character encoding",
-  never "code table".
-- **No administrator rights.** Write only to `HKCU` and the user's folders.
-- **Changelog.** Add user-visible changes to both
-  [CHANGELOG.md](CHANGELOG.md) and [CHANGELOG.en.md](CHANGELOG.en.md), written
-  for users rather than developers.
-- **Documentation.** Docs in the repository describe EasyKey as it is today, for users and contributors. Internal plans, review notes and design drafts stay out of it. When you change the README, change both the Vietnamese and English versions, and keep the heading "Kiểm tra chính tả tiếng Việt" because the app links to it.
-- **Credits.** Keep the OpenKey copyright lines at the top of existing files.
+- **One file.** Do not add a DLL, a runtime or an installer. Fonts, icons and data stay inside `EasyKey.exe`.
+- **Keep the hook fast.** Do not add network calls, file reads or long waits inside the keyboard hook. Slow work runs on another thread.
+- **The engine does not call Windows APIs.** `Sources/EasyKey/engine` takes a key and returns the text to send. When you fix the engine, add a case for that bug in `Sources/EasyKey/tests/EngineTests.cpp`.
+- **Bilingual interface.** New interface text needs both Vietnamese and English (`TR("…", "…")`). English text says "character encoding", not "code table".
+- **No administrator rights for ordinary use.** Settings go only in `HKCU\Software\EasyKey`. Do not write `HKLM`. **Start with Windows** uses the value `EasyKey` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. When **Run as administrator** is also on and the task is created, EasyKey uses a Task Scheduler task named `EasyKey` instead of that value.
+- **Changelog.** Put user-visible changes in both [CHANGELOG.md](CHANGELOG.md) and [CHANGELOG.en.md](CHANGELOG.en.md), written for users.
+- **Documentation.** Docs in the repository describe EasyKey as it is. Plans, review notes and internal drafts stay out. When you change the README, change both the Vietnamese and the English file. Keep the headings "Kiểm tra chính tả tiếng Việt" and "Vietnamese spell check": the app opens that Vietnamese section.
+- **Credits.** Keep the OpenKey copyright line at the top of existing files.
 
-By contributing, you agree that your contribution is licensed under the
-[GNU GPL version 3](LICENSE) (and MIT for files marked
-`GPL-3.0-only OR MIT`).
+By contributing, you agree that your contribution is licensed under the [GNU GPL version 3](LICENSE). A file marked `GPL-3.0-only OR MIT` may also be used under the [MIT license](LICENSES/MIT.txt).
