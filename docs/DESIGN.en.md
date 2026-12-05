@@ -89,7 +89,7 @@ Both paths skip an elevated foreground window, because the hook is not allowed t
 | Case | What happens | Where |
 |---|---|---|
 | A field that autocompletes (the address bar) | Chrome, Edge, and Brave (`chrome.exe`, `msedge.exe`, `brave.exe`): Shift+Left selects the last character so Backspace also deletes the suggestion. Other apps: send an empty character (U+202F), then one more delete. | `keyboardHookProcess`, `_chromiumBrowser` |
-| An app running as administrator | Windows does not let a normal app send keys into it. EasyKey warns once per app. **Run as administrator** uses Task Scheduler so startup does not show a UAC prompt. | `onElevatedWindow`, `registerAdminTask` |
+| An app running as administrator | Windows does not let a normal app send keys into it. EasyKey warns once per app. **Run as administrator** starts unelevated and relaunches as administrator after verifying its own signature, so Windows shows a UAC prompt each session. | `onElevatedWindow`, `registerRunOnStartup`, `launchElevatedVerified` |
 | A hotkey that includes Alt or Win | The hook eats the letter, so the app thinks Alt or Win was pressed alone and opens a menu or Start. EasyKey also sends an empty key, `0xE8`. | `maskMenuKey` |
 | Game mode | For a listed game, keys go straight through. Enter opens chat. Esc or a main mouse button closes it. A `/` command stays raw. See [Game mode](#game-mode). | `GameModeState`, `exitGameChat` |
 | A password field | Raw keys, and the field contents are not read. See [Password fields](#password-fields). | `_passwordStateWord`, `passwordProbeWorkerProc` |
@@ -189,7 +189,7 @@ The interface is owner-drawn. The two languages are chosen with `TR("tiáº¿ng Viá
 - Everything is under `HKCU\Software\EasyKey`. Each option is a `REG_DWORD` with the variable's name, read with `APP_GET_DATA` and written with `APP_SET_DATA`.
 - Binary values: `macroData` (the shortcut list), `smartSwitchKey` (per-app memory). `gameApps` and `disabledDefaultGames` are exe names, one per line.
 - On the first run, if `HKCU\Software\TuyenMai\OpenKey` exists, EasyKey copies it.
-- **Start with Windows**: the `EasyKey` value under `HKCU\...\CurrentVersion\Run`. With **Run as administrator** also on, startup is a Task Scheduler task.
+- **Start with Windows**: the `EasyKey` value under `HKCU\...\CurrentVersion\Run`. With **Run as administrator** also on, the process starts unelevated and relaunches as administrator after verifying its own signature; an elevated logon task left by an older version is deleted on the first elevated run, at the latest the next logon.
 - **Remove EasyKey from Windows** deletes the `HKCU\Software\EasyKey` key (the shortcut list included), the startup entry, and the desktop shortcut.
 - **Reset all settings** does not delete `macroData`.
 

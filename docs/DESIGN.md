@@ -89,7 +89,7 @@ Cả hai đường bỏ qua khi cửa sổ đang ở trước chạy quyền Adm
 | Trường hợp | Cách xử lý | Ở đâu |
 |---|---|---|
 | Ô có gợi ý (thanh địa chỉ) | Chrome, Edge, Brave (`chrome.exe`, `msedge.exe`, `brave.exe`): Shift+Left chọn ký tự cuối để Backspace xoá cả phần gợi ý. Ứng dụng khác: gửi một ký tự trống (U+202F) rồi xoá thêm một lần. | `keyboardHookProcess`, `_chromiumBrowser` |
-| Ứng dụng quyền Admin | Windows không cho ứng dụng thường gửi phím vào. EasyKey báo một lần cho mỗi ứng dụng. **Chạy với quyền Admin** dùng Task Scheduler để khởi động cùng Windows mà không hỏi UAC. | `onElevatedWindow`, `registerAdminTask` |
+| Ứng dụng quyền Admin | Windows không cho ứng dụng thường gửi phím vào. EasyKey báo một lần cho mỗi ứng dụng. **Chạy với quyền Admin** khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký, nên Windows hỏi UAC mỗi phiên. | `onElevatedWindow`, `registerRunOnStartup`, `launchElevatedVerified` |
 | Phím tắt có Alt hoặc Win | Hook nuốt phím chữ, nên ứng dụng tưởng Alt hoặc Win được bấm một mình và mở menu hoặc Start. EasyKey gửi thêm phím trống `0xE8`. | `maskMenuKey` |
 | Chế độ game | Với game trong danh sách, phím đi thẳng. Enter mở chat. Esc hoặc nút chuột chính đóng chat. Lệnh `/` giữ phím thô. Xem [Chế độ game](#chế-độ-game). | `GameModeState`, `exitGameChat` |
 | Ô mật khẩu | Gõ phím thô, không đọc nội dung ô. Xem [Ô mật khẩu](#ô-mật-khẩu). | `_passwordStateWord`, `passwordProbeWorkerProc` |
@@ -189,7 +189,7 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 - Mọi cài đặt ở `HKCU\Software\EasyKey`. Mỗi tuỳ chọn là `REG_DWORD` cùng tên biến, đọc bằng `APP_GET_DATA`, ghi bằng `APP_SET_DATA`.
 - Dữ liệu nhị phân: `macroData` (bảng gõ tắt), `smartSwitchKey` (nhớ theo ứng dụng). `gameApps` và `disabledDefaultGames` là tên exe, mỗi dòng một tên.
 - Lần đầu chạy, nếu có `HKCU\Software\TuyenMai\OpenKey`, EasyKey chép sang.
-- **Chạy cùng Windows**: giá trị `EasyKey` trong `HKCU\...\CurrentVersion\Run`. Khi bật thêm **Chạy với quyền Admin** thì dùng một tác vụ Task Scheduler.
+- **Chạy cùng Windows**: giá trị `EasyKey` trong `HKCU\...\CurrentVersion\Run`. Khi bật thêm **Chạy với quyền Admin**, tiến trình khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký; tác vụ đăng nhập nâng quyền của bản cũ bị xoá ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp.
 - **Gỡ EasyKey khỏi Windows** xoá khoá `HKCU\Software\EasyKey` (gồm bảng gõ tắt), mục chạy cùng Windows và lối tắt trên màn hình nền.
 - **Đưa mọi cài đặt về mặc định** không xoá `macroData`.
 
