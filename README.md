@@ -107,7 +107,7 @@ Chrome, Edge và Brave: ở thanh địa chỉ và ô có gợi ý, EasyKey ch�
 
 **Gửi chữ qua Clipboard** tắt mặc định (Nâng cao › Ứng dụng). Khi bật, mỗi lần bỏ dấu EasyKey đặt chữ vào Clipboard rồi gửi Shift+Insert. Clipboard của bạn bị thay. Chỉ bật khi ứng dụng nhận sai chữ có dấu.
 
-Ứng dụng đang chạy quyền Admin thì cửa sổ thường không gửi phím vào được. EasyKey nhắc một lần cho mỗi ứng dụng: bật **Chạy với quyền Admin**. Tuỳ chọn này tắt mặc định. Khi bật và **Chạy cùng Windows** cũng bật, EasyKey dùng Task Scheduler để khỏi hỏi UAC mỗi lần đăng nhập.
+Ứng dụng đang chạy quyền Admin thì cửa sổ thường không gửi phím vào được. EasyKey nhắc một lần cho mỗi ứng dụng: bật **Chạy với quyền Admin**. Tuỳ chọn này tắt mặc định. EasyKey không còn dùng tác vụ Task Scheduler: tác vụ `EasyKey` mà bản cũ tạo sẽ bị xoá - Windows chỉ cho tiến trình nâng quyền xoá tác vụ đó, nên việc xoá hoàn tất ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp. Khi bật **Chạy với quyền Admin**, EasyKey khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký của chính nó, nên Windows hỏi UAC mỗi phiên.
 
 **Cảnh báo khi bộ gõ khác đang chạy** bật mặc định (Nâng cao › Hệ thống). EasyKey nhìn thấy UniKey, EVKey, OpenKey, GoTiengViet, Vietkey, và bàn phím tiếng Việt của Windows. Hai bộ gõ cùng lúc dễ bỏ dấu hai lần, ví dụ "vieejt". Tắt bộ gõ kia là đủ, không cần gỡ.
 
@@ -121,7 +121,7 @@ Màn hình chính có chế độ gõ (**Tiếng Việt**, **Anh–Việt**, **T
 
 **Hiện thông báo khi chuyển Việt/Anh** bật mặc định. Popup không hiện khi Windows báo đang có game, video hoặc trình chiếu chiếm màn hình. **Kêu bíp khi chuyển Việt/Anh** tắt mặc định.
 
-Biểu tượng khay: **V** là tiếng Việt, **EV** là Anh–Việt, **E** là tiếng Anh. Có bản mới thì thêm mũi tên xanh lá. Rê chuột lên biểu tượng sẽ thấy dòng như "EasyKey: đang gõ tiếng Việt".
+Biểu tượng khay: **V** là tiếng Việt, **EV** là Anh–Việt, **E** là tiếng Anh. Có bản mới thì thêm mũi tên xanh lá. Chấm đỏ trên biểu tượng nghĩa là nhật ký phím đang ghi (xem [Gõ ra chữ sai](#gõ-ra-chữ-sai)); chấm đỏ hiện thay cho mũi tên khi cả hai cùng có. Rê chuột lên biểu tượng sẽ thấy dòng như "EasyKey: đang gõ tiếng Việt", và khi đang ghi nhật ký thì thêm "đang ghi nhật ký phím".
 
 ## Cập nhật
 
@@ -210,7 +210,7 @@ Nếu chữ sai lặp lại, ví dụ ra phím thô như "chaats" hoặc chữ h
 3. Gõ cho tới khi lỗi xảy ra. Nhật ký nằm ở `%TEMP%\EasyKeyKeyLog.txt`. Đủ 2000 dòng thì file cũ được chuyển thành `EasyKeyKeyLog.old.txt`.
 4. Tắt bằng `reg delete HKCU\Software\EasyKey /v vDebugKeyLog /f`, rồi mở lại EasyKey.
 
-Nhật ký ghi phím bạn bấm. Đừng gõ mật khẩu khi đang bật, và đọc lại file trước khi gửi.
+Nhật ký ghi phím bạn bấm. Đừng gõ mật khẩu khi đang bật, và đọc lại file trước khi gửi. Nhật ký tự tắt sau 30 phút: EasyKey ghi `vDebugKeyLog` về 0, nên mở lại EasyKey không ghi tiếp. Muốn ghi tiếp thì đặt lại `vDebugKeyLog` thành 1 như bước 1 rồi mở lại EasyKey. Khi đang ghi, biểu tượng khay có chấm đỏ và chú thích của biểu tượng ghi rõ đang ghi nhật ký phím.
 
 "chaats" thường là do Windows gỡ hook bàn phím khi hook trả lời chậm. EasyKey gắn lại hook khi thấy phím từ bàn phím thật không đi qua hook, và còn kiểm tra bằng hẹn giờ 2 giây. Cửa sổ quyền Admin thì hook không thấy phím. Đó là giới hạn của Windows, không phải hook bị rơi.
 
