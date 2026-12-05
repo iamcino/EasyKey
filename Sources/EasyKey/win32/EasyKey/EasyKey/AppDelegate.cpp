@@ -29,8 +29,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"• 1.2.3 vá bảo mật quanh cập nhật và nâng quyền: không còn tác vụ đăng nhập nâng quyền, Windows hỏi UAC mỗi phiên khi bật Chạy với quyền Admin.\n• Nhật ký phím chẩn đoán tự tắt sau 30 phút, biểu tượng khay có chấm đỏ khi đang ghi."
-#define WHATS_NEW_EN L"• 1.2.3 hardens updating and elevation: no more elevated logon task, Windows asks for UAC approval each session with Run as administrator on.\n• The diagnostic key log stops itself after 30 minutes, with a red dot on the tray icon while it records."
+#define WHATS_NEW_VI L"• 1.2.4 là bản bảo trì: trang phát hành nay đính kèm version.json để bản sau đọc số phiên bản từ chính bản phát hành.\n• Cách gõ và mọi tuỳ chọn giữ nguyên."
+#define WHATS_NEW_EN L"• 1.2.4 is a maintenance release: release pages now carry version.json so a later version can read the version number from the release itself.\n• Typing behavior and every option are unchanged."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
