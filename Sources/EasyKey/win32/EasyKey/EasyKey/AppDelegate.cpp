@@ -283,7 +283,12 @@ bool AppDelegate::offerToMoveApp() {
 			TR("Không chép được vào ", "Could not copy it to ") + folder + TR(". EasyKey vẫn chạy từ chỗ cũ.", ". EasyKey keeps running from where it is."));
 		return false;
 	}
-	Updater::restartAs(target);
+	//the copy is executed only after it verifies, held across exec like an update
+	if (!Updater::restartAsVerified(target)) {
+		MessageWindow::notice(NULL, TR("Chưa chuyển được EasyKey", "EasyKey was not moved"),
+			TR("Không xác minh được chữ ký của bản sao. EasyKey vẫn chạy từ chỗ cũ.", "The copy's signature could not be verified. EasyKey keeps running from where it is."));
+		return false;
+	}
 	return true;
 }
 

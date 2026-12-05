@@ -171,3 +171,18 @@ bool verifyUpdateSignature(const std::wstring& path, HANDLE file,
     CertFreeCertificateContext(pin);
     return valid;
 }
+
+bool openVerifiedImage(const std::wstring& path, const BYTE* pinnedDer,
+    DWORD pinnedSize, HANDLE& heldFile) {
+    heldFile = INVALID_HANDLE_VALUE;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    if (!verifyUpdateSignature(path, file, pinnedDer, pinnedSize)) {
+        CloseHandle(file);
+        return false;
+    }
+    heldFile = file;
+    return true;
+}

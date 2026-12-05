@@ -16,6 +16,7 @@ See LICENSE and NOTICE.
 -----------------------------------------------------------*/
 #include "stdafx.h"
 #include "AppDelegate.h"
+#include "Updater.h"
 #include <Shlobj.h>
 
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
@@ -30,9 +31,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 	//check the program is run as administrator mode
 	APP_GET_DATA(vRunAsAdmin, 0);
 	if (vRunAsAdmin && !IsUserAnAdmin()) {
-		//create admin process
-		ShellExecute(0, L"runas", EasyKeyHelper::getFullPath().c_str(), 0, 0, SW_SHOWNORMAL);
-		return 1;
+		//create admin process, but only after the exe verifies against the
+		//pinned certificate; an unverified file is never elevated
+		if (Updater::launchElevatedVerified())
+			return 1;
+		MessageBoxW(NULL, TR("EasyKey không xác minh được chữ ký của chính nó nên sẽ chạy không có quyền Admin.",
+			"EasyKey could not verify its own signature and will run without administrator rights."),
+			L"EasyKey", MB_OK | MB_ICONWARNING);
 	}
 #endif
 	AppDelegate app;

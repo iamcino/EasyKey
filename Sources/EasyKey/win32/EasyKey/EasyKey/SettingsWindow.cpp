@@ -1476,8 +1476,12 @@ void SettingsWindow::requestRestartAsAdmin() {
 		if (MessageWindow::ask(hWnd, T(_T("Khởi động lại EasyKey?"), _T("Restart EasyKey?")),
 			T(_T("EasyKey cần khởi động lại để chạy với quyền Admin."), _T("EasyKey needs to restart to run as administrator.")),
 			T(_T("Khởi động lại"), _T("Restart")), T(_T("Để sau"), _T("Later")))) {
-			PostQuitMessage(0);
-			ShellExecute(0, L"runas", EasyKeyHelper::getFullPath().c_str(), 0, 0, SW_SHOWNORMAL);
+			//elevate only a verified exe; on failure stay running and say so
+			if (Updater::launchElevatedVerified())
+				PostQuitMessage(0);
+			else
+				AppDelegate::getInstance()->showNotice(T(_T("Không xác minh được chữ ký EasyKey"), _T("Could not verify the EasyKey signature")),
+					T(_T("EasyKey vẫn chạy không có quyền Admin."), _T("EasyKey keeps running without administrator rights.")));
 		}
 	} else {
 		EasyKeyHelper::registerRunOnStartup(vRunWithWindows);

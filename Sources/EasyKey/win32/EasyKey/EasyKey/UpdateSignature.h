@@ -17,3 +17,11 @@ the MIT license, see LICENSES/MIT.txt.
 // the verified file is installed. The pin is DER from the compiled-in resource.
 bool verifyUpdateSignature(const std::wstring& path, HANDLE file,
     const BYTE* pinnedDer, DWORD pinnedSize);
+
+// Opens path share-read (denying other writers and deleters, so the file
+// cannot be renamed or replaced meanwhile), verifies it, and on success
+// hands the still-open handle to the caller: the elevation path holds it
+// across ShellExecuteEx, closing the verify-to-exec window. On failure
+// heldFile is INVALID_HANDLE_VALUE and nothing stays open.
+bool openVerifiedImage(const std::wstring& path, const BYTE* pinnedDer,
+    DWORD pinnedSize, HANDLE& heldFile);
