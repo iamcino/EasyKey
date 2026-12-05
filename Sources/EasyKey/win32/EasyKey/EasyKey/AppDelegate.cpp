@@ -29,8 +29,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"• 1.2.1 sửa các lỗi gõ chữ: từ dài bị nhân đôi khi nhấn Esc, gõ nhầm hoa thường với CapsLock, mất phím khi gõ nhanh và nhận diện ô mật khẩu."
-#define WHATS_NEW_EN L"• 1.2.1 fixes typing issues: long words duplicating on Esc, wrong case with CapsLock, dropped keys while typing fast, and password-field detection."
+#define WHATS_NEW_VI L"• 1.2.2 sửa lỗi ô mật khẩu trên trình duyệt Chromium vừa mở không được nhận diện."
+#define WHATS_NEW_EN L"• 1.2.2 fixes password fields in a freshly opened Chromium browser not being detected."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
