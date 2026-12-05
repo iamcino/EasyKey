@@ -96,6 +96,7 @@ endif()
 add_test(NAME OwnWindowInputTests COMMAND OwnWindowInputTests)
 
 add_executable(CandidateScoreTests CandidateScoreTests.cpp)
+target_include_directories(CandidateScoreTests PRIVATE ${APP_CORE_DIR})
 add_test(NAME CandidateScoreTests COMMAND CandidateScoreTests)
 
 #Chromium address bar: a browser focus event the password check probes must

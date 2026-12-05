@@ -9,6 +9,7 @@ released under the GNU General Public License version 3.
 See LICENSE and NOTICE.
 -----------------------------------------------------------*/
 #include "GameCandidateFinder.h"
+#include "../../../app-core/CandidateScore.h"
 #include <algorithm>
 #include <cctype>
 #include <shlobj.h>
@@ -229,9 +230,7 @@ static BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM lParam) {
 	bool elevated = EasyKeyHelper::isWindowElevated(hwnd);
 	bool locked = elevated && !ctx->isEasyKeyAdmin;
 
-	int score = 0;
-	if (hwnd == ctx->lastForeground)
-		score += 100;
+	bool lastForeground = hwnd == ctx->lastForeground;
 
 	// Check multi-monitor bounds for fullscreen / near-fullscreen scoring
 	int monWidth = 0;
@@ -251,20 +250,15 @@ static BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM lParam) {
 		monHeight = GetSystemMetrics(SM_CYSCREEN);
 	}
 
+	bool fullscreen = false;
 	if (monWidth > 0 && monHeight > 0) {
 		int64_t winArea = (int64_t)width * height;
 		int64_t monArea = (int64_t)monWidth * monHeight;
 		// Fullscreen / borderless windowed (area >= 90% monitor area or within 4px of monitor dimensions)
-		if (winArea >= (monArea * 9 / 10) || (width >= monWidth - 4 && height >= monHeight - 4)) {
-			score += 30;
-		}
+		fullscreen = winArea >= (monArea * 9 / 10) || (width >= monWidth - 4 && height >= monHeight - 4);
 	}
 
-	if (!isGameApp(exe))
-		score += 5;
-
-	if (locked)
-		score -= 50;
+	int score = candidateScore(lastForeground, fullscreen, isGameApp(exe), locked);
 
 	GameWindowCandidate cand;
 	cand.hwnd = hwnd;
