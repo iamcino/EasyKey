@@ -106,6 +106,7 @@
     <ClInclude Include="..\..\..\app-core\ExeName.h" />
     <ClInclude Include="..\..\..\app-core\DefaultGames.h" />
     <ClInclude Include="..\..\..\app-core\PacketDelivery.h" />
+    <ClInclude Include="..\..\..\app-core\CandidateScore.h" />
     <ClInclude Include="..\..\..\app-core\ImeGate.h" />
     <ClInclude Include="..\..\..\app-core\OwnWindowInput.h" />
     <ClInclude Include="..\..\..\engine\ConvertTool.h" />
@@ -183,6 +184,9 @@
     <ClCompile Include="SystemTrayHelper.cpp" />
     <ClCompile Include="ThemeHelper.cpp" />
     <ClCompile Include="..\..\..\tests\OwnWindowInputTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\CandidateScoreTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\PasswordFocusTests.cpp">
