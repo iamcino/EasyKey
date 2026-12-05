@@ -703,6 +703,10 @@ static constexpr uint64_t PW_NAVIGATION_SIGNAL_TTL_MS = 250;
 static constexpr uint64_t PW_MOUSE_REPROBE_THROTTLE_MS = 100;
 static constexpr DWORD PW_MOUSE_REPROBE_DEBOUNCE_MS = 40;
 static constexpr DWORD PW_PROBE_RETRY_DELAY_MS = 10;
+//how long the worker waits before re-probing a cold accessibility tree:
+//the first query activates it, the tree itself is built on the browser's
+//own thread a moment later
+static constexpr DWORD PW_PROBE_COLD_RETRY_DELAY_MS = 30;
 static PasswordFocusKey _lastFocusKey{};
 static PasswordFocusKey _lastCharFocusKey{};
 //the field a typed key went to while the password state was normal: known not
@@ -768,25 +772,18 @@ static bool isKnownWebBrowserContainerClass(HWND hwnd) {
 		_tcsicmp(cls, _T("Chrome_WidgetWin_0")) == 0;
 }
 
-static bool isWebInputContextForKey(const PasswordFocusKey& key) {
-	if (!isAcceptedFocusObjectId(key.idObject))
-		return false;
-
-	// 1. Dedicated content widget (Chrome_RenderWidgetHostHWND or MozillaWindowClass)
-	if (isKnownWebContentWidgetClass(key.hwnd))
-		return true;
-
-	// 2. Container window (Chrome_WidgetWin_1/0) with explicit DOM element indicators:
-	//    - idObject < -12 (Chromium internal accessibility node ID)
-	//    - OR idChild != CHILDID_SELF and idChild != 0 (DOM child element index)
-	if (isKnownWebBrowserContainerClass(key.hwnd)) {
-		if (key.idObject < -12)
-			return true;
-		if (key.idChild != CHILDID_SELF && key.idChild != 0)
-			return true;
-	}
-
-	return false;
+//the two grades of web context for a focus key (app-core/PasswordState):
+//suppression-grade needs DOM element indicators (idObject < -12, a
+//Chromium accessibility node id, or a DOM child index in idChild), which
+//Chromium only sends once its accessibility tree is active; probe-grade is
+//any accepted focus on a browser window, because the probe itself is the
+//client that activates the tree
+static PasswordWebContext webContextForKey(const PasswordFocusKey& key) {
+	return passwordWebContext(isKnownWebContentWidgetClass(key.hwnd),
+		isKnownWebBrowserContainerClass(key.hwnd),
+		isAcceptedFocusObjectId(key.idObject),
+		key.idObject < -12,
+		key.idChild != CHILDID_SELF && key.idChild != 0);
 }
 
 static bool isFocusNavigationKey(DWORD vkCode) {
@@ -818,8 +815,9 @@ static bool isPrintableContentKey(DWORD vkCode) {
 	return false;
 }
 
-static HRESULT queryUIAIsPassword(IUIAutomation* pUIA, IUIAutomationCacheRequest* pCacheReq, bool* outIsPass) {
+static HRESULT queryUIAIsPassword(IUIAutomation* pUIA, IUIAutomationCacheRequest* pCacheReq, bool* outIsPass, bool* outWindowLevel) {
 	*outIsPass = false;
+	*outWindowLevel = false;
 	if (!pUIA)
 		return E_POINTER;
 
@@ -832,6 +830,10 @@ static HRESULT queryUIAIsPassword(IUIAutomation* pUIA, IUIAutomationCacheRequest
 			if (SUCCEEDED(pEl->get_CachedIsPassword(&isPass)) && isPass) {
 				*outIsPass = true;
 			}
+			CONTROLTYPEID controlType = 0;
+			if (SUCCEEDED(pEl->get_CachedControlType(&controlType))) {
+				*outWindowLevel = controlType == UIA_WindowControlTypeId;
+			}
 			pEl->Release();
 			return hr;
 		}
@@ -841,6 +843,10 @@ static HRESULT queryUIAIsPassword(IUIAutomation* pUIA, IUIAutomationCacheRequest
 		BOOL isPass = FALSE;
 		if (SUCCEEDED(pEl->get_CurrentIsPassword(&isPass)) && isPass) {
 			*outIsPass = true;
+		}
+		CONTROLTYPEID controlType = 0;
+		if (SUCCEEDED(pEl->get_CurrentControlType(&controlType))) {
+			*outWindowLevel = controlType == UIA_WindowControlTypeId;
 		}
 		pEl->Release();
 	}
@@ -930,6 +936,7 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 		if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, NULL, CLSCTX_INPROC_SERVER, IID_IUIAutomation, (void**)&pUIA)) && pUIA) {
 			if (SUCCEEDED(pUIA->CreateCacheRequest(&pCacheReq)) && pCacheReq) {
 				pCacheReq->AddProperty(UIA_IsPasswordPropertyId);
+			pCacheReq->AddProperty(UIA_ControlTypePropertyId);
 				pCacheReq->put_TreeScope(TreeScope_Element);
 				pCacheReq->put_AutomationElementMode(AutomationElementMode_None);
 			}
@@ -973,29 +980,35 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 				break;
 
 			bool uiaPass = false;
-			HRESULT hrUia = queryUIAIsPassword(pUIA, pCacheReq, &uiaPass);
-			if (SUCCEEDED(hrUia) && uiaPass) {
-				isPass = true;
-				passSource = PW_SRC_UIA;
-				break;
-			}
+			bool uiaWindowLevel = false;
+			HRESULT hrUia = queryUIAIsPassword(pUIA, pCacheReq, &uiaPass, &uiaWindowLevel);
 
-			// When UIA returns false (or error) in web context, always fall back to MSAA STATE_SYSTEM_PROTECTED
+			// MSAA STATE_SYSTEM_PROTECTED is the fallback and, for a DOM
+			// child target, an answer of its own
 			bool msaaPass = false;
 			HRESULT hrMsaa = queryMSAAProtected(targetHwnd, targetObj, targetChild, &msaaPass);
-			if (SUCCEEDED(hrMsaa) && msaaPass) {
+
+			bool targetDomIds = targetObj < -12 ||
+				(targetChild != CHILDID_SELF && targetChild != 0);
+			PasswordProbeOutcome outcome = passwordProbeOutcome(SUCCEEDED(hrUia), uiaPass,
+				uiaWindowLevel, SUCCEEDED(hrMsaa), msaaPass, targetDomIds);
+			if (outcome == PasswordProbeOutcome::Password) {
 				isPass = true;
-				passSource = PW_SRC_MSAA;
+				passSource = uiaPass ? PW_SRC_UIA : PW_SRC_MSAA;
 				break;
 			}
-
-			if (SUCCEEDED(hrUia) || SUCCEEDED(hrMsaa)) {
-				break; // Definitive non-password result
-			}
-
-			// Both UIA and MSAA failed with error: retry once after short wait unless stopped
-			if (attempt == 0 && WaitForSingleObject(_probeStopEvent, PW_PROBE_RETRY_DELAY_MS) == WAIT_OBJECT_0) {
+			if (outcome == PasswordProbeOutcome::NotPassword)
 				break;
+
+			// a cold tree or a plain error: probe once more after a short
+			// wait, unless stopped. The first query is what activates a
+			// cold Chromium tree, so the second one can see the field
+			if (attempt == 0) {
+				DWORD retryDelay = outcome == PasswordProbeOutcome::RetryColdTree
+					? PW_PROBE_COLD_RETRY_DELAY_MS : PW_PROBE_RETRY_DELAY_MS;
+				if (WaitForSingleObject(_probeStopEvent, retryDelay) == WAIT_OBJECT_0) {
+					break;
+				}
 			}
 		}
 
@@ -1280,7 +1293,7 @@ void applyPasswordFeatureConfigChanges() {
 static bool schedulePasswordProbeIfNeeded(const PasswordFocusKey& key, bool force, DWORD preDelayMs = 0) {
 	if (!vPasswordFieldBypass || !vPasswordFieldUIA)
 		return false;
-	if (!isWebInputContextForKey(key))
+	if (!webContextForKey(key).probeGrade)
 		return false;
 
 	startPasswordProbeWorkerIfNeeded();
@@ -1335,9 +1348,11 @@ static void scheduleMouseUpReprobeIfNeeded(uint64_t nowTick, POINT pt) {
 	if (!hClicked || !IsWindow(hClicked))
 		return;
 
-	// Reject clicks on browser toolbars, tabs, menus (Chrome_WidgetWin_1 itself)
-	// ONLY probe if clicked directly on a web content widget
-	if (!isKnownWebContentWidgetClass(hClicked))
+	// A click on the container itself may still land in page content:
+	// Chromium reports the container as the window under the point while
+	// its accessibility tree is cold. The probe reads the focused element
+	// and decides; a toolbar click answers not-password
+	if (!isKnownWebContentWidgetClass(hClicked) && !isKnownWebBrowserContainerClass(hClicked))
 		return;
 
 	DWORD pid = 0;
@@ -1379,7 +1394,12 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 	}
 
 	PasswordFocusKey currentKey{ focusedControl, pid, idObject, idChild };
-	if (!isForegroundChange && currentKey == _lastFocusKey)
+	PasswordWebContext webCtx = webContextForKey(currentKey);
+	//a probe-grade focus event is never dropped for an unchanged key:
+	//while a browser tree is cold every field shares one key, so the event
+	//itself is the only sign focus may have moved, and the probe reads the
+	//focused element to decide
+	if (!isForegroundChange && currentKey == _lastFocusKey && !webCtx.probeGrade)
 		return;
 
 	bool isWin32Pass = isWin32PasswordField(focusedControl);
@@ -1397,8 +1417,11 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 		return;
 	}
 
-	bool isWebCtx = isWebInputContextForKey(currentKey);
-	_webInputContext = isWebCtx;
+	//the typing-field comparisons keep the suppression grade; the probe
+	//runs on the probe grade. _webInputContext remembers the probe grade
+	//so re-enabling UIA in settings re-probes a cold browser too
+	bool isWebCtx = webCtx.suppressionGrade;
+	_webInputContext = webCtx.probeGrade;
 
 	uint64_t nowTick = GetTickCount64();
 	//Chromium moves focus to a new tab's page and back to the address bar, and both
@@ -1430,7 +1453,7 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 
 	clearNavigationSignal();
 
-	if (isWebCtx && vPasswordFieldUIA) {
+	if (webCtx.probeGrade && vPasswordFieldUIA) {
 		if (schedulePasswordProbeIfNeeded(currentKey, true)) {
 			return;
 		}
