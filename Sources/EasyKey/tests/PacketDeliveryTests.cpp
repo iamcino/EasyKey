@@ -154,7 +154,36 @@ int main() {
     //the Chromium Shift+Left goes out only together with the backspaces that consume it
     check(!canSelectForBackspaces(0, MAX_BUFF), "no backspace: no selection");
     check(canSelectForBackspaces(1, MAX_BUFF) && canSelectForBackspaces(MAX_BUFF - 1, MAX_BUFF), "backspaces sent: selection allowed");
-    check(!canSelectForBackspaces(MAX_BUFF, MAX_BUFF) && !canSelectForBackspaces(255, MAX_BUFF), "backspaces not sent: no selection left behind");
+    check(canSelectForBackspaces(MAX_BUFF, MAX_BUFF), "full-window backspaces sent: selection allowed");
+    check(!canSelectForBackspaces(255, MAX_BUFF), "backspaces not sent: no selection left behind");
+
+    //a packet is honored whole or dropped whole, never half (A3-1): the
+    //engine's full window is MAX_BUFF, and a count past it cannot be honored
+    check(packetHonorable(0, 0, MAX_BUFF) && packetHonorable(MAX_BUFF, MAX_BUFF, MAX_BUFF), "counts inside the window are honored");
+    check(!packetHonorable(MAX_BUFF + 1, MAX_BUFF, MAX_BUFF) && !packetHonorable(MAX_BUFF, MAX_BUFF + 1, MAX_BUFF), "a count past the window drops the whole packet");
+    check(!packetHonorable(-1, 0, MAX_BUFF) && !packetHonorable(0, -1, MAX_BUFF), "negative counts are not honored");
+
+    //the key retyped after a restore packet follows the engine case rule
+    //(Shift XOR CapsLock), not OR (A10-2)
+    check(!restoreKeyIsCaps(false, false) && restoreKeyIsCaps(true, false) && restoreKeyIsCaps(false, true) && !restoreKeyIsCaps(true, true), "restore key case: Shift XOR CapsLock");
+
+#if defined(_WIN32)
+    //5. a word of exactly MAX_BUFF inserts restored on Esc: the engine emits
+    //backspaceCount == MAX_BUFF, the packet A3-1 is about
+    fresh();
+    keys("as");
+    for (int n = 0; n < 31; n++)
+        key((Uint16)'B');
+    key(KEY_ESC);
+    check(hook->code == vWillProcess && hook->backspaceCount == MAX_BUFF && hook->newCharCount == MAX_BUFF, "Esc on a 32-insert word returns the full-window restore packet");
+
+    //the a-s-s restore packet the hook retypes under Shift+CapsLock (A10-2):
+    //capsStatus 0 is the XOR result for both modifiers down, and the packet
+    //body carries the lowercase a
+    fresh();
+    keys("ass");
+    check(hook->code == vRestore && hook->backspaceCount == 1 && hook->newCharCount == 1 && hook->charData[0] == KEY_A, "a-s-s returns the restore packet with the lowercase body");
+#endif
 
     std::printf("%d/%d packet delivery tests passed\n", total - failures, total);
     return failures == 0 ? 0 : 1;

@@ -92,6 +92,14 @@ bool passwordFocusReturnsToTypingField(int currentState, bool foregroundChange, 
            webInputContext && sameFieldAsNormalTyping;
 }
 
+bool passwordSuppressProbeForTyping(bool sameControlAsLastChar, bool foregroundChange,
+                                    bool freshNavigation, bool webInputContext,
+                                    uint64_t now, uint64_t lastCharTick) {
+    return sameControlAsLastChar && !foregroundChange && !freshNavigation && webInputContext &&
+           lastCharTick != 0 && now >= lastCharTick &&
+           (now - lastCharTick) < kPasswordTypingSuppressMs;
+}
+
 PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen, uint64_t probeGen) {
     if (state == kStatePending)
         return PasswordResolution::Pending;
