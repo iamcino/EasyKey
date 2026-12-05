@@ -2,6 +2,18 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.2.1 - 2026-12-05
+
+### Fixed
+
+- Fixed a long word of 32 or more characters being duplicated instead of restored when pressing Esc.
+- Fixed typing "as" producing "aS" with CapsLock on and Shift held.
+- Fixed dropped keystrokes during fast typing bursts.
+- Fixed password fields not being detected when a page moves focus by script.
+- Fixed a rare crash with non-Unicode code tables.
+- Fixed some scan shortcuts not responding.
+- The tray Game Mode menu now ranks known games (built-in or saved) ahead of unknown apps among its candidates.
+
 ## 1.2.0 - 2026-12-05
 
 ### Changed

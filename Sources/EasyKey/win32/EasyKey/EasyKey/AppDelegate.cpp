@@ -29,8 +29,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"• Nâng cấp nền tảng biên dịch lên C++23 (MSVC 14.52) — cách gõ và tính năng giữ nguyên như bản trước."
-#define WHATS_NEW_EN L"• Build platform upgraded to C++23 (MSVC 14.52) — typing behavior and features are unchanged."
+#define WHATS_NEW_VI L"• 1.2.1 sửa các lỗi gõ chữ: từ dài bị nhân đôi khi nhấn Esc, gõ nhầm hoa thường với CapsLock, mất phím khi gõ nhanh và nhận diện ô mật khẩu."
+#define WHATS_NEW_EN L"• 1.2.1 fixes typing issues: long words duplicating on Esc, wrong case with CapsLock, dropped keys while typing fast, and password-field detection."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
