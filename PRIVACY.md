@@ -2,106 +2,92 @@
 
 **Tiếng Việt** · [English](#english)
 
-_Cập nhật lần cuối: 08/11/2026_
+_Cập nhật lần cuối: 05/12/2026_
 
-EasyKey không thu thập, lưu trữ hay gửi bất kỳ dữ liệu cá nhân nào cho tác giả.
-Không có tài khoản, không thu thập dữ liệu sử dụng, không phân tích, không báo
-cáo lỗi tự động và không quảng cáo.
+EasyKey không có tài khoản, không thu thập dữ liệu sử dụng, không phân tích, không báo cáo lỗi tự động và không quảng cáo. Phím được xử lý trên máy bạn. EasyKey không gửi phím cho tác giả.
 
 ## Phím bạn gõ
 
-Bộ gõ nào cũng phải đọc phím bấm để bỏ dấu. EasyKey chỉ giữ trong bộ nhớ vài
-phím của từ đang gõ (và từ ngay trước đó, cho chế độ Anh–Việt) để biết cần thêm
-dấu gì, rồi bỏ đi. Phím không bao giờ được gửi qua mạng và không được ghi ra
-file, trừ khi bạn tự bật nhật ký phím để báo lỗi (xem bên dưới).
+EasyKey đọc phím bấm để bỏ dấu. Nó giữ trong bộ nhớ các phím của từ đang gõ, và từ ngay trước đó khi đang ở **Anh–Việt**, rồi bỏ đi. Phím không được gửi qua mạng.
 
-**Ô mật khẩu.** Để gõ phím thô trong ô mật khẩu, EasyKey hỏi Windows xem ô đang
-có con trỏ có phải ô mật khẩu không. EasyKey chỉ đọc loại ô đó, không bao giờ
-đọc nội dung bạn nhập, và không ghi kết quả xuống ổ đĩa.
+Phím không được ghi ra file, trừ khi bạn tự bật nhật ký. Nhật ký tắt cho đến khi giá trị `vDebugKeyLog` trong `HKCU\Software\EasyKey` khác 0. Cách bật và tắt nằm ở mục [Gõ ra chữ sai](README.md#gõ-ra-chữ-sai). File là `%TEMP%\EasyKeyKeyLog.txt`. Nhật ký ghi phím bạn bấm. Đừng gõ mật khẩu khi đang bật.
 
-**Chế độ game.** Khi bạn mở menu chế độ game, EasyKey xem các cửa sổ đang mở để
-gợi ý game. Tiêu đề cửa sổ chỉ nằm trong bộ nhớ lúc menu mở; EasyKey chỉ lưu
-tên file của game bạn chọn (ví dụ `game.exe`).
+**Ô mật khẩu.** **Tự động gõ thô trong ô mật khẩu** bật mặc định. Khi bật, EasyKey hỏi Windows ô đang có con trỏ có phải ô mật khẩu không. Nó chỉ đọc loại ô, không đọc chữ trong ô, và không ghi kết quả xuống đĩa.
+
+**Chế độ game.** Khi bạn mở menu **Chế độ game**, EasyKey xem các cửa sổ đang mở để gợi ý. Menu hiện tên file (ví dụ `game.exe`) và có thể kèm tiêu đề cửa sổ, rút ngắn. Tiêu đề chỉ nằm trong bộ nhớ. EasyKey chỉ lưu tên file của game bạn bật, trong giá trị `gameApps`.
+
+**Clipboard.** **Gửi chữ qua Clipboard** tắt mặc định. Khi bật, từ vừa gõ được đưa vào Clipboard và nội dung Clipboard cũ không được trả lại. **Công cụ chuyển mã…** cũng đọc và ghi Clipboard, chỉ khi bạn dùng nó.
 
 ## Dữ liệu nằm trên máy bạn
 
 | Mục | Vị trí |
 |-----|--------|
-| Cài đặt, bảng gõ tắt, danh sách game | `HKCU\Software\EasyKey` |
-| Chế độ gõ (Việt, Anh–Việt, Anh) và bảng mã nhớ theo ứng dụng (tên file exe, ví dụ `chrome.exe`) | `HKCU\Software\EasyKey` |
-| Chạy cùng Windows (nếu bật) | Giá trị `EasyKey` trong `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, hoặc tác vụ `EasyKey` trong Task Scheduler khi bật chạy quyền Admin |
-| Lối tắt trên màn hình nền (nếu bật) | `EasyKey.lnk` trên Desktop |
-| Nhật ký phím (chỉ khi bạn tự bật `vDebugKeyLog`) | `%TEMP%\EasyKeyKeyLog.txt` |
+| Cài đặt | `HKCU\Software\EasyKey` |
+| Bảng gõ tắt | giá trị `macroData` trong khoá đó |
+| Chế độ gõ và bảng mã nhớ theo ứng dụng (tên file exe, ví dụ `chrome.exe`) | giá trị `smartSwitchKey` trong khoá đó |
+| Danh sách game | giá trị `gameApps` và `disabledDefaultGames` (tên file exe) |
+| Chạy cùng Windows, nếu bật | giá trị `EasyKey` trong `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Khi đồng thời bật **Chạy với quyền Admin** và tác vụ tạo được, EasyKey dùng tác vụ `EasyKey` trong Task Scheduler và xoá giá trị Run. Không tạo được thì vẫn dùng giá trị Run |
+| Lối tắt trên màn hình nền, nếu bật | `EasyKey.lnk` trên Desktop |
+| Nhật ký phím, chỉ khi bạn bật `vDebugKeyLog` | `%TEMP%\EasyKeyKeyLog.txt` |
 
-**Gỡ EasyKey khỏi Windows** (Cài đặt › Nâng cao › Hệ thống) xoá toàn bộ những
-mục trên, trừ nhật ký phím bạn tự bật.
+Lần đầu chạy, nếu chưa có `HKCU\Software\EasyKey` mà máy đã có `HKCU\Software\TuyenMai\OpenKey`, EasyKey chép khoá OpenKey sang khoá của mình. Bản gốc không bị xoá. Dữ liệu này không được gửi đi.
 
-## Các kết nối EasyKey tạo ra
+**Gỡ EasyKey khỏi Windows** (Nâng cao › Hệ thống), rồi xác nhận **Gỡ EasyKey**, xoá khoá `HKCU\Software\EasyKey`, mục chạy cùng Windows, tác vụ `EasyKey` và `EasyKey.lnk`. Nhật ký phím và file `EasyKey.exe` không bị xoá. Khoá OpenKey gốc cũng không bị xoá, nên lần chạy đầu sau khi gỡ có thể chép lại.
 
-- **Kiểm tra bản mới** (khi khởi động và 6 giờ một lần, trừ khi bạn tắt ở Nâng
-  cao › Hệ thống): đọc file `version.json` của dự án trên
-  `raw.githubusercontent.com` để biết số phiên bản mới nhất. Không gửi kèm gì
-  ngoài yêu cầu tải file đó.
-- **Cập nhật** (chỉ khi bạn đồng ý): tải `EasyKey.exe` và `EasyKey.exe.sha256`
-  từ trang phát hành của dự án trên `github.com`, rồi kiểm tra chữ ký số ngay
-  trên máy bạn.
-- **Liên kết** trong cửa sổ Giới thiệu và Cài đặt chỉ mở trình duyệt khi bạn
-  bấm vào.
+## Kết nối
 
-GitHub thấy địa chỉ IP của bạn như mọi lần truy cập; xem
-[tuyên bố quyền riêng tư của GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
-EasyKey không tạo kết nối nào khác.
+EasyKey chỉ tự mở kết nối trong hai trường hợp sau.
+
+- **Kiểm tra bản mới.** **Tự kiểm tra bản mới** bật mặc định (Nâng cao › Hệ thống). EasyKey kiểm tra lúc mở và mỗi 6 giờ. Lần kiểm tra chỉ đọc `version.json` bằng GET, không kèm nội dung gửi lên: trước ở `raw.githubusercontent.com`, không được thì ở `gitlab.com`.
+- **Cập nhật.** Chỉ khi bạn bấm **Cập nhật**. EasyKey tải `EasyKey.exe` và `EasyKey.exe.sha256` từ trang phát hành của máy chủ đã trả lời lần kiểm tra, GitHub hoặc GitLab.
+
+Liên kết trong cửa sổ **Giới thiệu EasyKey**, nút **Windows gạch đỏ chữ Việt?** và nút **Mở trang tải về** (khi cập nhật không xong) chỉ mở trình duyệt khi bạn bấm.
+
+GitHub hoặc GitLab thấy địa chỉ IP của bạn như mọi lần truy cập. Xem [tuyên bố quyền riêng tư của GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) và [của GitLab](https://about.gitlab.com/privacy/).
 
 ---
 
 ## English
 
-_Last updated: 8 November 2026_
+_Last updated: 5 December 2026_
 
-EasyKey does not collect, store or send any personal data to its authors.
-There is no account, telemetry, analytics, crash reporting or advertising.
+EasyKey has no account, telemetry, analytics, crash reporting or advertising. Keys are handled on your computer. EasyKey does not send them to its authors.
 
 ### What you type
 
-Every keyboard has to read key presses to add marks. EasyKey keeps only the
-keys of the word being typed (and the word before it, for mixed mode) in
-memory, to know which marks to add, and then drops them. Keys are never sent
-over the network and never written to a file, unless you turn on the key log
-for a bug report yourself (see below).
+EasyKey reads key presses so it can add marks. It keeps the keys of the word you are typing in memory, and the word before that while **Mixed** is on, then drops them. Keys are not sent over the network.
 
-**Password fields.** To send plain keys in password fields, EasyKey asks
-Windows whether the field with the cursor is a password field. It reads only
-the kind of field, never what you type in it, and never saves the result to disk.
+Keys are not written to a file unless you turn the log on yourself. The log stays off until the value `vDebugKeyLog` under `HKCU\Software\EasyKey` is not zero. How to turn it on and off is in [Wrong text](README.en.md#wrong-text). The file is `%TEMP%\EasyKeyKeyLog.txt`. It records the keys you press. Do not type a password while it is on.
 
-**Game mode.** When you open the game mode menu, EasyKey looks at open windows
-to suggest games. Window titles stay in memory only while the menu is open;
-EasyKey stores just the file name of the game you pick (such as `game.exe`).
+**Password fields.** **Auto-raw in password fields** is on by default. While it is on, EasyKey asks Windows whether the control with the cursor is a password field. It reads the kind of control, not the text in it, and it does not save the answer to disk.
+
+**Game mode.** When you open the **Game mode** menu, EasyKey looks at open windows for suggestions. The menu shows the file name (such as `game.exe`) and may add a shortened window title. The title stays in memory. EasyKey stores only the file name of a game you turn on, in the value `gameApps`.
+
+**Clipboard.** **Send text through the clipboard** is off by default. While it is on, the word just typed replaces the clipboard, and the previous clipboard contents are not put back. **Convert text…** also reads and writes the clipboard, only when you use it.
 
 ### What stays on your computer
 
 | Item | Location |
 |------|----------|
-| Settings, shortcut list, game list | `HKCU\Software\EasyKey` |
-| Typing mode (Vietnamese, Mixed, English) and encoding remembered per app (exe file name, such as `chrome.exe`) | `HKCU\Software\EasyKey` |
-| Start with Windows (if on) | Value `EasyKey` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, or Task Scheduler task `EasyKey` when running as administrator |
-| Desktop shortcut (if on) | `EasyKey.lnk` on the desktop |
-| Key log (only when you set `vDebugKeyLog` yourself) | `%TEMP%\EasyKeyKeyLog.txt` |
+| Settings | `HKCU\Software\EasyKey` |
+| Shortcut list | value `macroData` in that key |
+| Typing mode and character encoding remembered per app (the exe file name, such as `chrome.exe`) | value `smartSwitchKey` in that key |
+| Game list | values `gameApps` and `disabledDefaultGames` (exe file names) |
+| Start with Windows, if on | value `EasyKey` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. When **Run as administrator** is also on and the task is created, EasyKey uses the Task Scheduler task `EasyKey` and removes the Run value. If the task is not created, the Run value stays |
+| Desktop shortcut, if on | `EasyKey.lnk` on the desktop |
+| Key log, only when you set `vDebugKeyLog` | `%TEMP%\EasyKeyKeyLog.txt` |
 
-**Remove EasyKey from Windows** (Settings › Advanced › System) deletes all of
-these, except a key log you turned on yourself.
+On the first run, if `HKCU\Software\EasyKey` does not exist yet and `HKCU\Software\TuyenMai\OpenKey` does, EasyKey copies the OpenKey key into its own. The original key is left in place. That data is not sent anywhere.
 
-### Connections EasyKey makes
+**Remove EasyKey from Windows** (Advanced › System), then confirm **Remove**, deletes the `HKCU\Software\EasyKey` key, the startup entry, the `EasyKey` task and `EasyKey.lnk`. The key log and `EasyKey.exe` stay. The original OpenKey key stays too, so the first run after removal can copy it again.
 
-- **Update check** (at start and every 6 hours, unless you turn it off under
-  Advanced › System): reads the project's `version.json` from
-  `raw.githubusercontent.com` to learn the latest version number. Nothing is
-  sent besides the request for that file.
-- **Update** (only when you agree): downloads `EasyKey.exe` and
-  `EasyKey.exe.sha256` from the project's releases on `github.com`, then checks
-  the digital signature on your computer.
-- **Links** in the About and Settings windows open your browser only when you
-  click them.
+### Connections
 
-GitHub sees your IP address, as with any visit; see the
-[GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
-EasyKey makes no other connections.
+EasyKey opens a connection on its own in only two cases.
+
+- **Update check.** **Check for updates automatically** is on by default (Advanced › System). EasyKey checks at startup and every 6 hours. The check only reads `version.json` with a GET and no request body: first from `raw.githubusercontent.com`, then from `gitlab.com` if GitHub does not answer.
+- **Update.** Only after you choose **Update**. EasyKey downloads `EasyKey.exe` and `EasyKey.exe.sha256` from the release page of the host that answered the check, GitHub or GitLab.
+
+Links in the **About EasyKey** window, the button **Red underlines under Vietnamese?**, and the button **Open download page** (when an update does not finish) open your browser only when you click them.
+
+GitHub or GitLab sees your IP address, as with any visit. See the [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) and the [GitLab privacy statement](https://about.gitlab.com/privacy/).
