@@ -10,7 +10,7 @@
 # Rules over the scanned tree (comments stripped, strings honored):
 #   - a "runas" verb literal may appear only in Updater.cpp, exactly once
 #   - ShellExecuteEx may appear only in Updater.cpp
-#   - __COMPAT_LAYER may appear nowhere
+#   - __COMPAT_LAYER and TASK_RUNLEVEL_HIGHEST may appear nowhere
 #   - ShellExecute's verb argument must be the literal "open" (or NULL)
 #   - Updater::launchElevatedVerified() callers are exactly the allowlist
 #     below; adding a caller is a deliberate act that updates this list
@@ -75,6 +75,9 @@ foreach ($f in $files) {
         $where = "$($f.FullName):$($ln + 1)"
         if ($line -match '__COMPAT_LAYER') {
             $findings += "$where __COMPAT_LAYER is an elevation path outside the verified helper"
+        }
+        if ($line -match 'TASK_RUNLEVEL_HIGHEST') {
+            $findings += "$where TASK_RUNLEVEL_HIGHEST is an elevation path outside the verified helper"
         }
         if ($line -match '"runas"') {
             if ($isUpdater) { $runasInUpdater++ }
