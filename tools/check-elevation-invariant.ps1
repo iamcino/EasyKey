@@ -89,7 +89,7 @@ foreach ($f in $files) {
             elseif ($line -match 'ShellExecute\s*\(\s*[^,]+,\s*NULL\s*,') { }
             else { $findings += "$where ShellExecute with a non-literal or non-open verb" }
         }
-        if ($line -match 'Updater::launchElevatedVerified\s*\(\s*\)') {
+        if ($line -match 'Updater::launchElevatedVerified\s*\(\s*\)' -and $line -notmatch 'bool\s+Updater::launchElevatedVerified') {
             $callersFound += $f.Name
             if ($allowedCallers -notcontains $f.Name) {
                 $findings += "$where launchElevatedVerified caller not on the allowlist ($($f.Name))"
