@@ -4,15 +4,13 @@
 
 # EasyKey
 
-**Gõ tiếng Việt trên Windows 11, nhẹ như không.**<br>
-Một file chưa tới 1 MB, gõ lẫn tiếng Anh không cần chuyển chế độ, chơi game không lo bộ gõ.
+Bộ gõ tiếng Việt cho Windows 11. Một file `EasyKey.exe`, không có trình cài đặt.
 
 **Tiếng Việt** · [English](README.en.md)
 
 [![GitHub](https://img.shields.io/github/v/release/iamcino/EasyKey?label=GitHub&logo=github&color=0a7aff)](https://github.com/iamcino/EasyKey/releases/latest)
 [![GitLab](https://img.shields.io/gitlab/v/release/cino-group/easykey?label=GitLab&logo=gitlab&color=fc6d26)](https://gitlab.com/cino-group/easykey/-/releases)
 ![Nền tảng](https://img.shields.io/badge/n%E1%BB%81n%20t%E1%BA%A3ng-Windows%2011%20x64-0a7aff)
-![C++](https://img.shields.io/badge/C%2B%2B-Win32-00599C?logo=cplusplus)
 [![Giấy phép: GPL v3](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-GPL%20v3-green)](LICENSE)
 
 ### ⬇ Tải EasyKey.exe: [từ GitHub](https://github.com/iamcino/EasyKey/releases/latest/download/EasyKey.exe) · [từ GitLab](https://gitlab.com/cino-group/easykey/-/releases/permalink/latest/downloads/EasyKey.exe)
@@ -25,256 +23,212 @@ Trang phát hành: [GitHub](https://github.com/iamcino/EasyKey/releases/latest) 
 
 ---
 
-## Bắt đầu trong một phút
+## Bắt đầu
 
-1. **Tải** `EasyKey.exe` [từ GitHub](https://github.com/iamcino/EasyKey/releases/latest/download/EasyKey.exe) hoặc [từ GitLab](https://gitlab.com/cino-group/easykey/-/releases/permalink/latest/downloads/EasyKey.exe), rồi mở nó. Không có trình cài đặt, không cần quyền Admin.
-2. **Gõ thử** ở bất cứ đâu. Mặc định là Telex, bảng mã Unicode.
-3. **Bấm Alt + Z** để đổi qua lại giữa Tiếng Việt, Anh–Việt và Tiếng Anh.
+1. Tải `EasyKey.exe` từ [GitHub](https://github.com/iamcino/EasyKey/releases/latest/download/EasyKey.exe) hoặc [GitLab](https://gitlab.com/cino-group/easykey/-/releases/permalink/latest/downloads/EasyKey.exe), rồi mở file. Không cần quyền Admin, không cần .NET, không cần Visual C++ Redistributable.
+2. Lần đầu mở từ thư mục Tải về hoặc thư mục tạm, EasyKey hỏi **Chuyển EasyKey vào thư mục cố định?**. Bấm **Chuyển** thì file được chép vào `%LOCALAPPDATA%\Programs\EasyKey` và chạy từ đó. Bấm **Để nguyên** thì EasyKey ở lại chỗ cũ. Đang dùng OpenKey thì lần chạy đầu EasyKey chép cài đặt và bảng gõ tắt từ `HKCU\Software\TuyenMai\OpenKey`.
+3. Mặc định: kiểu gõ Telex, bảng mã Unicode, đang gõ **Tiếng Việt**, **Gõ thông minh** bật, **Gõ tắt: ko → không** bật, và **Chạy cùng Windows** bật.
 
-Vậy là xong. Biểu tượng EasyKey nằm ở khay hệ thống (góc phải thanh tác vụ):
-bấm đúp để mở Cài đặt, bấm phải để xem menu. Nếu Windows hiện cảnh báo khi mở
-file, xem [Cảnh báo của Windows](#cảnh-báo-của-windows).
+Biểu tượng nằm ở khay hệ thống. Bấm một lần để chuyển **Tiếng Việt** → **Anh–Việt** → **Tiếng Anh**. Bấm đúp để mở Cài đặt. Bấm phải để mở menu. Phím chuyển mặc định là **Alt + Z**, cùng thứ tự đó. Nếu Windows hiện cảnh báo khi mở file, xem [Cảnh báo của Windows](#cảnh-báo-của-windows).
 
-> Mở lần đầu từ thư mục Tải về, EasyKey sẽ đề nghị chuyển sang
-> `%LOCALAPPDATA%\Programs\EasyKey` để không bị mất khi bạn dọn thư mục. Đang
-> dùng OpenKey? EasyKey tự chép cài đặt và bảng gõ tắt của bạn sang.
+## Gõ tiếng Việt
 
-## Vì sao chọn EasyKey
+Ba kiểu gõ: **Telex**, **VNI**, **Simple Telex**. Đổi ở hàng **Kiểu gõ** trong Cài đặt, ở menu khay › **Kiểu gõ**, hoặc bằng phím tắt nếu bạn bật **Đổi kiểu gõ bằng phím tắt** (Nâng cao › Gõ). Phím tắt đó tắt mặc định. Khi bật, nó đi vòng Telex → VNI → Simple Telex.
 
-| | |
-|---|---|
-| 🪶 **Nhẹ và gọn** | Chỉ một file `EasyKey.exe`. Không trình cài đặt, không DLL, không .NET. Bỏ vào USB mang đi cũng chạy. |
-| 🔀 **Gõ Anh lẫn Việt thoải mái** | Chế độ Anh–Việt tự nhận ra từ tiếng Anh và trả lại đúng phím bạn gõ, kể cả từ dễ nhầm như "test" (tét) hay "this" (thí). Hết cảnh phải bấm chuyển giữa câu. |
-| 🎮 **Chơi game không lo bộ gõ** | Bật chế độ game là phím WASD, QWER đi thẳng vào game. Bấm Enter để chat tiếng Việt, Esc là về trận. |
-| 🧠 **Nhớ theo từng ứng dụng** | Mỗi ứng dụng giữ chế độ gõ và bảng mã riêng. Đang gõ code ở VS Code, chuyển sang Zalo vẫn là tiếng Việt. |
-| 🔒 **Riêng tư thật sự** | Không tài khoản, không quảng cáo, không thu thập dữ liệu, không ghi lại phím. Ô mật khẩu tự gõ phím thô. |
-| ✨ **Đẹp đúng chất Windows 11** | Nền Mica, sáng/tối theo Windows, chọn màu nhấn, chữ sắc nét ở mọi mức phóng to. Không có ô ENG/VIE chiếm chỗ trên thanh tác vụ. |
-| 🛡️ **Cập nhật an toàn** | Báo khi có bản mới, luôn hỏi trước khi cài, và chỉ cài file mang chữ ký số của EasyKey. |
+**Gõ thông minh** bật mặc định: EasyKey chỉ bỏ dấu khi từ đúng chính tả tiếng Việt. **Esc trả lại phím vừa gõ** cũng bật mặc định. Bấm **Esc** ngay sau từ vừa gõ thì lấy lại đúng phím, ví dụ việt → vieejt.
 
-## Tính năng
+**Dấu kiểu mới: hoà, thuý** tắt mặc định, nên dấu kiểu cũ (hòa, thúy) là mặc định. Bật trong Nâng cao › Gõ nếu bạn muốn hoà, thuý.
 
-### Gõ tiếng Việt
+**Gõ tắt: ko → không** bật mặc định. Lần chạy đầu, nếu chưa có bảng gõ tắt, EasyKey thêm năm mục: ko → không, dc → được, vs → với, mn → mọi người, ntn → như thế nào. Độ dài không bị giới hạn. Sửa trong menu khay › **Bảng gõ tắt…** (cửa sổ tên **Bảng gõ tắt**). Hai tuỳ chọn đi kèm đều tắt mặc định, trong Nâng cao › Gõ nhanh và gõ tắt:
 
-- **Telex, VNI và Simple Telex.** Đổi trong Cài đặt, menu khay, hoặc bằng phím tắt nếu bạn bật.
-- **Gõ thông minh:** chỉ bỏ dấu khi từ đúng chính tả tiếng Việt. Bỏ dấu nhầm? Bấm **Esc** ngay sau từ đó để lấy lại phím vừa gõ (việt → vieejt).
-- **Dấu kiểu mới** (hoà, thuý) hoặc kiểu cũ (hòa, thúy), tuỳ bạn.
-- **Gõ tắt** không giới hạn độ dài, có sẵn vài từ quen thuộc: ko → không, dc → được, vs → với, mn → mọi người, ntn → như thế nào. Gõ tắt tự viết hoa theo cách bạn gõ.
-- **Gõ nhanh** (tuỳ chọn): cc → ch, gg → gi, nn → ng; f → ph, j → gi, w → qu ở đầu từ; g → ng, h → nh, k → ch ở cuối từ.
-- **Tự viết hoa chữ cái đầu câu**, cả sau dấu ? và !.
-- **Công cụ chuyển mã** giữa các bảng mã, đổi hoa/thường và bỏ dấu, có phím tắt để chuyển nhanh nội dung clipboard.
-- **Bảng mã cũ** (Unicode tổ hợp, TCVN3, VNI Windows) vẫn có trong Nâng cao › Bảng mã cho ai cần dùng font cũ.
+- **Tự viết hoa theo từ gõ tắt**: gõ hoa chữ cái đầu của từ tắt thì kết quả cũng viết hoa.
+- **Gõ tắt cả khi đang gõ tiếng Anh**.
 
-### Chế độ Anh–Việt
+Ba mục gõ nhanh cũng tắt mặc định, cùng nhóm đó:
 
-Dành cho người hay gõ lẫn hai thứ tiếng: lập trình, làm việc, học tập, chat.
+- **Gõ nhanh: cc → ch, gg → gi, nn → ng…**
+- **Phụ âm đầu: f → ph, j → gi, w → qu**
+- **Phụ âm cuối: g → ng, h → nh, k → ch**
 
-Bạn cứ gõ tiếng Việt như bình thường. Mỗi khi gõ xong một từ, EasyKey xem từ
-đó là tiếng Anh hay tiếng Việt, dựa vào độ phổ biến của từ và các từ xung
-quanh. Nếu là tiếng Anh, chữ vừa bỏ dấu được trả lại đúng phím bạn đã gõ.
+**Viết hoa chữ cái đầu câu** tắt mặc định. Khi bật, EasyKey viết hoa chữ đầu câu, kể cả sau dấu ? và !.
 
-- "tôi sẽ đi" vẫn là tiếng Việt, còn "There are" không thành "Thể are".
-- "chạy test" giữ chữ "test", nhưng "bánh tét" vẫn ra "tét".
-- Tên biến, email, `snake_case`, `camelCase` được giữ nguyên.
-- Nhầm một từ? Bấm **Esc** ngay sau từ đó.
+Bảng mã mặc định là **Unicode**. Các bảng còn lại nằm ở Nâng cao › **Bảng mã** › **Bảng mã khi gõ**: **Unicode tổ hợp**, **TCVN3 (ABC)**, **VNI Windows**, **CP 1258**. Dòng giải thích trong Cài đặt: "Bảng mã cũ chỉ dùng cho font cũ". **Nhớ bảng mã theo từng ứng dụng** bật mặc định.
 
-**Alt + Z** hay bấm vào biểu tượng khay sẽ lần lượt qua Tiếng Việt → Anh–Việt
-→ Tiếng Anh. Chỉ muốn hai chế độ quen thuộc? Bật **Chỉ dùng 2 chế độ Anh và
-Việt** trong Nâng cao › Gõ.
+Menu khay › **Công cụ chuyển mã…** mở cửa sổ **Chuyển mã**. EasyKey chuyển chữ đang nằm trong Clipboard. Mặc định là từ **TCVN3 (ABC)** sang **Unicode**, kiểu chữ **Giữ nguyên**. Có thể đặt **Phím tắt** trong cửa sổ đó. Chưa đặt phím thì dòng hiện **Chưa đặt phím**.
 
-### Chế độ game
+## Chế độ Anh–Việt
 
-Bộ gõ tiếng Việt và game vốn không hợp nhau: phím W thành "ư", "gg" thành "gi".
-Chế độ game giải quyết chuyện đó.
+**Anh–Việt** dành cho câu có cả tiếng Anh và tiếng Việt. Bạn gõ như Telex (hoặc kiểu gõ đang chọn). Hết một từ, EasyKey xét từ đó là tiếng Anh hay tiếng Việt. Nếu là tiếng Anh, chữ vừa bỏ dấu được trả lại đúng phím đã gõ.
 
-1. Mở game, rồi bấm phải vào biểu tượng khay › **Chế độ game**.
-2. Chọn game trong danh sách gợi ý (EasyKey tự tìm game đang chạy), hoặc
-   **Duyệt file .exe…** để chọn file của game.
+Ví dụ trong mã nguồn: "this" giữ nguyên, không thành "thí". "There are" không thành "Thể are". "chạy test" giữ "test", còn "bánh tét" và "thịt tét" vẫn là tiếng Việt. `snake_case`, `camelCase`, chữ lẫn số và email được giữ phím gốc.
 
-Từ đó, mỗi khi bạn ở trong game:
+EasyKey quyết định từng từ khi từ kết thúc, và không sửa lại từ đã xong. Không đủ căn cứ thì giữ tiếng Việt. Đoán sai một từ thì bấm **Esc** ngay sau từ đó.
 
-- Phím điều khiển đi thẳng vào game, không qua bộ gõ.
-- Bấm **Enter** để mở chat và gõ tiếng Việt như thường. **Esc**, **Enter** hoặc
-  click chuột là quay lại trận ngay.
-- Lệnh bắt đầu bằng `/` như `/all`, `/ff` được giữ nguyên.
-- Alt+Tab ra ngoài rồi quay lại vẫn giữ nguyên chế độ game; các ứng dụng khác
-  không bị ảnh hưởng.
+**Alt + Z** hoặc một lần bấm vào biểu tượng khay đi vòng **Tiếng Việt** → **Anh–Việt** → **Tiếng Anh**. Chỉ muốn hai chế độ thì bật **Chỉ dùng 2 chế độ Anh và Việt** (Nâng cao › Gõ). Mục này tắt mặc định. Khi bật, **Anh–Việt** không còn hiện trong Cài đặt và trong menu khay.
 
-Nếu game chạy với quyền Admin, hãy bật **Chạy với quyền Admin** cho EasyKey
-(Nâng cao › Hệ thống). Vài game bỏ qua phím giả lập; khi đó hãy chuyển sang
-tiếng Anh lúc chat.
+## Chế độ game
 
-### Theo từng ứng dụng
+Trong game, phím điều khiển đi thẳng vào game, không qua bộ gõ. Chat vẫn gõ được tiếng Việt.
 
-- **Nhớ chế độ gõ và bảng mã cho từng ứng dụng.** Chuyển cửa sổ là EasyKey đổi
-  theo, kể cả ứng dụng Microsoft Store.
-- **Ô mật khẩu tự gõ phím thô**, không bỏ dấu, không bung gõ tắt, trong ứng
-  dụng Windows lẫn Chrome, Edge, Firefox. EasyKey không đọc nội dung ô nhập.
-- **Không lặp chữ** ở thanh địa chỉ Chrome, Edge, Brave và các ô có gợi ý tự động.
-- **Ứng dụng quyền Admin** (Task Manager, trình cài đặt…): EasyKey nhắc bạn và
-  có tuỳ chọn chạy kèm quyền Admin mà không hỏi UAC mỗi lần đăng nhập.
-- **Gửi chữ qua Clipboard** cho số ít ứng dụng nhận sai khi bỏ dấu.
+Hai game có sẵn, bật sẵn, hiện trong menu với hậu tố **[có sẵn]**:
 
-### Giao diện
+- `TFTClient-Win64-Shipping.exe`
+- `League of Legends.exe`
 
-- Màn hình chính chỉ có những gì bạn hay dùng: chế độ gõ, phím chuyển, kiểu
-  gõ. Mọi thứ khác nằm gọn trong **Nâng cao**, mỗi mục có một dòng giải thích.
-- Sáng, tối hoặc theo Windows. Màu nhấn theo Windows, 7 màu có sẵn hoặc màu
-  bạn tự chọn.
-- Giao diện tiếng Việt hoặc tiếng Anh.
-- Popup nhỏ khi chuyển chế độ (tự ẩn khi bạn chơi game toàn màn hình), kèm
-  tuỳ chọn kêu bíp.
-- Biểu tượng khay cho biết bạn đang gõ gì: **V** là tiếng Việt, **EV** là
-  Anh–Việt, **E** là tiếng Anh. Mũi tên xanh lá nghĩa là có bản mới.
+`LeagueClientUx.exe` là sảnh chờ của Liên Minh, không nằm trong danh sách có sẵn. `TFTClient.exe` cũng không phải file của trận. Muốn tắt một game có sẵn thì bỏ dấu chọn của dòng **[có sẵn]** đó.
 
-<p align="center">
-  <img src="docs/screenshots/settings-dark.png" width="420" alt="Cửa sổ Cài đặt, chế độ tối">
-  &nbsp;
-  <img src="docs/screenshots/flyout.png" width="240" alt="Popup khi chuyển chế độ">
-</p>
+Cách thêm game khác:
 
-### Luôn chạy ổn định
+1. Mở game.
+2. Bấm phải vào biểu tượng khay › **Chế độ game**, hoặc Cài đặt › Nâng cao › **Ứng dụng** › **Chế độ game** › **Chọn game**.
+3. Chọn dòng **Bật cho** kèm tên file, hoặc **Duyệt file .exe…**.
 
-- **Tự gắn lại** khi Windows lỡ ngắt bộ gõ (lỗi gõ ra "chaats" quen thuộc ở Discord).
-- **Nhắc bạn** khi UniKey, EVKey, OpenKey… đang chạy cùng lúc, vì hai bộ gõ sẽ bỏ dấu hai lần.
+Menu chỉ liệt kê tối đa ba cửa sổ đang chạy. EasyKey xếp cửa sổ bạn vừa rời lên trước, rồi đến cửa sổ chiếm gần hết màn hình. Nếu hai cửa sổ ngang điểm ở hai mục đó, game đã biết (có sẵn hoặc đã lưu) đứng trước ứng dụng lạ. Cửa sổ chạy quyền Admin trong khi EasyKey không chạy quyền Admin bị hạ xuống và ghi **[Quyền Admin]**. Explorer, Notepad, Word và các cửa sổ hệ thống hoặc văn phòng không được đưa vào danh sách. Không có gì để chọn thì menu hiện **Chưa có game nào đang chạy**.
+
+Khi bật xong, EasyKey báo **Đã bật chế độ game**. Nếu chọn file bằng **Duyệt file .exe…**, hộp thoại nhắc chọn file của trận, không chọn launcher.
+
+Trong game đã bật:
+
+- Phím đi thẳng vào game. Phím chuyển của EasyKey không có tác dụng.
+- **Enter** (không kèm Alt hay Ctrl) mở chat. Trong chat, chữ đi qua bộ gõ theo chế độ đang bật: Tiếng Việt, Anh–Việt hoặc Tiếng Anh. **Enter** lần nữa gửi câu và đóng chat. **Esc** đóng chat.
+- Bấm chuột trái, phải hoặc giữa thì thoát chat ngay. Di chuột, lăn chuột và nút phụ không thoát chat.
+- Lệnh bắt đầu bằng `/` được giữ phím thô cho đến dấu cách hoặc Enter.
+- Alt+Tab ra ứng dụng khác thì ứng dụng đó giữ chế độ riêng. Quay lại cửa sổ game thì chế độ game vẫn gắn với cửa sổ đó.
+
+Game chạy quyền Admin thì EasyKey báo **Cần quyền Admin**. Bật **Chạy với quyền Admin** (Nâng cao › Hệ thống) rồi khởi động lại khi được hỏi. EasyKey không tự nâng quyền. Vài game bỏ phím giả lập. Khi đó hãy chuyển sang **Tiếng Anh** để chat. Dòng giải thích của **Chế độ game** trong Cài đặt cũng ghi điều này.
+
+## Theo từng ứng dụng
+
+**Nhớ chế độ Việt/Anh theo từng ứng dụng** bật mặc định (Nâng cao › Ứng dụng). Đổi cửa sổ là EasyKey lấy lại chế độ đã lưu của file exe đó, kể cả ứng dụng Microsoft Store nằm trong `ApplicationFrameHost.exe`. **Nhớ bảng mã theo từng ứng dụng** cũng bật mặc định. Chế độ game không ghi đè phần nhớ này.
+
+**Tự động gõ thô trong ô mật khẩu** bật mặc định (Nâng cao › Gõ). Trong ô mật khẩu, EasyKey không bỏ dấu và không bung gõ tắt. Ô `Edit` của Windows có cờ mật khẩu được nhận ra ngay. Ô web được nhận qua UI Automation hoặc MSAA nếu ô đó báo là ô mật khẩu. EasyKey không đọc chữ trong ô. Trong khoảng chờ rất ngắn của lần hỏi đầu, phím được giữ thô.
+
+Chrome, Edge và Brave: ở thanh địa chỉ và ô có gợi ý, EasyKey chọn ký tự cuối trước khi xoá, để không bị lặp chữ.
+
+**Gửi chữ qua Clipboard** tắt mặc định (Nâng cao › Ứng dụng). Khi bật, mỗi lần bỏ dấu EasyKey đặt chữ vào Clipboard rồi gửi Shift+Insert. Clipboard của bạn bị thay. Chỉ bật khi ứng dụng nhận sai chữ có dấu.
+
+Ứng dụng đang chạy quyền Admin thì cửa sổ thường không gửi phím vào được. EasyKey nhắc một lần cho mỗi ứng dụng: bật **Chạy với quyền Admin**. Tuỳ chọn này tắt mặc định. Khi bật và **Chạy cùng Windows** cũng bật, EasyKey dùng Task Scheduler để khỏi hỏi UAC mỗi lần đăng nhập.
+
+**Cảnh báo khi bộ gõ khác đang chạy** bật mặc định (Nâng cao › Hệ thống). EasyKey nhìn thấy UniKey, EVKey, OpenKey, GoTiengViet, Vietkey, và bàn phím tiếng Việt của Windows. Hai bộ gõ cùng lúc dễ bỏ dấu hai lần, ví dụ "vieejt". Tắt bộ gõ kia là đủ, không cần gỡ.
+
+## Giao diện
+
+Màn hình chính có chế độ gõ (**Tiếng Việt**, **Anh–Việt**, **Tiếng Anh**), hàng **Phím chuyển** và hàng **Kiểu gõ**. Phần còn lại nằm sau **Nâng cao**. Các nhóm: **Gõ**, **Giao diện**, **Bảng mã**, **Chính tả**, **Gõ nhanh và gõ tắt**, **Ứng dụng**, **Hệ thống**.
+
+**Ngôn ngữ giao diện** mặc định là **Theo Windows**. Hai lựa chọn còn lại trên giao diện tiếng Việt là **Tiếng Việt** và **English**. Trên giao diện tiếng Anh, mục đầu hiện **Windows**, hai mục kia vẫn là **Tiếng Việt** và **English**.
+
+**Chế độ màu** mặc định là **Theo Windows**. Hai mục kia là **Sáng** và **Tối**. **Màu nhấn** mặc định lấy màu của Windows. Có bảy màu đặt sẵn (Chàm, Oải hương, Ngọc, Chanh, San hô, Hồng, Mocha) và **Tuỳ chỉnh**.
+
+**Hiện thông báo khi chuyển Việt/Anh** bật mặc định. Popup không hiện khi Windows báo đang có game, video hoặc trình chiếu chiếm màn hình. **Kêu bíp khi chuyển Việt/Anh** tắt mặc định.
+
+Biểu tượng khay: **V** là tiếng Việt, **EV** là Anh–Việt, **E** là tiếng Anh. Có bản mới thì thêm mũi tên xanh lá. Rê chuột lên biểu tượng sẽ thấy dòng như "EasyKey: đang gõ tiếng Việt".
+
+## Cập nhật
+
+**Tự kiểm tra bản mới** bật mặc định (Nâng cao › Hệ thống). EasyKey kiểm tra lúc mở và mỗi 6 giờ. Nó đọc `version.json` trên GitHub trước, không được thì đọc trên GitLab. Có bản mới thì biểu tượng khay có mũi tên xanh, và dòng **Kiểm tra cập nhật…** đổi thành **Cập nhật lên** kèm số phiên bản. Cửa sổ Cài đặt hiện **↑ Cập nhật lên** cùng số đó. Chưa bấm thì chưa có gì được cài.
+
+Khi bạn đồng ý, hộp thoại hỏi **Cập nhật** hoặc **Để sau**. EasyKey tải `EasyKey.exe` và `EasyKey.exe.sha256` từ trang phát hành đã trả lời lần kiểm tra, đối chiếu SHA-256, kiểm tra chữ ký, rồi tự khởi động lại. File không khớp mã kiểm tra, hoặc chữ ký hay dấu thời gian không đúng, thì không được cài.
+
+Muốn kiểm tra ngay: menu khay › **Kiểm tra cập nhật…**. Đang là bản mới nhất thì báo **EasyKey đã là bản mới nhất**. Không kiểm tra được thì báo **Chưa kiểm tra được bản mới**.
 
 ## Mẹo nhanh
 
 | Muốn làm gì | Cách làm |
 |---|---|
-| Đổi Việt → Anh–Việt → Anh | **Alt + Z**, hoặc bấm vào biểu tượng khay |
-| Mở Cài đặt | Bấm đúp vào biểu tượng khay |
+| Đổi Tiếng Việt → Anh–Việt → Tiếng Anh | **Alt + Z**, hoặc bấm một lần vào biểu tượng khay |
+| Mở Cài đặt | Bấm đúp vào biểu tượng khay, hoặc menu › **Cài đặt…** |
 | Lấy lại phím khi bị bỏ dấu nhầm | **Esc** ngay sau từ đó |
-| Đổi kiểu gõ, bảng mã | Bấm phải vào biểu tượng khay › Kiểu gõ / Bảng mã |
-| Bật chế độ game | Bấm phải vào biểu tượng khay › Chế độ game |
-| Đổi phím chuyển | Cài đặt › Phím chuyển › Đổi |
-| Thêm gõ tắt | Bấm phải vào biểu tượng khay › Bảng gõ tắt… |
-
-## Cập nhật
-
-EasyKey tự kiểm tra bản mới khi khởi động và 6 giờ một lần. Khi có bản mới,
-biểu tượng khay hiện mũi tên xanh lá và menu khay có mục **Cập nhật lên …**.
-Không có gì được cài cho tới khi bạn đồng ý. Khi bạn bấm cập nhật, EasyKey tải
-bản mới từ trang phát hành của dự án, kiểm tra mã SHA-256 và chữ ký số, rồi
-tự khởi động lại.
-
-Muốn kiểm tra ngay: bấm phải vào biểu tượng khay › **Kiểm tra cập nhật…**.
-Không muốn tự kiểm tra: tắt ở Nâng cao › Hệ thống.
+| Đổi kiểu gõ hoặc bảng mã | Menu khay › **Kiểu gõ** hoặc **Bảng mã** |
+| Bật chế độ game | Menu khay › **Chế độ game** |
+| Đổi phím chuyển | Cài đặt › **Phím chuyển** › **Đổi** |
+| Thêm gõ tắt | Menu khay › **Bảng gõ tắt…** |
+| Tắt tự chạy cùng Windows | Nâng cao › Hệ thống › **Chạy cùng Windows** |
 
 ## Câu hỏi thường gặp
 
 **Cần Windows nào?**
-Windows 11 bản 64-bit. Không cần quyền Admin, .NET hay Visual C++ Redistributable.
+Windows 11, 64-bit.
 
 **Có cần gỡ UniKey hay EVKey không?**
-Không cần gỡ, chỉ cần tắt chúng đi khi dùng EasyKey.
+Không. Tắt chúng khi dùng EasyKey. Xem mục cảnh báo ở trên.
 
 **EasyKey có gửi phím tôi gõ đi đâu không?**
-Không. Phím chỉ được xử lý ngay trên máy bạn và không được ghi ra đâu cả. Kết
-nối duy nhất EasyKey tự tạo là kiểm tra bản mới trên GitHub. Xem
-[chính sách quyền riêng tư](PRIVACY.md).
+Không. Phím được xử lý trên máy bạn. EasyKey không ghi phím, trừ khi bạn tự bật nhật ký ở mục [Gõ ra chữ sai](#gõ-ra-chữ-sai). Kết nối EasyKey tự mở là để đọc `version.json` và, khi bạn đồng ý cập nhật, để tải bản mới. Xem [chính sách quyền riêng tư](PRIVACY.md).
 
 **EasyKey khác OpenKey thế nào?**
-EasyKey giữ bộ máy gõ của OpenKey và viết lại gần như toàn bộ phần còn lại:
-giao diện, chế độ Anh–Việt, chế độ game, tự cập nhật, cùng nhiều bản sửa lỗi
-ở trình duyệt và ứng dụng hiện đại.
+Phần engine gõ kế thừa OpenKey. Giao diện, chế độ Anh–Việt, chế độ game và trình cập nhật là của EasyKey.
 
 **Vì sao có cả GitHub và GitLab?**
-Mỗi bản phát hành được đăng ở cả hai nơi, cùng những file đã ký số như nhau. Nếu một nơi không vào được, bạn tải ở nơi còn lại. Mã nguồn cũng có ở cả [GitHub](https://github.com/iamcino/EasyKey) và [GitLab](https://gitlab.com/cino-group/easykey).
+Mỗi bản phát hành được đăng ở cả hai nơi, cùng các file đã ký. Kiểm tra bản mới thử GitHub trước, rồi GitLab. Mã nguồn: [GitHub](https://github.com/iamcino/EasyKey) và [GitLab](https://gitlab.com/cino-group/easykey).
 
-**Có bản cho macOS, Linux hay máy ARM không?**
-Chưa. EasyKey đang tập trung làm thật tốt trên Windows 11 x64 trước.
+**Có bản cho macOS, Linux, x86 hay ARM không?**
+Không. Chỉ Windows 11 x64.
+
+**Đưa cài đặt về mặc định thế nào?**
+Nâng cao › Hệ thống › **Đưa mọi cài đặt về mặc định**. Hộp thoại ghi **Bảng gõ tắt vẫn được giữ nguyên.**
 
 **Gỡ EasyKey thế nào?**
-Cài đặt › Nâng cao › Hệ thống › **Gỡ EasyKey khỏi Windows**. EasyKey xoá mục
-chạy cùng Windows, lối tắt và toàn bộ cài đặt của nó rồi thoát. Sau đó bạn
-chỉ cần xoá file `EasyKey.exe`.
+Nâng cao › Hệ thống › **Gỡ EasyKey khỏi Windows**, rồi xác nhận **Gỡ EasyKey**. EasyKey thoát, xoá mục chạy cùng Windows, lối tắt trên màn hình nền, khoá `HKCU\Software\EasyKey` và bảng gõ tắt, rồi mở thư mục chứa `EasyKey.exe` để bạn xoá file nếu muốn.
 
 ## Xử lý sự cố
 
 ### Cảnh báo của Windows
 
-Bản phát hành của EasyKey được ký số, nhưng bằng chứng chỉ tự cấp của dự án
-chứ chưa phải chứng chỉ thương mại. Vì vậy lần đầu mở, Windows có thể hiện
-"Windows protected your PC" hoặc "Unknown publisher". Bấm **More info** ›
-**Run anyway** là được.
+Bản phát hành được ký số bằng chứng chỉ của dự án, chưa phải chứng chỉ thương mại. Lần đầu mở, Windows có thể hiện "Windows protected your PC" hoặc "Unknown publisher". Bấm **More info** rồi **Run anyway**.
 
-Một số phần mềm diệt virus cũng có thể nghi ngờ nhầm, vì bộ gõ nào cũng phải
-đọc phím bấm để bỏ dấu. Nếu muốn chắc chắn file bạn tải là bản thật:
+Phần mềm diệt virus đôi khi báo nhầm, vì bộ gõ phải đọc phím để bỏ dấu. Muốn chắc file là bản phát hành:
 
-- **Chỉ tải** từ trang phát hành chính thức trên [GitHub](https://github.com/iamcino/EasyKey/releases) hoặc [GitLab](https://gitlab.com/cino-group/easykey/-/releases).
-- **Kiểm tra chữ ký:** mở PowerShell trong thư mục chứa file và chạy
-  `(Get-AuthenticodeSignature .\EasyKey.exe).SignerCertificate.Thumbprint`.
-  Kết quả phải là `073FF7FEF09B3E51C8863CA5B2168A79D396976A`.
-- **Xem báo cáo quét virus:** mỗi bản phát hành kèm file `virustotal-<phiên bản>.json`
-  có đường dẫn tới kết quả quét trên VirusTotal.
+- Chỉ tải từ trang phát hành trên [GitHub](https://github.com/iamcino/EasyKey/releases) hoặc [GitLab](https://gitlab.com/cino-group/easykey/-/releases).
+- Trong PowerShell, đứng ở thư mục chứa file, chạy `(Get-AuthenticodeSignature .\EasyKey.exe).SignerCertificate.Thumbprint`. Kết quả phải là `073FF7FEF09B3E51C8863CA5B2168A79D396976A`.
+- Mỗi bản phát hành kèm `virustotal-<phiên bản>.json`, trong đó có đường dẫn tới kết quả quét trên VirusTotal.
 
-Chi tiết hơn (mã SHA-256, chứng thực nguồn gốc bản build) ở
-[SECURITY.md](SECURITY.md#kiểm-tra-bản-tải-về).
+SHA-256 và cách đối chiếu chữ ký nằm ở [SECURITY.md](SECURITY.md#kiểm-tra-bản-tải-về). File bạn tự build không có chữ ký này.
 
 ### Kiểm tra chính tả tiếng Việt
 
-Chữ tiếng Việt bị gạch đỏ là do ứng dụng đang soát chính tả theo tiếng Anh,
-không phải lỗi của EasyKey. Cách tắt:
+Gạch đỏ dưới chữ tiếng Việt là do ứng dụng đang soát chính tả tiếng Anh, không phải do EasyKey. Nút **Windows gạch đỏ chữ Việt?** trong Nâng cao › Chính tả mở đúng mục này.
 
-- **Chrome, Edge, Cốc Cốc:** Cài đặt › Ngôn ngữ, thêm Tiếng Việt và bật kiểm
-  tra chính tả cho Tiếng Việt, hoặc tắt kiểm tra chính tả tiếng Anh.
-- **Word, Outlook, PowerPoint:** chọn đoạn văn, Review › Language › Set
-  Proofing Language › Vietnamese (hoặc tích "Do not check spelling or grammar").
+- **Chrome, Edge, Cốc Cốc:** Cài đặt › Ngôn ngữ, thêm Tiếng Việt và bật kiểm tra chính tả cho Tiếng Việt, hoặc tắt kiểm tra chính tả tiếng Anh.
+- **Word, Outlook, PowerPoint:** chọn đoạn văn, Review › Language › Set Proofing Language › Vietnamese, hoặc chọn "Do not check spelling or grammar".
 - **Notepad:** Cài đặt (bánh răng) › tắt Spell check.
 
-Thêm tiếng Việt trong Cài đặt Windows › Ngôn ngữ cũng hết gạch đỏ, nhưng sẽ làm
-hiện lại ô ENG/VIE trên thanh tác vụ, nên không khuyên dùng.
+Thêm tiếng Việt trong Cài đặt Windows › Ngôn ngữ cũng hết gạch đỏ, nhưng ô ENG/VIE của Windows hiện lại trên thanh tác vụ.
 
 ### Không gõ được tiếng Việt trong một ứng dụng
 
-- **Ứng dụng chạy quyền Admin:** Windows không cho ứng dụng thường gửi phím vào
-  đó. Bật Nâng cao › Hệ thống › **Chạy với quyền Admin**.
-- **Mất chữ hoặc thừa chữ khi bỏ dấu:** thử bật Nâng cao › Ứng dụng › **Gửi
-  chữ qua Clipboard**. Cách này thay nội dung clipboard mỗi lần bỏ dấu, nên chỉ
-  bật khi cần.
-- **Trong game:** bật [chế độ game](#chế-độ-game).
-- **Chế độ Anh–Việt đoán sai một từ:** bấm **Esc** ngay sau từ đó, rồi
-  [báo cho mình biết](https://github.com/iamcino/EasyKey/issues) câu bạn đã gõ
-  để EasyKey đoán đúng hơn.
+- Ứng dụng chạy quyền Admin: bật Nâng cao › Hệ thống › **Chạy với quyền Admin**.
+- Mất chữ hoặc thừa chữ khi bỏ dấu: thử Nâng cao › Ứng dụng › **Gửi chữ qua Clipboard**.
+- Trong game: bật [chế độ game](#chế-độ-game).
+- Anh–Việt đoán sai một từ: bấm **Esc** ngay sau từ đó. Muốn EasyKey đoán đúng hơn thì [báo câu bạn đã gõ](https://github.com/iamcino/EasyKey/issues).
 
 ### Gõ ra chữ sai
 
-Nếu chữ sai cứ lặp lại (ra phím thô như "chaats", chữ hoa lẫn lộn…), bạn có
-thể bật nhật ký phím để gửi kèm báo lỗi:
+Nếu chữ sai lặp lại, ví dụ ra phím thô như "chaats" hoặc chữ hoa lẫn lộn, hãy bật nhật ký rồi gửi kèm báo lỗi.
 
-1. Mở PowerShell và chạy
-   `reg add HKCU\Software\EasyKey /v vDebugKeyLog /t REG_DWORD /d 1 /f`.
-2. Thoát EasyKey (bấm phải vào biểu tượng khay › Thoát EasyKey) rồi mở lại.
-3. Gõ cho tới khi lỗi xảy ra. Nhật ký nằm ở `%TEMP%\EasyKeyKeyLog.txt`.
-4. Tắt lại bằng `reg delete HKCU\Software\EasyKey /v vDebugKeyLog /f` rồi mở
-   lại EasyKey.
+1. Mở PowerShell và chạy `reg add HKCU\Software\EasyKey /v vDebugKeyLog /t REG_DWORD /d 1 /f`.
+2. Menu khay › **Thoát EasyKey**, rồi mở lại.
+3. Gõ cho tới khi lỗi xảy ra. Nhật ký nằm ở `%TEMP%\EasyKeyKeyLog.txt`. Đủ 2000 dòng thì file cũ được chuyển thành `EasyKeyKeyLog.old.txt`.
+4. Tắt bằng `reg delete HKCU\Software\EasyKey /v vDebugKeyLog /f`, rồi mở lại EasyKey.
 
-Nhật ký ghi lại phím bạn bấm, nên đừng gõ mật khẩu trong lúc bật và hãy xem lại
-trước khi gửi.
+Nhật ký ghi phím bạn bấm. Đừng gõ mật khẩu khi đang bật, và đọc lại file trước khi gửi.
+
+"chaats" thường là do Windows gỡ hook bàn phím khi hook trả lời chậm. EasyKey gắn lại hook khi thấy phím từ bàn phím thật không đi qua hook, và còn kiểm tra bằng hẹn giờ 2 giây. Cửa sổ quyền Admin thì hook không thấy phím. Đó là giới hạn của Windows, không phải hook bị rơi.
 
 ## Dành cho lập trình viên
 
-EasyKey viết bằng C++ và Win32. Nó không đăng ký bàn phím với Windows mà dùng
-hook bàn phím cấp thấp: khi cần thêm dấu, EasyKey xoá chữ vừa gõ và gửi lại chữ
-có dấu. Nhờ vậy không có ô ENG/VIE trên thanh tác vụ.
+EasyKey viết bằng C++ và Win32. Nó không đăng ký bàn phím với Windows. Nó dùng hook bàn phím cấp thấp. Khi cần thêm dấu, nó xoá chữ vừa gõ và gửi lại chữ có dấu. Vì vậy không có ô ENG/VIE trên thanh tác vụ.
 
-- [Tài liệu thiết kế](docs/DESIGN.md): đường đi của một phím, engine, giao diện, cập nhật.
-- [Tự build EasyKey](docs/BUILD.md): bằng Visual Studio 2022, hoặc ngay trên GitHub không cần cài gì.
-- [Hướng dẫn đóng góp](CONTRIBUTING.md): báo lỗi, gửi pull request.
+- [Tài liệu thiết kế](docs/DESIGN.md)
+- [Tự build](docs/BUILD.md)
+- [Đóng góp](CONTRIBUTING.md)
 
 ## Giấy phép và ghi công
 
 Copyright (C) 2026 Cino · duongtheson@proton.me
 
-EasyKey là phần mềm miễn phí, mã nguồn mở theo [GNU GPL phiên bản 3](LICENSE),
-phát triển từ [OpenKey](https://github.com/tuyenvm/OpenKey) của Mai Vũ Tuyên
-(Copyright (C) 2019, GPLv3). Cảm ơn anh Tuyên đã mở mã OpenKey cho cộng đồng.
-Một số file EasyKey viết mới được cấp thêm giấy phép [MIT](LICENSES/MIT.txt).
+EasyKey là phần mềm tự do theo [GNU GPL phiên bản 3](LICENSE), phát triển từ [OpenKey](https://github.com/tuyenvm/OpenKey) của Mai Vũ Tuyên (Copyright (C) 2019, GPLv3). Một số file viết mới còn được cấp [MIT](LICENSES/MIT.txt), ghi ở dòng SPDX đầu file.
 
 - Font giao diện **Be Vietnam Pro**: [SIL OFL 1.1](LICENSES/OFL-1.1.txt).
-- Danh sách từ của chế độ Anh–Việt dựa trên dữ liệu [wordfreq](https://github.com/rspeer/wordfreq): CC BY-SA 4.0.
+- Danh sách từ của chế độ Anh–Việt dựa trên dữ liệu [wordfreq](https://github.com/rspeer/wordfreq), giấy phép CC BY-SA 4.0.
 
-EasyKey được cung cấp "nguyên trạng", không kèm bảo đảm nào, và là dự án độc
-lập, không liên kết với Microsoft hay tác giả OpenKey. Xem
-[miễn trừ trách nhiệm](DISCLAIMER.md), [NOTICE](NOTICE) và
-[chính sách bảo mật](SECURITY.md).
+EasyKey được cung cấp nguyên trạng, không kèm bảo đảm, và không liên kết với Microsoft hay tác giả OpenKey. Xem [miễn trừ trách nhiệm](DISCLAIMER.md), [NOTICE](NOTICE) và [chính sách bảo mật](SECURITY.md).
