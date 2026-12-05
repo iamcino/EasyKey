@@ -113,3 +113,26 @@ PasswordResolution passwordResolution(int state, uint64_t resolvedNotPasswordGen
 uint64_t passwordFastPathNotPasswordGeneration(uint64_t generationBeforeBump) {
     return generationBeforeBump + 1;
 }
+
+PasswordWebContext passwordWebContext(bool contentWidgetClass, bool containerClass,
+                                      bool acceptedObjectId, bool domObjectId, bool domChildId) {
+    PasswordWebContext ctx;
+    if (!acceptedObjectId)
+        return ctx;
+    ctx.probeGrade = contentWidgetClass || containerClass;
+    ctx.suppressionGrade = contentWidgetClass || (containerClass && (domObjectId || domChildId));
+    return ctx;
+}
+
+PasswordProbeOutcome passwordProbeOutcome(bool uiaOk, bool uiaIsPass, bool uiaFocusedWindowLevel,
+                                          bool msaaOk, bool msaaIsPass, bool targetDomIds) {
+    if (uiaIsPass || msaaIsPass)
+        return PasswordProbeOutcome::Password;
+    if (uiaOk && !uiaFocusedWindowLevel)
+        return PasswordProbeOutcome::NotPassword;
+    if (msaaOk && targetDomIds)
+        return PasswordProbeOutcome::NotPassword;
+    if (!uiaOk && !msaaOk)
+        return PasswordProbeOutcome::RetryError;
+    return PasswordProbeOutcome::RetryColdTree;
+}
