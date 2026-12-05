@@ -2,24 +2,30 @@
 
 [Tiếng Việt](BUILD.md) · **English**
 
-You can build EasyKey yourself instead of downloading a release. How EasyKey works and how the source is organized is explained in the [design document](DESIGN.en.md).
+You can build EasyKey yourself instead of downloading a release. How the program runs is in the [design document](DESIGN.en.md).
 
-**Option 1: build on your PC**
-1. Install [Visual Studio 2022](https://visualstudio.microsoft.com/vs/) (the free Community edition) with the **Desktop development with C++** workload (it includes MSVC v143 and the Windows SDK).
+**Build on your PC**
+
+1. Install Visual Studio with the **Desktop development with C++** workload and the **v145** toolset. `EasyKey.vcxproj` sets `PlatformToolset` to `v145` and `LanguageStandard` to `stdcpp23`. Visual Studio 2022 only has the v143 toolset, so it cannot build this tree. The GitLab runner comment in `.gitlab-ci.yml` names Visual Studio 2026 Build Tools (MSVC 14.52).
 2. Get the source: `git clone https://github.com/iamcino/EasyKey.git`, or Code › Download ZIP on GitHub.
-3. Open `Sources/EasyKey/win32/EasyKey/EasyKey.sln`, choose the `Release` configuration and the `x64` platform, then Build › Build Solution.
+3. Open `Sources/EasyKey/win32/EasyKey/EasyKey.sln`. Choose the `Release` configuration and the `x64` platform, then Build › Build Solution.
 4. The exe is at `Sources/EasyKey/win32/EasyKey/x64/Release/EasyKey.exe`.
 
-Or build from the command line in "Developer PowerShell for VS 2022":
+Or, from that Visual Studio's Developer PowerShell:
 
 ```
 msbuild Sources\EasyKey\win32\EasyKey\EasyKey.sln -p:Configuration=Release -p:Platform=x64
 ```
 
-**Option 2: build on GitHub, nothing to install**
-Fork this repository. Every push or pull request to `master` makes GitHub Actions run the engine tests and build `EasyKey.exe`. Open the Actions tab, open the latest run and download `EasyKey` under Artifacts. Pushing a tag that matches `versionName` in `version.json` (for example `1.0.0`), or running the MSBuild workflow by hand on `master` (Actions › MSBuild › Run workflow), publishes a release.
+**Build on GitHub, with nothing to install**
 
-**Run the engine tests** (needs [CMake](https://cmake.org) and a C++ compiler, works on Windows and Linux):
+Fork the repository. Every push or pull request to `master` makes the MSBuild workflow run the engine tests (Windows, Linux, and an ASan/UBSan run on Linux) and build `EasyKey.exe`. Open the Actions tab, open the run, and download the artifact named `EasyKey`.
+
+A release is published when a tag matching `versionName` in `version.json` is pushed (that value is `1.2.0` in this tree), or when the workflow is run by hand on `master`: Actions › MSBuild › Run workflow. The release is signed. An ordinary build artifact is not.
+
+**Run the engine tests**
+
+You need [CMake](https://cmake.org) and a C++ compiler. These commands work on Windows and on Linux:
 
 ```
 cmake -S Sources/EasyKey/tests -B build
@@ -27,4 +33,4 @@ cmake --build build --config Release
 ctest --test-dir build -C Release
 ```
 
-A build of your own is not signed either, so you may see the warnings described in [Windows warnings](../README.en.md#windows-warnings).
+A build of your own does not carry the release signature, so you may see the warning described in [Windows warnings](../README.en.md#windows-warnings).
