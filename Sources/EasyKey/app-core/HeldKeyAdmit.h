@@ -5,8 +5,8 @@
 //  SPDX-License-Identifier: GPL-3.0-only
 //
 //  Which key events hold-and-reinject (HeldKeyQueue) may hold at all.
-//  Production: physical keys only (design debate/claude-omnibox5-design.md
-//  section 2); keys other tools inject are typed input, as before.
+//  Production: physical keys only, by design; keys other tools inject
+//  are typed input, as before.
 //
 //  The live rig types with SendInput, so all its keys are injected and could
 //  never exercise the queue. A TEST-ONLY registry switch,

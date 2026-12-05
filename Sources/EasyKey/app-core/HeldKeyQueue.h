@@ -4,8 +4,8 @@
 //  Copyright (C) 2026 Cino
 //  SPDX-License-Identifier: GPL-3.0-only
 //
-//  Hold-and-reinject for the Ctrl+T pending race (design:
-//  debate/claude-omnibox5-design.md). While the password probe is pending,
+//  Hold-and-reinject for the Ctrl+T pending race. While the password
+//  probe is pending,
 //  the hook cannot tell which field a key goes into, because Chromium's focus
 //  events trail its real focus. So the hook swallows plain typing keys and
 //  keeps them here. When the probe settles, the keys are injected again, and
