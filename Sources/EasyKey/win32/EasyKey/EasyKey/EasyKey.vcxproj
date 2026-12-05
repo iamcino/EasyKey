@@ -185,6 +185,9 @@
     <ClCompile Include="..\..\..\tests\OwnWindowInputTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\CandidateScoreTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\PasswordFocusTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>

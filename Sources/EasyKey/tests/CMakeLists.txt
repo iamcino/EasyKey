@@ -95,6 +95,9 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME OwnWindowInputTests COMMAND OwnWindowInputTests)
 
+add_executable(CandidateScoreTests CandidateScoreTests.cpp)
+add_test(NAME CandidateScoreTests COMMAND CandidateScoreTests)
+
 #Chromium address bar: a browser focus event the password check probes must
 #not reset the typing session ("ww" gave two u+horn, EV lost "bar" at the space)
 add_executable(PasswordFocusTests

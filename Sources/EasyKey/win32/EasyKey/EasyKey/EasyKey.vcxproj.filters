@@ -188,6 +188,9 @@
     <ClCompile Include="..\..\..\tests\OwnWindowInputTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\CandidateScoreTests.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\PasswordFocusTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
