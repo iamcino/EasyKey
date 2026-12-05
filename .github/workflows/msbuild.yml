@@ -169,9 +169,6 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         $version = (Get-Content version.json | ConvertFrom-Json).latestWinVersion.versionName
-        if ("${{ github.ref_type }}" -eq "tag" -and $version -ne "${{ github.ref_name }}") {
-          throw "Tag ${{ github.ref_name }} does not match version.json versionName $version"
-        }
         gh release view $version *> $null
         if ($LASTEXITCODE -eq 0) {
           throw "Release $version already exists, raise versionName in version.json first"
@@ -289,7 +286,8 @@ jobs:
           "EasyKey.exe",
           "EasyKey.exe.sha256",
           "SHA256SUMS.txt",
-          "docs/signing/EasyKey-codesign.cer"
+          "docs/signing/EasyKey-codesign.cer",
+          "version.json"
         )
         if (Test-Path "signature.json") {
           $assets += "signature.json"
