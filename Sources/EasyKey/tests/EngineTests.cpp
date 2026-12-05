@@ -28,6 +28,8 @@
 #include "../app-core/VersionInfo.h"
 #include "../app-core/AppProfileState.h"
 #include "../app-core/ImeGate.h"
+#include "../app-core/CmdLineToken.h"
+#include "../app-core/DebugLogTtl.h"
 #include "../app-core/DefaultGames.h"
 
 //engine settings: the engine now takes a vKeyConfig on every vKeyHandleEvent
@@ -1095,6 +1097,34 @@ static void testMacroFileIO() {
         if (names.size() != 1 || names[0] != "valid" || contents[0] != "hello") {
             failures++;
             printf("FAIL [macro import rejects oversized rows and retains valid rows]\n");
+        }
+    }
+    // A single 10 MB line must not grow memory without bound or crash the
+    // import; the oversized row is refused and later valid rows still parse.
+    total++;
+    {
+        FILE* hugeFile = nullptr;
+#ifdef _WIN32
+        fopen_s(&hugeFile, testFile, "wb");
+#else
+        hugeFile = fopen(testFile, "wb");
+#endif
+        if (!hugeFile) {
+            failures++;
+            printf("FAIL [macro huge-line fixture creation]\n");
+        } else {
+            const string header = ";Compatible OpenKey Macro Data file for UniKey*** version=1 ***\n";
+            fwrite(header.data(), 1, header.size(), hugeFile);
+            const string huge = "huge:" + string(10 * 1024 * 1024, 'x') + "\n";
+            fwrite(huge.data(), 1, huge.size(), hugeFile);
+            const string tail = "after:ok\n";
+            fwrite(tail.data(), 1, tail.size(), hugeFile);
+            fclose(hugeFile);
+            readFromFile(testFile, false);
+            if (hasMacro("huge") || !hasMacro("after")) {
+                failures++;
+                printf("FAIL [macro 10 MB line refused, following row kept]\n");
+            }
         }
     }
     remove(testFile);
@@ -3234,11 +3264,38 @@ static void testVersionInfo() {
     expectVersion("1.0.21 packs as 0x010015", versionNumber("1.0.21") == 0x010015);
     expectVersion("invalid names pack as 0", versionNumber("1.0.256") == 0 && versionNumber("1.0") == 0);
     //the rollback floor compiled into this build: an update host cannot offer anything older
-    expectVersion("rollback floor is 1.1.6", string(MIN_ACCEPTED_VERSION) == "1.1.6");
-    expectVersion("1.1.5 is below the rollback floor", !meetsVersionFloor("1.1.5"));
-    expectVersion("1.1.6 meets the rollback floor", meetsVersionFloor("1.1.6"));
-    expectVersion("1.1.7 is above the rollback floor", meetsVersionFloor("1.1.7"));
+    expectVersion("rollback floor is 1.2.2", string(MIN_ACCEPTED_VERSION) == "1.2.2");
+    expectVersion("1.2.1 is below the rollback floor", !meetsVersionFloor("1.2.1"));
+    expectVersion("1.2.2 meets the rollback floor", meetsVersionFloor("1.2.2"));
+    expectVersion("1.2.3 is above the rollback floor", meetsVersionFloor("1.2.3"));
     expectVersion("an invalid name is below the rollback floor", !meetsVersionFloor("not-a-version"));
+    //host scan: a candidate below the running version is an anomaly (stale or
+    //compromised host), so the other host is asked and the max wins; a candidate
+    //at or above the running version ends the scan after one connection
+    {
+        const uint32_t running = versionNumber("1.2.2");
+        UpdateHostScan scan;
+        expectVersion("candidate equal to running stops the scan", scanUpdateHost(scan, "1.2.2", 0, running));
+        expectVersion("equal candidate is the best", scan.best == "1.2.2" && scan.bestHost == 0 && scan.read);
+        UpdateHostScan newer;
+        expectVersion("candidate above running stops the scan", scanUpdateHost(newer, "1.2.3", 0, running));
+        expectVersion("newer candidate is the best", newer.best == "1.2.3");
+        UpdateHostScan anomaly;
+        expectVersion("candidate below running asks the next host", !scanUpdateHost(anomaly, "1.2.2", 0, versionNumber("1.2.3")));
+        expectVersion("anomaly candidate is kept as best so far", anomaly.best == "1.2.2" && anomaly.bestHost == 0);
+        expectVersion("next host above running stops the scan", scanUpdateHost(anomaly, "1.2.4", 1, versionNumber("1.2.3")));
+        expectVersion("max wins across hosts", anomaly.best == "1.2.4" && anomaly.bestHost == 1);
+        UpdateHostScan bothStale;
+        scanUpdateHost(bothStale, "1.2.3", 0, versionNumber("1.2.4"));
+        scanUpdateHost(bothStale, "1.2.2", 1, versionNumber("1.2.4"));
+        expectVersion("max of two stale hosts wins", bothStale.best == "1.2.3" && bothStale.bestHost == 0);
+        UpdateHostScan belowFloor;
+        expectVersion("candidate below the floor asks the next host", !scanUpdateHost(belowFloor, "1.2.1", 0, running));
+        expectVersion("below-floor candidate is not best", belowFloor.best.empty() && belowFloor.read);
+        UpdateHostScan unread;
+        expectVersion("invalid candidate asks the next host", !scanUpdateHost(unread, "not-a-version", 0, running));
+        expectVersion("invalid candidate does not count as read", !unread.read && unread.best.empty());
+    }
     //the other packing in the app (EasyKeyHelper::getVersionNumber: major | minor << 8 | patch << 16)
     //must agree with versionNumber after the byte swap Updater::check applies
     {
@@ -4521,6 +4578,25 @@ static void testAppProfileState() {
     }
 }
 
+static void testCmdLineToken() {
+    total++;
+    expectRobust("cmdline: bare token matches", commandLineHasToken(L"EasyKey.exe --updated", L"--updated"));
+    expectRobust("cmdline: quoted exe then token matches", commandLineHasToken(L"\"C:\\Program Files\\EasyKey.exe\" --updated", L"--updated"));
+    expectRobust("cmdline: longer token does not match", !commandLineHasToken(L"EasyKey.exe --updatedx", L"--updated"));
+    expectRobust("cmdline: token inside exe path does not match", !commandLineHasToken(L"\"C:\\--updated\\EasyKey.exe\"", L"--updated"));
+    expectRobust("cmdline: missing token does not match", !commandLineHasToken(L"EasyKey.exe", L"--updated"));
+    expectRobust("cmdline: token among others matches", commandLineHasToken(L"EasyKey.exe --foo --updated --bar", L"--updated"));
+    expectRobust("cmdline: empty command line does not match", !commandLineHasToken(L"", L"--updated"));
+}
+
+static void testDebugLogTtl() {
+    total++;
+    expectRobust("keylog ttl: fresh log is alive", !debugLogTtlExpired(1000, 1000));
+    expectRobust("keylog ttl: alive just before 30 minutes", !debugLogTtlExpired(1000, 1000 + 30 * 60 * 1000 - 1));
+    expectRobust("keylog ttl: expired at 30 minutes", debugLogTtlExpired(1000, 1000 + 30 * 60 * 1000));
+    expectRobust("keylog ttl: expired long after", debugLogTtlExpired(1000, 1000 + 60 * 60 * 1000));
+}
+
 static void testImeGate() {
     // PowerPoint reports the IME open on en-US (0x0409): EasyKey must keep typing
     expectRobust("ime gate: open flag on en-US is ignored", !ImeGate::shouldBypassForIme(true, 0x0409));
@@ -4531,6 +4607,18 @@ static void testImeGate() {
     expectRobust("ime gate: Chinese (Taiwan) IME open bypasses", ImeGate::shouldBypassForIme(true, 0x0404));
     expectRobust("ime gate: Korean IME open bypasses", ImeGate::shouldBypassForIme(true, 0x0412));
     expectRobust("ime gate: Japanese IME closed does not bypass", !ImeGate::shouldBypassForIme(false, 0x0411));
+    //open-status cache: one SendMessageTimeout per foreground thread/layout,
+    //not per key; toggle keys and mouse-up refresh it
+    {
+        ImeGate::ImeOpenCache cache;
+        expectRobust("ime cache: cold cache queries", ImeGate::imeCacheNeedsQuery(cache, 7, 0x0411, ImeGate::ImeCacheEvent::None));
+        cache = {7, 0x0411, true, true};
+        expectRobust("ime cache: same thread and layout hits", !ImeGate::imeCacheNeedsQuery(cache, 7, 0x0411, ImeGate::ImeCacheEvent::None));
+        expectRobust("ime cache: new thread queries", ImeGate::imeCacheNeedsQuery(cache, 8, 0x0411, ImeGate::ImeCacheEvent::None));
+        expectRobust("ime cache: new layout queries", ImeGate::imeCacheNeedsQuery(cache, 7, 0x0409, ImeGate::ImeCacheEvent::None));
+        expectRobust("ime cache: toggle key queries", ImeGate::imeCacheNeedsQuery(cache, 7, 0x0411, ImeGate::ImeCacheEvent::ToggleKey));
+        expectRobust("ime cache: mouse up queries", ImeGate::imeCacheNeedsQuery(cache, 7, 0x0411, ImeGate::ImeCacheEvent::MouseUp));
+    }
 }
 
 // Built-in match executables count as saved games before the user adds
@@ -5634,6 +5722,8 @@ int main(int argc, char** argv) {
     testConfigStoredCopy();
     testAppProfileState();
     testImeGate();
+    testCmdLineToken();
+    testDebugLogTtl();
     testDefaultGames();
     printf("%d/%d engine tests passed\n", total - failures, total);
     return failures == 0 ? 0 : 1;

@@ -21,6 +21,7 @@ the MIT license, see LICENSES/MIT.txt.
 #include "UpdateCleanup.h"
 #include "UpdateSignature.h"
 #include "../../../app-core/VersionInfo.h"
+#include "../../../app-core/CmdLineToken.h"
 #include "AppDelegate.h"
 #include "EasyKeyManager.h"
 #include "MessageWindow.h"
@@ -72,6 +73,18 @@ static bool httpGet(const wstring& url, string& body) {
 
 	bool ok = false;
 	HINTERNET session = WinHttpOpen(L"EasyKey", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	//TLS 1.2 or newer only, stated explicitly instead of inherited from
+	//system defaults a policy change could weaken
+	if (session) {
+		DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+		if (!WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols))) {
+			protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+			if (!WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols))) {
+				WinHttpCloseHandle(session);
+				session = NULL;
+			}
+		}
+	}
 	//bound every phase: the defaults leave name resolution unbounded and a dead
 	//host would hold the one update worker (and the fallback to the other host)
 	if (session && !WinHttpSetTimeouts(session, 15000, 20000, 30000, 30000)) {
@@ -81,6 +94,15 @@ static bool httpGet(const wstring& url, string& body) {
 	HINTERNET connection = session ? WinHttpConnect(session, host, parts.nPort, 0) : NULL;
 	HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", path, NULL, WINHTTP_NO_REFERER,
 		WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : NULL;
+	//redirects are followed (release files live on another host) but never
+	//from HTTPS down to HTTP, stated explicitly rather than by default
+	if (request) {
+		DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+		if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy))) {
+			WinHttpCloseHandle(request);
+			request = NULL;
+		}
+	}
 	if (request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
 		WinHttpReceiveResponse(request, NULL)) {
 		DWORD status = 0, size = sizeof(status);
@@ -123,30 +145,26 @@ static string sha256Hex(const string& data) {
 //version names, their packed numbers and the version.json parse live in
 //app-core/VersionInfo.cpp, where the test suite can reach them
 bool Updater::check(string& newVersion, bool& failed) {
+	DWORD current = EasyKeyHelper::getVersionNumber(); //major | minor << 8 | patch << 16
+	DWORD currentNumber = ((current & 0xFF) << 16) | (current & 0xFF00) | ((current >> 16) & 0xFF);
 	string data;
-	failed = true;
-	bool found = false;
-	bool read = false;
-	for (LONG index = 0; index < hostCount && !found; index++) {
+	UpdateHostScan scan;
+	for (LONG index = 0; index < hostCount; index++) {
 		string candidate;
-		if (httpGet(hosts[index].versionUrl, data) && parseLatestVersionName(data, candidate)) {
-			read = true;
-			//a host below the rollback floor does not end the search: the other host may be current
-			if (meetsVersionFloor(candidate)) {
-				newVersion = candidate;
-				InterlockedExchange(&workingHost, index);
-				found = true;
-			}
-		}
+		//a candidate below the running version is an anomaly: scanUpdateHost
+		//keeps the search going so a stale or compromised host cannot hide a
+		//newer release on the other host
+		if (httpGet(hosts[index].versionUrl, data) && parseLatestVersionName(data, candidate) &&
+			scanUpdateHost(scan, candidate, (int)index, currentNumber))
+			break;
 	}
-	if (!found) {
-		failed = !read;
+	if (scan.best.empty()) {
+		failed = !scan.read;
 		return false;
 	}
 	failed = false;
-
-	DWORD current = EasyKeyHelper::getVersionNumber(); //major | minor << 8 | patch << 16
-	DWORD currentNumber = ((current & 0xFF) << 16) | (current & 0xFF00) | ((current >> 16) & 0xFF);
+	newVersion = scan.best;
+	InterlockedExchange(&workingHost, scan.bestHost);
 	return versionNumber(newVersion) > currentNumber;
 }
 
@@ -503,7 +521,7 @@ const string& Updater::availableVersion() {
 }
 
 void Updater::finishPreviousUpdate() {
-	if (wcsstr(GetCommandLineW(), UPDATED_ARGUMENT)) {
+	if (commandLineHasToken(GetCommandLineW(), UPDATED_ARGUMENT)) {
 		//the old EasyKey exits right after starting this one. Wait for the process,
 		//not just its window: the image can stay locked after the window is gone.
 		//Hooks are not installed in this process yet.

@@ -30,7 +30,9 @@ Mỗi bản phát hành được đăng ở cả [GitHub](https://github.com/iam
 
   Kết quả phải trùng thumbprint ở trên. Trạng thái chữ ký có thể báo không tin cậy, vì chứng chỉ không nằm trong danh sách của Microsoft. Điều đó là bình thường với chứng chỉ này. Đừng cài chứng chỉ này vào Trusted Root của Windows.
 
-Trình cập nhật chỉ cài file có chứng chỉ trùng từng byte với chứng chỉ trên, và có dấu thời gian hợp lệ. File bị tráo hoặc bị sửa thì bị từ chối.
+Trình cập nhật chỉ cài file có chứng chỉ trùng từng byte với chứng chỉ trên, và có dấu thời gian hợp lệ. File bị tráo hoặc bị sửa thì bị từ chối. File đã kiểm được giữ nguyên trạng thái không bị thay thế cho đến khi chạy, và EasyKey chỉ tự nâng quyền sau khi xác minh chữ ký của chính nó theo cùng chứng chỉ này.
+
+**Chạy với quyền Admin.** EasyKey không dùng tác vụ đăng nhập nâng quyền: một tác vụ như vậy sẽ chạy file `EasyKey.exe` ở thư mục người dùng ghi được với quyền cao nhất, không có mã tin cậy nào kiểm tra trước. Thay vào đó EasyKey khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh, nên Windows hỏi UAC mỗi phiên. Tác vụ cũ bị xoá ở lần chạy nâng quyền đầu tiên (Windows không cho tiến trình thường xoá nó), chậm nhất là lần đăng nhập kế tiếp khi tác vụ cũ khởi động bản mới một lần cuối. Giới hạn còn lại: thư mục chứa `EasyKey.exe` vẫn do người dùng ghi được, nên một chương trình chạy dưới quyền người dùng có thể tráo file trước khi EasyKey khởi động; lần xác minh lúc nâng quyền sẽ từ chối file bị tráo và EasyKey chạy không có quyền Admin. Đưa bản cài nâng quyền vào thư mục chỉ Admin ghi được là việc đang chờ.
 
 **SHA-256.** Mỗi bản phát hành có `EasyKey.exe.sha256`, file `.sha256` của gói zip, và `SHA256SUMS.txt` (cả hai mã). Trình cập nhật đọc dòng trong `EasyKey.exe.sha256`. Đối chiếu tay:
 
@@ -88,7 +90,9 @@ Every release is published on both [GitHub](https://github.com/iamcino/EasyKey/r
 
   The output must match the thumbprint above. The signature status may say it is not trusted, because the certificate is not on Microsoft's list. That is expected for this certificate. Do not install this certificate into the Windows Trusted Root store.
 
-The updater installs a file only when its certificate matches this one byte for byte and the timestamp checks. A swapped or modified file is rejected.
+The updater installs a file only when its certificate matches this one byte for byte and the timestamp checks. A swapped or modified file is rejected. The verified file is held so it cannot be swapped before it runs, and EasyKey elevates itself only after verifying its own signature against the same certificate.
+
+**Running as administrator.** EasyKey does not use an elevated logon task: such a task would run `EasyKey.exe` from a user-writable folder with highest privileges, with no trusted code checking it first. Instead EasyKey starts unelevated and relaunches itself as administrator after verifying, so Windows asks for UAC approval each session. The old task is deleted on the first elevated run (Windows does not let an unelevated process delete it), at the latest the next logon, when the old task starts the new version one last time. The remaining limit: the folder holding `EasyKey.exe` is still user-writable, so a program running as the user could swap the file before EasyKey starts; the verification at elevation then rejects the swapped file and EasyKey runs without administrator rights. Moving elevated installs to an administrator-only folder is pending.
 
 **SHA-256.** Each release includes `EasyKey.exe.sha256`, a `.sha256` file for the zip, and `SHA256SUMS.txt` (both hashes). The updater reads the line in `EasyKey.exe.sha256`. To compare by hand:
 
