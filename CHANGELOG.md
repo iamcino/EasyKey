@@ -2,6 +2,18 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.2.1 - 2026-12-05
+
+### Fixed
+
+- Sửa lỗi gõ một từ dài từ 32 ký tự rồi nhấn Esc khiến chữ bị nhân đôi thay vì được khôi phục đúng.
+- Sửa lỗi gõ "as" thành "aS" khi bật CapsLock và giữ Shift.
+- Sửa lỗi mất phím khi gõ nhanh liên tục.
+- Sửa lỗi ô mật khẩu không được nhận diện khi trang web tự chuyển tiêu điểm bằng script.
+- Sửa lỗi treo hiếm gặp khi dùng bảng mã ngoài Unicode.
+- Sửa lỗi một số phím tắt quét không phản hồi.
+- Menu Chế độ game ở khay hệ thống nay ưu tiên game đã biết (game có sẵn hoặc đã lưu) khi xếp hạng ứng viên.
+
 ## 1.2.0 - 2026-12-05
 
 ### Changed
