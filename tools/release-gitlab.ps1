@@ -190,6 +190,9 @@ try {
         [IO.File]::WriteAllText("$out\EasyKey.exe.sha256", "$hashExe  EasyKey.exe`n")
         [IO.File]::WriteAllText("$out\$zip.sha256", "$hashZip  $zip`n")
         [IO.File]::WriteAllText("$out\SHA256SUMS.txt", "$hashExe  EasyKey.exe`n$hashZip  $zip`n")
+    # N1 step 1: publish version.json as a release asset so a later client
+    # can read the version from the release itself, not raw master.
+    Copy-Item version.json (Join-Path $out 'version.json')
         Pop-Location
         Write-Host "EasyKey.exe sha256 $hashExe"
 
