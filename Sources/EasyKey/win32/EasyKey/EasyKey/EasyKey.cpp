@@ -753,7 +753,7 @@ struct PasswordFocusKey {
 	}
 };
 
-static constexpr uint64_t PW_TYPING_SUPPRESS_MS = 150;
+
 static constexpr uint64_t PW_NAVIGATION_SIGNAL_TTL_MS = 250;
 static constexpr uint64_t PW_MOUSE_REPROBE_THROTTLE_MS = 100;
 static constexpr DWORD PW_MOUSE_REPROBE_DEBOUNCE_MS = 40;
@@ -1454,16 +1454,12 @@ void updatePasswordFieldState(HWND hwnd, LONG idObject, LONG idChild, bool isFor
 		}
 		return;
 	}
-	bool sameHostWindow = (_lastCharFocusKey.hwnd != NULL &&
-		focusedControl == _lastCharFocusKey.hwnd &&
-		pid == _lastCharFocusKey.pid);
-	bool suppressContinuousTyping = !isForegroundChange &&
-		!hasFreshNavigationSignal(nowTick) &&
-		isWebCtx &&
-		sameHostWindow &&
-		_lastCharKeyTick != 0 &&
-		nowTick >= _lastCharKeyTick &&
-		(nowTick - _lastCharKeyTick) < PW_TYPING_SUPPRESS_MS;
+	//the suppression covers churn on the control being typed in only; a
+	//script move to another control in this host window is probed (A5-1)
+	bool sameControlAsLastChar = (_lastCharFocusKey.hwnd != NULL &&
+		currentKey == _lastCharFocusKey);
+	bool suppressContinuousTyping = passwordSuppressProbeForTyping(sameControlAsLastChar,
+		isForegroundChange, hasFreshNavigationSignal(nowTick), isWebCtx, nowTick, _lastCharKeyTick);
 
 	_lastFocusKey = currentKey;
 	if (suppressContinuousTyping) {
