@@ -26,7 +26,7 @@ Phím không được ghi ra file, trừ khi bạn tự bật nhật ký. Nhật
 | Bảng gõ tắt | giá trị `macroData` trong khoá đó |
 | Chế độ gõ và bảng mã nhớ theo ứng dụng (tên file exe, ví dụ `chrome.exe`) | giá trị `smartSwitchKey` trong khoá đó |
 | Danh sách game | giá trị `gameApps` và `disabledDefaultGames` (tên file exe) |
-| Chạy cùng Windows, nếu bật | giá trị `EasyKey` trong `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. EasyKey không còn dùng tác vụ Task Scheduler: tác vụ `EasyKey` mà bản cũ tạo sẽ bị xoá ở lần chạy đầu tiên. Khi bật **Chạy với quyền Admin**, EasyKey khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký của chính nó, nên Windows hỏi UAC mỗi phiên |
+| Chạy cùng Windows, nếu bật | giá trị `EasyKey` trong `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. EasyKey không còn dùng tác vụ Task Scheduler: tác vụ `EasyKey` mà bản cũ tạo sẽ bị xoá - Windows chỉ cho tiến trình nâng quyền xoá tác vụ đó, nên việc xoá hoàn tất ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp. Khi bật **Chạy với quyền Admin**, EasyKey khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký của chính nó, nên Windows hỏi UAC mỗi phiên |
 | Lối tắt trên màn hình nền, nếu bật | `EasyKey.lnk` trên Desktop |
 | Nhật ký phím, chỉ khi bạn bật `vDebugKeyLog` | `%TEMP%\EasyKeyKeyLog.txt` |
 
@@ -73,7 +73,7 @@ Keys are not written to a file unless you turn the log on yourself. The log stay
 | Shortcut list | value `macroData` in that key |
 | Typing mode and character encoding remembered per app (the exe file name, such as `chrome.exe`) | value `smartSwitchKey` in that key |
 | Game list | values `gameApps` and `disabledDefaultGames` (exe file names) |
-| Start with Windows, if on | value `EasyKey` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. EasyKey no longer uses a Task Scheduler task: a task an older version created is deleted on the first run. With **Run as administrator** on, EasyKey starts unelevated and relaunches itself as administrator after verifying its own signature, so Windows asks for UAC approval each session |
+| Start with Windows, if on | value `EasyKey` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. EasyKey no longer uses a Task Scheduler task: a task an older version created is deleted - Windows lets only an elevated process delete it, so the deletion completes on the first elevated run, at the latest the next logon. With **Run as administrator** on, EasyKey starts unelevated and relaunches itself as administrator after verifying its own signature, so Windows asks for UAC approval each session |
 | Desktop shortcut, if on | `EasyKey.lnk` on the desktop |
 | Key log, only when you set `vDebugKeyLog` | `%TEMP%\EasyKeyKeyLog.txt` |
 
