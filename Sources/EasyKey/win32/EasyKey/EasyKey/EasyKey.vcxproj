@@ -100,6 +100,7 @@
     <ClInclude Include="..\..\..\app-core\GameModeState.h" />
     <ClInclude Include="..\..\..\app-core\PasswordState.h" />
     <ClInclude Include="..\..\..\app-core\AutostartPlan.h" />
+    <ClInclude Include="..\..\..\app-core\VersionToken.h" />
     <ClInclude Include="..\..\..\app-core\CmdLineToken.h" />
     <ClInclude Include="..\..\..\app-core\DebugLogTtl.h" />
     <ClInclude Include="..\..\..\app-core\HeldKeyQueue.h" />
@@ -214,6 +215,9 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\Residual1TimeoutFlushTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\VersionTokenTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
   </ItemGroup>

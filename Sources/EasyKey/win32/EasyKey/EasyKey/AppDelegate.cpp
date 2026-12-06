@@ -23,6 +23,7 @@ See LICENSE and NOTICE.
 #include "ConvertToolWindow.h"
 #include "MacroWindow.h"
 #include "../../../app-core/AppProfileState.h"
+#include "../../../app-core/VersionToken.h"
 #include <commctrl.h>
 #include <Shlobj.h>
 
@@ -315,7 +316,8 @@ void AppDelegate::showWhatsNew() {
 	wstring version = EasyKeyHelper::getVersionString();
 	MessageWindow::Options options;
 	options.heading = TR("Có gì mới trong EasyKey ", "What's new in EasyKey ") + version;
-	options.text = EasyKeyHelper::isEnglishUi() ? WHATS_NEW_EN : WHATS_NEW_VI;
+	wstring whatsNew = EasyKeyHelper::isEnglishUi() ? WHATS_NEW_EN : WHATS_NEW_VI;
+	options.text = expandVersionToken(whatsNew, version);
 	options.link = TR("Xem đầy đủ các thay đổi", "See all changes");
 	options.linkUrl = Updater::releaseNotesUrl(version);
 	options.buttons.push_back(TR("OK", "OK"));

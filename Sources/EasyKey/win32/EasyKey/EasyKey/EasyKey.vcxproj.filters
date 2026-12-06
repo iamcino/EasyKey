@@ -41,6 +41,7 @@
     </ClInclude>
     <ClInclude Include="..\..\..\app-core\PasswordState.h">
     <ClInclude Include="..\..\..\app-core\AutostartPlan.h">
+    <ClInclude Include="..\..\..\app-core\VersionToken.h">
     <ClInclude Include="..\..\..\app-core\CmdLineToken.h">
     <ClInclude Include="..\..\..\app-core\DebugLogTtl.h">
       <Filter>app-core</Filter>
@@ -219,6 +220,9 @@
       <Filter>app-core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\Residual1TimeoutFlushTests.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\VersionTokenTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\engine\ConvertTool.cpp">
