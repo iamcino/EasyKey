@@ -37,7 +37,7 @@ jobs:
       run: cmake -S Sources/EasyKey/tests -B build/tests
 
     - name: Build engine tests
-      run: cmake --build build/tests --config Release
+      run: cmake --build build/tests --config Release --parallel
 
     - name: Run engine tests
       run: ctest --test-dir build/tests -C Release --output-on-failure
@@ -85,14 +85,13 @@ jobs:
       run: cmake -S Sources/EasyKey/tests -B build/tests-sanitize -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 
     - name: Build engine tests
-      run: cmake --build build/tests-sanitize --config Release
+      run: cmake --build build/tests-sanitize --config Release --parallel
 
     - name: Run engine tests under sanitizers
       run: ctest --test-dir build/tests-sanitize -C Release --output-on-failure
 
   build:
     runs-on: windows-latest
-    needs: [engine-tests, engine-tests-sanitize]
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -185,6 +184,14 @@ jobs:
         python tools/check-size-budget.py "${{env.SOLUTION_FILE_PATH}}\x64\Release\EasyKey.exe"
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    - name: Release dry-run (GitHub leg)
+      shell: pwsh
+      run: |
+        $errs = $null
+        [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'tools/release-gitlab.ps1'), [ref]$null, [ref]$errs) | Out-Null
+        if ($errs) { throw "release-gitlab.ps1 parse failed: $($errs -join '; ')" }
+        & ./tools/release-gitlab.ps1 -Ref HEAD -DryRun -UnsignedExe "${{env.SOLUTION_FILE_PATH}}/x64/Release/EasyKey.exe"
+
     - name: Upload a Build Artifact
       id: upload
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -216,13 +223,14 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
     runs-on: windows-latest
-    needs: build
+    needs: [engine-tests, engine-tests-sanitize, build]
     environment: release
 
     permissions:
       id-token: write
       contents: write
       attestations: write
+      actions: read
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -241,11 +249,13 @@ jobs:
         $global:LASTEXITCODE = 0
         "name=$version" >> $env:GITHUB_OUTPUT
 
-    - name: Add MSBuild to PATH
-      uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
-
-    - name: Build x64
-      run: msbuild -m -target:Rebuild -p:Configuration=Release -p:Platform=x64 ${{env.SOLUTION_FILE_PATH}}
+    - name: Download attested build artifact
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        New-Item -ItemType Directory -Force "${{env.SOLUTION_FILE_PATH}}\x64\Release" | Out-Null
+        gh run download "${{ github.run_id }}" --name EasyKey --dir "${{env.SOLUTION_FILE_PATH}}\x64\Release"
 
     - name: Sign executable
       shell: pwsh
@@ -289,7 +299,7 @@ jobs:
       shell: pwsh
       run: |
         cmake -S Sources/EasyKey/tests -B build/signature-check
-        cmake --build build/signature-check --config Release --target UpdateSignatureTests
+        cmake --build build/signature-check --config Release --target UpdateSignatureTests --parallel
         $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
         & build\signature-check\Release\UpdateSignatureTests.exe $signtool.FullName "${{env.SOLUTION_FILE_PATH}}\x64\Release\EasyKey.exe"
         if ($LASTEXITCODE -ne 0) { throw "The signed EasyKey.exe does not pass the updater's signature check." }
