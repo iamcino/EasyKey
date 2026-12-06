@@ -2,6 +2,13 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.2.6 - 2026-12-06
+
+### Improved
+
+- The update check now reads `version.json` attached to the release itself, falling back to the copy in the repository when a release carries no such file: the version number can no longer run ahead of the actual release.
+- Updates from 1.2.5 onward restart the app after installing, as fixed in 1.2.5. If you are updating from 1.2.3 or 1.2.4, reopen EasyKey once after this update.
+
 ## 1.2.5 - 2026-12-06
 
 ### Fixed
