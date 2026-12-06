@@ -2,6 +2,12 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.2.5 - 2026-12-06
+
+### Fixed
+
+- After an in-app update the app did not restart itself: the new version installed correctly but had to be reopened manually. If you are updating from 1.2.3, reopen EasyKey once after this update; later updates restart normally.
+
 ## 1.2.4 - 2026-12-06
 
 ### Changed

@@ -2,6 +2,12 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.2.5 - 2026-12-06
+
+### Sửa lỗi
+
+- Sau khi cập nhật trong ứng dụng, ứng dụng không tự khởi động lại: bản mới được cài đúng nhưng phải mở lại thủ công. Nếu bạn cập nhật từ 1.2.3, hãy mở lại EasyKey một lần sau khi cập nhật; các lần cập nhật sau sẽ tự khởi động lại bình thường.
+
 ## 1.2.4 - 2026-12-06
 
 ### Thay đổi
