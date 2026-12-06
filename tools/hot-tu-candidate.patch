@@ -1,0 +1,56 @@
+--- a/Sources/EasyKey/win32/EasyKey/EasyKey/EasyKey.vcxproj
++++ b/Sources/EasyKey/win32/EasyKey/EasyKey/EasyKey.vcxproj
+@@ -155,13 +155,34 @@
+     <ClCompile Include="..\..\..\app-core\PasswordState.cpp" />
+     <ClCompile Include="..\..\..\app-core\HeldKeyQueue.cpp" />
+     <ClCompile Include="..\..\..\app-core\AppProfileState.cpp" />
+-    <ClCompile Include="..\..\..\engine\ConvertTool.cpp" />
+-    <ClCompile Include="..\..\..\engine\Engine.cpp" />
+-    <ClCompile Include="..\..\..\engine\Macro.cpp" />
+-    <ClCompile Include="..\..\..\engine\MixedModeDecider.cpp" />
+-    <ClCompile Include="..\..\..\engine\MixedWords.cpp" />
+-    <ClCompile Include="..\..\..\engine\SmartSwitchKey.cpp" />
+-    <ClCompile Include="..\..\..\engine\Vietnamese.cpp" />
++    <ClCompile Include="..\..\..\engine\ConvertTool.cpp">
++      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
++      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
++    </ClCompile>
++    <ClCompile Include="..\..\..\engine\Engine.cpp">
++      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
++      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
++    </ClCompile>
++    <ClCompile Include="..\..\..\engine\Macro.cpp">
++      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
++      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
++    </ClCompile>
++    <ClCompile Include="..\..\..\engine\MixedModeDecider.cpp">
++      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
++      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
++    </ClCompile>
++    <ClCompile Include="..\..\..\engine\MixedWords.cpp">
++      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
++      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
++    </ClCompile>
++    <ClCompile Include="..\..\..\engine\SmartSwitchKey.cpp">
++      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
++      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
++    </ClCompile>
++    <ClCompile Include="..\..\..\engine\Vietnamese.cpp">
++      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
++      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
++    </ClCompile>
+     <ClCompile Include="AppDelegate.cpp" />
+     <ClCompile Include="main.cpp" />
+     <ClCompile Include="FluentUi.cpp" />
+@@ -171,7 +192,10 @@
+     <ClCompile Include="ConvertToolWindow.cpp" />
+     <ClCompile Include="MacroWindow.cpp" />
+     <ClCompile Include="SettingsWindow.cpp" />
+-    <ClCompile Include="EasyKey.cpp" />
++    <ClCompile Include="EasyKey.cpp">
++      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
++      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
++    </ClCompile>
+     <ClCompile Include="EasyKeyHelper.cpp" />
+     <ClCompile Include="GameCandidateFinder.cpp" />
+     <ClCompile Include="FluentText.cpp" />
