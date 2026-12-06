@@ -1,5 +1,20 @@
 # EasyKey Release Runbook
 
+## Release PR shape (standard: combined fix+bump)
+
+The standard EasyKey release is one PR carrying the fix commit(s) plus one bump
+commit on top produced by `python tools/bump-version.py <version> <code> <date>`.
+One Lux gate covers the whole PR; branch protection is unchanged. The version
+number is auto-derived by the numbering rules; it is not an owner choice.
+
+Verify a combined PR with the same gates CI runs:
+
+```
+python tools/check-version-consistency.py
+python tools/release/verify_notes.py <version>
+python -m unittest discover -s tools/release -p "test_release*.py" -v
+```
+
 ## Mirror model (normal path)
 
 GitHub Actions (`.github/workflows/msbuild.yml`) is the single build-and-sign path. GitLab mirrors the exact signed GitHub release assets so both hosts serve the same `EasyKey.exe` SHA-256 and a single VirusTotal report covers both hosts.
