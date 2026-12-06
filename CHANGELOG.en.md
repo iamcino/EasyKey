@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- After an in-app update the app did not restart itself: the new version installed correctly but had to be reopened manually. If you are updating from 1.2.3, reopen EasyKey once after this update; later updates restart normally.
+- After an in-app update the app did not restart itself: the new version installed correctly but had to be reopened manually. If you are updating from 1.2.3 or 1.2.4, reopen EasyKey once after this update; from 1.2.5 onward, later updates restart normally.
 
 ## 1.2.4 - 2026-12-06
 

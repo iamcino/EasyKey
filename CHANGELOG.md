@@ -6,7 +6,7 @@
 
 ### Sửa lỗi
 
-- Sau khi cập nhật trong ứng dụng, ứng dụng không tự khởi động lại: bản mới được cài đúng nhưng phải mở lại thủ công. Nếu bạn cập nhật từ 1.2.3, hãy mở lại EasyKey một lần sau khi cập nhật; các lần cập nhật sau sẽ tự khởi động lại bình thường.
+- Sau khi cập nhật trong ứng dụng, ứng dụng không tự khởi động lại: bản mới được cài đúng nhưng phải mở lại thủ công. Nếu bạn cập nhật từ 1.2.3 hoặc 1.2.4, hãy mở lại EasyKey một lần sau khi cập nhật; từ 1.2.5 trở đi, các lần cập nhật sau sẽ tự khởi động lại bình thường.
 
 ## 1.2.4 - 2026-12-06
 
