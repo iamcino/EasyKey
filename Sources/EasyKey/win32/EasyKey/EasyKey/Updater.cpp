@@ -237,6 +237,21 @@ struct FileGuard {
 	}
 };
 
+//reads the held file back and compares it to the downloaded bytes, binding
+//the reopened handle to the exact file that passed checksum and signature
+static bool heldFileMatches(HANDLE file, const string& expected) {
+	LARGE_INTEGER size = {};
+	if (!GetFileSizeEx(file, &size) || size.QuadPart != (LONGLONG)expected.size())
+		return false;
+	LARGE_INTEGER beginning = {};
+	if (!SetFilePointerEx(file, beginning, NULL, FILE_BEGIN))
+		return false;
+	string actual;
+	actual.resize(expected.size());
+	DWORD read = 0;
+	return ReadFile(file, &actual[0], (DWORD)actual.size(), &read, NULL) && read == actual.size() && actual == expected;
+}
+
 static int install(const string& exe, wstring& path, HANDLE& heldFile) {
 	heldFile = INVALID_HANDLE_VALUE;
 	path = EasyKeyHelper::getFullPath();
@@ -294,6 +309,20 @@ static int install(const string& exe, wstring& path, HANDLE& heldFile) {
 		DeleteFile(newPath.c_str());
 		return INSTALL_FAILED;
 	}
+	//the write access must go before exec: Windows refuses to create an
+	//image section on a file held open for writing, so a write-held handle
+	//makes CreateProcess fail (ReOpenFile cannot drop the access either -
+	//its sharing check rejects the still-open write handle). Close it and
+	//reopen read-only: the reopened file must match the downloaded bytes
+	//exactly, so a swap in the close-reopen gap is caught, and the
+	//share-read denial resumes at once.
+	CloseHandle(guard.file);
+	guard.file = INVALID_HANDLE_VALUE;
+	HANDLE reopened = INVALID_HANDLE_VALUE;
+	if (openVerifiedImage(path, pin, pinSize, reopened) && heldFileMatches(reopened, exe))
+		guard.file = reopened;
+	else if (reopened != INVALID_HANDLE_VALUE)
+		CloseHandle(reopened);
 	//the handle stays with the job until restartAs has executed the file
 	heldFile = guard.release();
 	return DOWNLOAD_OK;
@@ -354,6 +383,14 @@ static void startJob(Job* job) {
 }
 
 void Updater::restartAs(const wstring& path, HANDLE heldFile) {
+	//install() hands over a verified read-only held handle; without one
+	//the exec below would be unverified, so keep the running app instead
+	//and let the new version apply at the next start
+	if (heldFile == INVALID_HANDLE_VALUE) {
+		AppDelegate::getInstance()->showNotice(TR("Bản cập nhật đã cài", "Update installed"),
+			TR("Hãy khởi động lại EasyKey để áp dụng bản mới.", "Restart EasyKey to apply the new version."));
+		return;
+	}
 	//the hooks go first: starting a new exe makes antivirus scan it while this thread waits,
 	//and input would wait with it. CreateProcess, unlike ShellExecute, does not run the shell
 	EasyKeyManager::freeEngine();
@@ -363,12 +400,18 @@ void Updater::restartAs(const wstring& path, HANDLE heldFile) {
 	//heldFile stays open across CreateProcess: share-read denies writers and
 	//deleters, so nothing can swap the verified file before the loader maps it
 	bool started = CreateProcess(path.c_str(), &commandLine[0], NULL, NULL, FALSE, 0, NULL, folderOf(path).c_str(), &startup, &process) != FALSE;
-	if (heldFile != INVALID_HANDLE_VALUE)
-		CloseHandle(heldFile);
-	if (started) {
-		CloseHandle(process.hThread);
-		CloseHandle(process.hProcess);
+	CloseHandle(heldFile);
+	if (!started) {
+		//never exit into nothing: the old image keeps running from its
+		//renamed file, hooks restored, and the new version applies at the
+		//next start
+		EasyKeyManager::initEngine();
+		AppDelegate::getInstance()->showNotice(TR("Bản cập nhật đã cài", "Update installed"),
+			TR("Hãy khởi động lại EasyKey để áp dụng bản mới.", "Restart EasyKey to apply the new version."));
+		return;
 	}
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
 	AppDelegate::getInstance()->onEasyKeyExit();
 }
 
