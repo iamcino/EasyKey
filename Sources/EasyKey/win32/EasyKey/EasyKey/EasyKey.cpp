@@ -29,6 +29,9 @@ See LICENSE and NOTICE.
 #include "../../../app-core/HeldKeyQueue.h"
 #include "../../../app-core/HeldKeyAdmit.h"
 #include "../../../app-core/EntryVkRead.h"
+#ifdef EASYKEY_HOOK_PROFILE
+#include "HookProfile.h"
+#endif
 
 static_assert(kEntryFlagInjected == LLKHF_INJECTED, "kEntryFlagInjected must be LLKHF_INJECTED");
 #include <algorithm>
@@ -2513,6 +2516,9 @@ void setRawKeyboardWatch(bool enable) {
 }
 
 LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
+#ifdef EASYKEY_HOOK_PROFILE
+	HookProfile::Scope hookProfile(nCode, wParam, lParam, s_rigAdmitInjected);
+#endif
 	if (nCode < 0)
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 
@@ -2557,6 +2563,9 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	}
 
 	uint64_t nowTick = GetTickCount64();
+#ifdef EASYKEY_HOOK_PROFILE
+	hookProfile.mark(0);
+#endif
 	if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && !(keyboardData->flags & LLKHF_INJECTED)) {
 		if (isFocusNavigationKey(keyboardData->vkCode)) {
 			recordNavigationSignal(nowTick);
@@ -2569,6 +2578,9 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 
 	bool passwordRaw = isPasswordRawActiveOnHookThread(nowTick);
 	flushHeld(pollHeldKeys(nowTick));
+#ifdef EASYKEY_HOOK_PROFILE
+	hookProfile.mark(1);
+#endif
 	//Post-flush reads consume the entry copies. SendInput inside flushHeld
 	//re-enters the hook and overwrites keyboardData.
 	const PostFlushConsumption postFlush = consumePostFlushEntry(entryVkCode, entryScanCode, entryFlags, (uint64_t)entryExtraInfo);
@@ -2823,12 +2835,18 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	//handle keyboard
 	if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
 		//send event signal to Engine
+#ifdef EASYKEY_HOOK_PROFILE
+		hookProfile.mark(2);
+#endif
 		vKeyHandleEvent(vKeyEvent::Keyboard,
 						vKeyEventState::KeyDown,
 						_keycode,
 						currentEngineConfig(),
 						(_flag & MASK_SHIFT && _flag & MASK_CAPITAL) ? 0 : (_flag & MASK_SHIFT ? 1 : (_flag & MASK_CAPITAL ? 2 : 0)),
 						OTHER_CONTROL_KEY);
+#ifdef EASYKEY_HOOK_PROFILE
+		hookProfile.mark(3);
+#endif
 		if (pData->code == vDoNothing) { //do nothing
 			if (IS_DOUBLE_CODE(vCodeTable)) { //VNI
 				if (pData->extCode == 1) { //break key
