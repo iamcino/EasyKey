@@ -340,3 +340,79 @@ void testSaveDataLimits() {
     }
 }
 
+void testQuickStartConsonantCap() {
+    //T4 fuzz regression: checkQuickConsonant() quickStartConsonant branch set
+    //hNCC = _index + 1 without guarding against MAX_BUFF:
+    //  - at _index == MAX_BUFF (32), newCharCount became 33 against charData[32]
+    //  - at _index == MAX_BUFF - 1 (31), newCharCount became 32 while hData[31] stayed unwritten
+    vKeyConfig saved = testCfg();
+
+    auto runQuickStartSeq = [](int count8, const vKeyConfig& cfg) {
+        vKeySetConfig(cfg);
+        vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0, cfg, 0, false);
+        startNewSession();
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, KEY_W, cfg, 0, false);
+        for (int i = 0; i < count8; ++i) {
+            vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, KEY_8, cfg, 0, false);
+        }
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, KEY_SLASH, cfg, 1, false);
+    };
+
+    vKeyConfig cfg{};
+    cfg.language = 1;
+    cfg.inputType = vVNI;
+    cfg.quickStartConsonant = 1;
+    cfg.checkSpelling = 0;
+    cfg.restoreIfWrongSpelling = 1;
+
+    //Case 1: _index == MAX_BUFF (32) -> newCharCount must stay <= MAX_BUFF.
+    runQuickStartSeq(31, cfg);
+    expectRobust("quickStart cap (_index==32): newCharCount <= MAX_BUFF",
+        pData->newCharCount <= MAX_BUFF);
+
+    //Case 2: _index == MAX_BUFF - 1 (31) -> expands to 32 with all 32 slots written.
+    runQuickStartSeq(30, cfg);
+    expectRobust("quickStart cap (_index==31): vRestore with 32 written slots",
+        pData->code == vRestore && pData->newCharCount == MAX_BUFF
+        && pData->charData[0] == KEY_8 && pData->charData[30] == KEY_U
+        && pData->charData[31] == KEY_Q);
+
+    //Case 3: captured 67-byte fuzz input under exact failing mode.
+    vKeyConfig fuzzCfg{};
+    fuzzCfg.language = 1;
+    fuzzCfg.inputType = vVNI;
+    fuzzCfg.quickStartConsonant = 1;
+    fuzzCfg.quickTelex = 1;
+    fuzzCfg.checkSpelling = 0;
+    fuzzCfg.restoreIfWrongSpelling = 1;
+    fuzzCfg.useMacro = 1;
+    fuzzCfg.useMacroInEnglishMode = 1;
+    fuzzCfg.autoCapsMacro = 1;
+    fuzzCfg.codeTable = 1;
+    vKeySetConfig(fuzzCfg);
+    vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0, fuzzCfg, 0, false);
+    startNewSession();
+    initMacroMap(nullptr, 0);
+    addMacro("tm", "nx");
+    addMacro("nx", "Nested");
+    const string captured = "q8dW@q8W@q8W@q8W@q8dW@?qW@qQW@q8W@q8dW@q8W@q8W@q8W@q8dW@?qW@qW@q8W@";
+    bool bounded = true;
+    for (char ch : captured) {
+        const auto key = charToKeyCode(ch);
+        const int caps = (ch >= 'A' && ch <= 'Z') ? 1 : 0;
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, key, fuzzCfg, caps, false);
+        if (pData->newCharCount > MAX_BUFF) {
+            bounded = false;
+            break;
+        }
+        if (pData->code == vRestoreAndStartNewSession) {
+            startNewSession();
+        }
+    }
+    expectRobust("quickStart cap (67-byte fuzz repro): newCharCount <= MAX_BUFF", bounded);
+
+    testCfg() = saved;
+    vKeySetConfig(saved);
+}
+
+

@@ -291,6 +291,7 @@ void testVersionInfo();
 void testParserRobustness();
 void testParserTruncation();
 void testQuickEndConsonant();
+void testQuickStartConsonantCap();
 void testCodeTableInvariants();
 void testMixedWordsParser();
 void testSaveDataLimits();

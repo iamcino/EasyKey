@@ -19,6 +19,7 @@ int main(int argc, char** argv) {
     testParserRobustness();
     testParserTruncation();
     testQuickEndConsonant();
+    testQuickStartConsonantCap();
     testLiteralK();
     testCapsLock();
     runBugC2Tests();

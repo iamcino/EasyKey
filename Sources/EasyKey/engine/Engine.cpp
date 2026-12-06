@@ -1644,12 +1644,14 @@ bool checkQuickConsonant() {
     if (_index <= 1) return false;
     l = 0;
     if (_index > 0) {
-        if (vKeyActiveConfig().quickStartConsonant && _quickStartConsonant.find(CHR(0)) != _quickStartConsonant.end()) {
+        if (vKeyActiveConfig().quickStartConsonant && _index < MAX_BUFF &&
+            _quickStartConsonant.find(CHR(0)) != _quickStartConsonant.end()) {
+            //expansion needs one free slot; skip at MAX_BUFF so hNCC stays <= MAX_BUFF
+            //and increment unconditionally below so every counted slot in hData is written
             hCode = vRestore;
             hBPC = _index;
             hNCC = _index + 1;
-            if (_index < MAX_BUFF-1)
-                _index++;
+            _index++;
             //right shift
             for (i = _index-1; i >= 2; i--) {
                 TypingWord[i] = TypingWord[i-1];
