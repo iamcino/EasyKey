@@ -29,7 +29,7 @@ Trang phát hành: [GitHub](https://github.com/iamcino/EasyKey/releases/latest) 
 2. Lần đầu mở từ thư mục Tải về hoặc thư mục tạm, EasyKey hỏi **Chuyển EasyKey vào thư mục cố định?**. Bấm **Chuyển** thì file được chép vào `%LOCALAPPDATA%\Programs\EasyKey` và chạy từ đó. Bấm **Để nguyên** thì EasyKey ở lại chỗ cũ. Đang dùng OpenKey thì lần chạy đầu EasyKey chép cài đặt và bảng gõ tắt từ `HKCU\Software\TuyenMai\OpenKey`.
 3. Mặc định: kiểu gõ Telex, bảng mã Unicode, đang gõ **Tiếng Việt**, **Gõ thông minh** bật, **Gõ tắt: ko → không** bật, và **Chạy cùng Windows** bật.
 
-Biểu tượng nằm ở khay hệ thống. Bấm một lần để chuyển **Tiếng Việt** → **Anh–Việt** → **Tiếng Anh**. Bấm đúp để mở Cài đặt. Bấm phải để mở menu. Phím chuyển mặc định là **Alt + Z**, cùng thứ tự đó. Nếu Windows hiện cảnh báo khi mở file, xem [Cảnh báo của Windows](#cảnh-báo-của-windows).
+Biểu tượng nằm ở khay hệ thống. Bấm một lần để chuyển **Tiếng Việt** → **Anh-Việt** → **Tiếng Anh**. Bấm đúp để mở Cài đặt. Bấm phải để mở menu. Phím chuyển mặc định là **Alt + Z**, cùng thứ tự đó. Nếu Windows hiện cảnh báo khi mở file, xem [Cảnh báo của Windows](#cảnh-báo-của-windows).
 
 ## Gõ tiếng Việt
 
@@ -56,15 +56,15 @@ Bảng mã mặc định là **Unicode**. Các bảng còn lại nằm ở Nâng
 
 Menu khay › **Công cụ chuyển mã…** mở cửa sổ **Chuyển mã**. EasyKey chuyển chữ đang nằm trong Clipboard. Mặc định là từ **TCVN3 (ABC)** sang **Unicode**, kiểu chữ **Giữ nguyên**. Có thể đặt **Phím tắt** trong cửa sổ đó. Chưa đặt phím thì dòng hiện **Chưa đặt phím**.
 
-## Chế độ Anh–Việt
+## Chế độ Anh-Việt
 
-**Anh–Việt** dành cho câu có cả tiếng Anh và tiếng Việt. Bạn gõ như Telex (hoặc kiểu gõ đang chọn). Hết một từ, EasyKey xét từ đó là tiếng Anh hay tiếng Việt. Nếu là tiếng Anh, chữ vừa bỏ dấu được trả lại đúng phím đã gõ.
+**Anh-Việt** dành cho câu có cả tiếng Anh và tiếng Việt. Bạn gõ như Telex (hoặc kiểu gõ đang chọn). Hết một từ, EasyKey xét từ đó là tiếng Anh hay tiếng Việt. Nếu là tiếng Anh, chữ vừa bỏ dấu được trả lại đúng phím đã gõ.
 
 Ví dụ trong mã nguồn: "this" giữ nguyên, không thành "thí". "There are" không thành "Thể are". "chạy test" giữ "test", còn "bánh tét" và "thịt tét" vẫn là tiếng Việt. `snake_case`, `camelCase`, chữ lẫn số và email được giữ phím gốc.
 
 EasyKey quyết định từng từ khi từ kết thúc, và không sửa lại từ đã xong. Không đủ căn cứ thì giữ tiếng Việt. Đoán sai một từ thì bấm **Esc** ngay sau từ đó.
 
-**Alt + Z** hoặc một lần bấm vào biểu tượng khay đi vòng **Tiếng Việt** → **Anh–Việt** → **Tiếng Anh**. Chỉ muốn hai chế độ thì bật **Chỉ dùng 2 chế độ Anh và Việt** (Nâng cao › Gõ). Mục này tắt mặc định. Khi bật, **Anh–Việt** không còn hiện trong Cài đặt và trong menu khay.
+**Alt + Z** hoặc một lần bấm vào biểu tượng khay đi vòng **Tiếng Việt** → **Anh-Việt** → **Tiếng Anh**. Chỉ muốn hai chế độ thì bật **Chỉ dùng 2 chế độ Anh và Việt** (Nâng cao › Gõ). Mục này tắt mặc định. Khi bật, **Anh-Việt** không còn hiện trong Cài đặt và trong menu khay.
 
 ## Chế độ game
 
@@ -90,7 +90,7 @@ Khi bật xong, EasyKey báo **Đã bật chế độ game**. Nếu chọn file 
 Trong game đã bật:
 
 - Phím đi thẳng vào game. Phím chuyển của EasyKey không có tác dụng.
-- **Enter** (không kèm Alt hay Ctrl) mở chat. Trong chat, chữ đi qua bộ gõ theo chế độ đang bật: Tiếng Việt, Anh–Việt hoặc Tiếng Anh. **Enter** lần nữa gửi câu và đóng chat. **Esc** đóng chat.
+- **Enter** (không kèm Alt hay Ctrl) mở chat. Trong chat, chữ đi qua bộ gõ theo chế độ đang bật: Tiếng Việt, Anh-Việt hoặc Tiếng Anh. **Enter** lần nữa gửi câu và đóng chat. **Esc** đóng chat.
 - Bấm chuột trái, phải hoặc giữa thì thoát chat ngay. Di chuột, lăn chuột và nút phụ không thoát chat.
 - Lệnh bắt đầu bằng `/` được giữ phím thô cho đến dấu cách hoặc Enter.
 - Alt+Tab ra ứng dụng khác thì ứng dụng đó giữ chế độ riêng. Quay lại cửa sổ game thì chế độ game vẫn gắn với cửa sổ đó.
@@ -113,7 +113,7 @@ Chrome, Edge và Brave: ở thanh địa chỉ và ô có gợi ý, EasyKey ch�
 
 ## Giao diện
 
-Màn hình chính có chế độ gõ (**Tiếng Việt**, **Anh–Việt**, **Tiếng Anh**), hàng **Phím chuyển** và hàng **Kiểu gõ**. Phần còn lại nằm sau **Nâng cao**. Các nhóm: **Gõ**, **Giao diện**, **Bảng mã**, **Chính tả**, **Gõ nhanh và gõ tắt**, **Ứng dụng**, **Hệ thống**.
+Màn hình chính có chế độ gõ (**Tiếng Việt**, **Anh-Việt**, **Tiếng Anh**), hàng **Phím chuyển** và hàng **Kiểu gõ**. Phần còn lại nằm sau **Nâng cao**. Các nhóm: **Gõ**, **Giao diện**, **Bảng mã**, **Chính tả**, **Gõ nhanh và gõ tắt**, **Ứng dụng**, **Hệ thống**.
 
 **Ngôn ngữ giao diện** mặc định là **Theo Windows**. Hai lựa chọn còn lại trên giao diện tiếng Việt là **Tiếng Việt** và **English**. Trên giao diện tiếng Anh, mục đầu hiện **Windows**, hai mục kia vẫn là **Tiếng Việt** và **English**.
 
@@ -121,7 +121,7 @@ Màn hình chính có chế độ gõ (**Tiếng Việt**, **Anh–Việt**, **T
 
 **Hiện thông báo khi chuyển Việt/Anh** bật mặc định. Popup không hiện khi Windows báo đang có game, video hoặc trình chiếu chiếm màn hình. **Kêu bíp khi chuyển Việt/Anh** tắt mặc định.
 
-Biểu tượng khay: **V** là tiếng Việt, **EV** là Anh–Việt, **E** là tiếng Anh. Có bản mới thì thêm mũi tên xanh lá. Chấm đỏ trên biểu tượng nghĩa là nhật ký phím đang ghi (xem [Gõ ra chữ sai](#gõ-ra-chữ-sai)); chấm đỏ hiện thay cho mũi tên khi cả hai cùng có. Rê chuột lên biểu tượng sẽ thấy dòng như "EasyKey: đang gõ tiếng Việt", và khi đang ghi nhật ký thì thêm "đang ghi nhật ký phím".
+Biểu tượng khay: **V** là tiếng Việt, **EV** là Anh-Việt, **E** là tiếng Anh. Có bản mới thì thêm mũi tên xanh lá. Chấm đỏ trên biểu tượng nghĩa là nhật ký phím đang ghi (xem [Gõ ra chữ sai](#gõ-ra-chữ-sai)); chấm đỏ hiện thay cho mũi tên khi cả hai cùng có. Rê chuột lên biểu tượng sẽ thấy dòng như "EasyKey: đang gõ tiếng Việt", và khi đang ghi nhật ký thì thêm "đang ghi nhật ký phím".
 
 ## Cập nhật
 
@@ -135,7 +135,7 @@ Muốn kiểm tra ngay: menu khay › **Kiểm tra cập nhật…**. Đang là 
 
 | Muốn làm gì | Cách làm |
 |---|---|
-| Đổi Tiếng Việt → Anh–Việt → Tiếng Anh | **Alt + Z**, hoặc bấm một lần vào biểu tượng khay |
+| Đổi Tiếng Việt → Anh-Việt → Tiếng Anh | **Alt + Z**, hoặc bấm một lần vào biểu tượng khay |
 | Mở Cài đặt | Bấm đúp vào biểu tượng khay, hoặc menu › **Cài đặt…** |
 | Lấy lại phím khi bị bỏ dấu nhầm | **Esc** ngay sau từ đó |
 | Đổi kiểu gõ hoặc bảng mã | Menu khay › **Kiểu gõ** hoặc **Bảng mã** |
@@ -156,7 +156,7 @@ Không. Tắt chúng khi dùng EasyKey. Xem mục cảnh báo ở trên.
 Không. Phím được xử lý trên máy bạn. EasyKey không ghi phím, trừ khi bạn tự bật nhật ký ở mục [Gõ ra chữ sai](#gõ-ra-chữ-sai). Kết nối EasyKey tự mở là để đọc `version.json` và, khi bạn đồng ý cập nhật, để tải bản mới. Xem [chính sách quyền riêng tư](PRIVACY.md).
 
 **EasyKey khác OpenKey thế nào?**
-Phần engine gõ kế thừa OpenKey. Giao diện, chế độ Anh–Việt, chế độ game và trình cập nhật là của EasyKey.
+Phần engine gõ kế thừa OpenKey. Giao diện, chế độ Anh-Việt, chế độ game và trình cập nhật là của EasyKey.
 
 **Vì sao có cả GitHub và GitLab?**
 Mỗi bản phát hành được đăng ở cả hai nơi, cùng các file đã ký. Kiểm tra bản mới thử GitHub trước, rồi GitLab. Mã nguồn: [GitHub](https://github.com/iamcino/EasyKey) và [GitLab](https://gitlab.com/cino-group/easykey).
@@ -199,7 +199,7 @@ Thêm tiếng Việt trong Cài đặt Windows › Ngôn ngữ cũng hết gạc
 - Ứng dụng chạy quyền Admin: bật Nâng cao › Hệ thống › **Chạy với quyền Admin**.
 - Mất chữ hoặc thừa chữ khi bỏ dấu: thử Nâng cao › Ứng dụng › **Gửi chữ qua Clipboard**.
 - Trong game: bật [chế độ game](#chế-độ-game).
-- Anh–Việt đoán sai một từ: bấm **Esc** ngay sau từ đó. Muốn EasyKey đoán đúng hơn thì [báo câu bạn đã gõ](https://github.com/iamcino/EasyKey/issues).
+- Anh-Việt đoán sai một từ: bấm **Esc** ngay sau từ đó. Muốn EasyKey đoán đúng hơn thì [báo câu bạn đã gõ](https://github.com/iamcino/EasyKey/issues).
 
 ### Gõ ra chữ sai
 
@@ -229,6 +229,6 @@ Copyright (C) 2026 Cino · duongtheson@proton.me
 EasyKey là phần mềm tự do theo [GNU GPL phiên bản 3](LICENSE), phát triển từ [OpenKey](https://github.com/tuyenvm/OpenKey) của Mai Vũ Tuyên (Copyright (C) 2019, GPLv3). Một số file viết mới còn được cấp [MIT](LICENSES/MIT.txt), ghi ở dòng SPDX đầu file.
 
 - Font giao diện **Be Vietnam Pro**: [SIL OFL 1.1](LICENSES/OFL-1.1.txt).
-- Danh sách từ của chế độ Anh–Việt dựa trên dữ liệu [wordfreq](https://github.com/rspeer/wordfreq), giấy phép CC BY-SA 4.0.
+- Danh sách từ của chế độ Anh-Việt dựa trên dữ liệu [wordfreq](https://github.com/rspeer/wordfreq), giấy phép CC BY-SA 4.0.
 
 EasyKey được cung cấp nguyên trạng, không kèm bảo đảm, và không liên kết với Microsoft hay tác giả OpenKey. Xem [miễn trừ trách nhiệm](DISCLAIMER.md), [NOTICE](NOTICE) và [chính sách bảo mật](SECURITY.md).

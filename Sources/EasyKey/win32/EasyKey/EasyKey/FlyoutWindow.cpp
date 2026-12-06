@@ -203,7 +203,7 @@ void FlyoutWindow::render(const UINT& dpi, const RECT& workArea, const bool& mes
 	COLORREF accent = ThemeHelper::getAccentColor(dark, false);
 	DWORD accentColor = 0xFF000000 | ((DWORD)GetRValue(accent) << 16) | ((DWORD)GetGValue(accent) << 8) | GetBValue(accent);
 
-	wstring title = !vietnamese ? TR("Tiếng Anh", "English") : (!vTwoModesOnly && vMixedEnglish) ? TR("Anh–Việt", "English + Vietnamese") : TR("Tiếng Việt", "Vietnamese");
+	wstring title = !vietnamese ? TR("Tiếng Anh", "English") : (!vTwoModesOnly && vMixedEnglish) ? TR("Anh-Việt", "English + Vietnamese") : TR("Tiếng Việt", "Vietnamese");
 	wstring detail;
 	vector<LPCTSTR>& inputTypes = EasyKeyManager::getInputType();
 	wstring inputType = vInputType >= 0 && vInputType < (int)inputTypes.size() ? inputTypes[vInputType] : _T("");

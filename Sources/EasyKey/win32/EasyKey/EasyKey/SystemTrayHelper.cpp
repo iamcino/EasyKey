@@ -72,7 +72,7 @@ static NOTIFYICONDATA nid;
 static LPCTSTR menuText(const UINT& command) {
 	switch (command) {
 	case POPUP_VIET_ON_OFF: return TR("Tiếng Việt", "Vietnamese");
-	case POPUP_MIXED: return TR("Anh–Việt", "Mixed");
+	case POPUP_MIXED: return TR("Anh-Việt", "Mixed");
 	case POPUP_TELEX: return _T("Telex");
 	case POPUP_VNI: return _T("VNI");
 	case POPUP_SIMPLE_TELEX: return _T("Simple Telex");
@@ -635,7 +635,7 @@ static void loadTrayIcon() {
 		auto lighter = [](const int& c) { return c + (255 - c) * 18 / 100; };
 		tileTopColor = RGB(lighter(GetRValue(tileColor)), lighter(GetGValue(tileColor)), lighter(GetBValue(tileColor)));
 		letterColor = RGB(0xFF, 0xFF, 0xFF);
-		lstrcpyn(nid.szTip, (!vTwoModesOnly && vMixedEnglish) ? TR("EasyKey: đang gõ Anh–Việt", "EasyKey: typing English and Vietnamese") :
+		lstrcpyn(nid.szTip, (!vTwoModesOnly && vMixedEnglish) ? TR("EasyKey: đang gõ Anh-Việt", "EasyKey: typing English and Vietnamese") :
 			TR("EasyKey: đang gõ tiếng Việt", "EasyKey: typing Vietnamese"), 128);
 	}
 	else {

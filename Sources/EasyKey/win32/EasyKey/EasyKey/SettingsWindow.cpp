@@ -78,7 +78,7 @@ struct RowInfo {
 //K_SUBLABEL marks where the appearance rows (language, accent swatches, custom color) go
 static const RowInfo advancedRows[] = {
 	{ K_GROUP, 1, _T("Gõ"), _T("Typing") },
-	{ K_SUBTOGGLE, OPT_TWO_MODES, _T("Chỉ dùng 2 chế độ Anh và Việt"), _T("Only 2 modes (English and Vietnamese)"), _T("Ẩn chế độ gõ Anh–Việt (hỗn hợp)"), _T("Hide mixed English and Vietnamese mode") },
+	{ K_SUBTOGGLE, OPT_TWO_MODES, _T("Chỉ dùng 2 chế độ Anh và Việt"), _T("Only 2 modes (English and Vietnamese)"), _T("Ẩn chế độ gõ Anh-Việt (hỗn hợp)"), _T("Hide mixed English and Vietnamese mode") },
 	{ K_SUBTOGGLE, OPT_SPELLING, _T("Gõ thông minh"), _T("Smart typing"), _T("Chỉ bỏ dấu khi đúng chính tả, gõ sai thì trả lại phím"), _T("Marks only real words, puts the keys back otherwise") },
 	{ K_SUBTOGGLE, OPT_MODERN, _T("Dấu kiểu mới: hoà, thuý"), _T("Modern marks: hoà, thuý") },
 	{ K_SUBTOGGLE, OPT_MACRO, _T("Gõ tắt: ko → không"), _T("Shortcuts: ko → không") },
@@ -310,7 +310,7 @@ void SettingsWindow::layout() {
 	} else {
 		int third = (inner - gap * 2) / 3;
 		push(K_LANG, 1, T(_T("Tiếng Việt"), _T("Vietnamese")), NULL, makeRect(left + pad, y + pad, third, btnH));
-		push(K_LANG, 2, T(_T("Anh–Việt"), _T("Mixed")), NULL, makeRect(left + pad + third + gap, y + pad, third, btnH));
+		push(K_LANG, 2, T(_T("Anh-Việt"), _T("Mixed")), NULL, makeRect(left + pad + third + gap, y + pad, third, btnH));
 		push(K_LANG, 0, T(_T("Tiếng Anh"), _T("English")), NULL, makeRect(left + pad + (third + gap) * 2, y + pad, inner - (third + gap) * 2, btnH));
 	}
 	int i = push(K_HOTKEY, 0, T(_T("Phím chuyển"), _T("Shortcut")), NULL, makeRect(left + pad, y + pad + btnH + gap, inner, hotH));
