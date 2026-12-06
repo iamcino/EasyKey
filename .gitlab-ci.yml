@@ -19,6 +19,7 @@ default:
 
 workflow:
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
       when: never
@@ -39,6 +40,8 @@ variables:
 engine-tests:
   stage: test
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_TAG == null
   script:
     - *vs
@@ -52,6 +55,8 @@ engine-tests:
 build:
   stage: build
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_TAG == null
   script:
     - *vs
@@ -75,6 +80,8 @@ release:
   # never on the shared runner. If that runner is offline the job waits.
   tags: [easykey-release]
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE != "merge_request_event"
       when: manual
   # the signing key never touches the disk outside this job's temp folder
@@ -92,6 +99,30 @@ release:
         Remove-Item $pfx -Force -ErrorAction SilentlyContinue
       }
 
+# Scheduled fallback drill: builds + signs in dry-run on the dedicated runner so the
+# GitLab release path (runner, PFX secret, timestamp, signing) cannot bit-rot unseen.
+# Runs only on scheduled pipelines; never creates a release, tag or asset (-DryRun).
+release-drill:
+  stage: release
+  tags: [easykey-release]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  allow_failure: false
+  timeout: 30m
+  script:
+    - *vs
+    - |
+      if (-not $env:EASYKEY_SIGN_PFX_BASE64 -or -not $env:EASYKEY_SIGN_PFX_PASSWORD) {
+        throw 'EASYKEY_SIGN_PFX_BASE64 / EASYKEY_SIGN_PFX_PASSWORD are not available. Make them protected variables.'
+      }
+      $pfx = Join-Path $env:TEMP "easykey-drill-$env:CI_JOB_ID.pfx"
+      [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:EASYKEY_SIGN_PFX_BASE64))
+      try {
+        & .\tools\release-gitlab.ps1 -Repo $env:CI_PROJECT_DIR -Ref $env:CI_COMMIT_SHA -PfxPath $pfx -DryRun
+      } finally {
+        Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+      }
+
 # Scans the published release exe with VirusTotal and attaches virustotal-<version>.json
 # to the GitLab release, the twin of the GitHub virustotal workflow. Stage order holds it
 # until the release job has succeeded; on master that means after the manual release job
@@ -101,6 +132,8 @@ release:
 virustotal:
   stage: scan
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE != "merge_request_event"
   allow_failure: true
   timeout: 30m
