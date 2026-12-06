@@ -11,6 +11,15 @@ set(APP_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../app-core)
 
 add_executable(EngineTests
     EngineTests.cpp
+    EngineTestSupport.h
+    EngineToneTests.cpp
+    EngineMixedTests.cpp
+    EngineConversionMacroTests.cpp
+    EngineBypassTests.cpp
+    EngineDataTests.cpp
+    EngineGameStateTests.cpp
+    EngineAppCoreTests.cpp
+    EngineRestoreTests.cpp
     ${APP_CORE_DIR}/VersionInfo.cpp
     ${APP_CORE_DIR}/GameModeState.cpp
     ${APP_CORE_DIR}/PasswordState.cpp
@@ -255,3 +264,21 @@ if(WIN32)
     endif()
     add_test(NAME HttpBodyTests COMMAND HttpBodyTests)
 endif()
+
+# T0 characterization in the linked Engine.obj mode.
+add_executable(GoldenCorpusTests GoldenCorpusTests.cpp
+    ${ENGINE_DIR}/ConvertTool.cpp ${ENGINE_DIR}/Engine.cpp
+    ${ENGINE_DIR}/Macro.cpp ${ENGINE_DIR}/MixedWords.cpp
+    ${ENGINE_DIR}/MixedModeDecider.cpp ${ENGINE_DIR}/SmartSwitchKey.cpp
+    ${ENGINE_DIR}/Vietnamese.cpp)
+target_compile_definitions(GoldenCorpusTests PRIVATE EASYKEY_TEST)
+add_executable(ImeCacheTests ImeCacheTests.cpp)
+foreach(target GoldenCorpusTests ImeCacheTests)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /utf-8)
+        target_compile_definitions(${target} PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+    elseif(UNIX AND NOT APPLE)
+        target_compile_definitions(${target} PRIVATE LINUX)
+    endif()
+    add_test(NAME ${target} COMMAND ${target})
+endforeach()
