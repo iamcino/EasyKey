@@ -67,6 +67,9 @@ static bool verify(const std::wstring& path, const std::vector<BYTE>& pin) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::wcscmp(argv[i], L"--relaunch-probe") == 0)
+            return 0;
     if (argc != 2 && argc != 3) {
         std::printf("Usage: UpdateSignatureTests <timestamped signed SDK executable> [EasyKey.exe signed by the release]\n");
         return 1;
@@ -220,6 +223,44 @@ int wmain(int argc, wchar_t** argv) {
         check(false, "timestamp fixture copied");
     }
     DeleteFileW(copy);
+
+    // Relaunch mechanism (1.2.5 hotfix characterization): install() holds the
+    // staged exe open with write access while restartAs calls CreateProcess.
+    // Windows refuses to create an image section on a write-held file, so the
+    // relaunch fails and the old process exits into nothing. This block pins
+    // that mechanism; the downgrade assertions land with the fix.
+    {
+        wchar_t self[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        wchar_t probe[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, probe);
+        wcscat_s(probe, L"EasyKey-relaunch-probe.exe");
+        DeleteFileW(probe);
+        check(CopyFileW(self, probe, FALSE) != FALSE, "relaunch probe staged");
+        HANDLE held = CreateFileW(probe, GENERIC_READ | GENERIC_WRITE | DELETE,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(held != INVALID_HANDLE_VALUE, "relaunch probe held like install()");
+        auto tryLaunch = [&]() {
+            STARTUPINFOW si = { sizeof(si) };
+            PROCESS_INFORMATION pi = {};
+            std::wstring cmd = std::wstring(L"\"") + probe + L"\" --relaunch-probe";
+            std::vector<wchar_t> mutableCmd(cmd.begin(), cmd.end());
+            mutableCmd.push_back(L'\0');
+            BOOL ok = CreateProcessW(probe, mutableCmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+            if (!ok)
+                return false;
+            WaitForSingleObject(pi.hProcess, 10000);
+            DWORD code = 1;
+            GetExitCodeProcess(pi.hProcess, &code);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return code == 0;
+        };
+        check(!tryLaunch(), "write-held exe cannot be launched (defect mechanism)");
+        CloseHandle(held);
+        check(tryLaunch(), "unheld exe launches (control)");
+        DeleteFileW(probe);
+    }
     std::printf("%d/%d updater signature tests passed\n", total - failures, total);
     return failures ? 1 : 0;
 }
