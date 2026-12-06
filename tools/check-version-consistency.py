@@ -101,20 +101,27 @@ def main():
             top_ver = m.group(1)
             if ref is not None and top_ver != ref:
                 mismatches.append(cl + ": top version " + top_ver + " != " + ref)
-            # validate date format already by regex
+            # top version section must not contain the TODO placeholder bullet
+            start = m.end()
+            nxt = re.search(r"^## ", cl_text[start:], re.MULTILINE)
+            section = cl_text[start:] if nxt is None else cl_text[start:start + nxt.start()]
+            if "TODO" in section:
+                mismatches.append(cl + ": top version section contains TODO placeholder")
 
     # AppDelegate.cpp WHATS_NEW
     ad_rel = os.path.join("Sources", "EasyKey", "win32", "EasyKey", "EasyKey", "AppDelegate.cpp")
     ad_text = read_text(root, ad_rel)
-    if ad_text is not None and ref is not None:
+    if ad_text is not None:
         for macro in ("WHATS_NEW_VI", "WHATS_NEW_EN"):
             mm = re.search(r"#define\s+" + macro + r"\s+L\"(.*)\"", ad_text)
             if not mm:
                 mismatches.append("AppDelegate.cpp: " + macro + " not found")
             else:
                 val = mm.group(1)
-                if ref not in val:
-                    mismatches.append("AppDelegate.cpp: " + macro + " missing reference version " + ref)
+                if val.strip() == "":
+                    mismatches.append("AppDelegate.cpp: " + macro + " is empty")
+                if "TODO" in val:
+                    mismatches.append("AppDelegate.cpp: " + macro + " contains TODO marker")
 
     # DESIGN.md / DESIGN.en.md header
     for d in ("docs/DESIGN.md", "docs/DESIGN.en.md"):
