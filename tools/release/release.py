@@ -1,0 +1,1000 @@
+﻿#!/usr/bin/env python3
+"""Resumable dual-host release driver (P4)."""
+import argparse
+import datetime
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RELEASE_DIR = ROOT / "tools" / "release"
+STATE_FILE = RELEASE_DIR / ".release-state.json"
+PAT_PATH = Path(r"C:\Users\Garen\.ssh\gitlab-easykey-token.txt")
+ENV_ID = 29679553574
+GL_PROJECT = "88681702"
+GL_BASE = "https://gitlab.com/api/v4"
+STEP_NAMES = [
+    "preflight",
+    "dispatch-github",
+    "approve-environment",
+    "wait-github",
+    "play-gitlab",
+    "wait-gitlab",
+    "verify",
+    "journey",
+    "report",
+]
+
+
+class StepFailure(Exception):
+    def __init__(self, step, message):
+        super().__init__(f"{step}: {message}")
+        self.step = step
+        self.message = message
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def now_iso():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def run_subprocess(args, timeout=120, cwd=None):
+    if cwd is None:
+        cwd = ROOT
+    try:
+        p = subprocess.run(args, cwd=str(cwd), capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, "", f"timeout after {timeout}s"
+    except Exception as exc:
+        return 1, "", str(exc)
+    try:
+        out = p.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        out = p.stdout.decode("utf-8", errors="replace")
+    try:
+        err = p.stderr.decode("utf-8")
+    except UnicodeDecodeError:
+        err = p.stderr.decode("utf-8", errors="replace")
+    return p.returncode, out, err
+
+
+def read_text(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    return data.decode("utf-8")
+
+
+def g(obj, key, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return default
+
+
+def load_state():
+    if STATE_FILE.exists():
+        try:
+            with open(STATE_FILE, "rb") as f:
+                data = json.loads(f.read().decode("utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("steps", [])
+                return data
+        except Exception:
+            pass
+    return {"version": None, "started_at": None, "steps": []}
+
+
+def save_state(state):
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def find_step(state, name):
+    for s in state.get("steps", []):
+        if s.get("name") == name:
+            return s
+    return None
+
+
+def ensure_step(state, name):
+    if find_step(state, name) is None:
+        state["steps"].append(
+            {"name": name, "status": "pending", "started_at": None,
+             "finished_at": None, "data": {}, "error": None}
+        )
+
+
+def mark_step(state, name, status, data=None, error=None):
+    s = find_step(state, name)
+    if s is None:
+        ensure_step(state, name)
+        s = find_step(state, name)
+    s["status"] = status
+    if status == "running" and s.get("started_at") is None:
+        s["started_at"] = now_iso()
+    if status in ("done", "failed", "skipped", "skipped-pending"):
+        s["finished_at"] = now_iso()
+    if data is not None:
+        s["data"] = data
+    if error is not None:
+        s["error"] = error
+
+
+def first_non_done(state):
+    for s in state.get("steps", []):
+        if s.get("status") not in ("done", "skipped-pending"):
+            return s.get("name")
+    return None
+
+
+def parse_pending_deployments(payload):
+    if payload is None:
+        return [], "pending_deployments: empty response"
+    if isinstance(payload, list):
+        return payload, None
+    if isinstance(payload, dict):
+        for key in ("pending_deployments", "deployments", "items"):
+            if key in payload and isinstance(payload[key], list):
+                return payload[key], None
+        return [], "pending_deployments: unexpected dict response"
+    return [], "pending_deployments: unexpected type"
+
+
+def parse_runs(payload):
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in ("workflow_runs", "runs", "items"):
+            if isinstance(payload.get(key), list):
+                return payload[key]
+    return []
+
+
+def parse_pipeline_list(payload):
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in ("pipelines", "items"):
+            if isinstance(payload.get(key), list):
+                return payload[key]
+    return []
+
+
+def parse_jobs(payload):
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in ("jobs", "items"):
+            if isinstance(payload.get(key), list):
+                return payload[key]
+    return []
+
+
+def parse_datetime(s):
+    if not s:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def gh_api(path, method="GET", fields=None, timeout=30):
+    args = ["gh", "api", path, "--method", method]
+    if fields:
+        for k, v in fields.items():
+            args += ["-f", f"{k}={v}"]
+    rc, out, err = run_subprocess(args, timeout=timeout)
+    if rc != 0:
+        return None, (err.strip() or out.strip() or f"gh api failed ({rc})")
+    text = out.strip()
+    if not text:
+        return None, None
+    try:
+        return json.loads(text), None
+    except json.JSONDecodeError:
+        return None, "gh api: invalid JSON"
+
+
+def gl_api(path, token, method="GET", body=None, timeout=30):
+    url = GL_BASE + path
+    data = None
+    headers = {}
+    if token:
+        headers["PRIVATE-TOKEN"] = token
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            detail = ""
+        return None, f"HTTP {exc.code}: {detail.strip() or exc.reason}"
+    except Exception as exc:
+        return None, str(exc)
+    if not raw:
+        return None, None
+    try:
+        return json.loads(raw.decode("utf-8")), None
+    except json.JSONDecodeError:
+        return None, "invalid JSON"
+
+
+def download_hash(url, headers=None, timeout=300):
+    req = urllib.request.Request(url, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read()
+    return hashlib.sha256(data).hexdigest(), len(data)
+
+
+def extract_workflow_inputs(text):
+    lines = text.splitlines()
+    inputs = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        if lines[i].strip() == "workflow_dispatch:":
+            base_indent = len(lines[i]) - len(lines[i].lstrip())
+            i += 1
+            while i < n and (lines[i].strip() == "" or (len(lines[i]) - len(lines[i].lstrip())) > base_indent):
+                if lines[i].strip().startswith("inputs:"):
+                    inp_indent = len(lines[i]) - len(lines[i].lstrip())
+                    i += 1
+                    while i < n and (lines[i].strip() == "" or (len(lines[i]) - len(lines[i].lstrip())) > inp_indent):
+                        stripped = lines[i].strip()
+                        if stripped and not stripped.startswith("#") and ":" in stripped:
+                            name = stripped.split(":", 1)[0].strip()
+                            if name and name not in ("type", "description", "required", "default", "options"):
+                                inputs.append(name)
+                        i += 1
+                    break
+                i += 1
+            break
+        i += 1
+    return inputs
+
+
+def extract_timestamp_urls(root):
+    urls = []
+    try:
+        msbuild_text = read_text(root / ".github" / "workflows" / "msbuild.yml")
+    except Exception:
+        msbuild_text = ""
+    var_names = set()
+    for line in msbuild_text.splitlines():
+        if "TIMESTAMP_URL" in line and "${{ vars." in line:
+            for m in re.finditer(r"\$\{\{\s*vars\.([A-Za-z0-9_]+)\s*\}\}", line):
+                var_names.add(m.group(1))
+    for name in sorted(var_names):
+        rc, out, err = run_subprocess(["gh", "variable", "get", name], timeout=30)
+        if rc == 0:
+            val = out.strip()
+            if val:
+                urls.append(val)
+    if not urls:
+        try:
+            common_text = read_text(root / "tools" / "signing" / "common.ps1")
+            m = re.search(r"DefaultTimestampUrls\s*=\s*@\(([^)]*)\)", common_text, re.S)
+            if m:
+                for u in re.findall(r"'([^']+)'", m.group(1)):
+                    urls.append(u)
+        except Exception:
+            pass
+    seen = set()
+    out_urls = []
+    for u in urls:
+        if u not in seen:
+            seen.add(u)
+            out_urls.append(u)
+    if not out_urls:
+        out_urls = ["http://timestamp.digicert.com", "http://timestamp.sectigo.com"]
+    return out_urls
+
+
+def check_url_reachable(url, timeout=10):
+    try:
+        req = urllib.request.Request(url, method="GET")
+        urllib.request.urlopen(req, timeout=timeout)
+        return True, None
+    except urllib.error.HTTPError:
+        return True, None
+    except Exception as exc:
+        return False, str(exc)
+
+
+def gitlab_pat():
+    if PAT_PATH.exists():
+        try:
+            return PAT_PATH.read_text(encoding="utf-8").strip()
+        except Exception:
+            return None
+    return None
+
+
+def gl_master_sha(token):
+    data, err = gl_api("/projects/88681702/repository/branches/master", token, timeout=30)
+    if err:
+        return None, err
+    commit = g(data, "commit", {})
+    return g(commit, "id"), None
+
+
+def gitlab_release_job_name(root):
+    try:
+        text = read_text(root / ".gitlab-ci.yml")
+    except Exception:
+        return "release"
+    for line in text.splitlines():
+        if (not line.startswith(" ") and not line.startswith("\t")
+                and line.strip().endswith(":")):
+            name = line.strip().rstrip(":")
+            if name == "release":
+                return "release"
+    return "release"
+
+
+def gh_repo():
+    return "iamcino/EasyKey"
+
+
+class Driver:
+    def __init__(self, version, dry_run=False):
+        self.version = version
+        self.dry_run = dry_run
+        self.state = load_state()
+        self.state["version"] = version
+        self.state.setdefault("started_at", now_iso())
+        self.state.setdefault("steps", [])
+        for name in STEP_NAMES:
+            ensure_step(self.state, name)
+        save_state(self.state)
+        self.pat = gitlab_pat()
+        self.reverify = dict(REVERIFY)
+
+    def run(self):
+        steps_to_run = ["preflight"] if self.dry_run else list(STEP_NAMES)
+        for name in steps_to_run:
+            st = find_step(self.state, name)
+            if st and st.get("status") in ("done", "skipped-pending"):
+                if st.get("status") == "skipped-pending":
+                    log(f"[skip] {name} (skipped-pending)")
+                    continue
+                ok = False
+                try:
+                    ok = self.reverify.get(name, lambda d: True)(self)
+                except Exception as exc:
+                    log(f"[reverify] {name} failed: {exc}")
+                    ok = False
+                if ok:
+                    log(f"[skip] {name} (re-verified)")
+                    continue
+                mark_step(self.state, name, "pending")
+                save_state(self.state)
+            mark_step(self.state, name, "running")
+            save_state(self.state)
+            log(f"[run] {name}")
+            try:
+                func = STEP_FUNCS[name]
+                data = func(self)
+                if isinstance(data, dict) and data.get("status") == "skipped-pending":
+                    mark_step(self.state, name, "skipped-pending", data=data)
+                elif name == "journey" and isinstance(data, dict) and str(data.get("journey", "")).startswith("skipped"):
+                    mark_step(self.state, name, "skipped-pending", data=data)
+                else:
+                    mark_step(self.state, name, "done", data=data if isinstance(data, dict) else {})
+                save_state(self.state)
+                log(f"[done] {name}")
+            except StepFailure as exc:
+                mark_step(self.state, name, "failed", error=str(exc))
+                save_state(self.state)
+                log(f"[FAILED] {name}: {exc}")
+                raise
+            except Exception as exc:
+                mark_step(self.state, name, "failed", error=str(exc))
+                save_state(self.state)
+                log(f"[FAILED] {name}: {exc}")
+                raise
+        if self.dry_run:
+            log("")
+            log("Planned step table:")
+            log(f"{'step':22}{'status':16}")
+            for name in STEP_NAMES:
+                st = find_step(self.state, name)
+                log(f"{name:22}{st.get('status', 'pending'):16}")
+            log("")
+            log("dry-run: preflight executed; no dispatch performed.")
+            return
+        bad = [s for s in self.state.get("steps", []) if s.get("status") not in ("done", "skipped-pending")]
+        if bad:
+            raise StepFailure("run", "not all steps done: " + ", ".join(s["name"] for s in bad))
+
+
+# ---------- step implementations ----------
+
+def step_preflight(driver):
+    rc, out, err = run_subprocess([sys.executable, str(ROOT / "tools" / "check-version-consistency.py")], timeout=120)
+    log(out.strip())
+    if rc != 0:
+        raise StepFailure("preflight", "version consistency failed: " + (err.strip() or out.strip()))
+    rc, out, err = run_subprocess([sys.executable, str(RELEASE_DIR / "verify_notes.py"), driver.version], timeout=120)
+    log(out.strip())
+    if rc != 0:
+        raise StepFailure("preflight", "notes gate failed: " + (err.strip() or out.strip()))
+    run_subprocess(["git", "fetch", "origin"], timeout=120)
+    run_subprocess(["git", "fetch", "gitlab"], timeout=120)
+    rc, local_out, _ = run_subprocess(["git", "rev-parse", "master"], timeout=30)
+    local_sha = local_out.strip() if rc == 0 else None
+    rc, origin_out, _ = run_subprocess(["git", "rev-parse", "origin/master"], timeout=30)
+    origin_sha = origin_out.strip() if rc == 0 else None
+    if driver.pat is None:
+        raise StepFailure("preflight", "GitLab PAT missing at " + str(PAT_PATH))
+    gl_sha, gl_err = gl_master_sha(driver.pat)
+    if gl_err:
+        raise StepFailure("preflight", "GitLab master SHA fetch failed: " + gl_err)
+    if not (local_sha and origin_sha and gl_sha):
+        raise StepFailure("preflight", "could not resolve master SHAs")
+    if not (local_sha == origin_sha == gl_sha):
+        raise StepFailure("preflight", f"master SHA mismatch: local={local_sha} origin={origin_sha} gitlab={gl_sha}")
+    urls = extract_timestamp_urls(ROOT)
+    for url in urls:
+        ok, terr = check_url_reachable(url)
+        log(f"timestamp {url}: {'OK' if ok else 'FAIL'}")
+        if not ok:
+            raise StepFailure("preflight", f"timestamp service unreachable: {url}: {terr}")
+    if not PAT_PATH.exists():
+        raise StepFailure("preflight", "GitLab PAT file missing: " + str(PAT_PATH))
+    rc, out, err = run_subprocess(["git", "status", "--porcelain"], timeout=30)
+    dirty = []
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        if ".release-state.json" in line:
+            continue
+        dirty.append(line)
+    if dirty:
+        raise StepFailure("preflight", "working tree not clean: " + "; ".join(dirty))
+    return {"master_sha": local_sha, "timestamp_urls": urls}
+
+
+def step_dispatch_github(driver):
+    text = read_text(ROOT / ".github" / "workflows" / "msbuild.yml")
+    inputs = extract_workflow_inputs(text)
+    args = ["gh", "workflow", "run", "msbuild.yml", "--ref", "master"]
+    if "release" in inputs:
+        args += ["-f", "release=true"]
+    rc, out, err = run_subprocess(args, timeout=120)
+    if rc != 0:
+        raise StepFailure("dispatch-github", (err.strip() or out.strip()))
+    dispatch_time = datetime.datetime.now(datetime.timezone.utc)
+    run_id = None
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        rc, out, err = run_subprocess(
+            ["gh", "run", "list", "--workflow", "msbuild.yml", "--branch", "master",
+             "--json", "databaseId,createdAt,status", "--limit", "10"], timeout=60)
+        if rc == 0:
+            try:
+                runs = json.loads(out)
+            except json.JSONDecodeError:
+                runs = []
+            for r in parse_runs(runs):
+                created = parse_datetime(g(r, "createdAt"))
+                if created is not None and created >= dispatch_time - datetime.timedelta(seconds=10):
+                    run_id = g(r, "databaseId")
+                    break
+            if run_id is not None:
+                break
+        time.sleep(5)
+    if run_id is None:
+        raise StepFailure("dispatch-github", "could not resolve dispatched run id")
+    return {"github_run_id": run_id}
+
+
+def step_approve_environment(driver):
+    st = find_step(driver.state, "dispatch-github")
+    run_id = g(g(st, "data", {}), "github_run_id")
+    if run_id is None:
+        raise StepFailure("approve-environment", "missing github_run_id")
+    deadline = time.time() + 15 * 60
+    approved = False
+    while time.time() < deadline:
+        rc, out, err = run_subprocess(
+            ["gh", "api", f"repos/{gh_repo()}/actions/runs/{run_id}/pending_deployments"], timeout=30)
+        payload = None
+        if rc == 0:
+            try:
+                payload = json.loads(out)
+            except json.JSONDecodeError:
+                payload = None
+        deploys, perr = parse_pending_deployments(payload)
+        if perr:
+            log(f"approve-environment: {perr}")
+            time.sleep(10)
+            continue
+        target = None
+        for d in deploys:
+            env_obj = g(d, "environment", {})
+            if g(env_obj, "id") == ENV_ID or g(d, "id") == ENV_ID:
+                target = d
+                break
+        if target is not None:
+            rc, out, err = run_subprocess(
+                ["gh", "api", "-X", "POST",
+                 f"repos/{gh_repo()}/actions/runs/{run_id}/pending_deployments",
+                 "-f", f"environment_ids[]={ENV_ID}",
+                 "-f", "state=approved",
+                 "-f", "comment=P4 driver approval"], timeout=60)
+            if rc != 0:
+                raise StepFailure("approve-environment", (err.strip() or out.strip()))
+            approved = True
+            break
+        rc, out, err = run_subprocess(
+            ["gh", "run", "view", str(run_id), "--json", "status,conclusion"], timeout=30)
+        if rc == 0:
+            try:
+                info = json.loads(out)
+                if g(info, "status") == "completed":
+                    approved = True
+                    break
+            except json.JSONDecodeError:
+                pass
+        log("approve-environment: waiting for pending deployment")
+        time.sleep(10)
+    if not approved:
+        raise StepFailure("approve-environment", "timeout waiting for/approving environment")
+    return {"environment_id": ENV_ID, "approved": True}
+
+
+def step_wait_github(driver):
+    st = find_step(driver.state, "dispatch-github")
+    run_id = g(g(st, "data", {}), "github_run_id")
+    if run_id is None:
+        raise StepFailure("wait-github", "missing github_run_id")
+    deadline = time.time() + 60 * 60
+    while time.time() < deadline:
+        rc, out, err = run_subprocess(
+            ["gh", "run", "view", str(run_id), "--json", "status,conclusion,jobs"], timeout=60)
+        if rc != 0:
+            raise StepFailure("wait-github", (err.strip() or out.strip()))
+        try:
+            info = json.loads(out)
+        except json.JSONDecodeError:
+            raise StepFailure("wait-github", "invalid gh run view JSON")
+        status = g(info, "status")
+        log(f"wait-github: run {run_id} status={status}")
+        if status == "completed":
+            conclusion = g(info, "conclusion")
+            if conclusion != "success":
+                failing = []
+                for j in g(info, "jobs", []) or []:
+                    c = g(j, "conclusion")
+                    if c not in ("success", "skipped", None):
+                        failing.append(g(j, "name", "unknown"))
+                raise StepFailure("wait-github", "GitHub run failed: " + ", ".join(failing))
+            break
+        time.sleep(20)
+    rc, out, err = run_subprocess(["gh", "api", f"repos/{gh_repo()}/releases/tags/{driver.version}"], timeout=60)
+    if rc != 0:
+        raise StepFailure("wait-github", "release not published: " + (err.strip() or out.strip()))
+    try:
+        rel = json.loads(out)
+    except json.JSONDecodeError:
+        raise StepFailure("wait-github", "invalid release JSON")
+    exe_asset = None
+    for a in g(rel, "assets", []) or []:
+        name = g(a, "name", "")
+        if name.lower().endswith(".exe"):
+            exe_asset = a
+            break
+    if exe_asset is None:
+        raise StepFailure("wait-github", "exe asset not found in GitHub release")
+    url = g(exe_asset, "browser_download_url")
+    if not url:
+        raise StepFailure("wait-github", "exe asset has no download url")
+    sha, size = download_hash(url, timeout=300)
+    return {"github_run_id": run_id, "github_release_published": True,
+            "github_exe_sha256": sha, "github_exe_size": size}
+
+
+def step_play_gitlab(driver):
+    st = find_step(driver.state, "preflight")
+    sha = g(g(st, "data", {}), "master_sha")
+    if not sha:
+        rc, out, _ = run_subprocess(["git", "rev-parse", "master"], timeout=30)
+        sha = out.strip() if rc == 0 else None
+    if not sha:
+        raise StepFailure("play-gitlab", "missing master sha")
+    if driver.pat is None:
+        raise StepFailure("play-gitlab", "GitLab PAT missing")
+    data, err = gl_api(f"/projects/{GL_PROJECT}/pipelines?ref=master&sha={sha}", driver.pat, timeout=30)
+    if err:
+        raise StepFailure("play-gitlab", "pipeline list failed: " + err)
+    pipelines = parse_pipeline_list(data)
+    if not pipelines:
+        raise StepFailure("play-gitlab", "no master pipeline found for " + sha)
+    pipeline = max(pipelines, key=lambda p: g(p, "id", 0))
+    pid = g(pipeline, "id")
+    if pid is None:
+        raise StepFailure("play-gitlab", "pipeline missing id")
+    jdata, jerr = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs", driver.pat, timeout=30)
+    if jerr:
+        raise StepFailure("play-gitlab", "jobs list failed: " + jerr)
+    jobs = parse_jobs(jdata)
+    job_name = gitlab_release_job_name(ROOT)
+    job = None
+    for j in jobs:
+        if g(j, "name") == job_name:
+            job = j
+            break
+    if job is None:
+        raise StepFailure("play-gitlab", f"release job '{job_name}' not found")
+    jid = g(job, "id")
+    if g(job, "status") in ("manual", "created", "pending"):
+        pdata, perr = gl_api(f"/projects/{GL_PROJECT}/jobs/{jid}/play", driver.pat, method="POST", timeout=60)
+        if perr:
+            raise StepFailure("play-gitlab", "play job failed: " + perr)
+    return {"gitlab_pipeline_id": pid, "gitlab_release_job_id": jid}
+
+
+def step_wait_gitlab(driver):
+    pst = find_step(driver.state, "play-gitlab")
+    pid = g(g(pst, "data", {}), "gitlab_pipeline_id")
+    jid = g(g(pst, "data", {}), "gitlab_release_job_id")
+    if pid is None or jid is None:
+        raise StepFailure("wait-gitlab", "missing pipeline/job id")
+    if driver.pat is None:
+        raise StepFailure("wait-gitlab", "GitLab PAT missing")
+    deadline = time.time() + 60 * 60
+    while time.time() < deadline:
+        pdata, perr = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}", driver.pat, timeout=30)
+        jdata, jerr = gl_api(f"/projects/{GL_PROJECT}/jobs/{jid}", driver.pat, timeout=30)
+        if perr or jerr:
+            raise StepFailure("wait-gitlab", perr or jerr)
+        pstatus = g(pdata, "status")
+        jstatus = g(jdata, "status")
+        log(f"wait-gitlab: pipeline={pstatus} release_job={jstatus}")
+        if pstatus in ("failed", "canceled"):
+            raise StepFailure("wait-gitlab", "GitLab pipeline " + pstatus)
+        if jstatus in ("failed", "canceled"):
+            raise StepFailure("wait-gitlab", "GitLab release job " + jstatus)
+        if pstatus == "success" and jstatus == "success":
+            break
+        time.sleep(20)
+    scan_outcome = "not found"
+    jlist, _ = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs", driver.pat, timeout=30)
+    scan_job = None
+    for j in parse_jobs(jlist):
+        name = str(g(j, "name", "")).lower()
+        if "virustotal" in name or "virus" in name:
+            scan_job = j
+            break
+    if scan_job is not None:
+        sid = g(scan_job, "id")
+        deadline2 = time.time() + 60 * 60
+        while time.time() < deadline2:
+            sdata, serr = gl_api(f"/projects/{GL_PROJECT}/jobs/{sid}", driver.pat, timeout=30)
+            if serr:
+                break
+            sstatus = g(sdata, "status")
+            log(f"wait-gitlab: virustotal scan job={sstatus}")
+            if sstatus in ("success", "failed", "canceled", "skipped"):
+                scan_outcome = sstatus
+                break
+            time.sleep(20)
+        if scan_outcome == "not found":
+            scan_outcome = g(scan_job, "status", "unknown")
+    rdata, rerr = gl_api(f"/projects/{GL_PROJECT}/releases/{driver.version}", driver.pat, timeout=30)
+    if rerr:
+        raise StepFailure("wait-gitlab", "GitLab release fetch failed: " + rerr)
+    asset_url = None
+    assets = g(rdata, "assets", {})
+    links = g(assets, "links", []) if isinstance(assets, dict) else []
+    for link in links:
+        if str(g(link, "name", "")).lower().endswith(".exe"):
+            asset_url = g(link, "url") or g(link, "direct_asset_url")
+            break
+    if not asset_url:
+        asset_url = f"https://gitlab.com/api/v4/projects/{GL_PROJECT}/releases/{driver.version}/downloads/EasyKey.exe"
+    if asset_url.startswith("/"):
+        asset_url = "https://gitlab.com" + asset_url
+    sha, size = download_hash(asset_url, headers={"PRIVATE-TOKEN": driver.pat}, timeout=300)
+    return {"gitlab_pipeline_id": pid, "gitlab_release_job_id": jid,
+            "gitlab_exe_sha256": sha, "gitlab_exe_size": size,
+            "gitlab_vt_scan_outcome": scan_outcome}
+
+
+def step_verify(driver):
+    rc, out, err = run_subprocess(["gh", "api", f"repos/{gh_repo()}/releases/tags/{driver.version}"], timeout=60)
+    if rc != 0:
+        raise StepFailure("verify", "GitHub release fetch failed: " + (err.strip() or out.strip()))
+    try:
+        gh_rel = json.loads(out)
+    except json.JSONDecodeError:
+        raise StepFailure("verify", "invalid GitHub release JSON")
+    gh_notes_body = g(gh_rel, "body", "") or ""
+    gh_ver = None
+    gh_vjson_url = None
+    for a in g(gh_rel, "assets", []) or []:
+        if str(g(a, "name", "")).lower() == "version.json":
+            gh_vjson_url = g(a, "browser_download_url")
+            break
+    if gh_vjson_url:
+        try:
+            req = urllib.request.Request(gh_vjson_url)
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                vdata = json.loads(resp.read().decode("utf-8"))
+            gh_ver = g(g(vdata, "latestWinVersion", {}), "versionName")
+        except Exception:
+            gh_ver = None
+    if driver.pat is None:
+        raise StepFailure("verify", "GitLab PAT missing")
+    gl_rel, gl_err = gl_api(f"/projects/{GL_PROJECT}/releases/{driver.version}", driver.pat, timeout=60)
+    if gl_err:
+        raise StepFailure("verify", "GitLab release fetch failed: " + gl_err)
+    gl_notes_body = g(gl_rel, "description", "") or ""
+    gl_ver = None
+    gl_vjson_url = None
+    assets = g(gl_rel, "assets", {})
+    links = g(assets, "links", []) if isinstance(assets, dict) else []
+    for link in links:
+        if str(g(link, "name", "")).lower() == "version.json":
+            gl_vjson_url = g(link, "url") or g(link, "direct_asset_url")
+            break
+    if gl_vjson_url:
+        if gl_vjson_url.startswith("/"):
+            gl_vjson_url = "https://gitlab.com" + gl_vjson_url
+        try:
+            req = urllib.request.Request(gl_vjson_url, headers={"PRIVATE-TOKEN": driver.pat})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                vdata = json.loads(resp.read().decode("utf-8"))
+            gl_ver = g(g(vdata, "latestWinVersion", {}), "versionName")
+        except Exception:
+            gl_ver = None
+    if gh_ver != driver.version:
+        raise StepFailure("verify", f"GitHub version.json mismatch: {gh_ver} != {driver.version}")
+    if gl_ver != driver.version:
+        raise StepFailure("verify", f"GitLab version.json mismatch: {gl_ver} != {driver.version}")
+    gh_vt = None
+    for line in gh_notes_body.splitlines():
+        if "virustotal" in line.lower():
+            gh_vt = line.strip()
+            break
+    pst = find_step(driver.state, "wait-gitlab")
+    gl_vt = g(g(pst, "data", {}), "gitlab_vt_scan_outcome")
+    def replay(published_text):
+        tmp = RELEASE_DIR / ".tmp-published.md"
+        tmp.write_bytes(published_text.encode("utf-8"))
+        rc, out, err = run_subprocess(
+            [sys.executable, str(RELEASE_DIR / "verify_notes.py"), driver.version, "--published", str(tmp)],
+            timeout=120, cwd=ROOT)
+        return rc == 0, (out.strip() or err.strip())
+    gh_ok, gh_msg = replay(gh_notes_body)
+    gl_ok, gl_msg = replay(gl_notes_body)
+    if not gh_ok:
+        raise StepFailure("verify", "GitHub notes replay failed: " + gh_msg)
+    if not gl_ok:
+        raise StepFailure("verify", "GitLab notes replay failed: " + gl_msg)
+    return {"verify_version_json_github": gh_ver, "verify_version_json_gitlab": gl_ver,
+            "github_vt": gh_vt, "gitlab_vt": gl_vt,
+            "notes_replay_github": gh_msg, "notes_replay_gitlab": gl_msg}
+
+
+def step_journey(driver):
+    journey_path = RELEASE_DIR / "journey.py"
+    if not journey_path.exists():
+        return {"status": "skipped-pending", "journey": "skipped-pending",
+                "reason": "journey harness absent (P5 pending)"}
+    rc, out, err = run_subprocess([sys.executable, str(journey_path)], timeout=600, cwd=ROOT)
+    if rc != 0:
+        raise StepFailure("journey", (err.strip() or out.strip()))
+    return {"status": "done", "journey": "done"}
+
+
+def step_report(driver):
+    lines = []
+    lines.append(f"# Release report {driver.version}")
+    lines.append("")
+    lines.append("## Step table")
+    lines.append("")
+    lines.append("| step | status |")
+    lines.append("|------|--------|")
+    for s in driver.state.get("steps", []):
+        lines.append(f"| {s['name']} | {s.get('status')} |")
+    lines.append("")
+    gh_run = gl_pid = gl_jid = gh_sha = gl_sha = gh_size = gl_size = None
+    for s in driver.state.get("steps", []):
+        d = s.get("data", {}) or {}
+        if s["name"] == "dispatch-github":
+            gh_run = d.get("github_run_id")
+        if s["name"] == "play-gitlab":
+            gl_pid = d.get("gitlab_pipeline_id")
+            gl_jid = d.get("gitlab_release_job_id")
+        if s["name"] == "wait-github":
+            gh_sha = d.get("github_exe_sha256")
+            gh_size = d.get("github_exe_size")
+        if s["name"] == "wait-gitlab":
+            gl_sha = d.get("gitlab_exe_sha256")
+            gl_size = d.get("gitlab_exe_size")
+    lines.append("## Identifiers")
+    lines.append(f"- GitHub run id: {gh_run}")
+    lines.append(f"- GitLab pipeline id: {gl_pid}")
+    lines.append(f"- GitLab release job id: {gl_jid}")
+    lines.append(f"- GitHub exe sha256: {gh_sha} ({gh_size} bytes)")
+    lines.append(f"- GitLab exe sha256: {gl_sha} ({gl_size} bytes)")
+    lines.append("")
+    vst = find_step(driver.state, "verify")
+    vd = g(vst, "data", {}) if vst else {}
+    lines.append("## VirusTotal")
+    lines.append(f"- GitHub: {vd.get('github_vt')}")
+    lines.append(f"- GitLab scan: {vd.get('gitlab_vt')}")
+    lines.append("")
+    lines.append("## Notes replay")
+    lines.append(f"- GitHub: {vd.get('notes_replay_github')}")
+    lines.append(f"- GitLab: {vd.get('notes_replay_gitlab')}")
+    lines.append("")
+    content = "\n".join(lines)
+    report_path = RELEASE_DIR / f".release-report-{driver.version}.md"
+    report_path.write_text(content, encoding="utf-8")
+    log(content)
+    return {"report": str(report_path)}
+
+
+STEP_FUNCS = {
+    "preflight": step_preflight,
+    "dispatch-github": step_dispatch_github,
+    "approve-environment": step_approve_environment,
+    "wait-github": step_wait_github,
+    "play-gitlab": step_play_gitlab,
+    "wait-gitlab": step_wait_gitlab,
+    "verify": step_verify,
+    "journey": step_journey,
+    "report": step_report,
+}
+
+
+def reverify_preflight(driver):
+    try:
+        step_preflight(driver)
+        return True
+    except Exception:
+        return False
+
+
+def reverify_dispatch(driver):
+    st = find_step(driver.state, "dispatch-github")
+    run_id = g(g(st, "data", {}), "github_run_id")
+    if run_id is None:
+        return False
+    rc, out, err = run_subprocess(["gh", "run", "view", str(run_id), "--json", "databaseId"], timeout=30)
+    return rc == 0
+
+
+def reverify_approve(driver):
+    st = find_step(driver.state, "approve-environment")
+    return g(g(st, "data", {}), "approved") is True
+
+
+def reverify_wait_github(driver):
+    st = find_step(driver.state, "wait-github")
+    d = g(st, "data", {})
+    if not d.get("github_exe_sha256"):
+        return False
+    rc, out, err = run_subprocess(["gh", "api", f"repos/{gh_repo()}/releases/tags/{driver.version}"], timeout=30)
+    return rc == 0
+
+
+def reverify_play_gitlab(driver):
+    st = find_step(driver.state, "play-gitlab")
+    d = g(st, "data", {})
+    if not d.get("gitlab_pipeline_id"):
+        return False
+    if driver.pat is None:
+        return False
+    _, err = gl_api(f"/projects/{GL_PROJECT}/pipelines/{d['gitlab_pipeline_id']}", driver.pat, timeout=30)
+    return err is None
+
+
+def reverify_wait_gitlab(driver):
+    st = find_step(driver.state, "wait-gitlab")
+    d = g(st, "data", {})
+    if not d.get("gitlab_exe_sha256"):
+        return False
+    if driver.pat is None:
+        return False
+    _, err = gl_api(f"/projects/{GL_PROJECT}/releases/{driver.version}", driver.pat, timeout=30)
+    return err is None
+
+
+def reverify_verify(driver):
+    st = find_step(driver.state, "verify")
+    d = g(st, "data", {})
+    return d.get("verify_version_json_github") == driver.version and d.get("verify_version_json_gitlab") == driver.version
+
+
+def reverify_journey(driver):
+    st = find_step(driver.state, "journey")
+    return st is not None and st.get("status") in ("done", "skipped-pending")
+
+
+def reverify_report(driver):
+    report_path = RELEASE_DIR / f".release-report-{driver.version}.md"
+    return report_path.exists()
+
+
+REVERIFY = {
+    "preflight": reverify_preflight,
+    "dispatch-github": reverify_dispatch,
+    "approve-environment": reverify_approve,
+    "wait-github": reverify_wait_github,
+    "play-gitlab": reverify_play_gitlab,
+    "wait-gitlab": reverify_wait_gitlab,
+    "verify": reverify_verify,
+    "journey": reverify_journey,
+    "report": reverify_report,
+}
+
+
+def cmd_status():
+    st = load_state()
+    print(json.dumps(st, indent=2, ensure_ascii=False))
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="release.py")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    run_p = sub.add_parser("run")
+    run_p.add_argument("version")
+    run_p.add_argument("--dry-run", action="store_true")
+    status_p = sub.add_parser("status")
+    resume_p = sub.add_parser("resume")
+    resume_p.add_argument("version", nargs="?")
+    args = parser.parse_args()
+
+    if args.cmd == "status":
+        cmd_status()
+        return
+    if args.cmd == "run":
+        driver = Driver(args.version, dry_run=args.dry_run)
+        try:
+            driver.run()
+        except StepFailure as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if args.cmd == "resume":
+        v = args.version
+        if not v:
+            v = load_state().get("version")
+        if not v:
+            print("no version in state; pass version", file=sys.stderr)
+            sys.exit(2)
+        driver = Driver(v, dry_run=False)
+        try:
+            driver.run()
+        except StepFailure as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

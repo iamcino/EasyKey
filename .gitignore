@@ -23,3 +23,10 @@ note_for_agent.md
 __pycache__/
 *.py[cod]
 *.class
+
+# Release driver (P4)
+tools/release/.release-state.json
+tools/release/.release-report-*.md
+tools/release/.tmp-published.md
+tools/release/__pycache__/
+
