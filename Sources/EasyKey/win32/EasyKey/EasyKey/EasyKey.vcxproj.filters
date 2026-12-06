@@ -330,4 +330,44 @@
     <Manifest Include="DeclareDPIAware.manifest" />
     <Manifest Include="Style.manifest" />
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\..\tests\EngineToneTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineMixedTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineConversionMacroTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineBypassTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineDataTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineGameStateTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineAppCoreTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineRestoreTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineStateTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\GoldenCorpusTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\ImeCacheTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClInclude Include="..\..\..\tests\EngineTestSupport.h" />
+  </ItemGroup>
+  <ItemGroup><Filter Include="Tests"><UniqueIdentifier>{BBC80F3D-86B4-478B-9E66-D3D5B1972445}</UniqueIdentifier></Filter></ItemGroup>
 </Project>

@@ -15,9 +15,7 @@
 // and the driver is a no-op elsewhere, like the suite's own guarded
 // cells.
 
-#define main easykey_tests_main
-#include "EngineTests.cpp"
-#undef main
+#include "EngineTestSupport.h"
 #include "../engine/Engine.cpp"
 
 #ifdef _WIN32
@@ -495,6 +493,27 @@ static void runDooStateCells() {
 }
 
 
+
+static void runT0BufferStateCells() {
+    vKeyConfig cfg=testCfg();
+    cfg.inputType=vTelex; cfg.mixedEnglish=0;
+    cfg.checkSpelling=0; cfg.restoreIfWrongSpelling=0;
+    const struct { int count,index,overflow; } rows[] = {
+        {31,31,0}, {32,32,0}, {33,32,1}, {64,32,32}
+    };
+    for (auto row : rows) {
+        vKeySetConfig(cfg); isolateRow(cfg);
+        driveKeys(string(row.count-1,'n')+"a",cfg);
+        expectState("T0 buffer index at/over 32",_index==row.index,"bounded index");
+        expectState("T0 raw count at/over 32",_rawKeys.size()==row.count,"raw history keeps all keys");
+        expectState("T0 overflow shift",_longWordHelper.size()==row.overflow,"oldest keys moved to helper");
+        expectState("T0 shift newest slot",TypingWord[row.index-1]==KEY_A,"newest key in final slot");
+        expectState("T0 key-state shift",_stateIndex==row.index && KeyStates[row.index-1]==KEY_A,"state shifts with word");
+        if (row.overflow) expectState("T0 shift oldest key",_longWordHelper.front()==KEY_N,"helper starts with first key");
+    }
+    vKeySetConfig(testCfg());
+}
+
 #endif //_WIN32
 
 int main() {
@@ -503,6 +522,7 @@ int main() {
     runStateCells();
     runMixedStateCells();
     runDooStateCells();
+    runT0BufferStateCells();
     printf("%d/%d engine state tests passed\n", total - failures, total);
     return failures ? 1 : 0;
 #else
