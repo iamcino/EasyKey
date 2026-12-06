@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "machine": "Garen-PC",
+  "base_sha": "2f691905422232e0e636ecca641f5edfc15d1c30",
+  "repetitions": 20,
+  "batches_per_repetition": 100,
+  "modes": {
+    "linked": {
+      "allocations": {
+        "pre_main": 1268,
+        "per_key": 1800,
+        "per_word": 11700
+      },
+      "workload": {
+        "keys": 49300,
+        "words": 700
+      },
+      "latency_ns": {
+        "key_ns": {
+          "p50": 172.914,
+          "p95": 219.554,
+          "sigma": 22.496311387425276
+        },
+        "word_ns": {
+          "p50": 3087.75,
+          "p95": 3920.60714,
+          "sigma": 401.7198455898027
+        }
+      },
+      "clock_period_ns": 1,
+      "empty_interval_ns": 31.64
+    },
+    "included": {
+      "allocations": {
+        "pre_main": 1268,
+        "per_key": 1800,
+        "per_word": 11700
+      },
+      "workload": {
+        "keys": 49300,
+        "words": 700
+      },
+      "latency_ns": {
+        "key_ns": {
+          "p50": 421.75800000000004,
+          "p95": 498.97,
+          "sigma": 119.61234258737683
+        },
+        "word_ns": {
+          "p50": 7531.392855,
+          "p95": 8910.17857,
+          "sigma": 2135.934688871691
+        }
+      },
+      "clock_period_ns": 1,
+      "empty_interval_ns": 20.71
+    }
+  },
+  "limits": "See docs/engine-bench.md. C++ new/new[] only; no direct malloc/Win32 heap coverage. Per-word latency is summed measured engine calls per corpus typing session, excluding setup, renderer, and EN macro-disabled passthrough. Counts are disjoint ordinary-key and space-finalization counts per 100 corpus passes. Timing includes two clock reads per engine call; no overhead subtraction.",
+  "toolchain": "MSVC 19.52.37029, x64, /O1 /GL /LTCG; CMake Release CRT",
+  "timing_caveat": "Large shared-rig spread; these runs do not resolve a 5% improvement. Build activity had ended before capture; other desktop/background work and frequency are uncontrolled."
+}
