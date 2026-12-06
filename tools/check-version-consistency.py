@@ -122,6 +122,9 @@ def main():
                     mismatches.append("AppDelegate.cpp: " + macro + " is empty")
                 if "TODO" in val:
                     mismatches.append("AppDelegate.cpp: " + macro + " contains TODO marker")
+                for tok in re.findall(r"\{[^}]*\}", val):
+                    if tok != "{version}":
+                        mismatches.append("AppDelegate.cpp: " + macro + " contains unknown token " + tok)
 
     # DESIGN.md / DESIGN.en.md header
     for d in ("docs/DESIGN.md", "docs/DESIGN.en.md"):
