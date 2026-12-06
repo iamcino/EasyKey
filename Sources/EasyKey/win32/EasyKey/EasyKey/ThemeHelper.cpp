@@ -1,4 +1,4 @@
-﻿/*----------------------------------------------------------
+/*----------------------------------------------------------
 EasyKey - Vietnamese input for Windows 11.
 Copyright (C) 2026 Cino
 
@@ -74,7 +74,7 @@ bool ThemeHelper::isTaskbarDarkMode() {
 bool ThemeHelper::isThemeChangedMessage(const UINT& uMsg, const LPARAM& lParam) {
 	if (uMsg == WM_THEMECHANGED)
 		return true;
-	return uMsg == WM_SETTINGCHANGE && lParam != 0 && lstrcmpi((LPCTSTR)lParam, _T("ImmersiveColorSet")) == 0;
+	return uMsg == WM_SETTINGCHANGE && lParam != 0 && CompareStringOrdinal((LPCTSTR)lParam, -1, L"ImmersiveColorSet", -1, TRUE) == CSTR_EQUAL;
 }
 
 UINT ThemeHelper::getDpi(const HWND& hWnd) {
@@ -144,7 +144,8 @@ static DWORD getWindowsBuild() {
 	typedef LONG(WINAPI *RtlGetVersionFunc)(PRTL_OSVERSIONINFOW);
 	static DWORD build = 0;
 	if (build == 0) {
-		RtlGetVersionFunc rtlGetVersion = (RtlGetVersionFunc)GetProcAddress(GetModuleHandle(_T("ntdll.dll")), "RtlGetVersion");
+		HMODULE ntdll = GetModuleHandle(_T("ntdll.dll"));
+		RtlGetVersionFunc rtlGetVersion = ntdll ? (RtlGetVersionFunc)GetProcAddress(ntdll, "RtlGetVersion") : nullptr;
 		RTL_OSVERSIONINFOW info = { sizeof(info) };
 		if (rtlGetVersion && rtlGetVersion(&info) == 0)
 			build = info.dwBuildNumber;

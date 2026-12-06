@@ -964,10 +964,9 @@ void handleModernMark() {
         }
     }
     //rule 3.2
-    else if ((CHR(VSI) == KEY_I && (CHR(VSI) == KEY_A)) ||
-             (CHR(VSI) == KEY_Y && (CHR(VSI) == KEY_A)) ||
-             (CHR(VSI) == KEY_U && (CHR(VSI) == KEY_A)) ||
-             (CHR(VSI) == KEY_U && (TypingWord[VSI+1] == (KEY_U | TONEW_MASK)))){
+    // The former I/A, Y/A and U/A tests compared the same cell to two
+    // distinct keys. They were always false; keep only the reachable arm.
+    else if (CHR(VSI) == KEY_U && TypingWord[VSI+1] == (KEY_U | TONEW_MASK)) {
         
         VWSM = VSI;
         hBPC = _index - VWSM;
@@ -1816,7 +1815,7 @@ void vKeyHandleEvent(const vKeyEvent& event,
             _sentenceFromWindow = false;
             if (data == KEY_DOT || (capsStatus == 1 && (data == KEY_SLASH || data == KEY_1))) //. ? !
                 _upperCaseStatus = 1;
-            else if (data == KEY_ENTER || data == KEY_RETURN)
+            else if (data == KEY_ENTER) //KEY_RETURN aliases KEY_ENTER on Windows and Linux.
                 _upperCaseStatus = 2;
             else
                 _upperCaseStatus = 0;

@@ -794,7 +794,7 @@ static PasswordWebContext webContextForKey(const PasswordFocusKey& key) {
 		isKnownWebBrowserContainerClass(key.hwnd),
 		isAcceptedFocusObjectId(key.idObject),
 		key.idObject < -12,
-		key.idChild != CHILDID_SELF && key.idChild != 0);
+		key.idChild != CHILDID_SELF);
 }
 
 static bool isFocusNavigationKey(DWORD vkCode) {
@@ -1000,7 +1000,7 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 			HRESULT hrMsaa = queryMSAAProtected(targetHwnd, targetObj, targetChild, &msaaPass);
 
 			bool targetDomIds = targetObj < -12 ||
-				(targetChild != CHILDID_SELF && targetChild != 0);
+				(targetChild != CHILDID_SELF);
 			PasswordProbeOutcome outcome = passwordProbeOutcome(SUCCEEDED(hrUia), uiaPass,
 				uiaWindowLevel, SUCCEEDED(hrMsaa), msaaPass, targetDomIds);
 			if (outcome == PasswordProbeOutcome::Password) {
@@ -2165,10 +2165,13 @@ static bool openDebugLog() {
 	if (_debugLogFile != NULL && _debugLogCount < 2000)
 		return true;
 	WCHAR path[MAX_PATH], oldPath[MAX_PATH];
-	GetTempPath(MAX_PATH, path);
-	wcscpy_s(oldPath, path);
-	wcscat_s(path, L"EasyKeyKeyLog.txt");
-	wcscat_s(oldPath, L"EasyKeyKeyLog.old.txt");
+	const DWORD length = GetTempPath(MAX_PATH, path);
+	// Reserve room for the longer suffix before copying the suffixes, including their terminators.
+	if (length == 0 || length > MAX_PATH - _countof(L"EasyKeyKeyLog.old.txt"))
+		return false;
+	memcpy(oldPath, path, length * sizeof(WCHAR));
+	memcpy(path + length, L"EasyKeyKeyLog.txt", sizeof(L"EasyKeyKeyLog.txt"));
+	memcpy(oldPath + length, L"EasyKeyKeyLog.old.txt", sizeof(L"EasyKeyKeyLog.old.txt"));
 	if (_debugLogFile != NULL) {
 		fclose(_debugLogFile);
 		_debugLogFile = NULL;
