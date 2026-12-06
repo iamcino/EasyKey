@@ -2,6 +2,13 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.2.6 - 2026-12-06
+
+### Cải tiến
+
+- Kiểm tra bản mới nay đọc `version.json` đính kèm chính bản phát hành, dự phòng bằng bản trên kho mã khi bản phát hành không có tệp đó: số phiên bản không còn đi trước bản phát hành thật.
+- Cập nhật từ 1.2.5 trở đi tự khởi động lại ứng dụng sau khi cài, như đã sửa ở 1.2.5. Nếu bạn cập nhật từ 1.2.3 hoặc 1.2.4, hãy mở lại EasyKey một lần sau khi cập nhật.
+
 ## 1.2.5 - 2026-12-06
 
 ### Sửa lỗi
