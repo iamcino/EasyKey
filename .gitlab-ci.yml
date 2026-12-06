@@ -40,6 +40,8 @@ variables:
 engine-tests:
   stage: test
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_TAG == null
   script:
     - *vs
@@ -53,6 +55,8 @@ engine-tests:
 build:
   stage: build
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_TAG == null
   script:
     - *vs
