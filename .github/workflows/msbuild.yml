@@ -138,6 +138,21 @@ jobs:
         if ($LASTEXITCODE -eq 0) { Write-Host 'elevation guard failed to catch the planted callsite'; exit 1 }
         $global:LASTEXITCODE = 0
 
+    - name: Release-notes gate
+      shell: pwsh
+      run: |
+        $version = (Get-Content version.json | ConvertFrom-Json).latestWinVersion.versionName
+        python tools/release/verify_notes.py $version
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    #the gate must FAIL on the planted fixture; consume the exit code afterwards
+    - name: Release notes gate negative test
+      shell: pwsh
+      run: |
+        python tools/release/verify_notes.py 9.9.9 --root tools/release/notes-fixture
+        if ($LASTEXITCODE -eq 0) { Write-Host 'release notes gate failed to catch the planted defects'; exit 1 }
+        $global:LASTEXITCODE = 0
+
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
 
@@ -150,6 +165,14 @@ jobs:
         $size = (Get-Item "${{env.SOLUTION_FILE_PATH}}\x64\Release\EasyKey.exe").Length
         Write-Output "EasyKey.exe: $size bytes"
         "EasyKey.exe: $([math]::Round($size / 1KB)) KB ($size bytes)" >> $env:GITHUB_STEP_SUMMARY
+
+    #fails the build job when the unsigned exe exceeds pre_sign_bytes in tools/size-budget.json;
+    #check-size-budget.py prints the exe bytes, the budget and the delta
+    - name: Pre-sign size gate
+      shell: pwsh
+      run: |
+        python tools/check-size-budget.py "${{env.SOLUTION_FILE_PATH}}\x64\Release\EasyKey.exe"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     - name: Upload a Build Artifact
       id: upload
