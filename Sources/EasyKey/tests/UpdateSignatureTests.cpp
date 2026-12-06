@@ -67,6 +67,9 @@ static bool verify(const std::wstring& path, const std::vector<BYTE>& pin) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::wcscmp(argv[i], L"--relaunch-probe") == 0)
+            return 0;
     if (argc != 2 && argc != 3) {
         std::printf("Usage: UpdateSignatureTests <timestamped signed SDK executable> [EasyKey.exe signed by the release]\n");
         return 1;
@@ -220,6 +223,84 @@ int wmain(int argc, wchar_t** argv) {
         check(false, "timestamp fixture copied");
     }
     DeleteFileW(copy);
+
+    // Relaunch mechanism (1.2.5 hotfix characterization): install() holds the
+    // staged exe open with write access while restartAs calls CreateProcess.
+    // Windows refuses to create an image section on a write-held file, so the
+    // relaunch fails and the old process exits into nothing. This block pins
+    // that mechanism; the reopen assertions land with the fix.
+    {
+        wchar_t self[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        wchar_t probe[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, probe);
+        wcscat_s(probe, L"EasyKey-relaunch-probe.exe");
+        DeleteFileW(probe);
+        check(CopyFileW(self, probe, FALSE) != FALSE, "relaunch probe staged");
+        HANDLE held = CreateFileW(probe, GENERIC_READ | GENERIC_WRITE | DELETE,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(held != INVALID_HANDLE_VALUE, "relaunch probe held like install()");
+        auto tryLaunch = [&]() {
+            STARTUPINFOW si = { sizeof(si) };
+            PROCESS_INFORMATION pi = {};
+            std::wstring cmd = std::wstring(L"\"") + probe + L"\" --relaunch-probe";
+            std::vector<wchar_t> mutableCmd(cmd.begin(), cmd.end());
+            mutableCmd.push_back(L'\0');
+            BOOL ok = CreateProcessW(probe, mutableCmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+            if (!ok)
+                return false;
+            WaitForSingleObject(pi.hProcess, 10000);
+            DWORD code = 1;
+            GetExitCodeProcess(pi.hProcess, &code);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return code == 0;
+        };
+        check(!tryLaunch(), "write-held exe cannot be launched (defect mechanism)");
+        CloseHandle(held);
+        //the fix sequence: reopen read-only, bind identity by content,
+        //launch under the read hold
+        auto heldMatches = [&](HANDLE file) {
+            LARGE_INTEGER size = {};
+            if (!GetFileSizeEx(file, &size))
+                return false;
+            std::vector<BYTE> staged(size.QuadPart), actual(size.QuadPart);
+            DWORD read = 0;
+            LARGE_INTEGER beginning = {};
+            if (!SetFilePointerEx(file, beginning, nullptr, FILE_BEGIN) || !ReadFile(file, actual.data(), (DWORD)actual.size(), &read, nullptr) || read != actual.size())
+                return false;
+            HANDLE selfFile = CreateFileW(self, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            bool ok = selfFile != INVALID_HANDLE_VALUE && ReadFile(selfFile, staged.data(), (DWORD)staged.size(), &read, nullptr) && read == staged.size() && staged == actual;
+            if (selfFile != INVALID_HANDLE_VALUE)
+                CloseHandle(selfFile);
+            return ok;
+        };
+        HANDLE reopened = CreateFileW(probe, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(reopened != INVALID_HANDLE_VALUE, "probe reopened read-only");
+        check(reopened != INVALID_HANDLE_VALUE && heldMatches(reopened), "reopened probe matches staged bytes");
+        check(tryLaunch(), "read-held exe launches (fix)");
+        HANDLE writer = CreateFileW(probe, GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(writer == INVALID_HANDLE_VALUE, "read hold still denies writers");
+        if (writer != INVALID_HANDLE_VALUE)
+            CloseHandle(writer);
+        check(DeleteFileW(probe) == FALSE, "read hold still denies delete");
+        if (reopened != INVALID_HANDLE_VALUE)
+            CloseHandle(reopened);
+        //gap swap: different bytes at the path must fail the identity bind
+        HANDLE swapFile = CreateFileW(probe, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        DWORD written = 0;
+        SetFilePointer(swapFile, 64, nullptr, FILE_BEGIN);
+        WriteFile(swapFile, "ZZZZ", 4, &written, nullptr);
+        CloseHandle(swapFile);
+        HANDLE swapped = CreateFileW(probe, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(swapped != INVALID_HANDLE_VALUE && !heldMatches(swapped), "gap swap fails the identity bind");
+        if (swapped != INVALID_HANDLE_VALUE)
+            CloseHandle(swapped);
+        DeleteFileW(probe);
+        check(CopyFileW(self, probe, FALSE) != FALSE, "relaunch probe restaged");
+        check(tryLaunch(), "unheld exe launches (control)");
+        DeleteFileW(probe);
+    }
     std::printf("%d/%d updater signature tests passed\n", total - failures, total);
     return failures ? 1 : 0;
 }
