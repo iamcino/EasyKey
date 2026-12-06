@@ -107,6 +107,22 @@ jobs:
         }
         Write-Host "Version consistency check ($ver): PASS"
 
+    - name: Version consistency (7 files)
+      shell: pwsh
+      run: |
+        python tools/check-version-consistency.py
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    #the checker must FAIL on every planted fixture; consume the exit codes afterwards
+    - name: Version checker negative fixtures
+      shell: pwsh
+      run: |
+        foreach ($fx in 'version-check-fixture','version-check-fixture-todo','version-check-fixture-unknown-token') {
+          python tools/check-version-consistency.py --root "tools/$fx"
+          if ($LASTEXITCODE -eq 0) { Write-Host "version checker failed to catch planted defect in $fx"; exit 1 }
+        }
+        $global:LASTEXITCODE = 0
+
     - name: Elevation invariant guard
       shell: pwsh
       run: |
