@@ -316,7 +316,7 @@ bool EasyKeyHelper::quickConvert() {
 	string dataHTML, dataRTF;
 	wstring dataUnicode;
 
-	char* pHTML = 0, pRTF = 0;
+	char* pHTML = 0;
 	wchar_t* pUnicode = 0;
 
 	//HTML

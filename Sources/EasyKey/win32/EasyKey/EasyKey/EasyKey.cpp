@@ -357,8 +357,8 @@ static void watchRawKeyboard();
 static void syncModifierMask();
 static bool SetModifierMask(const Uint16& vkCode);
 static bool UnsetModifierMask(const Uint16& vkCode);
-static void enterGameState();
-static void leaveGameState();
+[[maybe_unused]] static void enterGameState();
+[[maybe_unused]] static void leaveGameState();
 static void clearGameBinding();
 static void bindGameWindow(HWND hwnd, bool confirmed);
 
@@ -1552,11 +1552,11 @@ static void applyGameEffects(const GameModeEffects& fx) {
 	}
 }
 
-static void enterGameState() {
+[[maybe_unused]] static void enterGameState() {
 	applyGameEffects(_game.enterGame());
 }
 
-static void leaveGameState() {
+[[maybe_unused]] static void leaveGameState() {
 	applyGameEffects(_game.leaveGame());
 }
 
@@ -1936,7 +1936,7 @@ static void SendNewCharString(const bool& dataFromMacro = false) {
 
 			_tempChar = DYNA_DATA(dataFromMacro, _k);
 			if (_tempChar & PURE_CHARACTER_MASK) {
-				_newCharString[_j++] = _tempChar;
+				_newCharString[_j++] = static_cast<Uint16>(_tempChar);
 				if (IS_DOUBLE_CODE(vCodeTable)) {
 					InsertKeyLength(1);
 				}
@@ -1945,7 +1945,7 @@ static void SendNewCharString(const bool& dataFromMacro = false) {
 					InsertKeyLength(1);
 				_newCharString[_j++] = keyCodeToCharacter(_tempChar);
 			} else {
-				_newChar = _tempChar;
+				_newChar = static_cast<Uint16>(_tempChar);
 				if (vCodeTable == 0) {  //unicode 2 bytes code
 					_newCharString[_j++] = _newChar;
 				} else if (vCodeTable == 1 || vCodeTable == 2 || vCodeTable == 4) { //others such as VNI Windows, TCVN3: 1 byte code
@@ -2101,7 +2101,7 @@ static void handleMacro() {
 	} else {
 		for (int i = 0; i < pData->macroData.size(); i++) {
 			if (pData->macroData[i] & PURE_CHARACTER_MASK) {
-				SendPureCharacter(pData->macroData[i]);
+				SendPureCharacter(static_cast<Uint16>(pData->macroData[i]));
 			} else {
 				SendKeyCode(pData->macroData[i]);
 			}
@@ -3013,7 +3013,7 @@ LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	return CallNextHookEx(hMouseHook, nCode, wParam, lParam);
 }
 
-VOID CALLBACK winEventProcCallback(HWINEVENTHOOK hWinEventHook, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime) {
+VOID CALLBACK winEventProcCallback(HWINEVENTHOOK /*hWinEventHook*/, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD /*dwEventThread*/, DWORD /*dwmsEventTime*/) {
 	if (dwEvent == EVENT_SYSTEM_FOREGROUND) {
 		commitForegroundWindow(hwnd, false);
 	} else if (dwEvent == EVENT_OBJECT_FOCUS) {

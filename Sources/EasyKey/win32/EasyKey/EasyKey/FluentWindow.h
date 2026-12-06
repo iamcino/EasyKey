@@ -149,18 +149,18 @@ protected:
 	//the window lists its controls for the current client width; fixed size windows set contentHeight
 	virtual void layout() = 0;
 	virtual wstring title() const = 0;
-	virtual void onActivate(const int& id) {}       //button, link or combo row
-	virtual void onToggle(const int& id) {}         //switch row
-	virtual void onEditChange(const int& id) {}
-	virtual void onEditEnter(const int& id) {}
+	virtual void onActivate(const int& /*id*/) {}       //button, link or combo row
+	virtual void onToggle(const int& /*id*/) {}         //switch row
+	virtual void onEditChange(const int& /*id*/) {}
+	virtual void onEditEnter(const int& /*id*/) {}
 	//new keys for an F_HOTKEY row, EMPTY_HOTKEY when cleared; false refuses them
-	virtual bool onHotKey(const int& id, const int& hotKey) { return true; }
-	virtual void onCaptureChange(const int& id, const bool& started) {}
-	virtual void paintCustom(Gdiplus::Graphics& g, const Control& c) {}
+	virtual bool onHotKey(const int& /*id*/, const int& /*hotKey*/) { return true; }
+	virtual void onCaptureChange(const int& /*id*/, const bool& /*started*/) {}
+	virtual void paintCustom(Gdiplus::Graphics& /*g*/, const Control& /*c*/) {}
 	//mouse messages inside an F_CUSTOM control; true keeps the following moves coming until the button is up
-	virtual bool onCustomMouse(const Control& c, const UINT& uMsg, const POINT& pt) { return false; }
-	virtual bool onCustomKey(const Control& c, const WPARAM& key) { return false; }
-	virtual bool onWheel(const POINT& pt, const int& delta) { return false; }
+	virtual bool onCustomMouse(const Control& /*c*/, const UINT& /*uMsg*/, const POINT& /*pt*/) { return false; }
+	virtual bool onCustomKey(const Control& /*c*/, const WPARAM& /*key*/) { return false; }
+	virtual bool onWheel(const POINT& /*pt*/, const int& /*delta*/) { return false; }
 	//true for a window whose edits must take Vietnamese. While it is in front
 	//the raw-keyboard watchdog is removed so the low-level hook runs here.
 	virtual bool suspendRawWatchWhileActive() const { return false; }

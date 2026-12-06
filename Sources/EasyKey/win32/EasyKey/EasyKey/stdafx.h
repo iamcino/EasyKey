@@ -56,7 +56,7 @@ extern wchar_t _logBuffer[1024];
 					OutputDebugString(_logBuffer);
 
 #define APP_SET_DATA(KEY, VAL) KEY = VAL; EasyKeyHelper::setRegInt(_T(#KEY), KEY)
-#define APP_GET_DATA(KEY, DEFAULT_VAL) KEY = EasyKeyHelper::getRegInt(_T(#KEY), DEFAULT_VAL)
+#define APP_GET_DATA(KEY, DEFAULT_VAL) KEY = static_cast<decltype(KEY)>(EasyKeyHelper::getRegInt(_T(#KEY), DEFAULT_VAL))
 
 #define APP_CLASS _T("EasyKeyVietnameseInputMethod")
 

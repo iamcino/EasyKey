@@ -95,8 +95,8 @@ AppDelegate * AppDelegate::getInstance() {
 	return _instance;
 }
 
-int AppDelegate::run(HINSTANCE hInstance) {
-	this->hInstance = hInstance;
+int AppDelegate::run(HINSTANCE instance) {
+	this->hInstance = instance;
 
 	//after an update the previous EasyKey is still closing
 	Updater::finishPreviousUpdate();
@@ -117,13 +117,13 @@ int AppDelegate::run(HINSTANCE hInstance) {
 	ThemeHelper::applyMenuTheme();
 
 	//shown when the switch key is pressed
-	flyout = new FlyoutWindow(hInstance);
+	flyout = new FlyoutWindow(instance);
 
 	//put the keyboard hooks back if Windows drops them
 	SetTimer(NULL, 0, 2000, [](HWND, UINT, UINT_PTR, DWORD) { checkHooks(); checkDebugLogTtl(); });
 
 	//create system tray
-	SystemTrayHelper::createSystemTrayIcon(hInstance);
+	SystemTrayHelper::createSystemTrayIcon(instance);
 	SystemTrayHelper::updateData();
 	//the old exe from an update can go now that this one is up
 	Updater::cleanupPreviousUpdate();

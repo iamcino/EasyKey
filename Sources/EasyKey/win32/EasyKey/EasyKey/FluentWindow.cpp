@@ -497,8 +497,8 @@ int FluentWindow::textWidth(FluentFont* font, const wstring& text) const {
 	return fluentTextWidth(font, text);
 }
 
-int FluentWindow::textHeight(FluentFont* font, const wstring& text, const int& width) const {
-	return fluentTextHeight(font, text, width);
+int FluentWindow::textHeight(FluentFont* font, const wstring& text, const int& wrapWidth) const {
+	return fluentTextHeight(font, text, wrapWidth);
 }
 
 void FluentWindow::drawText(Gdiplus::Graphics& g, const wstring& text, const RECT& rc, FluentFont* font, const DWORD& color,

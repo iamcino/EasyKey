@@ -96,7 +96,7 @@ int ThemeHelper::scale(const int& value, const HWND& hWnd) {
 	return MulDiv(value, getDpi(hWnd), USER_DEFAULT_SCREEN_DPI);
 }
 
-static int CALLBACK onFontFound(const LOGFONT* lf, const TEXTMETRIC* tm, DWORD fontType, LPARAM lParam) {
+static int CALLBACK onFontFound(const LOGFONT* /*lf*/, const TEXTMETRIC* /*tm*/, DWORD /*fontType*/, LPARAM lParam) {
 	*(bool*)lParam = true;
 	return 0;
 }

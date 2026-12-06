@@ -141,15 +141,15 @@ MixedDecision MixedModeDecider::decide(const MixedWordInput& in) {
     vector<Uint32> lastText; //the last word as it should be now
     size_t lastShown = 0; //the shown length of the last word that a fix would replace
     if (in.fixLastEnabled && hadLast && clear && !in.doubleCode) {
-        bool english = _last.score + mixedBias((_last.contextBefore + language * 100) / 2) > 0;
-        lastText = english ? _last.keys : _last.vietnamese;
-        size_t shown = english ? _last.vietnamese.size() : _last.keys.size();
-        if (english != _last.english && shown + 1 + in.shownLength < MAX_BUFF &&
+        bool lastEnglish = _last.score + mixedBias((_last.contextBefore + language * 100) / 2) > 0;
+        lastText = lastEnglish ? _last.keys : _last.vietnamese;
+        size_t shown = lastEnglish ? _last.vietnamese.size() : _last.keys.size();
+        if (lastEnglish != _last.english && shown + 1 + in.shownLength < MAX_BUFF &&
             lastText.size() + 1 + (restore ? in.rawCount : in.shownLength) <= MAX_BUFF) {
             fixLast = true;
             lastShown = shown;
-            _last.english = english;
-            contextBefore = (_last.contextBefore + (english ? 100 : -100)) / 2;
+            _last.english = lastEnglish;
+            contextBefore = (_last.contextBefore + (lastEnglish ? 100 : -100)) / 2;
         }
     }
     if (language != 0 && !codeLike)

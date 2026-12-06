@@ -572,7 +572,7 @@ Uint16 keyCodeToCharacter(const Uint32& keyCode) {
         initKeyCodeToChar();
     }
     if (_keyCodeToChar.find(keyCode) != _keyCodeToChar.end()) {
-        return _keyCodeToChar[keyCode];
+        return static_cast<Uint16>(_keyCodeToChar[keyCode]);
     }
     return 0;
 }

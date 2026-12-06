@@ -320,7 +320,7 @@ HWND SystemTrayHelper::createFakeWindow(const HINSTANCE & hIns) {
 	wcex.lpszMenuName = NULL;
 	wcex.lpszClassName = APP_CLASS;
 	wcex.hIconSm = NULL;
-	ATOM atom = RegisterClassExW(&wcex);
+	RegisterClassExW(&wcex);
 	HWND hWnd = CreateWindowW(APP_CLASS, _T(""), WS_OVERLAPPEDWINDOW,
 		CW_USEDEFAULT, 0, CW_USEDEFAULT, 0, nullptr, nullptr, hIns, nullptr);
 	if (!hWnd) {
@@ -814,7 +814,7 @@ void SystemTrayHelper::_createSystemTrayIcon(const HINSTANCE& hIns) {
 }
 
 
-void CALLBACK SystemTrayHelper::WaitToCreateFakeWindow(HWND hwnd, UINT uMsg, UINT timerId, DWORD dwTime) {
+void CALLBACK SystemTrayHelper::WaitToCreateFakeWindow(HWND /*hwnd*/, UINT /*uMsg*/, UINT timerId, DWORD /*dwTime*/) {
 	_createSystemTrayIcon(ins);
 	KillTimer(0, timerId);
 }

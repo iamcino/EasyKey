@@ -207,7 +207,7 @@ bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
                     if (c == 0 || _macroFlag) {
                         _kChar = keyCodeToCharacter(macroContentCode[c]);
                         if (_kChar != 0) {
-                            _kChar = toupper(_kChar);
+                            _kChar = static_cast<Uint16>(toupper(_kChar));
                             macroContentCode[c] = _characterMap[_kChar];
                             continue;
                         }

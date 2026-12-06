@@ -91,13 +91,13 @@ int getAppInputMethodStatus(const string& bundleId, const int& currentInputMetho
         return _cacheData;
     }
     _cacheKey = bundleId;
-    _cacheData = currentInputMethod;
+    _cacheData = static_cast<Int8>(currentInputMethod);
     _smartSwitchKeyData[bundleId] = _cacheData;
     return -1;
 }
 
 void setAppInputMethodStatus(const string& bundleId, const int& language) {
-    _smartSwitchKeyData[bundleId] = language;
+    _smartSwitchKeyData[bundleId] = static_cast<Int8>(language);
     _cacheKey = bundleId;
-    _cacheData = language;
+    _cacheData = static_cast<Int8>(language);
 }
