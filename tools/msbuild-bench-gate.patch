@@ -1,0 +1,21 @@
+diff --git a/.github/workflows/msbuild.yml b/.github/workflows/msbuild.yml
+--- a/.github/workflows/msbuild.yml
++++ b/.github/workflows/msbuild.yml
+@@ -40,6 +40,17 @@ jobs:
+     - name: Run engine tests
+       run: ctest --test-dir build/tests -C Release --output-on-failure
+ 
++    - name: Gate engine allocations (Windows baseline; latency is rig-only)
++      if: runner.os == 'Windows'
++      shell: pwsh
++      run: |
++        & build/tests/Release/EngineBench_linked.exe 20 > bench-linked.json
++        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
++        & build/tests/Release/EngineBench_included.exe 20 > bench-included.json
++        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
++        python tools/check-bench.py bench-linked.json bench-included.json
++        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
++
+     #the exe users download today must pass the updater's signature check, on a runner
+     #that never trusted the EasyKey certificate (the release job checks each new build too)
+     - name: Check the latest release with the updater's signature check

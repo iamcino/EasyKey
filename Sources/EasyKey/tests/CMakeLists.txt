@@ -296,3 +296,27 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ImeToggleStatement.inc" "${IME_TOGGLE_ST
 add_executable(ImeEntryReadTests ImeEntryReadTests.cpp)
 target_include_directories(ImeEntryReadTests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME ImeEntryReadTests COMMAND ImeEntryReadTests)
+
+# T3: both engine linkage modes, sharing the unchanged T0 corpus.
+foreach(mode linked included)
+    set(bench_sources EngineBench.cpp)
+    if(mode STREQUAL linked)
+        list(APPEND bench_sources ${ENGINE_DIR}/Engine.cpp)
+    endif()
+    add_executable(EngineBench_${mode} ${bench_sources}
+        ${ENGINE_DIR}/ConvertTool.cpp ${ENGINE_DIR}/Macro.cpp
+        ${ENGINE_DIR}/MixedWords.cpp ${ENGINE_DIR}/MixedModeDecider.cpp
+        ${ENGINE_DIR}/SmartSwitchKey.cpp ${ENGINE_DIR}/Vietnamese.cpp)
+    target_compile_definitions(EngineBench_${mode} PRIVATE EASYKEY_TEST)
+    if(mode STREQUAL included)
+        target_compile_definitions(EngineBench_${mode} PRIVATE EASYKEY_BENCH_INCLUDED)
+    endif()
+    if(MSVC)
+        target_compile_options(EngineBench_${mode} PRIVATE /utf-8)
+        target_compile_options(EngineBench_${mode} PRIVATE /O1 /GL)
+        target_link_options(EngineBench_${mode} PRIVATE /LTCG)
+        target_compile_definitions(EngineBench_${mode} PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+    elseif(UNIX AND NOT APPLE)
+        target_compile_definitions(EngineBench_${mode} PRIVATE LINUX)
+    endif()
+endforeach()
