@@ -1,4 +1,4 @@
-// Bug C2 — Central Highlands names (design v2, re-gate CONFIRM).
+// Bug C2 - Central Highlands names (design v2, re-gate CONFIRM).
 //
 // Data-driven rows for the engine suite. A mouse reset precedes every
 // cell so mixed-English context starts neutral. Floor rows are master

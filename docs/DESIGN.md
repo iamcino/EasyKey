@@ -93,7 +93,7 @@ Cả hai đường bỏ qua khi cửa sổ đang ở trước chạy quyền Adm
 | Phím tắt có Alt hoặc Win | Hook nuốt phím chữ, nên ứng dụng tưởng Alt hoặc Win được bấm một mình và mở menu hoặc Start. EasyKey gửi thêm phím trống `0xE8`. | `maskMenuKey` |
 | Chế độ game | Với game trong danh sách, phím đi thẳng. Enter mở chat. Esc hoặc nút chuột chính đóng chat. Lệnh `/` giữ phím thô. Xem [Chế độ game](#chế-độ-game). | `GameModeState`, `exitGameChat` |
 | Ô mật khẩu | Gõ phím thô, không đọc nội dung ô. Xem [Ô mật khẩu](#ô-mật-khẩu). | `_passwordStateWord`, `passwordProbeWorkerProc` |
-| Nhớ theo ứng dụng | Khi `EVENT_SYSTEM_FOREGROUND`, đọc lại chế độ (Tiếng Việt, Anh–Việt, Tiếng Anh) và bảng mã đã lưu cho tên exe, rồi cập nhật dấu chọn ở menu khay. Tên exe lấy bằng `PROCESS_QUERY_LIMITED_INFORMATION`. Ứng dụng Store trong `ApplicationFrameHost.exe` được nhớ theo tiến trình của `CoreWindow` bên trong khung. Không đọc được tên thì giữ lựa chọn hiện tại. | `winEventProcCallback`, `SmartSwitchKey.cpp` |
+| Nhớ theo ứng dụng | Khi `EVENT_SYSTEM_FOREGROUND`, đọc lại chế độ (Tiếng Việt, Anh-Việt, Tiếng Anh) và bảng mã đã lưu cho tên exe, rồi cập nhật dấu chọn ở menu khay. Tên exe lấy bằng `PROCESS_QUERY_LIMITED_INFORMATION`. Ứng dụng Store trong `ApplicationFrameHost.exe` được nhớ theo tiến trình của `CoreWindow` bên trong khung. Không đọc được tên thì giữ lựa chọn hiện tại. | `winEventProcCallback`, `SmartSwitchKey.cpp` |
 | Bấm chuột | Bắt đầu từ mới, vì con trỏ có thể đã chuyển chỗ. | `mouseHookProcess` |
 
 ## 7. Engine
@@ -103,14 +103,14 @@ Cả hai đường bỏ qua khi cửa sổ đang ở trước chạy quyền Adm
 | `Vietnamese.cpp`, `Vietnamese.h` | Nguyên âm, phụ âm, vị trí dấu, bảng ký tự của từng bảng mã. |
 | `Macro.cpp`, `Macro.h` | Gõ tắt: lưu, tìm, đọc và ghi dạng nhị phân. |
 | `SmartSwitchKey.cpp`, `SmartSwitchKey.h` | Nhớ chế độ gõ và bảng mã theo tên ứng dụng. |
-| `MixedModeDecider.cpp`, `MixedModeDecider.h` | Thứ tự quyết định của chế độ Anh–Việt. |
+| `MixedModeDecider.cpp`, `MixedModeDecider.h` | Thứ tự quyết định của chế độ Anh-Việt. |
 | `MixedWords.cpp`, `MixedWords.h`, `MixedWordsData.h` | Danh sách từ và quy tắc cụm. `MixedWordsData.h` do `tools/make_mixed_words.py` sinh. |
 | `ConvertTool.cpp`, `ConvertTool.h` | Chuyển bảng mã, đổi hoa thường, bỏ dấu. |
 | `DataType.h` | `vKeyHookState` và hằng số dùng chung. |
 
 Test nằm ở `Sources/EasyKey/tests`. Sửa engine thì thêm một ca cho lỗi vừa sửa.
 
-### Chế độ Anh–Việt
+### Chế độ Anh-Việt
 
 EasyKey chỉ trả lại phím tiếng Anh khi có căn cứ, và quyết định lúc từ kết thúc. `vMixedFixLast` tắt mặc định và không có công tắc trong Cài đặt. Khi tắt, từ đã xong không bị viết lại. Khi bật, một từ kết luận rõ có thể sửa từ ngay trước nó, trừ **VNI Windows** và **Unicode tổ hợp** (ký tự hai mã).
 
@@ -152,7 +152,7 @@ Giới hạn: các game trùng tên exe dùng chung một mục. Một số game
 
 ### Ô mật khẩu
 
-Khi con trỏ ở ô mật khẩu, EasyKey gõ phím thô: không bỏ dấu, không Anh–Việt, không gõ tắt, không gõ nhanh, không tự viết hoa. Esc và Enter đi thẳng tới ứng dụng. Không có bước nào trong đường này chặn hook để chờ.
+Khi con trỏ ở ô mật khẩu, EasyKey gõ phím thô: không bỏ dấu, không Anh-Việt, không gõ tắt, không gõ nhanh, không tự viết hoa. Esc và Enter đi thẳng tới ứng dụng. Không có bước nào trong đường này chặn hook để chờ.
 
 1. **Win32.** Ô `Edit` có `ES_PASSWORD` được nhận ra ngay.
 2. **Web và Electron.** Luồng nền (COM MTA) hỏi UI Automation (`UIA_IsPasswordPropertyId`). Không được thì hỏi MSAA (`STATE_SYSTEM_PROTECTED`). Mã không có danh sách riêng cho Firefox.
@@ -212,7 +212,7 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 ## 12. Bản đồ mã nguồn
 ```
 Sources/EasyKey/
-├── engine/                 gõ tiếng Việt, Anh–Việt, chuyển mã
+├── engine/                 gõ tiếng Việt, Anh-Việt, chuyển mã
 ├── app-core/               GameModeState, DefaultGames, CandidateScore,
 │                           PasswordState, VersionInfo
 ├── tests/                  CMake
@@ -228,7 +228,7 @@ Sources/EasyKey/
         ├── UpdateSignature     kiểm chữ ký bản tải về
         └── fonts/              Be Vietnam Pro, nhúng vào exe
 docs/                       tài liệu, ảnh, chứng chỉ công khai
-tools/                      ký số, phát hành, danh sách từ Anh–Việt
+tools/                      ký số, phát hành, danh sách từ Anh-Việt
 version.json                versionName và versionCode bản mới nhất
 ```
 

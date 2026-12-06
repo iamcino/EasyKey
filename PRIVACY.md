@@ -8,7 +8,7 @@ EasyKey không có tài khoản, không thu thập dữ liệu sử dụng, khô
 
 ## Phím bạn gõ
 
-EasyKey đọc phím bấm để bỏ dấu. Nó giữ trong bộ nhớ các phím của từ đang gõ, và từ ngay trước đó khi đang ở **Anh–Việt**, rồi bỏ đi. Phím không được gửi qua mạng.
+EasyKey đọc phím bấm để bỏ dấu. Nó giữ trong bộ nhớ các phím của từ đang gõ, và từ ngay trước đó khi đang ở **Anh-Việt**, rồi bỏ đi. Phím không được gửi qua mạng.
 
 Phím không được ghi ra file, trừ khi bạn tự bật nhật ký. Nhật ký tắt cho đến khi giá trị `vDebugKeyLog` trong `HKCU\Software\EasyKey` khác 0. Cách bật và tắt nằm ở mục [Gõ ra chữ sai](README.md#gõ-ra-chữ-sai). File là `%TEMP%\EasyKeyKeyLog.txt`. Nhật ký ghi phím bạn bấm. Đừng gõ mật khẩu khi đang bật. Nhật ký tự tắt sau 30 phút (giá trị `vDebugKeyLog` về 0), và khi đang ghi, biểu tượng khay có chấm đỏ.
 
