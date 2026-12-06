@@ -15,8 +15,8 @@ The GitHub build job can reuse its unsigned exe without the GitLab PFX:
 This prints `signing skipped on GH (no GL PFX)` and runs the same version, notes,
 ZIP and checksum packaging code. It cannot publish; `-UnsignedExe` is rejected
 without `-DryRun`. No signature attestation is fabricated for unsigned packaging.
-The workflow addition is delivered separately as `p2-task/msbuild-dryrun.patch`
-for the workflow owner to apply.
+The workflow addition is delivered as `tools/release/msbuild-dryrun.patch`
+(and mirrored at `p2-task/msbuild-dryrun.patch`) for the workflow owner to apply.
 
 The weekly GitLab schedule targets protected `master`. The `release-drill` job
 uses tag `easykey-release` (dedicated runner 60856918), protected PFX variables,
