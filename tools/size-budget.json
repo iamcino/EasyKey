@@ -3,6 +3,6 @@
   "post_sign_bytes": 722264,
   "cl_version": "19.52.37029",
   "link_version": "14.52.37029.0",
-  "measured_at": "2026-12-06T13:31:38.910101+00:00",
-  "exe_sha256_pre_sign": "71ec86611935054a5ebef88e1a2f532bcc411b72d024c56b67e6c1aaadb6626c"
+  "measured_at": "2026-12-06T13:58:49.477385+00:00",
+  "exe_sha256_pre_sign": "350659ce8f6329e5b7a0f64944b3c6279560e19ed582ef1e00551acf50f5b5e4"
 }
