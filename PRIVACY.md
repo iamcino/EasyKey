@@ -38,7 +38,7 @@ Lần đầu chạy, nếu chưa có `HKCU\Software\EasyKey` mà máy đã có `
 
 EasyKey chỉ tự mở kết nối trong hai trường hợp sau.
 
-- **Kiểm tra bản mới.** **Tự kiểm tra bản mới** bật mặc định (Nâng cao › Hệ thống). EasyKey kiểm tra lúc mở và mỗi 6 giờ. Lần kiểm tra chỉ đọc `version.json` bằng GET, không kèm nội dung gửi lên: trước ở `raw.githubusercontent.com`, không được thì ở `gitlab.com`.
+- **Kiểm tra bản mới.** **Tự kiểm tra bản mới** bật mặc định (Nâng cao › Hệ thống). EasyKey kiểm tra lúc mở và mỗi 6 giờ. Lần kiểm tra chỉ đọc `version.json` bằng GET, không kèm nội dung gửi lên: trước là bản đính kèm bản phát hành mới nhất ở `github.com`, không được thì ở `gitlab.com`; khi bản phát hành không có tệp đó, EasyKey đọc bản trên nhánh master của kho mã.
 - **Cập nhật.** Chỉ khi bạn bấm **Cập nhật**. EasyKey tải `EasyKey.exe` và `EasyKey.exe.sha256` từ trang phát hành của máy chủ đã trả lời lần kiểm tra, GitHub hoặc GitLab.
 
 Liên kết trong cửa sổ **Giới thiệu EasyKey**, nút **Windows gạch đỏ chữ Việt?** và nút **Mở trang tải về** (khi cập nhật không xong) chỉ mở trình duyệt khi bạn bấm.
@@ -85,7 +85,7 @@ On the first run, if `HKCU\Software\EasyKey` does not exist yet and `HKCU\Softwa
 
 EasyKey opens a connection on its own in only two cases.
 
-- **Update check.** **Check for updates automatically** is on by default (Advanced › System). EasyKey checks at startup and every 6 hours. The check only reads `version.json` with a GET and no request body: first from `raw.githubusercontent.com`, then from `gitlab.com` if GitHub does not answer.
+- **Update check.** **Check for updates automatically** is on by default (Advanced › System). EasyKey checks at startup and every 6 hours. The check only reads `version.json` with a GET and no request body: first the copy attached to the latest release on `github.com`, then `gitlab.com` if GitHub does not answer; when a release carries no such file, EasyKey reads the copy on the repository's master branch.
 - **Update.** Only after you choose **Update**. EasyKey downloads `EasyKey.exe` and `EasyKey.exe.sha256` from the release page of the host that answered the check, GitHub or GitLab.
 
 Links in the **About EasyKey** window, the button **Red underlines under Vietnamese?**, and the button **Open download page** (when an update does not finish) open your browser only when you click them.

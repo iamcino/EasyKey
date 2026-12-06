@@ -125,7 +125,7 @@ Biểu tượng khay: **V** là tiếng Việt, **EV** là Anh–Việt, **E** l
 
 ## Cập nhật
 
-**Tự kiểm tra bản mới** bật mặc định (Nâng cao › Hệ thống). EasyKey kiểm tra lúc mở và mỗi 6 giờ. Nó đọc `version.json` trên GitHub trước, không được thì đọc trên GitLab. Có bản mới thì biểu tượng khay có mũi tên xanh, và dòng **Kiểm tra cập nhật…** đổi thành **Cập nhật lên** kèm số phiên bản. Cửa sổ Cài đặt hiện **↑ Cập nhật lên** cùng số đó. Chưa bấm thì chưa có gì được cài.
+**Tự kiểm tra bản mới** bật mặc định (Nâng cao › Hệ thống). EasyKey kiểm tra lúc mở và mỗi 6 giờ. Nó đọc `version.json` đính kèm bản phát hành mới nhất trên GitHub trước, không được thì đọc trên GitLab. Có bản mới thì biểu tượng khay có mũi tên xanh, và dòng **Kiểm tra cập nhật…** đổi thành **Cập nhật lên** kèm số phiên bản. Cửa sổ Cài đặt hiện **↑ Cập nhật lên** cùng số đó. Chưa bấm thì chưa có gì được cài.
 
 Khi bạn đồng ý, hộp thoại hỏi **Cập nhật** hoặc **Để sau**. EasyKey tải `EasyKey.exe` và `EasyKey.exe.sha256` từ trang phát hành đã trả lời lần kiểm tra, đối chiếu SHA-256, kiểm tra chữ ký, rồi tự khởi động lại. File không khớp mã kiểm tra, hoặc chữ ký hay dấu thời gian không đúng, thì không được cài.
 
