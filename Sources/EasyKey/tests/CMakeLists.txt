@@ -282,3 +282,17 @@ foreach(target GoldenCorpusTests ImeCacheTests)
     endif()
     add_test(NAME ${target} COMMAND ${target})
 endforeach()
+
+# Compile the production classifier verbatim in an explicit re-entry model.
+# Reconfigure on hook edits so the test can never retain the old statement.
+set(IME_HOOK_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../win32/EasyKey/EasyKey/EasyKey.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IME_HOOK_SOURCE}")
+file(READ "${IME_HOOK_SOURCE}" IME_HOOK_TEXT)
+string(REGEX MATCH "bool toggleKey =[^;]+;" IME_TOGGLE_STATEMENT "${IME_HOOK_TEXT}")
+if(NOT IME_TOGGLE_STATEMENT)
+    message(FATAL_ERROR "Cannot find production toggleKey classifier for ImeEntryReadTests")
+endif()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ImeToggleStatement.inc" "${IME_TOGGLE_STATEMENT}\n")
+add_executable(ImeEntryReadTests ImeEntryReadTests.cpp)
+target_include_directories(ImeEntryReadTests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME ImeEntryReadTests COMMAND ImeEntryReadTests)
