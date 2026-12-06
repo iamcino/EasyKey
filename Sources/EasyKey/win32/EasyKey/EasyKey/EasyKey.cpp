@@ -2733,12 +2733,10 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	//keyup overwrites keyboardData and does not restore it.
 	const EntryVkConsumption sites = consumeEntryVk(entryVkCode);
 	if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
-		//LOG(L"Key down: %d\n", keyboardData->vkCode);
 		SetModifierMask((Uint16)sites.setModifierMask);
 		if (sites.keyDownEscape)
 			_escapeRestored = false;
 	} else if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
-		//LOG(L"Key up: %d\n", keyboardData->vkCode);
 		UnsetModifierMask((Uint16)sites.unsetModifierMask);
 		if (_flag == 0 && !_isFlagKey) {
 			_lastFlag = 0;
