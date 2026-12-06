@@ -128,7 +128,7 @@ def bump_whats_new(version):
     path = os.path.join(ROOT, "Sources", "EasyKey", "win32", "EasyKey", "EasyKey", "AppDelegate.cpp")
     data = read_bytes(path)
     has_bom, text = decode(data)
-    placeholder = "TODO: author what's new for " + version + "."
+    placeholder = "TODO: author what's new for {version}."
     for macro in ("WHATS_NEW_VI", "WHATS_NEW_EN"):
         pat = re.compile(r"(#define\s+" + macro + r"\s+L\")[^\"]*(\")")
         if len(pat.findall(text)) != 1:
