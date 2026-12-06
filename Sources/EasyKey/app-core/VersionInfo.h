@@ -62,6 +62,19 @@ struct UpdateHostScan {
 bool scanUpdateHost(UpdateHostScan& scan, const std::string& candidate, int hostIndex, uint32_t currentNumber);
 
 /*
+ * One host answers the version check from two files: the version.json
+ * attached to its latest release, and the one on master. The release file
+ * is the primary source - it cannot name a version whose release does not
+ * exist yet - and the master file is the fallback for a host whose latest
+ * release carries no such asset. When both answer, the higher version
+ * wins: during a release the two can disagree for a while, and the check
+ * must not report an older version than either source knows. The floor
+ * stays with scanUpdateHost, not here. Returns false, leaving candidate
+ * untouched, when neither body holds a valid version name.
+ */
+bool pickHostVersionCandidate(const std::string& releaseBody, const std::string& masterBody, std::string& candidate);
+
+/*
  * Read the version of "latestWinVersion" out of the text of version.json.
  * The search is anchored at "latestWinVersion", like Updater::check has
  * always done: a "versionName" belonging to any other block is not it.

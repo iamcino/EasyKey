@@ -34,18 +34,21 @@ the MIT license, see LICENSES/MIT.txt.
 //host that answered the check, so an outage on one does not stop updates; the SHA-256 and
 //the pinned signature check make the host itself untrusted
 struct ReleaseHost {
-	const wchar_t* versionUrl;
+	const wchar_t* releaseVersionUrl; //version.json attached to the latest release
+	const wchar_t* versionUrl;        //version.json on master, the fallback
 	const wchar_t* downloadPrefix; //+ version + downloadMiddle + file name
 	const wchar_t* downloadMiddle;
 	const wchar_t* notesPrefix;    //+ version
 	const wchar_t* page;
 };
 static const ReleaseHost hosts[] = {
-	{ L"https://raw.githubusercontent.com/iamcino/EasyKey/master/version.json",
+	{ L"https://github.com/iamcino/EasyKey/releases/latest/download/version.json",
+	  L"https://raw.githubusercontent.com/iamcino/EasyKey/master/version.json",
 	  L"https://github.com/iamcino/EasyKey/releases/download/", L"/",
 	  L"https://github.com/iamcino/EasyKey/releases/tag/",
 	  L"https://github.com/iamcino/EasyKey/releases/latest" },
-	{ L"https://gitlab.com/cino-group/easykey/-/raw/master/version.json",
+	{ L"https://gitlab.com/cino-group/easykey/-/releases/permalink/latest/downloads/version.json",
+	  L"https://gitlab.com/cino-group/easykey/-/raw/master/version.json",
 	  L"https://gitlab.com/cino-group/easykey/-/releases/", L"/downloads/",
 	  L"https://gitlab.com/cino-group/easykey/-/releases/",
 	  L"https://gitlab.com/cino-group/easykey/-/releases" },
@@ -150,11 +153,18 @@ bool Updater::check(string& newVersion, bool& failed) {
 	string data;
 	UpdateHostScan scan;
 	for (LONG index = 0; index < hostCount; index++) {
-		string candidate;
+		string releaseData, masterData, candidate, releaseCandidate;
+		bool releaseParsed = httpGet(hosts[index].releaseVersionUrl, releaseData) &&
+			parseLatestVersionName(releaseData, releaseCandidate);
+		//the master copy is read only when the release file cannot settle
+		//this host: no asset, an unreadable body, or a version below the
+		//running one, where master may already know a newer release
+		if (!releaseParsed || versionNumber(releaseCandidate) < currentNumber)
+			httpGet(hosts[index].versionUrl, masterData);
 		//a candidate below the running version is an anomaly: scanUpdateHost
 		//keeps the search going so a stale or compromised host cannot hide a
 		//newer release on the other host
-		if (httpGet(hosts[index].versionUrl, data) && parseLatestVersionName(data, candidate) &&
+		if (pickHostVersionCandidate(releaseData, masterData, candidate) &&
 			scanUpdateHost(scan, candidate, (int)index, currentNumber))
 			break;
 	}

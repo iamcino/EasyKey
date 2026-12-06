@@ -99,3 +99,16 @@ bool scanUpdateHost(UpdateHostScan& scan, const std::string& candidate, int host
     }
     return candidateNumber >= currentNumber;
 }
+
+bool pickHostVersionCandidate(const std::string& releaseBody, const std::string& masterBody, std::string& candidate) {
+    std::string release, master;
+    bool haveRelease = parseLatestVersionName(releaseBody, release);
+    bool haveMaster = parseLatestVersionName(masterBody, master);
+    if (!haveRelease && !haveMaster)
+        return false;
+    if (haveRelease && (!haveMaster || versionNumber(release) >= versionNumber(master)))
+        candidate = release;
+    else
+        candidate = master;
+    return true;
+}
