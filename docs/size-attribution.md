@@ -208,3 +208,11 @@ The build upload-artifact path names only EasyKey.exe. Release Package compresse
 
 Windows baseline: 17/17 CTest targets passed, including linked Engine.cpp targets and EngineStateTests with Engine.cpp included.
 
+
+## Pre-sign size budget and ratchet
+
+`tools/size-budget.json` records the unsigned PKG-01 local build: 717,312 pre-sign bytes. This is the artifact before the CI signing step. `post_sign_bytes` is 723,800, measured from the existing 1.2.6 download at C:/projects/easykey-aaa/dl126/EasyKey.exe (SHA256 `0fe0cc863a9c5151703acaf9e8f87cd3c1445e96c7119387416663d70d257596`, certificate table 7,000 bytes). It is a separate released artifact, not a signed copy of this local build, and is informational only. No new signing operation was performed.
+
+The gate enforces pre_sign_bytes only. The budget moves down on accepted shrinks. Raising it requires explicit owner approval plus a toolchain change. Do not auto-rebaseline from a larger exe. Compiler/linker versions and pre-sign hash identify the measurement.
+
+The workflow change is delivered only as codeopt-t0/msbuild-size-gate.patch against origin/master. Claude/Cino must land it, coordinated by Garen. Until then this PR adds the checker and budget, not an active workflow gate. Existing step summary output is preserved.

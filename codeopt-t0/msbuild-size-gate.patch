@@ -1,0 +1,13 @@
+--- a/.github/workflows/msbuild.yml
++++ b/.github/workflows/msbuild.yml
+@@ -134,6 +134,10 @@
+         $size = (Get-Item "${{env.SOLUTION_FILE_PATH}}\x64\Release\EasyKey.exe").Length
+         Write-Output "EasyKey.exe: $size bytes"
+         "EasyKey.exe: $([math]::Round($size / 1KB)) KB ($size bytes)" >> $env:GITHUB_STEP_SUMMARY
++        $budget = (Get-Content tools/size-budget.json -Raw | ConvertFrom-Json).pre_sign_bytes
++        Write-Output "Pre-sign exe: $size bytes; budget: $budget bytes"
++        python tools/check-size-budget.py "${{env.SOLUTION_FILE_PATH}}\x64\Release\EasyKey.exe"
++        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+ 
+     - name: Upload a Build Artifact
+       id: upload
