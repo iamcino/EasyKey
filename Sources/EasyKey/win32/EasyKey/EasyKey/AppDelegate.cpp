@@ -29,8 +29,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"• 1.2.4 là bản bảo trì: trang phát hành nay đính kèm version.json để bản sau đọc số phiên bản từ chính bản phát hành.\n• Cách gõ và mọi tuỳ chọn giữ nguyên."
-#define WHATS_NEW_EN L"• 1.2.4 is a maintenance release: release pages now carry version.json so a later version can read the version number from the release itself.\n• Typing behavior and every option are unchanged."
+#define WHATS_NEW_VI L"• Sửa lỗi ứng dụng không tự khởi động lại sau khi cập nhật trong ứng dụng.\n• Nếu bạn cập nhật từ 1.2.3, hãy mở lại EasyKey một lần sau khi cập nhật; các lần sau sẽ tự khởi động lại bình thường."
+#define WHATS_NEW_EN L"• Fixed the app not restarting itself after an in-app update.\n• If you are updating from 1.2.3, reopen EasyKey once after this update; later updates restart normally."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
