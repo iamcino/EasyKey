@@ -125,7 +125,7 @@ The tray icon shows **V** for Vietnamese, **EV** for Mixed, and **E** for Englis
 
 ## Updates
 
-**Check for updates automatically** is on by default (Advanced › System). EasyKey checks at startup and every 6 hours. It reads `version.json` on GitHub first, then on GitLab if GitHub does not answer. When a newer version exists, the tray icon gains a green arrow and the **Check for updates…** item becomes **Update to** plus the version number. Settings shows **↑ Update to** with the same number. Nothing is installed until you agree.
+**Check for updates automatically** is on by default (Advanced › System). EasyKey checks at startup and every 6 hours. It reads the `version.json` attached to the latest release on GitHub first, then on GitLab if GitHub does not answer. When a newer version exists, the tray icon gains a green arrow and the **Check for updates…** item becomes **Update to** plus the version number. Settings shows **↑ Update to** with the same number. Nothing is installed until you agree.
 
 The dialog offers **Update** or **Later**. EasyKey downloads `EasyKey.exe` and `EasyKey.exe.sha256` from the release host that answered the check, compares the SHA-256, checks the signature, and restarts. A file that fails the checksum, or whose EasyKey signature or timestamp does not verify, is not installed.
 
