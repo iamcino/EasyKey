@@ -105,7 +105,9 @@ try {
         if ($FromGitHub) {
             Step "Downloading GitHub release $version"
             $gh = Invoke-RestMethod -Headers @{ 'User-Agent' = 'easykey-release' } "https://api.github.com/repos/iamcino/EasyKey/releases/tags/$version"
-            foreach ($asset in $gh.assets) {
+            $assets = @($gh.assets)
+            if ($assets.Count -eq 0) { throw "GitHub release $version has no assets" }
+            foreach ($asset in $assets) {
                 Invoke-WebRequest -UseBasicParsing -Headers @{ 'User-Agent' = 'easykey-release' } -Uri $asset.browser_download_url -OutFile (Join-Path $out $asset.name)
                 Write-Host "  $($asset.name)"
             }
@@ -113,15 +115,28 @@ try {
             Copy-Item (Join-Path $AssetsDir '*') $out
         }
         Step 'Checking the files'
+        $zip = "EasyKey$version-Windows.zip"
+        $required = @('EasyKey.exe', 'EasyKey.exe.sha256', $zip, "$zip.sha256", 'SHA256SUMS.txt', 'EasyKey-codesign.cer', 'version.json')
+        foreach ($req in $required) {
+            if (-not (Test-Path (Join-Path $out $req))) { throw "Missing required release asset: $req" }
+        }
+        $assetVer = (Get-Content (Join-Path $out 'version.json') -Raw | ConvertFrom-Json).latestWinVersion.versionName
+        if ($assetVer -ne $version) { throw "Asset version.json ($assetVer) does not match $version" }
         . .\tools\signing\common.ps1
-        & .\tools\signing\verify.ps1 -Path (Join-Path $out 'EasyKey.exe')
+        & .\tools\signing\verify.ps1 -Path (Join-Path $out 'EasyKey.exe') -ExpectedThumbprint '073FF7FEF09B3E51C8863CA5B2168A79D396976A'
+        $verifiedExe = $false
         foreach ($line in Get-Content (Join-Path $out 'SHA256SUMS.txt')) {
             if (-not $line.Trim()) { continue }
-            $hash, $name = $line -split '\s+', 2
-            $actual = (Get-FileHash (Join-Path $out $name) -Algorithm SHA256).Hash.ToLower()
+            $hash, $name = $line.Trim() -split '\s+', 2
+            $name = $name.TrimStart('*')
+            $target = Join-Path $out $name
+            if (-not (Test-Path $target)) { throw "$name listed in SHA256SUMS.txt is missing" }
+            $actual = (Get-FileHash $target -Algorithm SHA256).Hash.ToLower()
             if ($actual -ne $hash.ToLower()) { throw "$name does not match SHA256SUMS.txt" }
+            if ($name -eq 'EasyKey.exe') { $verifiedExe = $true }
             Write-Host "  $name OK"
         }
+        if (-not $verifiedExe) { throw 'SHA256SUMS.txt does not list EasyKey.exe' }
     } else {
         # ------------------------------------------------------------ build
         Step 'Building Release|x64'
