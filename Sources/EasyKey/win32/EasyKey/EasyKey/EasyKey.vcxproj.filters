@@ -367,6 +367,9 @@
     <ClCompile Include="..\..\..\tests\ImeCacheTests.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\ImeEntryReadTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
     <ClInclude Include="..\..\..\tests\EngineTestSupport.h" />
   </ItemGroup>
   <ItemGroup><Filter Include="Tests"><UniqueIdentifier>{BBC80F3D-86B4-478B-9E66-D3D5B1972445}</UniqueIdentifier></Filter></ItemGroup>

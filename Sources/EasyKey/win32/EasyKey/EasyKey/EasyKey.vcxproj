@@ -278,6 +278,9 @@
     <ClCompile Include="..\..\..\tests\ImeCacheTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\ImeEntryReadTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClInclude Include="..\..\..\tests\EngineTestSupport.h" />
   </ItemGroup>
 </Project>
