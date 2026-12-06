@@ -221,6 +221,9 @@
     <ClCompile Include="..\..\..\tests\Residual1TimeoutFlushTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\VersionTokenTests.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\engine\ConvertTool.cpp">
       <Filter>engine</Filter>
     </ClCompile>
