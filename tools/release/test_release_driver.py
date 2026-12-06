@@ -1,3 +1,7 @@
+import datetime
+import json
+from unittest.mock import patch
+from types import SimpleNamespace
 import os
 import sys
 import tempfile
@@ -65,20 +69,15 @@ class TestStateMachine(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.orig_state_file = release.STATE_FILE
+        self.orig_step_funcs = dict(release.STEP_FUNCS)
+        self.orig_reverify = dict(release.REVERIFY)
         release.STATE_FILE = Path(self.tmpdir.name) / ".release-state.json"
 
     def tearDown(self):
         release.STATE_FILE = self.orig_state_file
+        release.STEP_FUNCS = self.orig_step_funcs
+        release.REVERIFY = self.orig_reverify
         self.tmpdir.cleanup()
-
-    def test_first_non_done(self):
-        state = {"steps": [{"name": "preflight", "status": "done"},
-                           {"name": "dispatch-github", "status": "pending"}]}
-        self.assertEqual(release.first_non_done(state), "dispatch-github")
-
-    def test_first_non_done_all_done(self):
-        state = {"steps": [{"name": "preflight", "status": "done"}]}
-        self.assertIsNone(release.first_non_done(state))
 
     def test_failed_blocks_later_steps(self):
         calls = []
@@ -165,10 +164,14 @@ class TestDryRun(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.orig_state_file = release.STATE_FILE
+        self.orig_step_funcs = dict(release.STEP_FUNCS)
+        self.orig_reverify = dict(release.REVERIFY)
         release.STATE_FILE = Path(self.tmpdir.name) / ".release-state.json"
 
     def tearDown(self):
         release.STATE_FILE = self.orig_state_file
+        release.STEP_FUNCS = self.orig_step_funcs
+        release.REVERIFY = self.orig_reverify
         self.tmpdir.cleanup()
 
     def test_dry_run_table(self):
@@ -180,6 +183,141 @@ class TestDryRun(unittest.TestCase):
         driver.run()
         st = release.load_state()
         self.assertEqual(find_status(st, "preflight"), "done")
+
+
+class TestDrillFreshness(unittest.TestCase):
+    def test_fresh_success(self):
+        now = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc)
+        pipeline = {"id": 1, "status": "success", "finished_at": "2026-12-05T00:00:00Z"}
+        ok, msg = release.check_drill_freshness(pipelines=[pipeline], now=now)
+        self.assertTrue(ok)
+        self.assertIn("fresh", msg)
+
+    def test_stale(self):
+        now = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc)
+        pipeline = {"id": 1, "status": "success", "finished_at": "2026-11-01T00:00:00Z"}
+        ok, msg = release.check_drill_freshness(pipelines=[pipeline], now=now)
+        self.assertFalse(ok)
+        self.assertIn("stale", msg)
+
+    def test_failed(self):
+        now = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc)
+        pipeline = {"id": 1, "status": "failed", "finished_at": "2026-12-05T00:00:00Z"}
+        ok, msg = release.check_drill_freshness(pipelines=[pipeline], now=now)
+        self.assertFalse(ok)
+        self.assertIn("failed", msg)
+
+    def test_missing(self):
+        now = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc)
+        ok, msg = release.check_drill_freshness(pipelines=[], now=now)
+        self.assertFalse(ok)
+        self.assertIn("missing", msg)
+
+    def test_latest_selected(self):
+        now = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc)
+        pipelines = [
+            {"id": 1, "status": "success", "finished_at": "2026-12-05T00:00:00Z"},
+            {"id": 2, "status": "failed", "finished_at": "2026-12-06T00:00:00Z"},
+        ]
+        ok, msg = release.check_drill_freshness(pipelines=pipelines, now=now)
+        self.assertFalse(ok)
+        self.assertIn("failed", msg)
+
+
+class TestDrillApi(unittest.TestCase):
+    def test_live_detail_and_dedicated_job_required(self):
+        now = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc)
+        detail = {"id": 4, "status": "success", "finished_at": "2026-12-05T00:00:00Z"}
+        for job, expected in [
+            ({"name": "release-drill", "status": "success", "runner": {"id": 60856918}}, True),
+            ({"name": "unrelated", "status": "success"}, False),
+            ({"name": "release-drill", "status": "failed", "runner": {"id": 60856918}}, False),
+            ({"name": "release-drill", "status": "success", "runner": {"id": 1}}, False),
+        ]:
+            with self.subTest(job=job), patch.object(release, 'gl_api', side_effect=[
+                ([{"id": 4, "status": "success"}], None), (detail, None), ([job], None)
+            ]) as api:
+                self.assertEqual(release.check_drill_freshness('fixture', now=now)[0], expected)
+                self.assertIn('source=schedule&ref=master', api.call_args_list[0].args[0])
+                self.assertTrue(api.call_args_list[1].args[0].endswith('/pipelines/4'))
+
+    def test_api_error_blocks(self):
+        with patch.object(release, 'gl_api', return_value=(None, 'offline')):
+            self.assertFalse(release.check_drill_freshness('fixture')[0])
+
+    def test_stale_preflight_blocks_before_other_work(self):
+        driver = SimpleNamespace(pat='fixture', allow_stale_drill=False)
+        with patch.object(release, 'check_drill_freshness', return_value=(False, 'stale')), \
+             patch.object(release, 'run_subprocess') as run:
+            with self.assertRaisesRegex(StepFailure, 'drill freshness: stale'):
+                release.step_preflight(driver)
+            run.assert_not_called()
+
+    def test_override_proceeds_to_normal_preflight(self):
+        driver = SimpleNamespace(pat='fixture', allow_stale_drill=True)
+        with patch.object(release, 'check_drill_freshness', return_value=(False, 'stale')), \
+             patch.object(release, 'run_subprocess', return_value=(1, '', 'fixture stop')) as run:
+            with self.assertRaisesRegex(StepFailure, 'version consistency failed'):
+                release.step_preflight(driver)
+            run.assert_called_once()
+
+
+class TestReverify(unittest.TestCase):
+    def setUp(self):
+        self.driver = SimpleNamespace(version='1.2.6', pat='fixture', state={"steps": [
+            {"name": "dispatch-github", "data": {"github_run_id": 42}},
+            {"name": "approve-environment", "data": {"approved": True}},
+            {"name": "verify", "data": {"verify_version_json_github": "1.2.6",
+                                          "verify_version_json_gitlab": "1.2.6"}},
+        ]})
+
+    def test_approve_requires_live_review(self):
+        for reviews, expected in [([], False),
+            ([{"state": "rejected", "environments": [{"id": release.ENV_ID}]}], False),
+            ([{"state": "approved", "environments": [{"id": 1}]}], False),
+            ([{"state": "approved", "environments": [{"id": release.ENV_ID}]}], True)]:
+            with self.subTest(reviews=reviews), patch.object(release, 'gh_api', side_effect=[
+                ([], None), (reviews, None)
+            ]) as api:
+                self.assertEqual(release.reverify_approve(self.driver), expected)
+                self.assertTrue(api.call_args_list[1].args[0].endswith('/runs/42/approvals'))
+
+    def test_approve_pending_or_unavailable_is_not_verified(self):
+        for pending, err in [([{"environment": {"id": release.ENV_ID}}], None),
+                             (None, 'HTTP 503'), ({}, None)]:
+            with self.subTest(pending=pending), patch.object(release, 'gh_api', return_value=(pending, err)):
+                self.assertFalse(release.reverify_approve(self.driver))
+
+    def test_verify_replays_live_versions_and_notes(self):
+        gh_rel = {"body": "GH notes", "assets": [{"name": "version.json", "browser_download_url": "https://fixture/gh"}]}
+        gl_rel = {"description": "GL notes", "assets": {"links": [{"name": "version.json", "url": "https://fixture/gl"}]}}
+        import io
+        for gh_ver, gl_ver, notes_rc, expected in [
+            ('1.2.6', '1.2.6', 0, True), ('0.0.0', '1.2.6', 0, False),
+            ('1.2.6', '0.0.0', 0, False), ('1.2.6', '1.2.6', 1, False)]:
+            def download(req, timeout):
+                version = gh_ver if req.full_url.endswith('/gh') else gl_ver
+                return io.BytesIO(json.dumps({"latestWinVersion": {"versionName": version}}).encode('utf-8'))
+            with self.subTest(gh=gh_ver, gl=gl_ver, notes=notes_rc), \
+                 tempfile.TemporaryDirectory() as td, \
+                 patch.object(release, 'RELEASE_DIR', Path(td)), \
+                 patch.object(release, 'run_subprocess', side_effect=[(0, json.dumps(gh_rel), ''),
+                     (notes_rc, 'notes fixture', ''), (notes_rc, 'notes fixture', '')]), \
+                 patch.object(release, 'gl_api', return_value=(gl_rel, None)), \
+                 patch.object(release.urllib.request, 'urlopen', side_effect=download):
+                self.assertEqual(release.reverify_verify(self.driver), expected)
+
+    def test_verify_api_failure(self):
+        with patch.object(release, 'run_subprocess', return_value=(1, '', 'offline')):
+            self.assertFalse(release.reverify_verify(self.driver))
+
+    def test_wait_github_null_asset_name(self):
+        run = {"status": "completed", "conclusion": "success", "jobs": []}
+        rel = {"assets": [{"name": None}, {"name": "EasyKey.exe", "browser_download_url": "https://fixture/exe"}]}
+        with patch.object(release, 'run_subprocess', side_effect=[(0, json.dumps(run), ''), (0, json.dumps(rel), '')]), \
+             patch.object(release, 'download_hash', return_value=('abc', 42)):
+            result = release.step_wait_github(self.driver)
+            self.assertEqual(result['github_exe_sha256'], 'abc')
 
 
 def find_status(state, name):

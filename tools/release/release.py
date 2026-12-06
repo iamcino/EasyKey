@@ -128,13 +128,6 @@ def mark_step(state, name, status, data=None, error=None):
         s["error"] = error
 
 
-def first_non_done(state):
-    for s in state.get("steps", []):
-        if s.get("status") not in ("done", "skipped-pending"):
-            return s.get("name")
-    return None
-
-
 def parse_pending_deployments(payload):
     if payload is None:
         return [], "pending_deployments: empty response"
@@ -185,6 +178,89 @@ def parse_datetime(s):
         return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
     except Exception:
         return None
+
+
+DRILL_MAX_AGE_DAYS = 10
+
+
+def _drill_timestamp(pipeline):
+    if not isinstance(pipeline, dict):
+        return None
+    for key in ("finished_at", "updated_at", "created_at"):
+        dt = parse_datetime(g(pipeline, key))
+        if dt is not None:
+            return dt
+    return None
+
+
+def latest_drill_pipeline(pipelines):
+    if isinstance(pipelines, dict):
+        for key in ("pipelines", "items", "data"):
+            if isinstance(pipelines.get(key), list):
+                pipelines = pipelines[key]
+                break
+        else:
+            if "status" in pipelines or "id" in pipelines:
+                return pipelines
+            return None
+    if not isinstance(pipelines, list) or not pipelines:
+        return None
+    return max(pipelines, key=lambda p: (g(p, "id", 0) or 0))
+
+
+def evaluate_drill_freshness(pipeline, now=None, max_age_days=DRILL_MAX_AGE_DAYS):
+    if not isinstance(pipeline, dict):
+        return False, "missing (no scheduled drill pipeline found)"
+    status = str(g(pipeline, "status", "") or "").strip().lower()
+    if status != "success":
+        return False, f"failed (status={status or 'unknown'})"
+    ts = _drill_timestamp(pipeline)
+    if ts is None:
+        return False, "missing timestamp"
+    if now is None:
+        now = datetime.datetime.now(datetime.timezone.utc)
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=datetime.timezone.utc)
+    age = now - ts
+    if age < datetime.timedelta(0):
+        return False, "invalid future drill timestamp"
+    if age > datetime.timedelta(days=max_age_days):
+        return False, f"stale ({age.days} days since last successful drill)"
+    return True, f"fresh (last successful drill {age.days} days ago)"
+
+
+def check_drill_freshness(token=None, pipelines=None, now=None,
+                          max_age_days=DRILL_MAX_AGE_DAYS, timeout=30):
+    if pipelines is not None:  # offline fixtures
+        return evaluate_drill_freshness(latest_drill_pipeline(pipelines), now, max_age_days)
+    if not token:
+        return False, "GitLab PAT missing"
+    data, err = gl_api(
+        f"/projects/{GL_PROJECT}/pipelines?source=schedule&ref=master&per_page=1&order_by=id&sort=desc",
+        token, timeout=timeout)
+    if err:
+        return False, "GitLab API error: " + str(err)
+    latest = latest_drill_pipeline(parse_pipeline_list(data))
+    if not latest or not g(latest, "id"):
+        return False, "missing (no scheduled drill pipeline found)"
+    pid = latest["id"]
+    # The list endpoint omits finished_at. Inspect the pipeline and drill job,
+    # so an unrelated scheduled pipeline cannot make the fallback appear healthy.
+    detail, err = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}", token, timeout=timeout)
+    if err:
+        return False, "GitLab pipeline detail error: " + str(err)
+    ok, message = evaluate_drill_freshness(detail, now, max_age_days)
+    if not ok:
+        return ok, message
+    jobs, err = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs?per_page=100", token, timeout=timeout)
+    if err:
+        return False, "GitLab drill jobs error: " + str(err)
+    drill = next((j for j in parse_jobs(jobs) if g(j, "name") == "release-drill"), None)
+    if not drill or g(drill, "status") != "success":
+        return False, "missing or unsuccessful release-drill job"
+    if g(g(drill, "runner", {}), "id") != 60856918:
+        return False, "release-drill did not use dedicated runner 60856918"
+    return True, message
 
 
 def gh_api(path, method="GET", fields=None, timeout=30):
@@ -351,9 +427,10 @@ def gh_repo():
 
 
 class Driver:
-    def __init__(self, version, dry_run=False):
+    def __init__(self, version, dry_run=False, allow_stale_drill=False):
         self.version = version
         self.dry_run = dry_run
+        self.allow_stale_drill = allow_stale_drill
         self.state = load_state()
         self.state["version"] = version
         self.state.setdefault("started_at", now_iso())
@@ -425,6 +502,10 @@ class Driver:
 # ---------- step implementations ----------
 
 def step_preflight(driver):
+    ok, warning = check_drill_freshness(driver.pat)
+    log(f"drill freshness: {'OK' if ok else 'WARN'} - {warning}")
+    if not ok and not getattr(driver, "allow_stale_drill", False):
+        raise StepFailure("preflight", "drill freshness: " + warning)
     rc, out, err = run_subprocess([sys.executable, str(ROOT / "tools" / "check-version-consistency.py")], timeout=120)
     log(out.strip())
     if rc != 0:
@@ -595,7 +676,7 @@ def step_wait_github(driver):
         raise StepFailure("wait-github", "invalid release JSON")
     exe_asset = None
     for a in g(rel, "assets", []) or []:
-        name = g(a, "name", "")
+        name = str(g(a, "name", ""))
         if name.lower().endswith(".exe"):
             exe_asset = a
             break
@@ -883,8 +964,23 @@ def reverify_dispatch(driver):
 
 
 def reverify_approve(driver):
-    st = find_step(driver.state, "approve-environment")
-    return g(g(st, "data", {}), "approved") is True
+    st = find_step(driver.state, "dispatch-github")
+    run_id = g(g(st, "data", {}), "github_run_id")
+    if run_id is None:
+        return False
+    pending, err = gh_api(f"repos/{gh_repo()}/actions/runs/{run_id}/pending_deployments")
+    deployments, parse_err = parse_pending_deployments(pending)
+    if err or parse_err:
+        return False
+    if any(g(g(d, "environment", {}), "id") == ENV_ID or g(d, "id") == ENV_ID
+           for d in deployments):
+        return False
+    reviews, err = gh_api(f"repos/{gh_repo()}/actions/runs/{run_id}/approvals")
+    if err or not isinstance(reviews, list):
+        return False
+    return any(g(review, "state") == "approved" and
+               any(g(env, "id") == ENV_ID for env in g(review, "environments", []) or [])
+               for review in reviews)
 
 
 def reverify_wait_github(driver):
@@ -919,9 +1015,13 @@ def reverify_wait_gitlab(driver):
 
 
 def reverify_verify(driver):
-    st = find_step(driver.state, "verify")
-    d = g(st, "data", {})
-    return d.get("verify_version_json_github") == driver.version and d.get("verify_version_json_gitlab") == driver.version
+    # Replay the read-only verification, including live asset version.json and
+    # published notes on both hosts, rather than trusting saved success fields.
+    try:
+        step_verify(driver)
+        return True
+    except Exception:
+        return False
 
 
 def reverify_journey(driver):
@@ -958,16 +1058,20 @@ def main():
     run_p = sub.add_parser("run")
     run_p.add_argument("version")
     run_p.add_argument("--dry-run", action="store_true")
+    run_p.add_argument("--allow-stale-drill", action="store_true",
+                       help="Allow run even if the scheduled GitLab drill is stale or failed.")
     status_p = sub.add_parser("status")
     resume_p = sub.add_parser("resume")
     resume_p.add_argument("version", nargs="?")
+    resume_p.add_argument("--allow-stale-drill", action="store_true",
+                          help="Override the scheduled GitLab drill freshness gate.")
     args = parser.parse_args()
 
     if args.cmd == "status":
         cmd_status()
         return
     if args.cmd == "run":
-        driver = Driver(args.version, dry_run=args.dry_run)
+        driver = Driver(args.version, dry_run=args.dry_run, allow_stale_drill=args.allow_stale_drill)
         try:
             driver.run()
         except StepFailure as exc:
@@ -984,7 +1088,7 @@ def main():
         if not v:
             print("no version in state; pass version", file=sys.stderr)
             sys.exit(2)
-        driver = Driver(v, dry_run=False)
+        driver = Driver(v, dry_run=False, allow_stale_drill=args.allow_stale_drill)
         try:
             driver.run()
         except StepFailure as exc:
