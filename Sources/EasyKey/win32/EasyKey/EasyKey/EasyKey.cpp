@@ -2210,12 +2210,13 @@ static void writeDebugLine(const char* text) {
 	_debugLogCount++;
 }
 
-static void writeDebugKeyLog(WPARAM wParam, DWORD_PTR isImeON) {
+static void writeDebugKeyLog(WPARAM wParam, DWORD_PTR isImeON, DWORD entryVkCode,
+	DWORD entryScanCode, DWORD entryFlags, ULONG_PTR entryExtraInfo) {
 	if (!debugLogAlive() || !openDebugLog())
 		return;
 	fprintf(_debugLogFile, "t=%lu msg=%04X vk=%02X scan=%02X flags=%02X injected=%d extra=%llX ime=%d mods=%X lang=%d app=%s\n",
-		GetTickCount(), (unsigned)wParam, keyboardData->vkCode, keyboardData->scanCode, keyboardData->flags,
-		(keyboardData->flags & LLKHF_INJECTED) ? 1 : 0, (unsigned long long)keyboardData->dwExtraInfo,
+		GetTickCount(), (unsigned)wParam, entryVkCode, entryScanCode, entryFlags,
+		(entryFlags & LLKHF_INJECTED) ? 1 : 0, (unsigned long long)entryExtraInfo,
 		(int)isImeON, _flag, vLanguage, EasyKeyHelper::getLastAppExecuteName().c_str());
 	fflush(_debugLogFile);
 	_debugLogCount++;
@@ -2518,6 +2519,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	_lastHookTick = GetTickCount();
 	keyboardData = (KBDLLHOOKSTRUCT *)lParam;
 	//Taken at entry. A nested keyup stores its own lParam in keyboardData and does not restore it.
+	//After the first possible SendInput, shared hook data is stale by construction -
+	//only entry copies may be read, including in helpers called from this hook.
 	const DWORD entryVkCode = keyboardData->vkCode;
 	const DWORD entryScanCode = keyboardData->scanCode;
 	const DWORD entryFlags = keyboardData->flags;
@@ -2700,9 +2703,9 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		//the query is a cross-process message on the hook path, and the
 		//answer only changes with the foreground, the layout, an IME toggle
 		//key, or a mouse toggle on the language bar
-		bool toggleKey = keyboardData->vkCode == VK_PROCESSKEY ||
-			(keyboardData->vkCode == VK_SPACE && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) ||
-			(keyboardData->vkCode == VK_OEM_3 && (GetAsyncKeyState(VK_MENU) & 0x8000));
+		bool toggleKey = entryVkCode == VK_PROCESSKEY ||
+			(entryVkCode == VK_SPACE && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) ||
+			(entryVkCode == VK_OEM_3 && (GetAsyncKeyState(VK_MENU) & 0x8000));
 		ImeGate::ImeCacheEvent event = s_imeCacheMouseUp ? ImeGate::ImeCacheEvent::MouseUp
 			: toggleKey ? ImeGate::ImeCacheEvent::ToggleKey : ImeGate::ImeCacheEvent::None;
 		s_imeCacheMouseUp = false;
@@ -2720,7 +2723,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			isImeON = 0;
 	}
 	if (vDebugKeyLog) {
-		writeDebugKeyLog(wParam, isImeON);
+		writeDebugKeyLog(wParam, isImeON, entryVkCode, entryScanCode, entryFlags, entryExtraInfo);
 	}
 	if (isImeON) {
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
