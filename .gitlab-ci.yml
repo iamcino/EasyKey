@@ -70,6 +70,18 @@ build:
 
 release:
   stage: release
+  # Normal mirror path: downloads GitHub's signed release assets, verifies
+  # SHA256SUMS.txt + pinned thumbprint, and publishes the identical files.
+  tags: [easykey-release]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE != "merge_request_event"
+      when: manual
+  script:
+    - '& .\tools\release-gitlab.ps1 -Repo $env:CI_PROJECT_DIR -Ref $env:CI_COMMIT_SHA -FromGitHub'
+
+release-fallback:
+  stage: release
+  # Fallback path when GitHub is unavailable: builds and signs from the ref.
   # audit A8-2: the release job signs with the protected PFX, so it runs only
   # on the dedicated runner under the low-privilege easykey-release account,
   # never on the shared runner. If that runner is offline the job waits.
