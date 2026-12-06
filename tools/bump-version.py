@@ -124,6 +124,20 @@ def bump_design(path, version, code):
     print(path + ": updated header version=" + version + " code=" + str(code))
 
 
+def bump_whats_new(version):
+    path = os.path.join(ROOT, "Sources", "EasyKey", "win32", "EasyKey", "EasyKey", "AppDelegate.cpp")
+    data = read_bytes(path)
+    has_bom, text = decode(data)
+    placeholder = "TODO: author what's new for " + version + "."
+    for macro in ("WHATS_NEW_VI", "WHATS_NEW_EN"):
+        pat = re.compile(r"(#define\s+" + macro + r"\s+L\")[^\"]*(\")")
+        if len(pat.findall(text)) != 1:
+            fail("AppDelegate.cpp: " + macro + " pattern not found exactly once")
+        text = pat.sub(lambda m: m.group(1) + placeholder + m.group(2), text, count=1)
+    write_bytes(path, encode(has_bom, text))
+    print("AppDelegate.cpp: WHATS_NEW_VI/WHATS_NEW_EN placeholder=" + placeholder)
+
+
 def main():
     if len(sys.argv) != 4:
         print("Usage: python tools/bump-version.py <version> <code> <date>")
@@ -135,6 +149,7 @@ def main():
     bump_rc(version, code)
     bump_changelog("CHANGELOG.md", version, date)
     bump_changelog("CHANGELOG.en.md", version, date)
+    bump_whats_new(version)
     # DESIGN: mirror finding - update if mechanical header exists
     for p in ("docs/DESIGN.md", "docs/DESIGN.en.md"):
         full = os.path.join(ROOT, p)
