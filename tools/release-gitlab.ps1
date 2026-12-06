@@ -22,6 +22,11 @@
   GitLab instead of building again. -AssetsDir does the same from a folder you already have.
   Either way EasyKey.exe must carry the pinned signature and match SHA256SUMS.txt.
 
+  -DryRun performs build, sign, updater signature verification, packaging and notes gates,
+  prints asset sizes/hashes, then returns before any upload, release or tag creation.
+  -DryRun -UnsignedExe <path> reuses a CI build and skips signing and signature checks
+  on GitHub where no GitLab PFX is available; the same packaging code runs for real.
+
 .EXAMPLE
   .\tools\release-gitlab.ps1 -FromGitHub      # normal case: mirror the GitHub release
 .EXAMPLE
@@ -37,11 +42,17 @@ param(
     [switch]$FromGitHub,
     [string]$AssetsDir,
     [switch]$SkipUpdaterCheck,
-    [switch]$DryRun
+    [switch]$DryRun,
+    # CI-only: package an already built unsigned exe; never permitted to publish.
+    [string]$UnsignedExe
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
+if ($UnsignedExe) {
+    if (-not $DryRun -or $FromGitHub -or $AssetsDir) { throw '-UnsignedExe requires -DryRun and cannot mirror assets' }
+    $UnsignedExe = (Resolve-Path -LiteralPath $UnsignedExe).Path
+}
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 function Quiet { $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & $args[0] @($args | Select-Object -Skip 1) 2>&1 | Out-Null } finally { $ErrorActionPreference = $old } }
@@ -77,11 +88,7 @@ if (-not $token -and $env:CI_JOB_TOKEN) {
 Step "Preparing a clean copy of $Ref"
 $commit = (git -C $Repo rev-parse --verify "$Ref^{commit}").Trim()
 if ($LASTEXITCODE -ne 0) { throw "Unknown ref $Ref" }
-$work = Join-Path $env:TEMP "easykey-release-$($commit.Substring(0, 8))"
-if (Test-Path $work) {
-    Quiet git -C $Repo worktree remove --force $work
-    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-}
+$work = Join-Path $env:TEMP ("easykey-release-$($commit.Substring(0, 8))-" + [guid]::NewGuid().ToString('N'))
 Run git -C $Repo worktree add --detach $work $commit
 
 try {
@@ -98,6 +105,10 @@ try {
         catch { $exists = $false }
         if ($exists) { throw "GitLab release $version already exists. Delete it first or raise versionName." }
     }
+
+    Step 'Version and notes preflight'
+    Run python tools/check-version-consistency.py
+    Run python tools/release/verify_notes.py $version
 
     $out = Join-Path $work 'release-out'
     if ($FromGitHub -or $AssetsDir) {
@@ -139,62 +150,68 @@ try {
         if (-not $verifiedExe) { throw 'SHA256SUMS.txt does not list EasyKey.exe' }
     } else {
         # ------------------------------------------------------------ build
-        Step 'Building Release|x64'
-        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-        $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-        if (-not $msbuild) { throw 'MSBuild not found. Install Visual Studio 2026 Build Tools (MSVC 14.52, toolset v145) with Desktop development with C++.' }
-        $sln = 'Sources\EasyKey\win32\EasyKey\EasyKey.sln'
-        # slash switches: PowerShell splits "-name:value" arguments passed through a function
-        Run $msbuild /m /nologo /v:minimal /t:Rebuild /p:Configuration=Release /p:Platform=x64 $sln
-        $built = 'Sources\EasyKey\win32\EasyKey\x64\Release\EasyKey.exe'
-
-        # ------------------------------------------------------------ sign
-        Step 'Signing'
-        . .\tools\signing\common.ps1
-        $pinned = Get-PinnedThumbprint
-        $localPfx = Join-Path $Repo '.signing\EasyKey-codesign.pfx'
-        if (Test-Path "Cert:\CurrentUser\My\$pinned") {
-            Write-Host 'Using the certificate in CurrentUser\My'
-            & .\tools\signing\sign.ps1 -Path $built
+        if ($UnsignedExe) {
+            $built = $UnsignedExe
+            Write-Host 'signing skipped on GH (no GL PFX)'
         } else {
-            if (-not $PfxPath -and (Test-Path $localPfx)) { $PfxPath = $localPfx }
-            if (-not $PfxPath) { throw "No signing key: certificate $pinned is not in CurrentUser\My and no PFX was given (-PfxPath)." }
-            if (-not $env:EASYKEY_SIGN_PFX_PASSWORD) {
-                $pwFile = Join-Path $env:LOCALAPPDATA 'EasyKey-signing\pfx-password.clixml'
-                $securePw = if (Test-Path $pwFile) { Import-Clixml $pwFile } else { Read-Host 'PFX password' -AsSecureString }
-                $env:EASYKEY_SIGN_PFX_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR(
-                    [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePw))
-            }
-            Write-Host "Using $PfxPath"
-            try { & .\tools\signing\sign.ps1 -Path $built -PfxPath $PfxPath }
-            finally { Remove-Item Env:\EASYKEY_SIGN_PFX_PASSWORD -ErrorAction SilentlyContinue }
-        }
-        # absolute path: .NET file calls use the process directory, not PowerShell's location
-        & .\tools\signing\verify.ps1 -Path $built -JsonPath (Join-Path $work 'signature.json')
+            Step 'Building Release|x64'
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+            $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+            if (-not $msbuild) { throw 'MSBuild not found. Install Visual Studio 2026 Build Tools (MSVC 14.52, toolset v145) with Desktop development with C++.' }
+            $sln = 'Sources\EasyKey\win32\EasyKey\EasyKey.sln'
+            # slash switches: PowerShell splits "-name:value" arguments passed through a function
+            Run $msbuild /m /nologo /v:minimal /t:Rebuild /p:Configuration=Release /p:Platform=x64 $sln
+            $built = 'Sources\EasyKey\win32\EasyKey\x64\Release\EasyKey.exe'
 
-        # the exact check the 1.0.23+ updater runs; a release that fails it strands every user
-        if (-not $SkipUpdaterCheck) {
-            Step "Checking the signature the way the updater does"
-            $cmake = (Get-Command cmake -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-            if (-not $cmake) {
-                # the copy Visual Studio ships with its "C++ CMake tools" component
-                $vsRoot = & $vswhere -latest -products * -property installationPath
-                $candidate = Join-Path $vsRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
-                if (Test-Path $candidate) { $cmake = $candidate }
+            # ------------------------------------------------------------ sign
+            Step 'Signing'
+            . .\tools\signing\common.ps1
+            $pinned = Get-PinnedThumbprint
+            $localPfx = Join-Path $Repo '.signing\EasyKey-codesign.pfx'
+            if (Test-Path "Cert:\CurrentUser\My\$pinned") {
+                Write-Host 'Using the certificate in CurrentUser\My'
+                & .\tools\signing\sign.ps1 -Path $built
+            } else {
+                if (-not $PfxPath -and (Test-Path $localPfx)) { $PfxPath = $localPfx }
+                if (-not $PfxPath) { throw "No signing key: certificate $pinned is not in CurrentUser\My and no PFX was given (-PfxPath)." }
+                if (-not $env:EASYKEY_SIGN_PFX_PASSWORD) {
+                    $pwFile = Join-Path $env:LOCALAPPDATA 'EasyKey-signing\pfx-password.clixml'
+                    $securePw = if (Test-Path $pwFile) { Import-Clixml $pwFile } else { Read-Host 'PFX password' -AsSecureString }
+                    $env:EASYKEY_SIGN_PFX_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR(
+                        [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePw))
+                }
+                Write-Host "Using $PfxPath"
+                try { & .\tools\signing\sign.ps1 -Path $built -PfxPath $PfxPath }
+                finally { Remove-Item Env:\EASYKEY_SIGN_PFX_PASSWORD -ErrorAction SilentlyContinue }
             }
-            if (-not $cmake) {
-                throw 'cmake not found. Run "winget install Kitware.CMake", open a new PowerShell and try again (or pass -SkipUpdaterCheck).'
+            # absolute path: .NET file calls use the process directory, not PowerShell's location
+            & .\tools\signing\verify.ps1 -Path $built -JsonPath (Join-Path $work 'signature.json')
+
+            # the exact check the 1.0.23+ updater runs; a release that fails it strands every user
+            if (-not $SkipUpdaterCheck) {
+                Step "Checking the signature the way the updater does"
+                $cmake = (Get-Command cmake -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+                if (-not $cmake) {
+                    # the copy Visual Studio ships with its "C++ CMake tools" component
+                    $vsRoot = & $vswhere -latest -products * -property installationPath
+                    $candidate = Join-Path $vsRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+                    if (Test-Path $candidate) { $cmake = $candidate }
+                }
+                if (-not $cmake) {
+                    throw 'cmake not found. Run "winget install Kitware.CMake", open a new PowerShell and try again (or pass -SkipUpdaterCheck).'
+                }
+                Run $cmake -S Sources/EasyKey/tests -B build/signature-check
+                Run $cmake --build build/signature-check --config Release --target UpdateSignatureTests
+                Run (Join-Path $work 'build\signature-check\Release\UpdateSignatureTests.exe') (Get-SignTool) (Resolve-Path $built).Path
             }
-            Run $cmake -S Sources/EasyKey/tests -B build/signature-check
-            Run $cmake --build build/signature-check --config Release --target UpdateSignatureTests
-            Run (Join-Path $work 'build\signature-check\Release\UpdateSignatureTests.exe') (Get-SignTool) (Resolve-Path $built).Path
-        }
+
+        } # full build/sign path
 
         # ------------------------------------------------------------ package
         Step 'Packaging'
         New-Item -ItemType Directory -Force $out | Out-Null
         Copy-Item $built (Join-Path $out 'EasyKey.exe')
-        Copy-Item (Join-Path $work 'signature.json') $out
+        if (-not $UnsignedExe) { Copy-Item (Join-Path $work 'signature.json') $out }
         Copy-Item docs\signing\EasyKey-codesign.cer $out
         # N1 step 1: publish version.json as a release asset so a later client
         # can read the version from the release itself, not raw master.
@@ -233,6 +250,18 @@ try {
     $files = @(Get-ChildItem $out -File | Where-Object Name -ne 'release-notes.md' | ForEach-Object Name)
     if ($DryRun) {
         Step "Dry run: nothing uploaded. Files are in $out"
+        foreach ($f in $files) {
+            $fp = Join-Path $out $f
+            $bytes = (Get-Item $fp).Length
+            $sha = (Get-FileHash $fp -Algorithm SHA256).Hash.ToLower()
+            Write-Host "would upload $f ($bytes bytes, $sha)"
+        }
+        if (Test-Path (Join-Path $out 'EasyKey.exe')) {
+            $signedExeHash = (Get-FileHash (Join-Path $out 'EasyKey.exe') -Algorithm SHA256).Hash.ToLower()
+            if ($UnsignedExe) { Write-Host "unsigned exe sha256: $signedExeHash" }
+            else { Write-Host "signed exe sha256: $signedExeHash" }
+        }
+        Write-Host "would create release $version at $commit (dry-run; no tag or release created)"
         return
     }
 
