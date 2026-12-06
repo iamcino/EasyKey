@@ -408,18 +408,19 @@ def gl_master_sha(token):
     return g(commit, "id"), None
 
 
-def gitlab_release_job_name(root):
+def gitlab_release_job_name(root, fallback=False):
+    target = "release-fallback" if fallback else "release"
     try:
         text = read_text(root / ".gitlab-ci.yml")
     except Exception:
-        return "release"
+        return target
     for line in text.splitlines():
         if (not line.startswith(" ") and not line.startswith("\t")
                 and line.strip().endswith(":")):
             name = line.strip().rstrip(":")
-            if name == "release":
-                return "release"
-    return "release"
+            if name == target:
+                return target
+    return target
 
 
 def gh_repo():
@@ -427,12 +428,14 @@ def gh_repo():
 
 
 class Driver:
-    def __init__(self, version, dry_run=False, allow_stale_drill=False):
+    def __init__(self, version, dry_run=False, gitlab_fallback=False, allow_stale_drill=False):
         self.version = version
         self.dry_run = dry_run
+        self.gitlab_fallback = bool(gitlab_fallback)
         self.allow_stale_drill = allow_stale_drill
         self.state = load_state()
         self.state["version"] = version
+        self.state["gitlab_fallback"] = self.gitlab_fallback
         self.state.setdefault("started_at", now_iso())
         self.state.setdefault("steps", [])
         for name in STEP_NAMES:
@@ -691,6 +694,11 @@ def step_wait_github(driver):
 
 
 def step_play_gitlab(driver):
+    if not driver.gitlab_fallback:
+        gh_st = find_step(driver.state, "wait-github")
+        gh_data = g(gh_st, "data", {}) if gh_st else {}
+        if not gh_st or gh_st.get("status") != "done" or not g(gh_data, "github_exe_sha256"):
+            raise StepFailure("play-gitlab", "GitHub release must complete and verify before playing GitLab mirror job")
     st = find_step(driver.state, "preflight")
     sha = g(g(st, "data", {}), "master_sha")
     if not sha:
@@ -714,7 +722,7 @@ def step_play_gitlab(driver):
     if jerr:
         raise StepFailure("play-gitlab", "jobs list failed: " + jerr)
     jobs = parse_jobs(jdata)
-    job_name = gitlab_release_job_name(ROOT)
+    job_name = gitlab_release_job_name(ROOT, fallback=driver.gitlab_fallback)
     job = None
     for j in jobs:
         if g(j, "name") == job_name:
@@ -727,7 +735,8 @@ def step_play_gitlab(driver):
         pdata, perr = gl_api(f"/projects/{GL_PROJECT}/jobs/{jid}/play", driver.pat, method="POST", timeout=60)
         if perr:
             raise StepFailure("play-gitlab", "play job failed: " + perr)
-    return {"gitlab_pipeline_id": pid, "gitlab_release_job_id": jid}
+    return {"gitlab_pipeline_id": pid, "gitlab_release_job_id": jid,
+            "gitlab_release_job_name": job_name, "gitlab_fallback": driver.gitlab_fallback}
 
 
 def step_wait_gitlab(driver):
@@ -868,9 +877,19 @@ def step_verify(driver):
         raise StepFailure("verify", "GitHub notes replay failed: " + gh_msg)
     if not gl_ok:
         raise StepFailure("verify", "GitLab notes replay failed: " + gl_msg)
+    gh_st = find_step(driver.state, "wait-github")
+    gh_sha = g(g(gh_st, "data", {}), "github_exe_sha256")
+    gl_sha = g(g(pst, "data", {}), "gitlab_exe_sha256")
+    if not gh_sha or not gl_sha:
+        raise StepFailure("verify", "missing exe sha256 from wait-github or wait-gitlab")
+    sha_match = (gh_sha.lower() == gl_sha.lower())
+    if not driver.gitlab_fallback and not sha_match:
+        raise StepFailure("verify", f"exe sha256 mismatch: github={gh_sha} gitlab={gl_sha}")
     return {"verify_version_json_github": gh_ver, "verify_version_json_gitlab": gl_ver,
             "github_vt": gh_vt, "gitlab_vt": gl_vt,
-            "notes_replay_github": gh_msg, "notes_replay_gitlab": gl_msg}
+            "notes_replay_github": gh_msg, "notes_replay_gitlab": gl_msg,
+            "exe_sha256_match": sha_match,
+            "github_exe_sha256": gh_sha, "gitlab_exe_sha256": gl_sha}
 
 
 def step_journey(driver):
@@ -915,6 +934,7 @@ def step_report(driver):
     lines.append(f"- GitLab release job id: {gl_jid}")
     lines.append(f"- GitHub exe sha256: {gh_sha} ({gh_size} bytes)")
     lines.append(f"- GitLab exe sha256: {gl_sha} ({gl_size} bytes)")
+    lines.append(f"- Exe sha256 match: {bool(gh_sha and gl_sha and gh_sha.lower() == gl_sha.lower())}")
     lines.append("")
     vst = find_step(driver.state, "verify")
     vd = g(vst, "data", {}) if vst else {}
@@ -1058,6 +1078,13 @@ def main():
     run_p = sub.add_parser("run")
     run_p.add_argument("version")
     run_p.add_argument("--dry-run", action="store_true")
+    run_p.add_argument("--gitlab-fallback", action="store_true",
+                       help="play GitLab build-from-ref fallback job instead of mirror job")
+    status_p = sub.add_parser("status")
+    resume_p = sub.add_parser("resume")
+    resume_p.add_argument("version", nargs="?")
+    resume_p.add_argument("--gitlab-fallback", action="store_true",
+                          help="resume with GitLab build-from-ref fallback job")
     run_p.add_argument("--allow-stale-drill", action="store_true",
                        help="Allow run even if the scheduled GitLab drill is stale or failed.")
     status_p = sub.add_parser("status")
@@ -1071,7 +1098,7 @@ def main():
         cmd_status()
         return
     if args.cmd == "run":
-        driver = Driver(args.version, dry_run=args.dry_run, allow_stale_drill=args.allow_stale_drill)
+        driver = Driver(args.version, dry_run=args.dry_run, gitlab_fallback=args.gitlab_fallback, allow_stale_drill=args.allow_stale_drill)
         try:
             driver.run()
         except StepFailure as exc:
@@ -1088,7 +1115,8 @@ def main():
         if not v:
             print("no version in state; pass version", file=sys.stderr)
             sys.exit(2)
-        driver = Driver(v, dry_run=False, allow_stale_drill=args.allow_stale_drill)
+        fb = bool(args.gitlab_fallback or load_state().get("gitlab_fallback", False))
+        driver = Driver(v, dry_run=False, gitlab_fallback=fb, allow_stale_drill=args.allow_stale_drill)
         try:
             driver.run()
         except StepFailure as exc:
