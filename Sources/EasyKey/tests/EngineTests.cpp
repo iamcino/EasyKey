@@ -3322,6 +3322,28 @@ static void testVersionInfo() {
         expectVersion("parse fails on truncated json",
             !parseLatestVersionName("{\"latestWinVersion\": {\"versionName\": \"1.0.2", version));
         expectVersion("parse fails on empty text", !parseLatestVersionName("", version));
+        {
+            std::string candidate;
+            auto body = [](const char* v) {
+                return std::string("{\"latestWinVersion\": {\"versionName\": \"") + v + "\"}}";
+            };
+            expectVersion("host candidate prefers the release file when it is newer",
+                pickHostVersionCandidate(body("1.2.6"), body("1.2.5"), candidate) && candidate == "1.2.6");
+            expectVersion("host candidate prefers the master file when it is newer",
+                pickHostVersionCandidate(body("1.2.5"), body("1.2.6"), candidate) && candidate == "1.2.6");
+            expectVersion("host candidate accepts equal sources",
+                pickHostVersionCandidate(body("1.2.6"), body("1.2.6"), candidate) && candidate == "1.2.6");
+            expectVersion("host candidate falls back to master when the release file is missing",
+                pickHostVersionCandidate("", body("1.2.6"), candidate) && candidate == "1.2.6");
+            expectVersion("host candidate falls back to master when the release file is unreadable",
+                pickHostVersionCandidate("not json", body("1.2.6"), candidate) && candidate == "1.2.6");
+            expectVersion("host candidate uses the release file when master was not read",
+                pickHostVersionCandidate(body("1.2.6"), "", candidate) && candidate == "1.2.6");
+            expectVersion("host candidate fails when neither source reads",
+                !pickHostVersionCandidate("", "", candidate));
+            expectVersion("host candidate leaves the floor to the scan",
+                pickHostVersionCandidate(body("1.2.1"), "", candidate) && candidate == "1.2.1");
+        }
     }
 }
 
