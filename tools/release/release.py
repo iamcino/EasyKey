@@ -445,6 +445,10 @@ class Driver:
         self.reverify = dict(REVERIFY)
 
     def run(self):
+        journey = find_step(self.state, "journey")
+        if (journey and journey.get("status") == "failed"
+                and "product-failure:" in (journey.get("error") or "")):
+            raise StepFailure("journey", "product-failure: saved failure is terminal; cannot resume into a pass")
         steps_to_run = ["preflight"] if self.dry_run else list(STEP_NAMES)
         for name in steps_to_run:
             st = find_step(self.state, name)
@@ -504,6 +508,52 @@ class Driver:
 
 # ---------- step implementations ----------
 
+REQUIRED_ACTIONS = (
+    "upgrade-trigger", "open-tray", "open-input-method",
+    "select-vietnamese-telex", "uninstall",
+)
+
+
+def validate_manifest_actions(path):
+    """Validate the recorded fields consumed by WindowsJourney.actions."""
+    remedy = "record actions before release.py per tools/release/README.md (Recording actions before release)"
+    try:
+        manifest = json.loads(path.read_bytes().decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StepFailure("preflight", f"invalid actions manifest: {exc}; {remedy}") from exc
+    actions = manifest.get("actions") if isinstance(manifest, dict) else None
+    problems = []
+    for key in REQUIRED_ACTIONS:
+        steps = actions.get(key) if isinstance(actions, dict) else None
+        if not isinstance(steps, list) or not steps:
+            problems.append(f"{key}: required non-empty list of steps")
+            continue
+        for index, step in enumerate(steps):
+            fields = []
+            if not isinstance(step, dict):
+                problems.append(f"{key}[{index}]: required step object")
+                continue
+            if not any(field in step for field in ("window_class", "click")):
+                fields.append("window_class or click")
+            if "window_class" in step and (not isinstance(step["window_class"], str)
+                                            or not step["window_class"].strip()):
+                fields.append("non-empty window_class")
+            if "click" in step:
+                click = step["click"]
+                if (not isinstance(click, list) or len(click) != 2
+                        or any(type(value) not in (int, float) for value in click)):
+                    fields.append("click [x,y]")
+            if "button" in step and step["button"] not in ("left", "right"):
+                fields.append("button left/right")
+            if "wait" in step and (type(step["wait"]) not in (int, float)
+                                   or not 0 <= step["wait"] < float("inf")):
+                fields.append("non-negative finite wait")
+            if fields:
+                problems.append(f"{key}[{index}]: required " + ", ".join(fields))
+    if problems:
+        raise StepFailure("preflight", "; ".join(problems) + "; " + remedy)
+
+
 def step_preflight(driver):
     ok, warning = check_drill_freshness(driver.pat)
     log(f"drill freshness: {'OK' if ok else 'WARN'} - {warning}")
@@ -517,6 +567,7 @@ def step_preflight(driver):
     log(out.strip())
     if rc != 0:
         raise StepFailure("preflight", "notes gate failed: " + (err.strip() or out.strip()))
+    validate_manifest_actions(RELEASE_DIR / "templates" / "light" / "manifest.json")
     run_subprocess(["git", "fetch", "origin"], timeout=120)
     run_subprocess(["git", "fetch", "gitlab"], timeout=120)
     rc, local_out, _ = run_subprocess(["git", "rev-parse", "master"], timeout=30)
@@ -1110,9 +1161,6 @@ def main():
                           help="resume with GitLab build-from-ref fallback job")
     run_p.add_argument("--allow-stale-drill", action="store_true",
                        help="Allow run even if the scheduled GitLab drill is stale or failed.")
-    status_p = sub.add_parser("status")
-    resume_p = sub.add_parser("resume")
-    resume_p.add_argument("version", nargs="?")
     resume_p.add_argument("--allow-stale-drill", action="store_true",
                           help="Override the scheduled GitLab drill freshness gate.")
     args = parser.parse_args()

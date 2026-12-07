@@ -81,6 +81,40 @@ APIs, both published version assets, and replays the notes gates.
 
 Offline fixtures: `python -m unittest tools.release.test_release_driver -v`.
 
+## Recording actions before release
+
+Record `templates/light/manifest.json` actions on the rig BEFORE running
+`release.py`. Use an Active, unlocked session 2 at 1280x800 / 96 DPI against
+the installed from-version exe. Record all five arrays: `upgrade-trigger`,
+`open-tray`, `open-input-method`, `select-vietnamese-telex`, and `uninstall`.
+Each array must contain at least one step object with a non-empty `window_class`
+or `click:[x,y]` (two numbers), or both. Optional `button` is `left` or `right`
+(default `left`); optional `wait` is a finite non-negative number (default 0.25).
+Use actual top-level window classes and recorded screen clicks. Validate the
+recordings on the fixed rig; preflight checks structure, not coordinate sanity.
+
+For 1.2.7 the sequence is: bump PR merged -> record actions against installed
+1.2.6 -> commit manifest actions to master + fast-forward GitLab -> release.py
+-> publish -> journey -> report. Run from clean master after local master,
+origin/master and GitLab master agree. Preflight enforces recorded actions before
+any publish step and retains the clean-tree and three-host SHA equality gates.
+The committed empty actions remain deferred under Cino Ruling C until that point.
+
+If journey returns rc2 (rig-failure) after publish, fix the rig/actions, commit any
+manifest changes to master and fast-forward both hosts, restore the installed
+from-version rig as needed, then run `python tools/release/release.py resume`.
+Resume loads `tools/release/.release-state.json`, re-verifies completed steps and
+skips them when verification succeeds, then reruns the failed journey without
+re-publishing. Preserve the state file and published run identifiers. If a completed
+step no longer verifies, stop and investigate before proceeding; the driver can
+rerun that step. Preflight is re-verified too, so repaired actions must be committed
+and the tree clean with all three master SHAs equal.
+
+Journey rc1 (product-failure) halts before report and is not resumable into a pass.
+The driver preserves a saved product failure as terminal. Fix the product and
+perform a separately reviewed release attempt; do not clear failed evidence to
+claim that the failed release passed.
+
 ## Journey harness (P5)
 
 Install dependencies: `python -m pip install -r tools/release/requirements.txt`.
@@ -163,8 +197,9 @@ Per Cino Ruling C (2026-12-07 16:17 +07, gateway 185c8f), live acceptance 4
 and recorded action arrays are deferred to 1.2.7 release verification:
 shipped 1.2.6 and current master both report 1.2.6, while the real updater offers
 only strictly newer release versions. No target-feed override or exe-copy upgrade
-is used. The full seven-step journey remains a hard gate in release.py before
-1.2.7 ships. P5 is submitted for review on real captures and offline evidence;
+is used. The full seven-step journey remains a hard gate in release.py after
+publish and before report; recorded actions are gated before publish.
+P5 is submitted for review on real captures and offline evidence;
 no JOURNEY PASS is claimed. Missing actions continue to fail closed. A failed screen capture produces
 an explicitly labeled black diagnostic placeholder, not screenshot evidence.
 The events record capture_error and screenshot_kind.
