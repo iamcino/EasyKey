@@ -700,16 +700,15 @@ def step_approve_environment(driver):
             except json.JSONDecodeError:
                 payload = None
         deploys, perr = parse_pending_deployments(payload)
+        target = None
         if perr:
             log(f"approve-environment: {perr}")
-            time.sleep(10)
-            continue
-        target = None
-        for d in deploys:
-            env_obj = g(d, "environment", {})
-            if g(env_obj, "id") == ENV_ID or g(d, "id") == ENV_ID:
-                target = d
-                break
+        else:
+            for d in deploys:
+                env_obj = g(d, "environment", {})
+                if g(env_obj, "id") == ENV_ID or g(d, "id") == ENV_ID:
+                    target = d
+                    break
         if target is not None:
             rc, out, err = run_subprocess(approve_environment_cmd(run_id), timeout=60)
             if rc != 0:
@@ -1215,6 +1214,52 @@ def _resolve_master_sha(driver):
     return out.strip() if rc == 0 and out.strip() else None
 
 
+def _find_release_exe_asset(rel):
+    for a in g(rel, "assets", []) or []:
+        name = str(g(a, "name", ""))
+        if name.lower().endswith(".exe"):
+            return a
+    return None
+
+
+def _published_release_matches(driver):
+    """Return True iff the GitHub release for driver.version exists and matches saved exe sha256 when present."""
+    version = getattr(driver, "version", None)
+    if not version:
+        return False
+    rc, out, _ = run_subprocess(
+        ["gh", "api", f"repos/{gh_repo()}/releases/tags/{version}"],
+        timeout=30,
+    )
+    if rc != 0:
+        return False
+    try:
+        rel = json.loads(out)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(rel, dict):
+        return False
+    tag_name = g(rel, "tag_name")
+    if tag_name is not None and tag_name != version:
+        return False
+    wait_st = find_step(driver.state, "wait-github")
+    expected_sha = g(g(wait_st, "data", {}), "github_exe_sha256")
+    if expected_sha:
+        exe_asset = _find_release_exe_asset(rel)
+        if exe_asset is None:
+            return False
+        url = g(exe_asset, "browser_download_url")
+        if not url:
+            return False
+        try:
+            sha, _ = download_hash(url, timeout=300)
+        except Exception:
+            return False
+        if sha != expected_sha:
+            return False
+    return True
+
+
 def reverify_dispatch(driver):
     st = find_step(driver.state, "dispatch-github")
     run_id = g(g(st, "data", {}), "github_run_id")
@@ -1233,7 +1278,13 @@ def reverify_dispatch(driver):
         info = json.loads(out)
     except json.JSONDecodeError:
         return False
-    return dispatch_run_usable(info, master_sha)
+    if dispatch_run_usable(info, master_sha):
+        return True
+    if (isinstance(info, dict)
+            and g(info, "status") == "completed"
+            and g(info, "conclusion") == "success"):
+        return _published_release_matches(driver)
+    return False
 
 
 def reverify_approve(driver):
@@ -1249,11 +1300,24 @@ def reverify_approve(driver):
            for d in deployments):
         return False
     reviews, err = gh_api(f"repos/{gh_repo()}/actions/runs/{run_id}/approvals")
-    if err or not isinstance(reviews, list):
+    if not err and isinstance(reviews, list) and any(
+            g(review, "state") == "approved" and
+            any(g(env, "id") == ENV_ID for env in g(review, "environments", []) or [])
+            for review in reviews):
+        return True
+    rc, out, _ = run_subprocess(
+        ["gh", "run", "view", str(run_id), "--json", "status,conclusion"],
+        timeout=30,
+    )
+    if rc != 0:
         return False
-    return any(g(review, "state") == "approved" and
-               any(g(env, "id") == ENV_ID for env in g(review, "environments", []) or [])
-               for review in reviews)
+    try:
+        info = json.loads(out)
+    except json.JSONDecodeError:
+        return False
+    return (isinstance(info, dict)
+            and g(info, "status") == "completed"
+            and g(info, "conclusion") == "success")
 
 
 def reverify_wait_github(driver):
