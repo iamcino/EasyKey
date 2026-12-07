@@ -909,6 +909,32 @@ def _wait_gitlab_vt_job(driver, scan_job):
     return scan_outcome
 
 
+def _gitlab_canceled_pipeline_acceptable(driver, pid):
+    """Return True iff pipeline is canceled solely due to release-fallback while release succeeded."""
+    jlist, jerr = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs", driver.pat, timeout=30)
+    if jerr:
+        return False
+    jobs = parse_jobs(jlist)
+    if not jobs:
+        return False
+    release_success = False
+    saw_canceled_fallback = False
+    for job in jobs:
+        name = str(g(job, "name", ""))
+        status = g(job, "status", "")
+        if name == "release":
+            if status != "success":
+                return False
+            release_success = True
+        if status == "canceled":
+            if name != "release-fallback":
+                return False
+            saw_canceled_fallback = True
+        elif status not in ("success", "skipped"):
+            return False
+    return release_success and saw_canceled_fallback
+
+
 def _wait_gitlab_pipeline_close(driver, pid):
     deadline = time.time() + PIPELINE_CLOSE_TIMEOUT_S
     pstatus = "unknown"
@@ -920,6 +946,10 @@ def _wait_gitlab_pipeline_close(driver, pid):
         log(f"wait-gitlab: pipeline close-state={pstatus}")
         if pstatus in ("success", "skipped"):
             return pstatus
+        if pstatus == "canceled":
+            if _gitlab_canceled_pipeline_acceptable(driver, pid):
+                return pstatus
+            raise StepFailure("wait-gitlab", f"GitLab pipeline close-state={pstatus}; expected success/skipped")
         if pstatus not in ("created", "waiting_for_resource", "preparing", "pending", "running"):
             raise StepFailure("wait-gitlab", f"GitLab pipeline close-state={pstatus}; expected success/skipped")
         if time.time() >= deadline:
@@ -946,7 +976,11 @@ def step_wait_gitlab(driver):
         log(f"wait-gitlab: pipeline={pstatus} release_job={jstatus}")
         if jstatus in ("failed", "canceled"):
             raise StepFailure("wait-gitlab", "GitLab release job " + jstatus)
-        if pstatus in ("failed", "canceled"):
+        if pstatus == "failed":
+            raise StepFailure("wait-gitlab", "GitLab pipeline " + pstatus)
+        if pstatus == "canceled":
+            if jstatus == "success" and _gitlab_canceled_pipeline_acceptable(driver, pid):
+                break
             raise StepFailure("wait-gitlab", "GitLab pipeline " + pstatus)
         if jstatus == "success":
             break
@@ -1260,6 +1294,27 @@ def _published_release_matches(driver):
     return True
 
 
+def _fetch_gh_run_info(run_id):
+    """Fetch status, conclusion, and headSha for a GitHub Actions run, or None on error."""
+    rc, out, _ = run_subprocess(
+        ["gh", "run", "view", str(run_id), "--json", "status,conclusion,headSha"],
+        timeout=30,
+    )
+    if rc != 0:
+        return None
+    try:
+        info = json.loads(out)
+    except json.JSONDecodeError:
+        return None
+    return info if isinstance(info, dict) else None
+
+
+def _is_completed_success(info):
+    return (isinstance(info, dict)
+            and g(info, "status") == "completed"
+            and g(info, "conclusion") == "success")
+
+
 def reverify_dispatch(driver):
     st = find_step(driver.state, "dispatch-github")
     run_id = g(g(st, "data", {}), "github_run_id")
@@ -1268,23 +1323,25 @@ def reverify_dispatch(driver):
     master_sha = _resolve_master_sha(driver)
     if not master_sha:
         return False
-    rc, out, err = run_subprocess(
-        ["gh", "run", "view", str(run_id), "--json", "status,conclusion,headSha"],
-        timeout=30,
-    )
-    if rc != 0:
+    info = _fetch_gh_run_info(run_id)
+    if info is not None:
+        if dispatch_run_usable(info, master_sha):
+            return True
+        if _is_completed_success(info) and _published_release_matches(driver):
+            return True
+    wait_st = find_step(driver.state, "wait-github")
+    candidate_id = g(g(wait_st, "data", {}), "github_run_id")
+    if candidate_id is None or str(candidate_id) == str(run_id):
         return False
-    try:
-        info = json.loads(out)
-    except json.JSONDecodeError:
+    cand_info = _fetch_gh_run_info(candidate_id)
+    if not _is_completed_success(cand_info):
         return False
-    if dispatch_run_usable(info, master_sha):
-        return True
-    if (isinstance(info, dict)
-            and g(info, "status") == "completed"
-            and g(info, "conclusion") == "success"):
-        return _published_release_matches(driver)
-    return False
+    if not _published_release_matches(driver):
+        return False
+    st.setdefault("data", {})["github_run_id"] = candidate_id
+    log(f"dispatch-github: rewrote github_run_id {run_id} -> {candidate_id} from wait-github published run")
+    save_state(driver.state)
+    return True
 
 
 def reverify_approve(driver):
