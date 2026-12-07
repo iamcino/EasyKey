@@ -738,6 +738,86 @@ class TestResumeAfterMasterMove(unittest.TestCase):
             res = release.step_approve_environment(self._driver())
             self.assertEqual(res, {"environment_id": release.ENV_ID, "approved": True})
 
+    def _driver_with_candidate(self, dispatch_run_id=47900026983, wait_run_id=47878241521):
+        wait_data = {"github_exe_sha256": self.EXE_SHA}
+        if wait_run_id is not None:
+            wait_data["github_run_id"] = wait_run_id
+        return SimpleNamespace(
+            version="1.2.7",
+            state={"steps": [
+                {"name": "preflight", "data": {"master_sha": self.NEW_MASTER}},
+                {"name": "dispatch-github", "data": {"github_run_id": dispatch_run_id}},
+                {"name": "wait-github", "data": wait_data},
+            ]},
+        )
+
+    def test_reverify_dispatch_fallback_rewrites_state_on_published_candidate(self):
+        driver = self._driver_with_candidate()
+        dead_info = {"status": "completed", "conclusion": "cancelled", "headSha": self.OLD_MASTER}
+        cand_info = {"status": "completed", "conclusion": "success", "headSha": self.OLD_MASTER}
+        rel_info = {
+            "tag_name": "1.2.7",
+            "assets": [{"name": "EasyKey.exe", "browser_download_url": "https://fixture/EasyKey.exe"}],
+        }
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, json.dumps(dead_info), ""),
+            (0, json.dumps(cand_info), ""),
+            (0, json.dumps(rel_info), ""),
+        ]), patch.object(release, "download_hash", return_value=(self.EXE_SHA, 730968)), \
+             patch.object(release, "save_state") as mock_save:
+            self.assertTrue(release.reverify_dispatch(driver))
+        self.assertEqual(
+            release.find_step(driver.state, "dispatch-github")["data"]["github_run_id"],
+            47878241521,
+        )
+        mock_save.assert_called_once_with(driver.state)
+
+    def test_reverify_dispatch_fallback_rejects_exe_sha_mismatch_without_rewrite(self):
+        driver = self._driver_with_candidate()
+        queued_info = {"status": "queued", "conclusion": None, "headSha": self.OLD_MASTER}
+        cand_info = {"status": "completed", "conclusion": "success", "headSha": self.OLD_MASTER}
+        rel_info = {
+            "tag_name": "1.2.7",
+            "assets": [{"name": "EasyKey.exe", "browser_download_url": "https://fixture/EasyKey.exe"}],
+        }
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, json.dumps(queued_info), ""),
+            (0, json.dumps(cand_info), ""),
+            (0, json.dumps(rel_info), ""),
+        ]), patch.object(release, "download_hash", return_value=("f" * 64, 730968)), \
+             patch.object(release, "save_state") as mock_save:
+            self.assertFalse(release.reverify_dispatch(driver))
+        self.assertEqual(
+            release.find_step(driver.state, "dispatch-github")["data"]["github_run_id"],
+            47900026983,
+        )
+        mock_save.assert_not_called()
+
+    def test_reverify_dispatch_rejects_failed_run_with_no_candidate(self):
+        driver = self._driver_with_candidate(wait_run_id=None)
+        failed_info = {"status": "completed", "conclusion": "failure", "headSha": self.OLD_MASTER}
+        with patch.object(release, "run_subprocess", return_value=(0, json.dumps(failed_info), "")), \
+             patch.object(release, "save_state") as mock_save:
+            self.assertFalse(release.reverify_dispatch(driver))
+        self.assertEqual(
+            release.find_step(driver.state, "dispatch-github")["data"]["github_run_id"],
+            47900026983,
+        )
+        mock_save.assert_not_called()
+
+    def test_reverify_dispatch_accepts_usable_recorded_run_without_rewrite(self):
+        driver = self._driver_with_candidate()
+        usable_info = {"status": "in_progress", "conclusion": None, "headSha": self.NEW_MASTER}
+        with patch.object(release, "run_subprocess", return_value=(0, json.dumps(usable_info), "")) as mock_run, \
+             patch.object(release, "save_state") as mock_save:
+            self.assertTrue(release.reverify_dispatch(driver))
+        self.assertEqual(mock_run.call_count, 1)
+        self.assertEqual(
+            release.find_step(driver.state, "dispatch-github")["data"]["github_run_id"],
+            47900026983,
+        )
+        mock_save.assert_not_called()
+
 
 class TestWaitGitlab(unittest.TestCase):
     def _driver(self, version="1.2.7"):
@@ -773,10 +853,16 @@ class TestWaitGitlab(unittest.TestCase):
         self.assertEqual(res["gitlab_pipeline_status"], "success")
 
     def test_wait_gitlab_fails_on_pipeline_canceled(self):
+        non_fallback_jobs = [
+            {"id": 1, "name": "build", "status": "canceled"},
+            {"id": 18727228441, "name": "release", "status": "success"},
+            {"id": 9001, "name": "virustotal", "status": "skipped"},
+        ]
         with self.subTest(phase="during_release_wait"):
             responses = [
                 ({"status": "canceled"}, None),
                 ({"status": "success"}, None),
+                (non_fallback_jobs, None),
             ]
             with patch.object(release, "gl_api", side_effect=responses), \
                  patch.object(release.time, "sleep"):
@@ -791,12 +877,66 @@ class TestWaitGitlab(unittest.TestCase):
                 ([{"id": 9001, "name": "virustotal", "status": "skipped"}], None),
                 ({"status": "skipped"}, None),
                 ({"status": "canceled"}, None),
+                (non_fallback_jobs, None),
             ]
             with patch.object(release, "gl_api", side_effect=responses), \
                  patch.object(release.time, "sleep"):
                 with self.assertRaises(release.StepFailure) as ctx:
                     release.step_wait_gitlab(self._driver())
                 self.assertIn("canceled", str(ctx.exception))
+
+    def test_wait_gitlab_accepts_release_fallback_only_canceled_pipeline_shape(self):
+        jobs_3165472295 = [
+            {"id": 18727618304, "name": "build", "status": "success"},
+            {"id": 18727228439, "name": "engine-tests", "status": "success"},
+            {"id": 18727228441, "name": "release", "status": "success"},
+            {"id": 18727228442, "name": "release-fallback", "status": "canceled"},
+            {"id": 18727228443, "name": "virustotal", "status": "skipped"},
+        ]
+        responses = [
+            ({"status": "canceled"}, None),
+            ({"status": "success"}, None),
+            (jobs_3165472295, None),
+            (jobs_3165472295, None),
+            ({"status": "skipped"}, None),
+            ({"status": "canceled"}, None),
+            (jobs_3165472295, None),
+            (self._release_payload(vt_asset=True), None),
+        ]
+        with patch.object(release, "gl_api", side_effect=responses), \
+             patch.object(release, "download_hash", return_value=("5" * 64, 730968)), \
+             patch.object(release.time, "sleep"):
+            res = release.step_wait_gitlab(self._driver())
+        self.assertEqual(res["gitlab_exe_sha256"], "5" * 64)
+        self.assertEqual(res["gitlab_pipeline_status"], "canceled")
+        self.assertEqual(res["gitlab_vt_scan_outcome"], "skipped; asset present")
+
+    def test_wait_gitlab_rejects_canceled_pipeline_with_failed_build_job(self):
+        jobs_failed_build = [
+            {"id": 18727618304, "name": "build", "status": "failed"},
+            {"id": 18727228441, "name": "release", "status": "success"},
+            {"id": 18727228442, "name": "release-fallback", "status": "canceled"},
+        ]
+        responses = [
+            ({"status": "canceled"}, None),
+            ({"status": "success"}, None),
+            (jobs_failed_build, None),
+        ]
+        with patch.object(release, "gl_api", side_effect=responses), \
+             patch.object(release.time, "sleep"):
+            with self.assertRaises(release.StepFailure):
+                release.step_wait_gitlab(self._driver())
+
+    def test_wait_gitlab_rejects_canceled_pipeline_with_canceled_release_job(self):
+        responses = [
+            ({"status": "canceled"}, None),
+            ({"status": "canceled"}, None),
+        ]
+        with patch.object(release, "gl_api", side_effect=responses), \
+             patch.object(release.time, "sleep"):
+            with self.assertRaises(release.StepFailure) as ctx:
+                release.step_wait_gitlab(self._driver())
+            self.assertIn("release job canceled", str(ctx.exception))
 
     def test_wait_gitlab_fails_on_pipeline_close_manual(self):
         responses = [
