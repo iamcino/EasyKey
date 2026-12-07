@@ -398,6 +398,7 @@ class TestDrillApi(unittest.TestCase):
         with patch.object(release, 'gl_api', return_value=(None, 'offline')):
             self.assertFalse(release.check_drill_freshness('fixture')[0])
 
+
     def test_stale_preflight_blocks_before_other_work(self):
         driver = SimpleNamespace(pat='fixture', allow_stale_drill=False)
         with patch.object(release, 'check_drill_freshness', return_value=(False, 'stale')), \
@@ -413,6 +414,70 @@ class TestDrillApi(unittest.TestCase):
             with self.assertRaisesRegex(StepFailure, 'version consistency failed'):
                 release.step_preflight(driver)
             run.assert_called_once()
+
+
+
+
+class TestDrillJobSignal(unittest.TestCase):
+    """Freshness is decided by the release-drill JOB, not pipeline status:
+    a schedule pipeline stays 'manual' while it carries an unplayed
+    manual job, however healthy the drill was (drill gate fix)."""
+
+    NOW = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc)
+
+    def _check(self, detail, jobs):
+        with patch.object(release, 'gl_api', side_effect=[
+            ([{"id": detail["id"], "status": detail["status"]}], None),
+            (detail, None), (jobs, None)
+        ]):
+            return release.check_drill_freshness('fixture', now=self.NOW)
+
+    def _drill(self, **kw):
+        job = {"name": "release-drill", "status": "success",
+               "runner": {"id": 60856918}, "finished_at": "2026-12-05T00:00:00Z"}
+        job.update(kw)
+        return job
+
+    def test_manual_pipeline_drill_success_fresh_passes(self):
+        # No finished_at on the pipeline detail: the drill job's
+        # finished_at is the freshness timestamp.
+        detail = {"id": 4, "status": "manual"}
+        ok, msg = self._check(detail, [self._drill()])
+        self.assertTrue(ok)
+        self.assertIn("fresh", msg)
+
+    def test_manual_pipeline_drill_failed_fails(self):
+        detail = {"id": 4, "status": "manual"}
+        ok, msg = self._check(detail, [self._drill(status="failed")])
+        self.assertFalse(ok)
+        self.assertIn("release-drill job not successful", msg)
+
+    def test_manual_pipeline_drill_missing_fails(self):
+        detail = {"id": 4, "status": "manual"}
+        ok, msg = self._check(detail, [{"name": "unrelated", "status": "success"}])
+        self.assertFalse(ok)
+        self.assertIn("missing release-drill job", msg)
+
+    def test_failed_or_canceled_pipeline_fails(self):
+        for status in ("failed", "canceled"):
+            with self.subTest(status=status):
+                detail = {"id": 4, "status": status,
+                          "finished_at": "2026-12-05T00:00:00Z"}
+                ok, msg = self._check(detail, [self._drill()])
+                self.assertFalse(ok)
+                self.assertIn(f"status={status}", msg)
+
+    def test_drill_success_stale_fails(self):
+        detail = {"id": 4, "status": "manual"}
+        ok, msg = self._check(detail, [self._drill(finished_at="2026-11-01T00:00:00Z")])
+        self.assertFalse(ok)
+        self.assertIn("stale", msg)
+
+    def test_drill_success_wrong_runner_fails(self):
+        detail = {"id": 4, "status": "manual"}
+        ok, msg = self._check(detail, [self._drill(runner={"id": 1})])
+        self.assertFalse(ok)
+        self.assertIn("60856918", msg)
 
 
 class TestReverify(unittest.TestCase):

@@ -79,6 +79,8 @@ release:
   # SHA256SUMS.txt + pinned thumbprint, and publishes the identical files.
   tags: [easykey-release]
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE != "merge_request_event"
       when: manual
   script:
