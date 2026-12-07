@@ -784,6 +784,43 @@ def step_wait_github(driver):
             "github_exe_sha256": sha, "github_exe_size": size}
 
 
+def _find_job_in_pipeline(pat, pid, job_name):
+    jdata, jerr = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs", pat, timeout=30)
+    if jerr:
+        return None, jerr
+    for j in parse_jobs(jdata):
+        if g(j, "name") == job_name:
+            return j, None
+    return None, None
+
+
+def _trigger_fallback_pipeline(pat, sha, job_name):
+    trig, terr = gl_api(
+        f"/projects/{GL_PROJECT}/pipeline",
+        pat,
+        method="POST",
+        body={"ref": "master", "variables": [{"key": "EASYKEY_RELEASE_FALLBACK", "value": "1"}]},
+        timeout=60,
+    )
+    if terr:
+        raise StepFailure("play-gitlab", "trigger fallback pipeline failed: " + terr)
+    pid = g(trig, "id")
+    if pid is None:
+        raise StepFailure("play-gitlab", "triggered fallback pipeline missing id")
+    trig_sha = g(trig, "sha")
+    if trig_sha and trig_sha != sha:
+        raise StepFailure("play-gitlab", f"triggered fallback pipeline sha {trig_sha} != master {sha}")
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        job, jerr = _find_job_in_pipeline(pat, pid, job_name)
+        if jerr:
+            raise StepFailure("play-gitlab", "jobs list failed: " + jerr)
+        if job is not None:
+            return pid, job
+        time.sleep(5)
+    raise StepFailure("play-gitlab", f"release job '{job_name}' not found in triggered pipeline {pid}")
+
+
 def step_play_gitlab(driver):
     if not driver.gitlab_fallback:
         gh_st = find_step(driver.state, "wait-github")
@@ -802,28 +839,31 @@ def step_play_gitlab(driver):
     data, err = gl_api(f"/projects/{GL_PROJECT}/pipelines?ref=master&sha={sha}", driver.pat, timeout=30)
     if err:
         raise StepFailure("play-gitlab", "pipeline list failed: " + err)
-    pipelines = parse_pipeline_list(data)
+    pipelines = sorted(parse_pipeline_list(data), key=lambda p: g(p, "id", 0), reverse=True)
     if not pipelines:
         raise StepFailure("play-gitlab", "no master pipeline found for " + sha)
-    pipeline = max(pipelines, key=lambda p: g(p, "id", 0))
-    pid = g(pipeline, "id")
-    if pid is None:
-        raise StepFailure("play-gitlab", "pipeline missing id")
-    jdata, jerr = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs", driver.pat, timeout=30)
-    if jerr:
-        raise StepFailure("play-gitlab", "jobs list failed: " + jerr)
-    jobs = parse_jobs(jdata)
     job_name = gitlab_release_job_name(ROOT, fallback=driver.gitlab_fallback)
+    pid = None
     job = None
-    for j in jobs:
-        if g(j, "name") == job_name:
-            job = j
+    for p in pipelines:
+        cand_pid = g(p, "id")
+        if cand_pid is None:
+            continue
+        cand_job, jerr = _find_job_in_pipeline(driver.pat, cand_pid, job_name)
+        if jerr:
+            raise StepFailure("play-gitlab", "jobs list failed: " + jerr)
+        if cand_job is not None:
+            pid = cand_pid
+            job = cand_job
             break
-    if job is None:
+    if job is None and driver.gitlab_fallback:
+        pid, job = _trigger_fallback_pipeline(driver.pat, sha, job_name)
+    if pid is None or job is None:
         raise StepFailure("play-gitlab", f"release job '{job_name}' not found")
     jid = g(job, "id")
-    if g(job, "status") in ("manual", "created", "pending"):
-        pdata, perr = gl_api(f"/projects/{GL_PROJECT}/jobs/{jid}/play", driver.pat, method="POST", timeout=60)
+    jstatus = g(job, "status")
+    if jstatus == "manual" or (not driver.gitlab_fallback and jstatus in ("created", "pending")):
+        _, perr = gl_api(f"/projects/{GL_PROJECT}/jobs/{jid}/play", driver.pat, method="POST", timeout=60)
         if perr:
             raise StepFailure("play-gitlab", "play job failed: " + perr)
     return {"gitlab_pipeline_id": pid, "gitlab_release_job_id": jid,
@@ -831,6 +871,7 @@ def step_play_gitlab(driver):
 
 
 VT_CREATED_TIMEOUT_S = 120
+PIPELINE_CLOSE_TIMEOUT_S = 120
 
 
 def _wait_gitlab_vt_job(driver, scan_job):
@@ -869,6 +910,24 @@ def _wait_gitlab_vt_job(driver, scan_job):
     return scan_outcome
 
 
+def _wait_gitlab_pipeline_close(driver, pid):
+    deadline = time.time() + PIPELINE_CLOSE_TIMEOUT_S
+    pstatus = "unknown"
+    while True:
+        pdata, perr = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}", driver.pat, timeout=30)
+        if perr:
+            raise StepFailure("wait-gitlab", perr)
+        pstatus = g(pdata, "status", "unknown")
+        log(f"wait-gitlab: pipeline close-state={pstatus}")
+        if pstatus in ("success", "skipped"):
+            return pstatus
+        if pstatus not in ("created", "waiting_for_resource", "preparing", "pending", "running"):
+            raise StepFailure("wait-gitlab", f"GitLab pipeline close-state={pstatus}; expected success/skipped")
+        if time.time() >= deadline:
+            raise StepFailure("wait-gitlab", f"GitLab pipeline close-state={pstatus} timed out; expected success/skipped")
+        time.sleep(5)
+
+
 def step_wait_gitlab(driver):
     pst = find_step(driver.state, "play-gitlab")
     pid = g(g(pst, "data", {}), "gitlab_pipeline_id")
@@ -888,10 +947,10 @@ def step_wait_gitlab(driver):
         log(f"wait-gitlab: pipeline={pstatus} release_job={jstatus}")
         if jstatus in ("failed", "canceled"):
             raise StepFailure("wait-gitlab", "GitLab release job " + jstatus)
-        if jstatus == "success" and pstatus in ("success", "manual", "canceled"):
-            break
-        if pstatus == "failed":
+        if pstatus in ("failed", "canceled"):
             raise StepFailure("wait-gitlab", "GitLab pipeline " + pstatus)
+        if jstatus == "success":
+            break
         time.sleep(20)
     jlist, _ = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs", driver.pat, timeout=30)
     scan_job = None
@@ -901,6 +960,7 @@ def step_wait_gitlab(driver):
             scan_job = j
             break
     scan_outcome = _wait_gitlab_vt_job(driver, scan_job)
+    pipeline_status = _wait_gitlab_pipeline_close(driver, pid)
     rdata, rerr = gl_api(f"/projects/{GL_PROJECT}/releases/{driver.version}", driver.pat, timeout=30)
     if rerr:
         raise StepFailure("wait-gitlab", "GitLab release fetch failed: " + rerr)
@@ -926,6 +986,7 @@ def step_wait_gitlab(driver):
         asset_url = "https://gitlab.com" + asset_url
     sha, size = download_hash(asset_url, headers={"PRIVATE-TOKEN": driver.pat}, timeout=300)
     return {"gitlab_pipeline_id": pid, "gitlab_release_job_id": jid,
+            "gitlab_pipeline_status": pipeline_status,
             "gitlab_exe_sha256": sha, "gitlab_exe_size": size,
             "gitlab_vt_scan_outcome": vt_outcome}
 

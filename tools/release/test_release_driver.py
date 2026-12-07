@@ -674,11 +674,12 @@ class TestWaitGitlab(unittest.TestCase):
             links.append({"name": "virustotal-1.2.7.json", "url": "https://gitlab.com/api/v4/projects/1/releases/1.2.7/downloads/virustotal-1.2.7.json"})
         return {"assets": {"links": links}}
 
-    def test_wait_gitlab_proceeds_on_release_success_and_pipeline_manual(self):
+    def test_wait_gitlab_proceeds_on_release_success_and_pipeline_close_success(self):
         responses = [
-            ({"status": "manual"}, None),
+            ({"status": "running"}, None),
             ({"status": "success"}, None),
             ([{"id": 9001, "name": "virustotal", "status": "success"}], None),
+            ({"status": "success"}, None),
             ({"status": "success"}, None),
             (self._release_payload(vt_asset=True), None),
         ]
@@ -688,12 +689,55 @@ class TestWaitGitlab(unittest.TestCase):
             res = release.step_wait_gitlab(self._driver())
         self.assertEqual(res["gitlab_exe_sha256"], "a" * 64)
         self.assertEqual(res["gitlab_vt_scan_outcome"], "success")
+        self.assertEqual(res["gitlab_pipeline_status"], "success")
 
-    def test_wait_gitlab_proceeds_on_release_success_and_pipeline_canceled(self):
+    def test_wait_gitlab_fails_on_pipeline_canceled(self):
+        with self.subTest(phase="during_release_wait"):
+            responses = [
+                ({"status": "canceled"}, None),
+                ({"status": "success"}, None),
+            ]
+            with patch.object(release, "gl_api", side_effect=responses), \
+                 patch.object(release.time, "sleep"):
+                with self.assertRaises(release.StepFailure) as ctx:
+                    release.step_wait_gitlab(self._driver())
+                self.assertIn("canceled", str(ctx.exception))
+
+        with self.subTest(phase="at_pipeline_close"):
+            responses = [
+                ({"status": "running"}, None),
+                ({"status": "success"}, None),
+                ([{"id": 9001, "name": "virustotal", "status": "skipped"}], None),
+                ({"status": "skipped"}, None),
+                ({"status": "canceled"}, None),
+            ]
+            with patch.object(release, "gl_api", side_effect=responses), \
+                 patch.object(release.time, "sleep"):
+                with self.assertRaises(release.StepFailure) as ctx:
+                    release.step_wait_gitlab(self._driver())
+                self.assertIn("canceled", str(ctx.exception))
+
+    def test_wait_gitlab_fails_on_pipeline_close_manual(self):
         responses = [
-            ({"status": "canceled"}, None),
+            ({"status": "running"}, None),
+            ({"status": "success"}, None),
+            ([{"id": 9001, "name": "virustotal", "status": "success"}], None),
+            ({"status": "success"}, None),
+            ({"status": "manual"}, None),
+        ]
+        with patch.object(release, "gl_api", side_effect=responses), \
+             patch.object(release.time, "sleep"):
+            with self.assertRaises(release.StepFailure) as ctx:
+                release.step_wait_gitlab(self._driver())
+            self.assertIn("manual", str(ctx.exception))
+
+    def test_wait_gitlab_accepts_pipeline_close_skipped_and_polls_running(self):
+        responses = [
+            ({"status": "running"}, None),
             ({"status": "success"}, None),
             ([{"id": 9001, "name": "virustotal", "status": "skipped"}], None),
+            ({"status": "skipped"}, None),
+            ({"status": "running"}, None),
             ({"status": "skipped"}, None),
             (self._release_payload(vt_asset=False), None),
         ]
@@ -701,7 +745,7 @@ class TestWaitGitlab(unittest.TestCase):
              patch.object(release, "download_hash", return_value=("b" * 64, 730968)), \
              patch.object(release.time, "sleep"):
             res = release.step_wait_gitlab(self._driver())
-        self.assertEqual(res["gitlab_exe_sha256"], "b" * 64)
+        self.assertEqual(res["gitlab_pipeline_status"], "skipped")
         self.assertEqual(res["gitlab_vt_scan_outcome"], "skipped; asset missing")
 
     def test_wait_gitlab_fails_when_release_job_or_pipeline_failed(self):
@@ -727,10 +771,11 @@ class TestWaitGitlab(unittest.TestCase):
 
     def test_wait_gitlab_virustotal_records_status_and_asset_presence(self):
         responses = [
-            ({"status": "canceled"}, None),
+            ({"status": "running"}, None),
             ({"status": "success"}, None),
             ([{"id": 9001, "name": "virustotal", "status": "skipped"}], None),
             ({"status": "skipped"}, None),
+            ({"status": "success"}, None),
             (self._release_payload(vt_asset=True), None),
         ]
         with patch.object(release, "gl_api", side_effect=responses), \
@@ -748,6 +793,7 @@ class TestWaitGitlab(unittest.TestCase):
             ({"status": "manual"}, None),
             ({"status": "manual"}, None),
             ({"status": "success"}, None),
+            ({"status": "success"}, None),
             (self._release_payload(vt_asset=True), None),
         ]
         def fake_gl_api(path, token, method="GET", body=None, timeout=30):
@@ -763,10 +809,11 @@ class TestWaitGitlab(unittest.TestCase):
 
     def test_wait_gitlab_virustotal_created_waits_bounded_and_checks_asset(self):
         responses = [
-            ({"status": "manual"}, None),
+            ({"status": "running"}, None),
             ({"status": "success"}, None),
             ([{"id": 9001, "name": "virustotal", "status": "created"}], None),
             ({"status": "created"}, None),
+            ({"status": "success"}, None),
             (self._release_payload(vt_asset=False), None),
         ]
         with patch.object(release, "VT_CREATED_TIMEOUT_S", 0), \
@@ -775,6 +822,45 @@ class TestWaitGitlab(unittest.TestCase):
              patch.object(release.time, "sleep"):
             res = release.step_wait_gitlab(self._driver())
         self.assertEqual(res["gitlab_vt_scan_outcome"], "created; asset missing")
+
+    def test_play_gitlab_fallback_triggers_pipeline_when_fallback_job_omitted(self):
+        driver = SimpleNamespace(
+            state={"steps": [{"name": "preflight", "data": {"master_sha": "deadbeef"}}]},
+            pat="test-pat",
+            gitlab_fallback=True,
+        )
+        calls = []
+
+        def fake_gl_api(path, token, method="GET", body=None, timeout=30):
+            calls.append((path, method, body))
+            if "/pipelines?" in path:
+                return [{"id": 101}], None
+            if path.endswith("/pipelines/101/jobs"):
+                return [{"id": 201, "name": "release", "status": "manual"}], None
+            if path.endswith("/pipeline") and method == "POST":
+                return {"id": 102, "sha": "deadbeef"}, None
+            if path.endswith("/pipelines/102/jobs"):
+                return [{"id": 302, "name": "release-fallback", "status": "created"}], None
+            return None, f"unexpected {path}"
+
+        with patch.object(release, "gl_api", side_effect=fake_gl_api), \
+             patch.object(release.time, "sleep"):
+            res = release.step_play_gitlab(driver)
+        self.assertEqual(res["gitlab_pipeline_id"], 102)
+        self.assertEqual(res["gitlab_release_job_id"], 302)
+        self.assertEqual(res["gitlab_release_job_name"], "release-fallback")
+        trig_calls = [c for c in calls if c[0].endswith("/pipeline") and c[1] == "POST"]
+        self.assertEqual(len(trig_calls), 1)
+        self.assertEqual(
+            trig_calls[0][2],
+            {"ref": "master", "variables": [{"key": "EASYKEY_RELEASE_FALLBACK", "value": "1"}]},
+        )
+
+    def test_gitlab_ci_release_fallback_gated_and_vt_optional_needs(self):
+        ci_text = (Path(__file__).resolve().parents[2] / ".gitlab-ci.yml").read_text(encoding="utf-8")
+        self.assertIn('$EASYKEY_RELEASE_FALLBACK == "1"', ci_text)
+        self.assertIn("job: release\n      optional: true", ci_text)
+        self.assertIn("job: release-fallback\n      optional: true", ci_text)
 
 
 class TestReverifyPreflight(unittest.TestCase):
