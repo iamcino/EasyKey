@@ -181,6 +181,7 @@ def parse_datetime(s):
 
 
 DRILL_MAX_AGE_DAYS = 10
+DRILL_RUNNER_ID = 60856918
 
 
 def _drill_timestamp(pipeline):
@@ -208,13 +209,37 @@ def latest_drill_pipeline(pipelines):
     return max(pipelines, key=lambda p: (g(p, "id", 0) or 0))
 
 
-def evaluate_drill_freshness(pipeline, now=None, max_age_days=DRILL_MAX_AGE_DAYS):
+_DRILL_JOB_UNSET = object()
+
+
+def evaluate_drill_freshness(pipeline, now=None, max_age_days=DRILL_MAX_AGE_DAYS,
+                             drill_job=_DRILL_JOB_UNSET):
     if not isinstance(pipeline, dict):
         return False, "missing (no scheduled drill pipeline found)"
     status = str(g(pipeline, "status", "") or "").strip().lower()
-    if status != "success":
-        return False, f"failed (status={status or 'unknown'})"
-    ts = _drill_timestamp(pipeline)
+    if drill_job is _DRILL_JOB_UNSET:
+        # Pipeline-only callers (offline fixtures): the pipeline status
+        # is the only signal available, keep the original behaviour.
+        if status != "success":
+            return False, f"failed (status={status or 'unknown'})"
+        ts = _drill_timestamp(pipeline)
+    else:
+        # The release-drill JOB is the real freshness signal: a schedule
+        # pipeline stays "manual" while it carries an unplayed manual
+        # job, however healthy the drill was, so pipeline status alone
+        # must not decide. Only success/manual pipelines proceed to the
+        # job check; any other status fails naming the status.
+        if status not in ("success", "manual"):
+            return False, f"failed (status={status or 'unknown'})"
+        if not isinstance(drill_job, dict):
+            return False, "missing release-drill job"
+        job_status = str(g(drill_job, "status", "") or "").strip().lower()
+        if job_status != "success":
+            return False, f"release-drill job not successful (status={job_status or 'unknown'})"
+        runner_id = g(g(drill_job, "runner", {}), "id")
+        if runner_id != DRILL_RUNNER_ID:
+            return False, f"release-drill did not use dedicated runner {DRILL_RUNNER_ID} (runner={runner_id})"
+        ts = parse_datetime(g(drill_job, "finished_at")) or _drill_timestamp(pipeline)
     if ts is None:
         return False, "missing timestamp"
     if now is None:
@@ -249,18 +274,13 @@ def check_drill_freshness(token=None, pipelines=None, now=None,
     detail, err = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}", token, timeout=timeout)
     if err:
         return False, "GitLab pipeline detail error: " + str(err)
-    ok, message = evaluate_drill_freshness(detail, now, max_age_days)
-    if not ok:
-        return ok, message
     jobs, err = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs?per_page=100", token, timeout=timeout)
     if err:
         return False, "GitLab drill jobs error: " + str(err)
     drill = next((j for j in parse_jobs(jobs) if g(j, "name") == "release-drill"), None)
-    if not drill or g(drill, "status") != "success":
-        return False, "missing or unsuccessful release-drill job"
-    if g(g(drill, "runner", {}), "id") != 60856918:
-        return False, "release-drill did not use dedicated runner 60856918"
-    return True, message
+    # Freshness is decided by the drill job, not the pipeline status:
+    # evaluate only once the job is in hand (see evaluate_drill_freshness).
+    return evaluate_drill_freshness(detail, now, max_age_days, drill_job=drill)
 
 
 def gh_api(path, method="GET", fields=None, timeout=30):
