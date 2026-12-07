@@ -2,6 +2,17 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## 1.2.7 - 2026-12-07
+
+### Fixed
+
+- The mixed typing mode label now reads "Anh-Việt" with a plain hyphen in the system tray, the quick-switch flyout and Settings, replacing the long dash used before.
+- Fixed a rare defect in quick-consonant handling that could push an internal buffer past its limit; found by fuzzing and covered by a regression test.
+
+### Improved
+
+- The shipped binary is hardened with STL hardening and Control Flow Guard, making the app more resistant to memory errors.
+
 ## 1.2.6 - 2026-12-06
 
 ### Improved

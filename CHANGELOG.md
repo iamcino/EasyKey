@@ -2,6 +2,17 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## 1.2.7 - 2026-12-07
+
+### Sửa lỗi
+
+- Nhãn chế độ gõ hỗn hợp nay viết "Anh-Việt" với dấu gạch ngang chuẩn ở khay hệ thống, cửa sổ chọn nhanh và Cài đặt, thay cho dấu gạch dài trước đây.
+- Sửa một lỗi hiếm trong xử lý phụ âm nhanh có thể khiến bộ đệm vượt giới hạn; lỗi được tìm thấy bằng fuzzing và đã có kiểm tra hồi quy.
+
+### Cải tiến
+
+- Bản dựng được tăng cường bảo mật với STL hardening và Control Flow Guard, giúp ứng dụng chống chịu tốt hơn trước các lỗi bộ nhớ.
+
 ## 1.2.6 - 2026-12-06
 
 ### Cải tiến
