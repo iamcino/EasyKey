@@ -357,8 +357,8 @@ static void watchRawKeyboard();
 static void syncModifierMask();
 static bool SetModifierMask(const Uint16& vkCode);
 static bool UnsetModifierMask(const Uint16& vkCode);
-static void enterGameState();
-static void leaveGameState();
+[[maybe_unused]] static void enterGameState();
+[[maybe_unused]] static void leaveGameState();
 static void clearGameBinding();
 static void bindGameWindow(HWND hwnd, bool confirmed);
 
@@ -794,7 +794,7 @@ static PasswordWebContext webContextForKey(const PasswordFocusKey& key) {
 		isKnownWebBrowserContainerClass(key.hwnd),
 		isAcceptedFocusObjectId(key.idObject),
 		key.idObject < -12,
-		key.idChild != CHILDID_SELF && key.idChild != 0);
+		key.idChild != CHILDID_SELF);
 }
 
 static bool isFocusNavigationKey(DWORD vkCode) {
@@ -1000,7 +1000,7 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 			HRESULT hrMsaa = queryMSAAProtected(targetHwnd, targetObj, targetChild, &msaaPass);
 
 			bool targetDomIds = targetObj < -12 ||
-				(targetChild != CHILDID_SELF && targetChild != 0);
+				(targetChild != CHILDID_SELF);
 			PasswordProbeOutcome outcome = passwordProbeOutcome(SUCCEEDED(hrUia), uiaPass,
 				uiaWindowLevel, SUCCEEDED(hrMsaa), msaaPass, targetDomIds);
 			if (outcome == PasswordProbeOutcome::Password) {
@@ -1552,11 +1552,11 @@ static void applyGameEffects(const GameModeEffects& fx) {
 	}
 }
 
-static void enterGameState() {
+[[maybe_unused]] static void enterGameState() {
 	applyGameEffects(_game.enterGame());
 }
 
-static void leaveGameState() {
+[[maybe_unused]] static void leaveGameState() {
 	applyGameEffects(_game.leaveGame());
 }
 
@@ -1936,7 +1936,7 @@ static void SendNewCharString(const bool& dataFromMacro = false) {
 
 			_tempChar = DYNA_DATA(dataFromMacro, _k);
 			if (_tempChar & PURE_CHARACTER_MASK) {
-				_newCharString[_j++] = _tempChar;
+				_newCharString[_j++] = static_cast<Uint16>(_tempChar);
 				if (IS_DOUBLE_CODE(vCodeTable)) {
 					InsertKeyLength(1);
 				}
@@ -1945,7 +1945,7 @@ static void SendNewCharString(const bool& dataFromMacro = false) {
 					InsertKeyLength(1);
 				_newCharString[_j++] = keyCodeToCharacter(_tempChar);
 			} else {
-				_newChar = _tempChar;
+				_newChar = static_cast<Uint16>(_tempChar);
 				if (vCodeTable == 0) {  //unicode 2 bytes code
 					_newCharString[_j++] = _newChar;
 				} else if (vCodeTable == 1 || vCodeTable == 2 || vCodeTable == 4) { //others such as VNI Windows, TCVN3: 1 byte code
@@ -2101,7 +2101,7 @@ static void handleMacro() {
 	} else {
 		for (int i = 0; i < pData->macroData.size(); i++) {
 			if (pData->macroData[i] & PURE_CHARACTER_MASK) {
-				SendPureCharacter(pData->macroData[i]);
+				SendPureCharacter(static_cast<Uint16>(pData->macroData[i]));
 			} else {
 				SendKeyCode(pData->macroData[i]);
 			}
@@ -2165,10 +2165,13 @@ static bool openDebugLog() {
 	if (_debugLogFile != NULL && _debugLogCount < 2000)
 		return true;
 	WCHAR path[MAX_PATH], oldPath[MAX_PATH];
-	GetTempPath(MAX_PATH, path);
-	wcscpy_s(oldPath, path);
-	wcscat_s(path, L"EasyKeyKeyLog.txt");
-	wcscat_s(oldPath, L"EasyKeyKeyLog.old.txt");
+	const DWORD length = GetTempPath(MAX_PATH, path);
+	// Reserve room for the longer suffix before copying the suffixes, including their terminators.
+	if (length == 0 || length > MAX_PATH - _countof(L"EasyKeyKeyLog.old.txt"))
+		return false;
+	memcpy(oldPath, path, length * sizeof(WCHAR));
+	memcpy(path + length, L"EasyKeyKeyLog.txt", sizeof(L"EasyKeyKeyLog.txt"));
+	memcpy(oldPath + length, L"EasyKeyKeyLog.old.txt", sizeof(L"EasyKeyKeyLog.old.txt"));
 	if (_debugLogFile != NULL) {
 		fclose(_debugLogFile);
 		_debugLogFile = NULL;
@@ -3013,7 +3016,7 @@ LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 	return CallNextHookEx(hMouseHook, nCode, wParam, lParam);
 }
 
-VOID CALLBACK winEventProcCallback(HWINEVENTHOOK hWinEventHook, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime) {
+VOID CALLBACK winEventProcCallback(HWINEVENTHOOK /*hWinEventHook*/, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD /*dwEventThread*/, DWORD /*dwmsEventTime*/) {
 	if (dwEvent == EVENT_SYSTEM_FOREGROUND) {
 		commitForegroundWindow(hwnd, false);
 	} else if (dwEvent == EVENT_OBJECT_FOCUS) {

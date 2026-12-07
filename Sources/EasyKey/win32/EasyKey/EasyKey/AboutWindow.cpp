@@ -35,7 +35,7 @@ wstring AboutWindow::title() const {
 }
 
 void AboutWindow::layout() {
-	int width = clientWidth();
+	int layoutWidth = clientWidth();
 	int pad = s(24);
 	int y = s(24);
 
@@ -43,7 +43,7 @@ void AboutWindow::layout() {
 	int badge = s(56);
 	addBadge(makeRect(pad, y, badge, badge));
 	int x = pad + badge + s(16);
-	int textW = width - pad - x;
+	int textW = layoutWidth - pad - x;
 	addText(L"EasyKey", makeRect(x, y - s(4), textW, s(38)), fontDisplay);
 	addText(TR("Bộ gõ tiếng Việt cho Windows 11", "Vietnamese keyboard for Windows 11"), makeRect(x, y + s(34), textW, s(20)), fontBody, pal.sub);
 	addText(TR("Phiên bản ", "Version ") + EasyKeyHelper::getVersionString(), makeRect(x, y + s(54), textW, s(18)), fontCaption, pal.sub);
@@ -58,7 +58,7 @@ void AboutWindow::layout() {
 		{ ID_OPENKEY, TR("Dựa trên", "Based on"), TR("OpenKey của Mai Vũ Tuyên (GPLv3)", "OpenKey by Mai Vũ Tuyên (GPLv3)"), MARK_NONE },
 	};
 	const int rowCount = sizeof(rows) / sizeof(rows[0]);
-	int rowH = s(44), left = pad, right = width - pad;
+	int rowH = s(44), left = pad, right = layoutWidth - pad;
 	addCard(makeRect(left, y, right - left, rowH * rowCount));
 	for (int i = 0; i < rowCount; i++) {
 		if (i > 0)
@@ -79,7 +79,7 @@ void AboutWindow::layout() {
 
 	wstring update = TR("Kiểm tra cập nhật", "Check for updates");
 	addButton(ID_UPDATE, update, makeRect(pad, y, buttonWidth(update), s(32)), true);
-	addText(L"© 2026 Cino", makeRect(pad, y, width - pad * 2, s(32)), fontCaption, pal.sub, 2);
+	addText(L"© 2026 Cino", makeRect(pad, y, layoutWidth - pad * 2, s(32)), fontCaption, pal.sub, 2);
 	y += s(32) + s(22);
 	contentHeight = y;
 }

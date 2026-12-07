@@ -295,13 +295,24 @@ wstring EasyKeyHelper::getClipboardText(const int& type) {
 	return text;
 }
 
+// The clipboard owns a handle only after SetClipboardData succeeds.
+static __declspec(noinline) bool copyToClipboard(UINT format, const void* data, SIZE_T bytes) {
+	HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+	if (!memory) return false;
+	void* locked = GlobalLock(memory);
+	if (locked) {
+		memcpy(locked, data, bytes);
+		GlobalUnlock(memory);
+		if (SetClipboardData(format, memory)) return true;
+	}
+	GlobalFree(memory);
+	return false;
+}
+
 void EasyKeyHelper::setClipboardText(LPCTSTR data, const int & len, const int& type) {
-	HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, len * sizeof(WCHAR));
-	memcpy(GlobalLock(hMem), data, len * sizeof(WCHAR));
-	GlobalUnlock(hMem);
-	OpenClipboard(0);
+	if (len <= 0 || data == nullptr || !OpenClipboard(0)) return;
 	EmptyClipboard();
-	SetClipboardData(type, hMem);
+	copyToClipboard(type, data, len * sizeof(WCHAR));
 	CloseClipboard();
 }
 
@@ -316,7 +327,7 @@ bool EasyKeyHelper::quickConvert() {
 	string dataHTML, dataRTF;
 	wstring dataUnicode;
 
-	char* pHTML = 0, pRTF = 0;
+	char* pHTML = 0;
 	wchar_t* pUnicode = 0;
 
 	//HTML
@@ -341,21 +352,11 @@ bool EasyKeyHelper::quickConvert() {
 		dataUnicode = utf8ToWideString(convertUtil(wideStringToUtf8(dataUnicode)));
 	}
 
-	OpenClipboard(0);
 	EmptyClipboard();
-
-	HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, (int)(dataHTML.size() + 1) * sizeof(char));
-	memcpy(GlobalLock(hMem), dataHTML.c_str(), (int)(dataHTML.size() + 1) * sizeof(char));
-	GlobalUnlock(hMem);
-	SetClipboardData(CF_HTML, hMem);
-
-	hMem = GlobalAlloc(GMEM_MOVEABLE, (int)(dataUnicode.size() + 1) * sizeof(wchar_t));
-	memcpy(GlobalLock(hMem), dataUnicode.c_str(), (int)(dataUnicode.size() + 1) * sizeof(wchar_t));
-	GlobalUnlock(hMem);
-	SetClipboardData(CF_UNICODETEXT, hMem);
-
+	const bool copied = copyToClipboard(CF_HTML, dataHTML.c_str(), dataHTML.size() + 1) &&
+		copyToClipboard(CF_UNICODETEXT, dataUnicode.c_str(), (dataUnicode.size() + 1) * sizeof(wchar_t));
 	CloseClipboard();
-	return true;
+	return copied;
 }
 
 DWORD EasyKeyHelper::getVersionNumber() {
@@ -397,7 +398,7 @@ DWORD EasyKeyHelper::getVersionNumber() {
 wstring EasyKeyHelper::getVersionString() {
 	TCHAR versionBuffer[MAX_PATH];
 	DWORD ver = getVersionNumber();
-	wsprintfW(versionBuffer, _T("%d.%d.%d"), ver & 0xFF, (ver>>8) & 0xFF, (ver >> 16) & 0xFF);
+	wsprintfW(versionBuffer, _T("%lu.%lu.%lu"), ver & 0xFF, (ver>>8) & 0xFF, (ver >> 16) & 0xFF);
 	return wstring(versionBuffer);
 
 	// get the filename of the executable containing the version resource

@@ -78,10 +78,10 @@ int MacroWindow::rowHeight() const {
 
 void MacroWindow::layout() {
 	contentHeight = s(WINDOW_HEIGHT); //first size; the window can be resized
-	int width = clientWidth(), height = clientHeight();
+	int layoutWidth = clientWidth(), height = clientHeight();
 	if (height <= 0)
 		height = contentHeight;
-	int left = s(16), right = width - s(16);
+	int left = s(16), right = layoutWidth - s(16);
 
 	//fields for a shortcut and its text, with the buttons after them
 	wstring name = getEditText(ID_NAME);
@@ -218,7 +218,7 @@ void MacroWindow::paintCustom(Gdiplus::Graphics& g, const Control& c) {
 	g.SetClip(&oldClip);
 }
 
-bool MacroWindow::onCustomMouse(const Control& c, const UINT& uMsg, const POINT& pt) {
+bool MacroWindow::onCustomMouse(const Control& /*c*/, const UINT& uMsg, const POINT& pt) {
 	RECT track, thumb;
 	switch (uMsg) {
 	case WM_LBUTTONDOWN:
@@ -261,7 +261,7 @@ bool MacroWindow::onCustomMouse(const Control& c, const UINT& uMsg, const POINT&
 	return false;
 }
 
-bool MacroWindow::onCustomKey(const Control& c, const WPARAM& key) {
+bool MacroWindow::onCustomKey(const Control& /*c*/, const WPARAM& key) {
 	int page = max(1, (int)(listArea.bottom - listArea.top) / rowHeight() - 1);
 	switch (key) {
 	case VK_UP:
@@ -298,7 +298,7 @@ bool MacroWindow::onWheel(const POINT& pt, const int& delta) {
 
 /*-------------------------------- actions --------------------------------*/
 
-void MacroWindow::onEditChange(const int& id) {
+void MacroWindow::onEditChange(const int& /*id*/) {
 	relayout(); //Add or Save, and whether Delete applies
 }
 

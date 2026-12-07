@@ -424,8 +424,8 @@ void SettingsWindow::layout() {
 				i = add(K_HOTKEY, 1, T(_T("Phím tắt"), _T("Keys")), NULL, s(36));
 				items[i].linkAction = ACT_CAPTURE_INPUT;
 				LPCTSTR text = capturing && captureTarget == 1 ? T(_T("Huỷ"), _T("Cancel")) : T(_T("Đổi"), _T("Edit"));
-				int width = textWidth(fontSmall, text) + s(12);
-				items[i].link = makeRect(items[i].rc.right - s(8) - width, centerY(items[i].rc) - s(12), width, s(24));
+				int rowLinkWidth = textWidth(fontSmall, text) + s(12);
+				items[i].link = makeRect(items[i].rc.right - s(8) - rowLinkWidth, centerY(items[i].rc) - s(12), rowLinkWidth, s(24));
 			}
 		}
 		y += s(4);

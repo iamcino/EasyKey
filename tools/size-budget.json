@@ -1,8 +1,8 @@
 {
-  "pre_sign_bytes": 715776,
-  "post_sign_bytes": 722264,
+  "pre_sign_bytes": 750000,
+  "post_sign_bytes": 756488,
   "cl_version": "19.52.37029",
   "link_version": "14.52.37029.0",
-  "measured_at": "2026-12-06T13:58:49.477385+00:00",
-  "exe_sha256_pre_sign": "350659ce8f6329e5b7a0f64944b3c6279560e19ed582ef1e00551acf50f5b5e4"
+  "measured_at": "2026-12-07T02:32:55+00:00",
+  "exe_sha256_pre_sign": "59c53205b4ae3c7f8b4eb18d85e7f5b9a153829a4c23a83bf67588e45f8f17b7"
 }

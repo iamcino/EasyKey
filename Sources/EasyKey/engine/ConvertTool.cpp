@@ -46,7 +46,7 @@ static bool findKeyCode(const Uint32& charCode, const Uint8& code, int& j, int& 
 static Uint16 getUnicodeCompoundMarkIndex(const Uint16& mark) {
     for (int i = 0; i < 5; i++) {
         if (mark == _unicodeCompoundMark[i]) {
-            return ((i + 1) << 13);
+            return static_cast<Uint16>((i + 1) << 13);
         }
     }
     return 0;

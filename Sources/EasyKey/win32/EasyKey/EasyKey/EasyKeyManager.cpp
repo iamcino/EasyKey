@@ -1,4 +1,4 @@
-﻿/*----------------------------------------------------------
+/*----------------------------------------------------------
 EasyKey - Vietnamese input for Windows 11.
 Copyright (C) 2026 Cino
 
@@ -73,7 +73,8 @@ void EasyKeyManager::removeDesktopShortcut() {
 }
 
 void EasyKeyManager::createDesktopShortcut() {
-	CoInitialize(NULL);
+	const HRESULT initialized = CoInitialize(NULL);
+	if (FAILED(initialized)) return;
 	IShellLink* pShellLink = NULL;
 	HRESULT hres;
 	hres = CoCreateInstance(CLSID_ShellLink, NULL, CLSCTX_ALL,
@@ -93,4 +94,5 @@ void EasyKeyManager::createDesktopShortcut() {
 			pShellLink->Release();
 		}
 	}
+	CoUninitialize();
 }

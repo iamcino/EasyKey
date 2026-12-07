@@ -30,6 +30,7 @@ int MessageWindow::show(const HWND& owner, Options& options) {
 
 	//wait for the answer; the keyboard hook keeps running, it is served by this loop too
 	MSG msg;
+	msg.wParam = 0; //GetMessage can fail without supplying a quit code.
 	bool quit = false;
 	while (!window.done && window.getHwnd()) {
 		if (GetMessage(&msg, NULL, 0, 0) <= 0) {
@@ -71,9 +72,9 @@ wstring MessageWindow::title() const {
 }
 
 void MessageWindow::layout() {
-	int width = clientWidth();
+	int layoutWidth = clientWidth();
 	int pad = s(24);
-	int inner = width - pad * 2;
+	int inner = layoutWidth - pad * 2;
 	int y = s(22);
 	if (!options->heading.empty()) {
 		int h = textHeight(fontTitle, options->heading, inner);
@@ -100,7 +101,7 @@ void MessageWindow::layout() {
 	for (auto& text : options->buttons)
 		buttonW = max(buttonW, buttonWidth(text));
 	int gap = s(8), count = (int)options->buttons.size();
-	int x = width - pad - count * buttonW - (count - 1) * gap;
+	int x = layoutWidth - pad - count * buttonW - (count - 1) * gap;
 	int first = -1;
 	for (int i = 0; i < count; i++) {
 		int index = addButton(ID_BUTTON + i, options->buttons[i], makeRect(x, y, buttonW, s(32)), i == 0);
@@ -124,7 +125,7 @@ void MessageWindow::onActivate(const int& id) {
 	done = true;
 }
 
-void MessageWindow::onToggle(const int& id) {
+void MessageWindow::onToggle(const int& /*id*/) {
 	options->checked = !options->checked;
 	relayout();
 }

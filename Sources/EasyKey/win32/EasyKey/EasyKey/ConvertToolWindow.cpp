@@ -59,8 +59,8 @@ wstring ConvertToolWindow::title() const {
 }
 
 void ConvertToolWindow::layout() {
-	int width = clientWidth();
-	int left = s(16), right = width - s(16);
+	int layoutWidth = clientWidth();
+	int left = s(16), right = layoutWidth - s(16);
 	int rowH = s(48), fieldW = s(170);
 	int y = s(14);
 	auto section = [&](const wstring& text) {
@@ -121,9 +121,9 @@ void ConvertToolWindow::onActivate(const int& id) {
 				int chosen = showMenu(c.ctl, names, id == ID_FROM ? convertToolFromCode : convertToolToCode);
 				if (chosen >= 0) {
 					if (id == ID_FROM) {
-						APP_SET_DATA(convertToolFromCode, chosen);
+						APP_SET_DATA(convertToolFromCode, static_cast<Uint8>(chosen));
 					} else {
-						APP_SET_DATA(convertToolToCode, chosen);
+						APP_SET_DATA(convertToolToCode, static_cast<Uint8>(chosen));
 					}
 				}
 				break;
@@ -135,7 +135,7 @@ void ConvertToolWindow::onActivate(const int& id) {
 	case ID_SWAP: {
 		int from = convertToolFromCode;
 		APP_SET_DATA(convertToolFromCode, convertToolToCode);
-		APP_SET_DATA(convertToolToCode, from);
+		APP_SET_DATA(convertToolToCode, static_cast<Uint8>(from));
 		relayout();
 		break;
 	}
@@ -174,7 +174,7 @@ void ConvertToolWindow::onToggle(const int& id) {
 	relayout();
 }
 
-bool ConvertToolWindow::onHotKey(const int& id, const int& hotKey) {
+bool ConvertToolWindow::onHotKey(const int& /*id*/, const int& hotKey) {
 	//the language and input method keys keep theirs
 	if (hotKey != EMPTY_HOTKEY_DATA &&
 		(hotKey == (vSwitchKeyStatus & ~0x8000) || (vSwitchInputType && hotKey == vInputTypeHotKey)))
@@ -183,7 +183,7 @@ bool ConvertToolWindow::onHotKey(const int& id, const int& hotKey) {
 	return true;
 }
 
-void ConvertToolWindow::onCaptureChange(const int& id, const bool& started) {
+void ConvertToolWindow::onCaptureChange(const int& /*id*/, const bool& started) {
 	if (started) {
 		//the keyboard hook must not convert while the new keys are typed
 		savedHotKey = convertToolHotKey;
