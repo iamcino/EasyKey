@@ -830,6 +830,45 @@ def step_play_gitlab(driver):
             "gitlab_release_job_name": job_name, "gitlab_fallback": driver.gitlab_fallback}
 
 
+VT_CREATED_TIMEOUT_S = 120
+
+
+def _wait_gitlab_vt_job(driver, scan_job):
+    if scan_job is None:
+        return "not found"
+    sid = g(scan_job, "id")
+    vt_played = False
+    created_deadline = None
+    deadline2 = time.time() + 60 * 60
+    scan_outcome = "not found"
+    while time.time() < deadline2:
+        sdata, serr = gl_api(f"/projects/{GL_PROJECT}/jobs/{sid}", driver.pat, timeout=30)
+        if serr:
+            break
+        sstatus = g(sdata, "status")
+        log(f"wait-gitlab: virustotal scan job={sstatus}")
+        if sstatus in ("success", "failed", "canceled", "skipped"):
+            scan_outcome = sstatus
+            break
+        if sstatus == "manual" and not vt_played:
+            vt_played = True
+            _, play_err = gl_api(f"/projects/{GL_PROJECT}/jobs/{sid}/play", driver.pat, method="POST", timeout=60)
+            if play_err:
+                log(f"wait-gitlab: virustotal play failed: {play_err}")
+        elif sstatus == "created":
+            if created_deadline is None:
+                created_deadline = min(deadline2, time.time() + VT_CREATED_TIMEOUT_S)
+            if time.time() >= created_deadline:
+                scan_outcome = "created"
+                break
+        else:
+            created_deadline = None
+        time.sleep(20)
+    if scan_outcome == "not found":
+        scan_outcome = g(scan_job, "status", "unknown")
+    return scan_outcome
+
+
 def step_wait_gitlab(driver):
     pst = find_step(driver.state, "play-gitlab")
     pid = g(g(pst, "data", {}), "gitlab_pipeline_id")
@@ -847,14 +886,13 @@ def step_wait_gitlab(driver):
         pstatus = g(pdata, "status")
         jstatus = g(jdata, "status")
         log(f"wait-gitlab: pipeline={pstatus} release_job={jstatus}")
-        if pstatus in ("failed", "canceled"):
-            raise StepFailure("wait-gitlab", "GitLab pipeline " + pstatus)
         if jstatus in ("failed", "canceled"):
             raise StepFailure("wait-gitlab", "GitLab release job " + jstatus)
-        if pstatus == "success" and jstatus == "success":
+        if jstatus == "success" and pstatus in ("success", "manual", "canceled"):
             break
+        if pstatus == "failed":
+            raise StepFailure("wait-gitlab", "GitLab pipeline " + pstatus)
         time.sleep(20)
-    scan_outcome = "not found"
     jlist, _ = gl_api(f"/projects/{GL_PROJECT}/pipelines/{pid}/jobs", driver.pat, timeout=30)
     scan_job = None
     for j in parse_jobs(jlist):
@@ -862,31 +900,26 @@ def step_wait_gitlab(driver):
         if "virustotal" in name or "virus" in name:
             scan_job = j
             break
-    if scan_job is not None:
-        sid = g(scan_job, "id")
-        deadline2 = time.time() + 60 * 60
-        while time.time() < deadline2:
-            sdata, serr = gl_api(f"/projects/{GL_PROJECT}/jobs/{sid}", driver.pat, timeout=30)
-            if serr:
-                break
-            sstatus = g(sdata, "status")
-            log(f"wait-gitlab: virustotal scan job={sstatus}")
-            if sstatus in ("success", "failed", "canceled", "skipped"):
-                scan_outcome = sstatus
-                break
-            time.sleep(20)
-        if scan_outcome == "not found":
-            scan_outcome = g(scan_job, "status", "unknown")
+    scan_outcome = _wait_gitlab_vt_job(driver, scan_job)
     rdata, rerr = gl_api(f"/projects/{GL_PROJECT}/releases/{driver.version}", driver.pat, timeout=30)
     if rerr:
         raise StepFailure("wait-gitlab", "GitLab release fetch failed: " + rerr)
     asset_url = None
+    vt_asset_present = False
+    vt_asset_name = f"virustotal-{driver.version}.json".lower()
     assets = g(rdata, "assets", {})
     links = g(assets, "links", []) if isinstance(assets, dict) else []
     for link in links:
-        if str(g(link, "name", "")).lower().endswith(".exe"):
+        lname = str(g(link, "name", "")).lower()
+        if lname.endswith(".exe") and not asset_url:
             asset_url = g(link, "url") or g(link, "direct_asset_url")
-            break
+        if lname == vt_asset_name:
+            vt_asset_present = True
+    if scan_outcome == "success" and vt_asset_present:
+        vt_outcome = "success"
+    else:
+        asset_note = "asset present" if vt_asset_present else "asset missing"
+        vt_outcome = f"{scan_outcome}; {asset_note}"
     if not asset_url:
         asset_url = f"https://gitlab.com/api/v4/projects/{GL_PROJECT}/releases/{driver.version}/downloads/EasyKey.exe"
     if asset_url.startswith("/"):
@@ -894,7 +927,7 @@ def step_wait_gitlab(driver):
     sha, size = download_hash(asset_url, headers={"PRIVATE-TOKEN": driver.pat}, timeout=300)
     return {"gitlab_pipeline_id": pid, "gitlab_release_job_id": jid,
             "gitlab_exe_sha256": sha, "gitlab_exe_size": size,
-            "gitlab_vt_scan_outcome": scan_outcome}
+            "gitlab_vt_scan_outcome": vt_outcome}
 
 
 def step_verify(driver):
@@ -1082,7 +1115,9 @@ STEP_FUNCS = {
 
 def reverify_preflight(driver):
     try:
-        step_preflight(driver)
+        data = step_preflight(driver)
+        mark_step(driver.state, "preflight", "done", data=data if isinstance(data, dict) else {})
+        save_state(driver.state)
         return True
     except Exception:
         return False

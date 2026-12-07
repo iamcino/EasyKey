@@ -145,6 +145,7 @@ release-drill:
 # missing key, a checksum mismatch or an unreadable release, so failures stay visible.
 virustotal:
   stage: scan
+  needs: [release]
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never

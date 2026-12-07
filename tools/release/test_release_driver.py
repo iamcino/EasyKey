@@ -658,6 +658,138 @@ class TestApproveEnvironmentCompleted(unittest.TestCase):
                     self.assertIn(conclusion, str(ctx.exception))
 
 
+class TestWaitGitlab(unittest.TestCase):
+    def _driver(self, version="1.2.7"):
+        return SimpleNamespace(
+            state={"steps": [
+                {"name": "play-gitlab", "data": {"gitlab_pipeline_id": 3165472295, "gitlab_release_job_id": 18727228441}},
+            ]},
+            pat="test-pat",
+            version=version,
+        )
+
+    def _release_payload(self, vt_asset=False):
+        links = [{"name": "EasyKey.exe", "url": "https://gitlab.com/api/v4/projects/1/releases/1.2.7/downloads/EasyKey.exe"}]
+        if vt_asset:
+            links.append({"name": "virustotal-1.2.7.json", "url": "https://gitlab.com/api/v4/projects/1/releases/1.2.7/downloads/virustotal-1.2.7.json"})
+        return {"assets": {"links": links}}
+
+    def test_wait_gitlab_proceeds_on_release_success_and_pipeline_manual(self):
+        responses = [
+            ({"status": "manual"}, None),
+            ({"status": "success"}, None),
+            ([{"id": 9001, "name": "virustotal", "status": "success"}], None),
+            ({"status": "success"}, None),
+            (self._release_payload(vt_asset=True), None),
+        ]
+        with patch.object(release, "gl_api", side_effect=responses), \
+             patch.object(release, "download_hash", return_value=("a" * 64, 730968)), \
+             patch.object(release.time, "sleep"):
+            res = release.step_wait_gitlab(self._driver())
+        self.assertEqual(res["gitlab_exe_sha256"], "a" * 64)
+        self.assertEqual(res["gitlab_vt_scan_outcome"], "success")
+
+    def test_wait_gitlab_proceeds_on_release_success_and_pipeline_canceled(self):
+        responses = [
+            ({"status": "canceled"}, None),
+            ({"status": "success"}, None),
+            ([{"id": 9001, "name": "virustotal", "status": "skipped"}], None),
+            ({"status": "skipped"}, None),
+            (self._release_payload(vt_asset=False), None),
+        ]
+        with patch.object(release, "gl_api", side_effect=responses), \
+             patch.object(release, "download_hash", return_value=("b" * 64, 730968)), \
+             patch.object(release.time, "sleep"):
+            res = release.step_wait_gitlab(self._driver())
+        self.assertEqual(res["gitlab_exe_sha256"], "b" * 64)
+        self.assertEqual(res["gitlab_vt_scan_outcome"], "skipped; asset missing")
+
+    def test_wait_gitlab_fails_when_release_job_or_pipeline_failed(self):
+        with self.subTest(case="release_job_failed"):
+            responses = [
+                ({"status": "failed"}, None),
+                ({"status": "failed"}, None),
+            ]
+            with patch.object(release, "gl_api", side_effect=responses), \
+                 patch.object(release.time, "sleep"):
+                with self.assertRaises(release.StepFailure):
+                    release.step_wait_gitlab(self._driver())
+
+        with self.subTest(case="pipeline_failed_without_release_success"):
+            responses = [
+                ({"status": "failed"}, None),
+                ({"status": "running"}, None),
+            ]
+            with patch.object(release, "gl_api", side_effect=responses), \
+                 patch.object(release.time, "sleep"):
+                with self.assertRaises(release.StepFailure):
+                    release.step_wait_gitlab(self._driver())
+
+    def test_wait_gitlab_virustotal_records_status_and_asset_presence(self):
+        responses = [
+            ({"status": "canceled"}, None),
+            ({"status": "success"}, None),
+            ([{"id": 9001, "name": "virustotal", "status": "skipped"}], None),
+            ({"status": "skipped"}, None),
+            (self._release_payload(vt_asset=True), None),
+        ]
+        with patch.object(release, "gl_api", side_effect=responses), \
+             patch.object(release, "download_hash", return_value=("c" * 64, 730968)), \
+             patch.object(release.time, "sleep"):
+            res = release.step_wait_gitlab(self._driver())
+        self.assertEqual(res["gitlab_vt_scan_outcome"], "skipped; asset present")
+
+    def test_wait_gitlab_virustotal_manual_plays_once_and_waits(self):
+        calls = []
+        responses = [
+            ({"status": "manual"}, None),
+            ({"status": "success"}, None),
+            ([{"id": 9001, "name": "virustotal", "status": "manual"}], None),
+            ({"status": "manual"}, None),
+            ({"status": "manual"}, None),
+            ({"status": "success"}, None),
+            (self._release_payload(vt_asset=True), None),
+        ]
+        def fake_gl_api(path, token, method="GET", body=None, timeout=30):
+            calls.append((path, method))
+            return responses.pop(0)
+        with patch.object(release, "gl_api", side_effect=fake_gl_api), \
+             patch.object(release, "download_hash", return_value=("d" * 64, 730968)), \
+             patch.object(release.time, "sleep"):
+            res = release.step_wait_gitlab(self._driver())
+        self.assertEqual(res["gitlab_vt_scan_outcome"], "success")
+        play_calls = [c for c in calls if c[0].endswith("/jobs/9001/play") and c[1] == "POST"]
+        self.assertEqual(len(play_calls), 1)
+
+    def test_wait_gitlab_virustotal_created_waits_bounded_and_checks_asset(self):
+        responses = [
+            ({"status": "manual"}, None),
+            ({"status": "success"}, None),
+            ([{"id": 9001, "name": "virustotal", "status": "created"}], None),
+            ({"status": "created"}, None),
+            (self._release_payload(vt_asset=False), None),
+        ]
+        with patch.object(release, "VT_CREATED_TIMEOUT_S", 0), \
+             patch.object(release, "gl_api", side_effect=responses), \
+             patch.object(release, "download_hash", return_value=("e" * 64, 730968)), \
+             patch.object(release.time, "sleep"):
+            res = release.step_wait_gitlab(self._driver())
+        self.assertEqual(res["gitlab_vt_scan_outcome"], "created; asset missing")
+
+
+class TestReverifyPreflight(unittest.TestCase):
+    def test_reverify_preflight_refreshes_master_sha(self):
+        driver = SimpleNamespace(state={"steps": [
+            {"name": "preflight", "status": "done", "data": {"master_sha": "stale_sha_000"}},
+        ]})
+        with patch.object(release, "step_preflight", return_value={"master_sha": "fresh_sha_111", "timestamp_urls": []}), \
+             patch.object(release, "save_state") as mock_save:
+            ok = release.reverify_preflight(driver)
+        self.assertTrue(ok)
+        self.assertEqual(release.find_step(driver.state, "preflight")["data"]["master_sha"], "fresh_sha_111")
+        mock_save.assert_called_once_with(driver.state)
+
+
 def find_status(state, name):
     for s in state.get("steps", []):
         if s.get("name") == name:
