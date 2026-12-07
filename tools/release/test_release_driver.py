@@ -564,6 +564,100 @@ class TestApproveEnvironmentCmd(unittest.TestCase):
         )
 
 
+class TestDispatchRunUsable(unittest.TestCase):
+    MASTER = "a" * 40
+    STALE = "b" * 40
+
+    def test_cancelled_matching_master_not_usable(self):
+        info = {"status": "completed", "conclusion": "cancelled", "headSha": self.MASTER}
+        self.assertFalse(release.dispatch_run_usable(info, self.MASTER))
+
+    def test_failure_and_other_terminal_conclusions_not_usable(self):
+        for conclusion in ("failure", "timed_out", "action_required", "startup_failure"):
+            with self.subTest(conclusion=conclusion):
+                info = {"status": "completed", "conclusion": conclusion, "headSha": self.MASTER}
+                self.assertFalse(release.dispatch_run_usable(info, self.MASTER))
+
+    def test_head_sha_mismatch_not_usable(self):
+        info = {"status": "completed", "conclusion": "success", "headSha": self.STALE}
+        self.assertFalse(release.dispatch_run_usable(info, self.MASTER))
+
+    def test_running_empty_conclusion_matching_master_usable(self):
+        for conclusion in ("", None):
+            with self.subTest(conclusion=conclusion):
+                info = {"status": "in_progress", "conclusion": conclusion, "headSha": self.MASTER}
+                self.assertTrue(release.dispatch_run_usable(info, self.MASTER))
+
+    def test_completed_success_matching_master_usable(self):
+        info = {"status": "completed", "conclusion": "success", "headSha": self.MASTER}
+        self.assertTrue(release.dispatch_run_usable(info, self.MASTER))
+
+    def test_reverify_dispatch_uses_preflight_sha_and_rejects_cancelled(self):
+        driver = SimpleNamespace(state={"steps": [
+            {"name": "preflight", "data": {"master_sha": self.MASTER}},
+            {"name": "dispatch-github", "data": {"github_run_id": 47859698471}},
+        ]})
+        cancelled = json.dumps({"status": "completed", "conclusion": "cancelled", "headSha": self.MASTER})
+        with patch.object(release, "run_subprocess", return_value=(0, cancelled, "")) as mock_run:
+            self.assertFalse(release.reverify_dispatch(driver))
+            argv = mock_run.call_args.args[0]
+            self.assertIn("status,conclusion,headSha", argv)
+
+    def test_reverify_dispatch_resolves_live_master_when_preflight_absent(self):
+        driver = SimpleNamespace(state={"steps": [
+            {"name": "dispatch-github", "data": {"github_run_id": 99999}},
+        ]})
+        running = json.dumps({"status": "in_progress", "conclusion": "", "headSha": self.MASTER})
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, self.MASTER + "\n", ""),
+            (0, running, ""),
+        ]) as mock_run:
+            self.assertTrue(release.reverify_dispatch(driver))
+            self.assertEqual(mock_run.call_args_list[0].args[0], ["git", "rev-parse", "master"])
+
+
+class TestApproveEnvironmentCompleted(unittest.TestCase):
+    def _driver(self, run_id=47859698471):
+        return SimpleNamespace(state={"steps": [
+            {"name": "dispatch-github", "data": {"github_run_id": run_id}},
+        ]})
+
+    def test_completed_success_is_approved(self):
+        info = {"status": "completed", "conclusion": "success"}
+        self.assertTrue(release.check_completed_run_approval(info))
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, "[]", ""),
+            (0, json.dumps(info), ""),
+        ]):
+            res = release.step_approve_environment(self._driver())
+            self.assertEqual(res, {"environment_id": release.ENV_ID, "approved": True})
+
+    def test_completed_cancelled_raises_step_failure(self):
+        info = {"status": "completed", "conclusion": "cancelled"}
+        with self.assertRaises(release.StepFailure) as ctx:
+            release.check_completed_run_approval(info)
+        self.assertIn("cancelled", str(ctx.exception))
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, "[]", ""),
+            (0, json.dumps(info), ""),
+        ]):
+            with self.assertRaises(release.StepFailure) as step_ctx:
+                release.step_approve_environment(self._driver())
+            self.assertIn("cancelled", str(step_ctx.exception))
+
+    def test_completed_failure_and_timed_out_raise_step_failure(self):
+        for conclusion in ("failure", "timed_out"):
+            with self.subTest(conclusion=conclusion):
+                info = {"status": "completed", "conclusion": conclusion}
+                with patch.object(release, "run_subprocess", side_effect=[
+                    (0, "[]", ""),
+                    (0, json.dumps(info), ""),
+                ]):
+                    with self.assertRaises(release.StepFailure) as ctx:
+                        release.step_approve_environment(self._driver())
+                    self.assertIn(conclusion, str(ctx.exception))
+
+
 def find_status(state, name):
     for s in state.get("steps", []):
         if s.get("name") == name:

@@ -668,6 +668,21 @@ def approve_environment_cmd(run_id):
     ]
 
 
+def check_completed_run_approval(info):
+    """Return True if a gh run JSON dict is completed with conclusion 'success'.
+
+    Returns False if the run is not yet completed. Raises StepFailure naming
+    the conclusion when completed with any non-success conclusion (fail closed).
+    """
+    if not isinstance(info, dict) or g(info, "status") != "completed":
+        return False
+    conclusion = g(info, "conclusion")
+    if conclusion == "success":
+        return True
+    label = conclusion if isinstance(conclusion, str) and conclusion else (repr(conclusion) if conclusion is not None else "none")
+    raise StepFailure("approve-environment", f"GitHub run completed with conclusion {label}")
+
+
 def step_approve_environment(driver):
     st = find_step(driver.state, "dispatch-github")
     run_id = g(g(st, "data", {}), "github_run_id")
@@ -706,11 +721,11 @@ def step_approve_environment(driver):
         if rc == 0:
             try:
                 info = json.loads(out)
-                if g(info, "status") == "completed":
-                    approved = True
-                    break
             except json.JSONDecodeError:
-                pass
+                info = None
+            if check_completed_run_approval(info):
+                approved = True
+                break
         log("approve-environment: waiting for pending deployment")
         time.sleep(10)
     if not approved:
@@ -1073,13 +1088,56 @@ def reverify_preflight(driver):
         return False
 
 
+UNUSABLE_DISPATCH_CONCLUSIONS = frozenset({
+    "cancelled", "failure", "timed_out", "action_required", "startup_failure",
+})
+
+
+def dispatch_run_usable(info, master_sha):
+    """Return True iff a fetched gh run JSON dict is usable for current master_sha."""
+    if not isinstance(info, dict) or not master_sha:
+        return False
+    head_sha = g(info, "headSha")
+    if not isinstance(head_sha, str) or head_sha != master_sha:
+        return False
+    conclusion = g(info, "conclusion")
+    if conclusion is None:
+        conclusion = ""
+    if not isinstance(conclusion, str):
+        return False
+    if conclusion in UNUSABLE_DISPATCH_CONCLUSIONS:
+        return False
+    return True
+
+
+def _resolve_master_sha(driver):
+    pre = find_step(driver.state, "preflight")
+    sha = g(g(pre, "data", {}), "master_sha")
+    if sha:
+        return sha
+    rc, out, _ = run_subprocess(["git", "rev-parse", "master"], timeout=30)
+    return out.strip() if rc == 0 and out.strip() else None
+
+
 def reverify_dispatch(driver):
     st = find_step(driver.state, "dispatch-github")
     run_id = g(g(st, "data", {}), "github_run_id")
     if run_id is None:
         return False
-    rc, out, err = run_subprocess(["gh", "run", "view", str(run_id), "--json", "databaseId"], timeout=30)
-    return rc == 0
+    master_sha = _resolve_master_sha(driver)
+    if not master_sha:
+        return False
+    rc, out, err = run_subprocess(
+        ["gh", "run", "view", str(run_id), "--json", "status,conclusion,headSha"],
+        timeout=30,
+    )
+    if rc != 0:
+        return False
+    try:
+        info = json.loads(out)
+    except json.JSONDecodeError:
+        return False
+    return dispatch_run_usable(info, master_sha)
 
 
 def reverify_approve(driver):
