@@ -658,6 +658,87 @@ class TestApproveEnvironmentCompleted(unittest.TestCase):
                     self.assertIn(conclusion, str(ctx.exception))
 
 
+class TestResumeAfterMasterMove(unittest.TestCase):
+    OLD_MASTER = "e4d8466b43f12ed52916233305f3777b387f5d25"
+    NEW_MASTER = "6712e41b5a6ce94670fd34fb84813e7d33daddfc"
+    EXE_SHA = "5ac88602" + "0" * 56
+
+    def _driver(self, version="1.2.7", exe_sha=EXE_SHA):
+        steps = [
+            {"name": "preflight", "data": {"master_sha": self.NEW_MASTER}},
+            {"name": "dispatch-github", "data": {"github_run_id": 47878241521}},
+        ]
+        if exe_sha is not None:
+            steps.append({"name": "wait-github", "data": {"github_exe_sha256": exe_sha}})
+        return SimpleNamespace(version=version, state={"steps": steps})
+
+    def test_published_run_accepted_despite_master_move(self):
+        run_info = {"status": "completed", "conclusion": "success", "headSha": self.OLD_MASTER}
+        rel_info = {
+            "tag_name": "1.2.7",
+            "assets": [{"name": "EasyKey.exe", "browser_download_url": "https://fixture/EasyKey.exe"}],
+        }
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, json.dumps(run_info), ""),
+            (0, json.dumps(rel_info), ""),
+        ]), patch.object(release, "download_hash", return_value=(self.EXE_SHA, 12345)):
+            self.assertTrue(release.reverify_dispatch(self._driver()))
+
+    def test_cancelled_run_rejected(self):
+        run_info = {"status": "completed", "conclusion": "cancelled", "headSha": self.OLD_MASTER}
+        with patch.object(release, "run_subprocess", return_value=(0, json.dumps(run_info), "")) as mock_run:
+            self.assertFalse(release.reverify_dispatch(self._driver()))
+            self.assertEqual(mock_run.call_count, 1)
+
+    def test_wrong_version_release_rejected(self):
+        run_info = {"status": "completed", "conclusion": "success", "headSha": self.OLD_MASTER}
+        rel_info = {
+            "tag_name": "1.2.6",
+            "assets": [{"name": "EasyKey.exe", "browser_download_url": "https://fixture/EasyKey.exe"}],
+        }
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, json.dumps(run_info), ""),
+            (0, json.dumps(rel_info), ""),
+        ]):
+            self.assertFalse(release.reverify_dispatch(self._driver()))
+
+    def test_hash_mismatch_rejected(self):
+        run_info = {"status": "completed", "conclusion": "success", "headSha": self.OLD_MASTER}
+        rel_info = {
+            "tag_name": "1.2.7",
+            "assets": [{"name": "EasyKey.exe", "browser_download_url": "https://fixture/EasyKey.exe"}],
+        }
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, json.dumps(run_info), ""),
+            (0, json.dumps(rel_info), ""),
+        ]), patch.object(release, "download_hash", return_value=("f" * 64, 12345)):
+            self.assertFalse(release.reverify_dispatch(self._driver()))
+
+    def test_approve_skip_on_completed_run(self):
+        run_info = {"status": "completed", "conclusion": "success"}
+        with patch.object(release, "gh_api", side_effect=[([], None), ([], None)]), \
+             patch.object(release, "run_subprocess", return_value=(0, json.dumps(run_info), "")):
+            self.assertTrue(release.reverify_approve(self._driver()))
+
+    def test_published_run_accepted_without_saved_exe_sha(self):
+        run_info = {"status": "completed", "conclusion": "success", "headSha": self.OLD_MASTER}
+        rel_info = {"tag_name": "1.2.7", "assets": []}
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, json.dumps(run_info), ""),
+            (0, json.dumps(rel_info), ""),
+        ]):
+            self.assertTrue(release.reverify_dispatch(self._driver(exe_sha=None)))
+
+    def test_step_approve_environment_skips_completed_run_on_pending_error(self):
+        run_info = {"status": "completed", "conclusion": "success"}
+        with patch.object(release, "run_subprocess", side_effect=[
+            (1, "", "HTTP 500"),
+            (0, json.dumps(run_info), ""),
+        ]):
+            res = release.step_approve_environment(self._driver())
+            self.assertEqual(res, {"environment_id": release.ENV_ID, "approved": True})
+
+
 class TestWaitGitlab(unittest.TestCase):
     def _driver(self, version="1.2.7"):
         return SimpleNamespace(
