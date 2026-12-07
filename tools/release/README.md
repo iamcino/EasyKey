@@ -80,3 +80,51 @@ selected GitHub run/environment. Resuming verification fetches both release
 APIs, both published version assets, and replays the notes gates.
 
 Offline fixtures: `python -m unittest tools.release.test_release_driver -v`.
+
+## Journey harness (P5)
+
+Install dependencies: `python -m pip install -r tools/release/requirements.txt`.
+Offline checks: `python -m unittest discover -s tools/release -p "test_*.py" -v`.
+CI runs these checks without an interactive desktop.
+
+Live runs require unlocked console session 2, 1280x800, 96 DPI. Stage the verified
+from exe at `%LOCALAPPDATA%/Programs/EasyKey/EasyKey.exe` with no EasyKey process
+already running. Example:
+
+```
+python tools/release/journey.py --from-version 1.2.6 --to-version VERSION --expected-sha256 SHA256 --from-exe C:/projects/easykey-aaa/dl126/EasyKey.exe --json-out tools/release/.journey-verdict.json
+```
+
+The driver reads journey_from_version (default 1.2.6) and journey_from_exe from
+its state and uses the verified GitHub target hash. The target must be available
+to the real updater. The adapter never substitutes exe copies for upgrade or
+registry deletion for uninstall. --dry-run produces a plan, never pass evidence.
+
+Capture tray-vi-telex.png, tray-en.png and tray-mixed.png from shipped 1.2.6 in
+templates/light. Record source_version, source_exe_sha256 and geometry [1280,800,96]
+in manifest.json. The templates object maps each PNG name to {roi:[x,y,w,h],
+sha256:hex,rivals:[other PNG names]}. ROIs are absolute screen coordinates and
+are mandatory per row. Never synthesize reference images. The actions object
+contains recorded arrays for upgrade-trigger, open-tray, select-vietnamese-telex
+and uninstall. Each entry is {click:[x,y],button:"right",wait:1} or
+{window_class:"top-level class"}. Coordinates and ROIs must come from the same
+known-good fixed rig. Missing templates or actions fail closed.
+
+Build the probe in a Visual Studio x64 developer command prompt:
+
+```
+cl /nologo /O2 /MT /std:c++17 /DEASYKEY_RIG_SPOT /utf-8 /EHsc tools/HookReplay.cpp /Fe:tools/release/HookReplaySpot.exe /link /SUBSYSTEM:WINDOWS user32.lib
+```
+
+The exe is a local generated artifact. Evidence gets a fresh directory per attempt,
+with fsynced UTF-8 JSONL records. Exit codes: 0 pass, 1 product failure, 2 rig failure.
+Only explicitly transient rig failures get up to two attempts with a five-second
+cooldown. No-input-desktop and product failures never retry. A transient failure
+after product launch requires clean rig reset; unrelated processes are never killed.
+
+Live acceptance is pending: the dispatch rig was disconnected during implementation.
+Real reference PNGs, their manifest and recorded UI actions have not been captured.
+Source inspection finds Vietnamese and Mixed menu rows, but no English row; resolve
+that design mismatch on the shipped UI before capturing templates. A failed screen
+capture produces an explicitly labeled black diagnostic placeholder, not screenshot
+evidence. The events record capture_error and screenshot_kind.

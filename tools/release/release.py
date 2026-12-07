@@ -894,13 +894,36 @@ def step_verify(driver):
 
 def step_journey(driver):
     journey_path = RELEASE_DIR / "journey.py"
-    if not journey_path.exists():
-        return {"status": "skipped-pending", "journey": "skipped-pending",
-                "reason": "journey harness absent (P5 pending)"}
-    rc, out, err = run_subprocess([sys.executable, str(journey_path)], timeout=600, cwd=ROOT)
+    published = g(find_step(driver.state, "wait-github"), "data", {}) or {}
+    expected = published.get("github_exe_sha256")
+    if not expected:
+        raise StepFailure("journey", "missing verified GitHub exe SHA-256")
+    verdict_path = RELEASE_DIR / ".journey-verdict.json"
+    # A failed invocation must never consume a previous successful verdict.
+    if verdict_path.exists():
+        verdict_path.unlink()
+    source_version = driver.state.get("journey_from_version", "1.2.6")
+    args = [sys.executable, str(journey_path), "--from-version", source_version,
+            "--to-version", driver.version, "--expected-sha256", expected,
+            "--json-out", str(verdict_path)]
+    source_exe = driver.state.get("journey_from_exe")
+    if source_exe:
+        args += ["--from-exe", source_exe]
+    rc, out, err = run_subprocess(args, timeout=600, cwd=ROOT)
+    if rc == 2:
+        raise StepFailure("journey", "rig-failure: fix rig and resume; " + (err.strip() or out.strip()))
     if rc != 0:
-        raise StepFailure("journey", (err.strip() or out.strip()))
-    return {"status": "done", "journey": "done"}
+        raise StepFailure("journey", "product-failure: halt before report; " + (err.strip() or out.strip()))
+    try:
+        verdict = json.loads(verdict_path.read_bytes().decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StepFailure("journey", "invalid or missing journey verdict") from exc
+    if (verdict.get("verdict") != "pass" or verdict.get("exit_code") != 0
+            or not verdict.get("new_pid") or verdict.get("new_pid") == verdict.get("old_pid")
+            or verdict.get("exe_sha256", "").lower() != expected.lower()
+            or not verdict.get("events_path")):
+        raise StepFailure("journey", "product-failure: invalid journey pass evidence")
+    return {"status": "done", "journey": "done", **verdict}
 
 
 def step_report(driver):
