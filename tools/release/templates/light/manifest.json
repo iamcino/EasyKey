@@ -227,6 +227,17 @@
           709
         ],
         "wait": 5
+      },
+      {
+        "window_class": "EasyKeyFluentWindow",
+        "wait": 0.5
+      },
+      {
+        "click": [
+          674,
+          451
+        ],
+        "wait": 5
       }
     ]
   },
@@ -244,5 +255,5 @@
     "typing_mode": "english",
     "input_type": "telex"
   },
-  "actions_status": "recorded-on-1.2.6-rig-uninstall-stops-at-confirmation"
+  "actions_status": "recorded-on-1.2.6-rig-uninstall-confirmation-assertion-added-remove-measured-not-clicked"
 }
