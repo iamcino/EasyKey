@@ -81,6 +81,8 @@ release:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    - if: $EASYKEY_RELEASE_FALLBACK == "1"
+      when: never
     - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE != "merge_request_event"
       when: manual
   script:
@@ -89,6 +91,8 @@ release:
 release-fallback:
   stage: release
   # Fallback path when GitHub is unavailable: builds and signs from the ref.
+  # Only created when EASYKEY_RELEASE_FALLBACK=1 so normal master pipelines have no
+  # unplayed manual job that could block scan or leave the pipeline non-success/canceled.
   # audit A8-2: the release job signs with the protected PFX, so it runs only
   # on the dedicated runner under the low-privilege easykey-release account,
   # never on the shared runner. If that runner is offline the job waits.
@@ -96,8 +100,8 @@ release-fallback:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
-    - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE != "merge_request_event"
-      when: manual
+    - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE != "merge_request_event" && $EASYKEY_RELEASE_FALLBACK == "1"
+      when: on_success
   # the signing key never touches the disk outside this job's temp folder
   script:
     - *vs
@@ -145,6 +149,11 @@ release-drill:
 # missing key, a checksum mismatch or an unreadable release, so failures stay visible.
 virustotal:
   stage: scan
+  needs:
+    - job: release
+      optional: true
+    - job: release-fallback
+      optional: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
