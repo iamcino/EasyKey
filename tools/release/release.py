@@ -658,6 +658,16 @@ def step_dispatch_github(driver):
     return {"github_run_id": run_id}
 
 
+def approve_environment_cmd(run_id):
+    return [
+        "gh", "api", "-X", "POST",
+        f"repos/{gh_repo()}/actions/runs/{run_id}/pending_deployments",
+        "-F", f"environment_ids[]={ENV_ID}",
+        "-f", "state=approved",
+        "-f", "comment=P4 driver approval",
+    ]
+
+
 def step_approve_environment(driver):
     st = find_step(driver.state, "dispatch-github")
     run_id = g(g(st, "data", {}), "github_run_id")
@@ -686,12 +696,7 @@ def step_approve_environment(driver):
                 target = d
                 break
         if target is not None:
-            rc, out, err = run_subprocess(
-                ["gh", "api", "-X", "POST",
-                 f"repos/{gh_repo()}/actions/runs/{run_id}/pending_deployments",
-                 "-f", f"environment_ids[]={ENV_ID}",
-                 "-f", "state=approved",
-                 "-f", "comment=P4 driver approval"], timeout=60)
+            rc, out, err = run_subprocess(approve_environment_cmd(run_id), timeout=60)
             if rc != 0:
                 raise StepFailure("approve-environment", (err.strip() or out.strip()))
             approved = True

@@ -540,6 +540,30 @@ class TestReverify(unittest.TestCase):
             self.assertEqual(result['github_exe_sha256'], 'abc')
 
 
+class TestApproveEnvironmentCmd(unittest.TestCase):
+    def test_environment_ids_uses_typed_flag(self):
+        argv = release.approve_environment_cmd(47859698471)
+        target = f"environment_ids[]={release.ENV_ID}"
+        self.assertIn(target, argv)
+        idx = argv.index(target)
+        self.assertGreater(idx, 0)
+        self.assertEqual(argv[idx - 1], "-F")
+
+    def test_no_string_flag_for_environment_ids(self):
+        argv = release.approve_environment_cmd(47859698471)
+        for i, arg in enumerate(argv[:-1]):
+            if arg == "-f":
+                self.assertFalse(argv[i + 1].startswith("environment_ids"))
+
+    def test_env_id_is_int_and_endpoint_contains_run_id(self):
+        self.assertIsInstance(release.ENV_ID, int)
+        run_id = 47859698471
+        argv = release.approve_environment_cmd(run_id)
+        self.assertTrue(
+            any(f"/actions/runs/{run_id}/pending_deployments" in a for a in argv)
+        )
+
+
 def find_status(state, name):
     for s in state.get("steps", []):
         if s.get("name") == name:
