@@ -8,6 +8,7 @@
 
 - Nhãn chế độ gõ hỗn hợp nay viết "Anh-Việt" với dấu gạch ngang chuẩn ở khay hệ thống, cửa sổ chọn nhanh và Cài đặt, thay cho dấu gạch dài trước đây.
 - Sửa một lỗi hiếm trong xử lý phụ âm nhanh có thể khiến bộ đệm vượt giới hạn; lỗi được tìm thấy bằng fuzzing và đã có kiểm tra hồi quy.
+- Sửa lỗi chuyển trạng thái IME có thể không được nhận biết sau khi phát lại phím đang giữ, khiến trạng thái IME lưu đệm không được cập nhật.
 
 ### Cải tiến
 

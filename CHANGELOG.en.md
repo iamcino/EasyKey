@@ -8,6 +8,7 @@
 
 - The mixed typing mode label now reads "Anh-Việt" with a plain hyphen in the system tray, the quick-switch flyout and Settings, replacing the long dash used before.
 - Fixed a rare defect in quick-consonant handling that could push an internal buffer past its limit; found by fuzzing and covered by a regression test.
+- Fixed IME toggles potentially going unrecognized after held-key replay, leaving the cached IME state out of date.
 
 ### Improved
 
