@@ -27,6 +27,7 @@ class WindowsJourney:
         self.replay = None
         self.manifest = None
         self.templates = None
+        self.tray_state = None
         self.exe = Path(os.environ.get('LOCALAPPDATA', '')) / 'Programs' / 'EasyKey' / 'EasyKey.exe'
         self.from_exe = args.from_exe
         self.to_exe = args.to_exe
@@ -238,6 +239,12 @@ class WindowsJourney:
             if not self.from_exe or not self.from_exe.is_file() or sha256(self.exe) != sha256(self.from_exe):
                 raise JourneyFailure(2, 'RIG_FROM_BUILD_UNVERIFIED')
             registry = self.registry()
+            settings = registry.get(r'Software\EasyKey') or {}
+            language, mixed, input_type = (settings.get(key) for key in ('vLanguage', 'vMixedEnglish', 'vInputType'))
+            if language not in (0, 1) or mixed not in (0, 1) or input_type not in (0, 1, 2):
+                raise JourneyFailure(2, 'RIG_INVALID_TRAY_STATE')
+            self.tray_state = ('english' if not language else 'mixed' if mixed else 'vietnamese',
+                               ('telex', 'vni', 'simple-telex')[input_type])
             (directory / 'pre-state.json').write_bytes(json.dumps(registry, indent=2).encode('utf-8'))
             subprocess.Popen([str(self.exe)])
             deadline = time.monotonic() + 10
@@ -267,14 +274,28 @@ class WindowsJourney:
             self.actions('open-tray', directory)
             shot, frame = self.shot(directory, '03-tray-menu.png')
             results = {}
-            for name, entry in self.manifest['templates'].items():
-                rivals = [self.templates[r] for r in entry['rivals']]
-                results[name] = vision.verify_label(frame, self.templates[name], rivals, entry['roi'])
-                if not results[name]['passed']:
-                    raise JourneyFailure(1, 'wrong_tray_label', details={'label':name,**results[name]})
+            if self.tray_state is None:
+                raise JourneyFailure(2, 'RIG_INVALID_TRAY_STATE')
+            expected = vision.expected_checkmarks(*self.tray_state)
+            for surface, names in [('top-level', ('tray-vietnamese.png', 'tray-mixed.png')),
+                                   ('input-method-submenu', ('tray-telex.png',))]:
+                if surface == 'input-method-submenu':
+                    self.actions('open-input-method', directory)
+                    _, frame = self.shot(directory, '03-tray-input-method.png')
+                for name in names:
+                    entry = self.manifest['templates'][name]
+                    rivals = [self.templates[r] for r in entry['rivals']]
+                    result = vision.verify_label(frame, self.templates[name], rivals, entry['roi'])
+                    result['checkmark'] = vision.verify_checkmark(frame, entry['checkmark_roi'], expected[name])
+                    results[name] = result
+                    if not result['passed']:
+                        raise JourneyFailure(1, 'wrong_tray_label', details={'label':name, **result})
+                    if not result['checkmark']['passed']:
+                        raise JourneyFailure(1, 'wrong_tray_checkmark', details={'label':name, **result})
             self.actions('select-vietnamese-telex', directory)
             return {'pid':self.new_pid,'screenshot':shot,
-                    'assertion':{'kind':'tray-labels','expected':'all pass','actual':results,
+                    'assertion':{'kind':'tray-labels','expected':{'typing_mode':self.tray_state[0],
+                                 'input_type':self.tray_state[1], 'checkmarks':expected}, 'actual':results,
                                  'score':min(r['score'] for r in results.values())}}
         if step == 'typing-check':
             if not self.args.hook_replay.is_file():

@@ -100,15 +100,44 @@ its state and uses the verified GitHub target hash. The target must be available
 to the real updater. The adapter never substitutes exe copies for upgrade or
 registry deletion for uninstall. --dry-run produces a plan, never pass evidence.
 
-Capture tray-vi-telex.png, tray-en.png and tray-mixed.png from shipped 1.2.6 in
-templates/light. Record source_version, source_exe_sha256 and geometry [1280,800,96]
-in manifest.json. The templates object maps each PNG name to {roi:[x,y,w,h],
-sha256:hex,rivals:[other PNG names]}. ROIs are absolute screen coordinates and
-are mandatory per row. Never synthesize reference images. The actions object
-contains recorded arrays for upgrade-trigger, open-tray, select-vietnamese-telex
-and uninstall. Each entry is {click:[x,y],button:"right",wait:1} or
-{window_class:"top-level class"}. Coordinates and ROIs must come from the same
-known-good fixed rig. Missing templates or actions fail closed.
+Capture tray-vietnamese.png (top-level Vietnamese), tray-mixed.png (top-level
+Mixed/Anh-Viet), and tray-telex.png (Telex in the Input method submenu) from
+shipped 1.2.6 in templates/light. Never synthesize reference images. Record
+source_version, source_exe_sha256 and geometry [1280,800,96] in manifest.json.
+The templates object maps each shipped-row PNG name to
+{roi:[x,y,w,h],checkmark_roi:[x,y,w,h],sha256:hex,rivals:[other PNG names]}.
+Label ROIs exclude the check gutter and accelerators; each checkmark_roi encloses
+only the check glyph gutter, excluding borders and text. Use unhighlighted rows
+with the pointer moved away. Light-theme checkmarks require 8-60% dark pixels
+(luma < 128) in that gutter; unchecked gutters require less than 8%. These
+thresholds still require validation with the real rig captures.
+
+Record the ruled spec aliases only in manifest.json, using this spec_mapping:
+
+```json
+{
+  "tray-vi-telex": {"template": "tray-telex.png", "surface": "input-method-submenu"},
+  "tray-en": {"template": "tray-vietnamese.png", "checked": false},
+  "tray-mixed": {"template": "tray-mixed.png", "surface": "top-level"}
+}
+```
+
+The check asserts Vietnamese checked only in Vietnamese mode, Mixed present
+(and checked only in Mixed mode), and Telex present in its submenu and checked
+when input type is Telex. English means Vietnamese unchecked; there is no English
+label assertion. Expected typing mode/input type come from pre-upgrade vLanguage,
+vMixedEnglish and vInputType registry values and are checked after restart.
+Synthetic wrong-label unit fixtures remain unchanged.
+
+ROIs are mandatory absolute screen coordinates from the same known-good fixed
+rig. The actions object contains recorded arrays for upgrade-trigger, open-tray,
+open-input-method, select-vietnamese-telex and uninstall. open-tray exposes the
+top-level rows; open-input-method exposes the Telex submenu without changing
+selection. Each action is {click:[x,y],button:"right",wait:1} or
+{window_class:"top-level class"}. Missing templates or actions fail closed.
+03-tray-menu.png records the top-level rows; 03-tray-input-method.png records
+the submenu. select-vietnamese-telex returns from that submenu and selects the
+Vietnamese/Telex state for the following typing probe.
 
 Build the probe in a Visual Studio x64 developer command prompt:
 
@@ -124,7 +153,7 @@ after product launch requires clean rig reset; unrelated processes are never kil
 
 Live acceptance is pending: the dispatch rig was disconnected during implementation.
 Real reference PNGs, their manifest and recorded UI actions have not been captured.
-Source inspection finds Vietnamese and Mixed menu rows, but no English row; resolve
-that design mismatch on the shipped UI before capturing templates. A failed screen
-capture produces an explicitly labeled black diagnostic placeholder, not screenshot
+The ruled mapping above uses actual shipped rows and their checkmark states.
+A failed screen capture produces an explicitly labeled black diagnostic placeholder,
+not screenshot
 evidence. The events record capture_error and screenshot_kind.

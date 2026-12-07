@@ -12,6 +12,38 @@ except ImportError:
 
 MATCH_THRESHOLD = .90
 MARGIN_THRESHOLD = .15
+SPEC_MAPPING = {
+    'tray-vi-telex': {'template': 'tray-telex.png', 'surface': 'input-method-submenu'},
+    'tray-en': {'template': 'tray-vietnamese.png', 'checked': False},
+    'tray-mixed': {'template': 'tray-mixed.png', 'surface': 'top-level'},
+}
+
+
+def expected_checkmarks(typing_mode, input_type):
+    if typing_mode not in ('english', 'vietnamese', 'mixed') or input_type not in ('telex', 'vni', 'simple-telex'):
+        raise JourneyFailure(2, 'RIG_INVALID_TRAY_STATE')
+    return {'tray-vietnamese.png': typing_mode == 'vietnamese',
+            'tray-mixed.png': typing_mode == 'mixed',
+            'tray-telex.png': input_type == 'telex'}
+
+
+def verify_checkmark(scene, roi, expected):
+    # Light-theme check gutter only, excluding text, borders and hover highlight.
+    black, stats = check_black_frame(scene)
+    if black:
+        raise JourneyFailure(2, 'RIG_NO_INPUT_DESKTOP', details=stats)
+    if not isinstance(roi, (list, tuple)) or len(roi) != 4 or any(type(v) is not int for v in roi):
+        raise JourneyFailure(2, 'RIG_INVALID_ROI')
+    x, y, width, height = roi
+    if min(x, y) < 0 or min(width, height) <= 0 or x+width > scene.shape[1] or y+height > scene.shape[0]:
+        raise JourneyFailure(2, 'RIG_INVALID_ROI')
+    gray = cv2.cvtColor(scene[y:y+height, x:x+width], cv2.COLOR_RGB2GRAY)
+    ink_fraction = float((gray < 128).mean())
+    # A filled/hovered gutter is not evidence of a checkmark.
+    actual = .08 <= ink_fraction <= .60
+    return {'passed': ink_fraction <= .60 and actual == expected,
+            'expected': expected, 'actual': actual, 'ink_fraction': ink_fraction}
+
 
 def capture():
     import mss
@@ -52,14 +84,16 @@ def load_templates(directory):
     directory = Path(directory)
     try:
         manifest = json.loads((directory / 'manifest.json').read_bytes().decode('utf-8'))
-        required = {'tray-vi-telex.png', 'tray-en.png', 'tray-mixed.png'}
+        required = {'tray-vietnamese.png', 'tray-mixed.png', 'tray-telex.png'}
+        if manifest.get('spec_mapping') != SPEC_MAPPING:
+            raise ValueError('missing or incorrect ruled spec mapping')
         if set(manifest['templates']) != required or manifest.get('geometry') != [1280, 800, 96]:
             raise ValueError('incomplete templates or unsupported geometry')
         if not manifest.get('source_version') or len(manifest.get('source_exe_sha256', '')) != 64:
             raise ValueError('missing reference build provenance')
         templates = {}
         for name, entry in manifest['templates'].items():
-            if not entry.get('roi') or not entry.get('rivals') or not set(entry['rivals']).issubset(required - {name}):
+            if not entry.get('roi') or not entry.get('checkmark_roi') or not entry.get('rivals') or not set(entry['rivals']).issubset(required - {name}):
                 raise ValueError('missing row ROI or invalid rivals: ' + name)
             path = directory / name
             if hashlib.sha256(path.read_bytes()).hexdigest() != entry['sha256']:
