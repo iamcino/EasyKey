@@ -80,7 +80,156 @@
       ]
     }
   },
-  "actions": {},
+  "actions": {
+    "upgrade-trigger": [
+      {
+        "click": [
+          1050,
+          776
+        ],
+        "wait": 1
+      },
+      {
+        "click": [
+          970,
+          675
+        ],
+        "button": "right",
+        "wait": 1
+      },
+      {
+        "click": [
+          1040,
+          639
+        ],
+        "wait": 1
+      }
+    ],
+    "open-tray": [
+      {
+        "click": [
+          1050,
+          776
+        ],
+        "wait": 1
+      },
+      {
+        "click": [
+          970,
+          675
+        ],
+        "button": "right",
+        "wait": 1
+      }
+    ],
+    "open-input-method": [
+      {
+        "click": [
+          1040,
+          489
+        ],
+        "wait": 0.5
+      }
+    ],
+    "select-vietnamese-telex": [
+      {
+        "click": [
+          860,
+          489
+        ],
+        "wait": 0.5
+      },
+      {
+        "click": [
+          1050,
+          776
+        ],
+        "wait": 1
+      },
+      {
+        "click": [
+          970,
+          675
+        ],
+        "button": "right",
+        "wait": 1
+      },
+      {
+        "click": [
+          1040,
+          608
+        ],
+        "wait": 0.5
+      },
+      {
+        "window_class": "EasyKeySettingsWindow",
+        "wait": 0.25
+      },
+      {
+        "click": [
+          503,
+          299
+        ],
+        "wait": 0.5
+      },
+      {
+        "click": [
+          837,
+          253
+        ],
+        "wait": 0.5
+      }
+    ],
+    "uninstall": [
+      {
+        "click": [
+          1050,
+          776
+        ],
+        "wait": 1
+      },
+      {
+        "click": [
+          970,
+          675
+        ],
+        "button": "right",
+        "wait": 1
+      },
+      {
+        "click": [
+          1040,
+          608
+        ],
+        "wait": 0.5
+      },
+      {
+        "window_class": "EasyKeySettingsWindow",
+        "wait": 0.25
+      },
+      {
+        "click": [
+          640,
+          446
+        ],
+        "wait": 0.5
+      },
+      {
+        "click": [
+          640,
+          680
+        ],
+        "wait": 0.5
+      },
+      {
+        "click": [
+          788,
+          709
+        ],
+        "wait": 5
+      }
+    ]
+  },
   "capture_evidence": {
     "top-level": {
       "file": "capture-light-easykey-top.png",
@@ -95,5 +244,5 @@
     "typing_mode": "english",
     "input_type": "telex"
   },
-  "actions_status": "deferred-to-1.2.7-release-verification-per-cino-ruling-c"
+  "actions_status": "recorded-on-1.2.6-rig-uninstall-stops-at-confirmation"
 }
