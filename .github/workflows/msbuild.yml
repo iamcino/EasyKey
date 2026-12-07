@@ -33,6 +33,12 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+    - name: Install journey test dependencies
+      run: python -m pip install -r tools/release/requirements.txt
+
+    - name: Release journey and driver unit tests
+      run: python -m unittest discover -s tools/release -p "test_*.py" -v
+
     - name: Configure engine tests
       run: cmake -S Sources/EasyKey/tests -B build/tests
 

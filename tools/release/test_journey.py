@@ -1,0 +1,116 @@
+"""Offline characterization: row isolation, failure taxonomy and restart proof."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import numpy as np
+from journey_vision import verify_label, check_black_frame
+from journey import EventLog, JourneyFailure, trace_restart, supervise
+
+class VisionTests(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(42)
+        self.vi = rng.integers(20, 240, (12, 90, 3), dtype=np.uint8)
+        self.en = rng.integers(20, 240, (12, 90, 3), dtype=np.uint8)
+        self.scene = np.full((50, 100, 3), 245, dtype=np.uint8)
+        self.scene[0:12, 0:90] = self.vi
+        self.scene[25:37, 0:90] = self.en
+    def test_positive_with_rival_elsewhere(self):
+        result = verify_label(self.scene, self.vi, [self.en], (0, 0, 90, 12))
+        self.assertTrue(result['passed'])
+        self.assertGreaterEqual(result['margin'], .15)
+    def test_wrong_tray_label_fails(self):
+        self.scene[0:12, 0:90] = self.en
+        self.assertFalse(verify_label(self.scene, self.vi, [self.en], (0, 0, 90, 12))['passed'])
+    def test_black_screenshot_is_rig_failure(self):
+        with self.assertRaises(JourneyFailure) as caught:
+            verify_label(np.zeros_like(self.scene), self.vi, [self.en], (0, 0, 90, 12))
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(caught.exception.reason, 'RIG_NO_INPUT_DESKTOP')
+    def test_roi_is_mandatory(self):
+        with self.assertRaises((ValueError, TypeError)):
+            verify_label(self.scene, self.vi, [self.en], None)
+    def test_invalid_roi_fails_closed(self):
+        with self.assertRaises(JourneyFailure) as caught:
+            verify_label(self.scene, self.vi, [self.en], (99, 49, 90, 12))
+        self.assertEqual(caught.exception.code, 2)
+
+class TracerTests(unittest.TestCase):
+    def trace(self, snapshots, digest='abc', timeout=.01):
+        snapshots = iter(snapshots)
+        last = []
+        def snap():
+            nonlocal last
+            last = next(snapshots, last)
+            return last
+        ticks = iter(i * .001 for i in range(1000))
+        with patch('journey.time.monotonic', side_effect=lambda: next(ticks)), patch('journey.time.sleep'):
+            return trace_restart(10, 'C:/EasyKey.exe', 'abc', snap,
+                                 lambda path: digest, timeout=timeout, interval=0)
+    def test_absent_new_pid_fails(self):
+        with self.assertRaises(JourneyFailure) as caught:
+            self.trace([[]])
+        self.assertEqual(caught.exception.reason, 'new_pid_absent')
+        self.assertEqual(caught.exception.code, 1)
+    def test_old_pid_must_terminate(self):
+        with self.assertRaises(JourneyFailure) as caught:
+            self.trace([[(10, 'C:/EasyKey.exe'), (11, 'C:/EasyKey.exe')]])
+        self.assertEqual(caught.exception.reason, 'old_pid_alive')
+    def test_two_consecutive_polls(self):
+        self.assertEqual(self.trace([[], [(11, 'C:/EasyKey.exe')], [],
+                                     [(12, 'C:/EasyKey.exe')], [(12, 'C:/EasyKey.exe')]])['new_pid'], 12)
+    def test_wrong_path_is_not_restart(self):
+        with self.assertRaises(JourneyFailure):
+            self.trace([[(11, 'C:/other/EasyKey.exe')]])
+    def test_hash_mismatch_fails(self):
+        with self.assertRaises(JourneyFailure) as caught:
+            self.trace([[(11, 'C:/EasyKey.exe')]], digest='bad')
+        self.assertEqual(caught.exception.reason, 'exe_sha256_mismatch')
+    def test_sharing_violation_is_bounded(self):
+        with self.assertRaises(JourneyFailure):
+            trace_restart(10, 'C:/EasyKey.exe', 'abc', lambda: [(11, 'C:/EasyKey.exe')],
+                          lambda p: (_ for _ in ()).throw(PermissionError()), timeout=.01, interval=0)
+
+class JournalTests(unittest.TestCase):
+    def test_schema_utf8_and_fsync(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('journey.os.fsync') as sync:
+            log = EventLog(Path(tmp) / 'events.jsonl', 1)
+            log.emit('typing-check', 'pass', assertion={'kind':'text','expected':'tiếng','actual':'tiếng','score':1})
+            record = json.loads(log.path.read_text(encoding='utf-8'))
+            self.assertEqual(set(record), {'ts','attempt','step','status','pid','exe_sha256','screenshot','assertion'})
+            self.assertEqual(record['attempt'], 1)
+            sync.assert_called_once()
+    def test_no_retry_for_product_or_no_desktop(self):
+        for failure in [JourneyFailure(1, 'wrong_label'), JourneyFailure(2, 'RIG_NO_INPUT_DESKTOP')]:
+            with tempfile.TemporaryDirectory() as tmp:
+                class Fake:
+                    calls = 0
+                    def run_step(self, step, directory):
+                        self.calls += 1
+                        raise failure
+                    def reset(self):
+                        raise AssertionError('must not reset')
+                fake = Fake()
+                verdict = supervise(fake, Path(tmp), '1.2.6', cooldown=0)
+                self.assertEqual(fake.calls, 1)
+                self.assertEqual(verdict['exit_code'], failure.code)
+    def test_transient_retry_has_unique_attempt_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            class Fake:
+                calls = 0
+                resets = 0
+                def run_step(self, step, directory):
+                    self.calls += 1
+                    raise JourneyFailure(2, 'RIG_FOCUS_LOST', transient=True)
+                def reset(self):
+                    self.resets += 1
+            fake = Fake()
+            verdict = supervise(fake, Path(tmp), '1.2.6', cooldown=0)
+            self.assertEqual(fake.calls, 2)
+            self.assertEqual(fake.resets, 1)
+            self.assertEqual(len(list(Path(tmp).glob('.journey-*'))), 2)
+            self.assertEqual(verdict['exit_code'], 2)
+
+if __name__ == '__main__':
+    unittest.main()

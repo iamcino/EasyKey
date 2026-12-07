@@ -30,3 +30,9 @@ tools/release/.release-report-*.md
 tools/release/.tmp-published.md
 tools/release/__pycache__/
 
+
+# Journey evidence and locally built probe
+tools/release/.journey-*/
+tools/release/.journey-verdict.json
+tools/release/HookReplaySpot.exe
+tools/release/HookReplay.obj

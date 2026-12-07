@@ -1,0 +1,99 @@
+{
+  "geometry": [
+    1280,
+    800,
+    96
+  ],
+  "theme": "Light",
+  "source_version": "1.2.6",
+  "source_exe_sha256": "0fe0cc863a9c5151703acaf9e8f87cd3c1445e96c7119387416663d70d257596",
+  "spec_mapping": {
+    "tray-vi-telex": {
+      "template": "tray-telex.png",
+      "surface": "input-method-submenu"
+    },
+    "tray-en": {
+      "template": "tray-vietnamese.png",
+      "checked": false
+    },
+    "tray-mixed": {
+      "template": "tray-mixed.png",
+      "surface": "top-level"
+    }
+  },
+  "templates": {
+    "tray-vietnamese.png": {
+      "roi": [
+        975,
+        428,
+        100,
+        16
+      ],
+      "checkmark_roi": [
+        951,
+        432,
+        8,
+        8
+      ],
+      "sha256": "697963a0442a497168fc19a73edf547aa0272959e4471eeb5848d4ce2294552f",
+      "rivals": [
+        "tray-mixed.png",
+        "tray-telex.png"
+      ]
+    },
+    "tray-mixed.png": {
+      "roi": [
+        975,
+        450,
+        100,
+        16
+      ],
+      "checkmark_roi": [
+        951,
+        454,
+        8,
+        8
+      ],
+      "sha256": "6ef160583bcc36e5599c2bf5f750280f39acc6519f691acdc7f16fc589829965",
+      "rivals": [
+        "tray-vietnamese.png",
+        "tray-telex.png"
+      ]
+    },
+    "tray-telex.png": {
+      "roi": [
+        815,
+        481,
+        100,
+        16
+      ],
+      "checkmark_roi": [
+        791,
+        485,
+        8,
+        8
+      ],
+      "sha256": "42352e69550499520d6e1682c00b63f0653793f3563fa72418242913a096012e",
+      "rivals": [
+        "tray-vietnamese.png",
+        "tray-mixed.png"
+      ]
+    }
+  },
+  "actions": {},
+  "capture_evidence": {
+    "top-level": {
+      "file": "capture-light-easykey-top.png",
+      "sha256": "9780a843f55bfdc8cce73d8c072d1334286c6a89853d4031e708c1b64ef629c3"
+    },
+    "input-method-submenu": {
+      "file": "capture-light-submenu.png",
+      "sha256": "1851b62e8301a5243a1c3cfbd3e23f176eb8e14777aca0cd468aa3141d869348"
+    }
+  },
+  "capture_state": {
+    "typing_mode": "english",
+    "input_type": "telex"
+  },
+  "actions_status": "deferred-to-1.2.7-release-verification-per-cino-ruling-c"
+}

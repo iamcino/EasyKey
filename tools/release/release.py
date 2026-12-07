@@ -445,6 +445,10 @@ class Driver:
         self.reverify = dict(REVERIFY)
 
     def run(self):
+        journey = find_step(self.state, "journey")
+        if (journey and journey.get("status") == "failed"
+                and "product-failure:" in (journey.get("error") or "")):
+            raise StepFailure("journey", "product-failure: saved failure is terminal; cannot resume into a pass")
         steps_to_run = ["preflight"] if self.dry_run else list(STEP_NAMES)
         for name in steps_to_run:
             st = find_step(self.state, name)
@@ -504,6 +508,52 @@ class Driver:
 
 # ---------- step implementations ----------
 
+REQUIRED_ACTIONS = (
+    "upgrade-trigger", "open-tray", "open-input-method",
+    "select-vietnamese-telex", "uninstall",
+)
+
+
+def validate_manifest_actions(path):
+    """Validate the recorded fields consumed by WindowsJourney.actions."""
+    remedy = "record actions before release.py per tools/release/README.md (Recording actions before release)"
+    try:
+        manifest = json.loads(path.read_bytes().decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StepFailure("preflight", f"invalid actions manifest: {exc}; {remedy}") from exc
+    actions = manifest.get("actions") if isinstance(manifest, dict) else None
+    problems = []
+    for key in REQUIRED_ACTIONS:
+        steps = actions.get(key) if isinstance(actions, dict) else None
+        if not isinstance(steps, list) or not steps:
+            problems.append(f"{key}: required non-empty list of steps")
+            continue
+        for index, step in enumerate(steps):
+            fields = []
+            if not isinstance(step, dict):
+                problems.append(f"{key}[{index}]: required step object")
+                continue
+            if not any(field in step for field in ("window_class", "click")):
+                fields.append("window_class or click")
+            if "window_class" in step and (not isinstance(step["window_class"], str)
+                                            or not step["window_class"].strip()):
+                fields.append("non-empty window_class")
+            if "click" in step:
+                click = step["click"]
+                if (not isinstance(click, list) or len(click) != 2
+                        or any(type(value) not in (int, float) for value in click)):
+                    fields.append("click [x,y]")
+            if "button" in step and step["button"] not in ("left", "right"):
+                fields.append("button left/right")
+            if "wait" in step and (type(step["wait"]) not in (int, float)
+                                   or not 0 <= step["wait"] < float("inf")):
+                fields.append("non-negative finite wait")
+            if fields:
+                problems.append(f"{key}[{index}]: required " + ", ".join(fields))
+    if problems:
+        raise StepFailure("preflight", "; ".join(problems) + "; " + remedy)
+
+
 def step_preflight(driver):
     ok, warning = check_drill_freshness(driver.pat)
     log(f"drill freshness: {'OK' if ok else 'WARN'} - {warning}")
@@ -517,6 +567,7 @@ def step_preflight(driver):
     log(out.strip())
     if rc != 0:
         raise StepFailure("preflight", "notes gate failed: " + (err.strip() or out.strip()))
+    validate_manifest_actions(RELEASE_DIR / "templates" / "light" / "manifest.json")
     run_subprocess(["git", "fetch", "origin"], timeout=120)
     run_subprocess(["git", "fetch", "gitlab"], timeout=120)
     rc, local_out, _ = run_subprocess(["git", "rev-parse", "master"], timeout=30)
@@ -894,13 +945,36 @@ def step_verify(driver):
 
 def step_journey(driver):
     journey_path = RELEASE_DIR / "journey.py"
-    if not journey_path.exists():
-        return {"status": "skipped-pending", "journey": "skipped-pending",
-                "reason": "journey harness absent (P5 pending)"}
-    rc, out, err = run_subprocess([sys.executable, str(journey_path)], timeout=600, cwd=ROOT)
+    published = g(find_step(driver.state, "wait-github"), "data", {}) or {}
+    expected = published.get("github_exe_sha256")
+    if not expected:
+        raise StepFailure("journey", "missing verified GitHub exe SHA-256")
+    verdict_path = RELEASE_DIR / ".journey-verdict.json"
+    # A failed invocation must never consume a previous successful verdict.
+    if verdict_path.exists():
+        verdict_path.unlink()
+    source_version = driver.state.get("journey_from_version", "1.2.6")
+    args = [sys.executable, str(journey_path), "--from-version", source_version,
+            "--to-version", driver.version, "--expected-sha256", expected,
+            "--json-out", str(verdict_path)]
+    source_exe = driver.state.get("journey_from_exe")
+    if source_exe:
+        args += ["--from-exe", source_exe]
+    rc, out, err = run_subprocess(args, timeout=600, cwd=ROOT)
+    if rc == 2:
+        raise StepFailure("journey", "rig-failure: fix rig and resume; " + (err.strip() or out.strip()))
     if rc != 0:
-        raise StepFailure("journey", (err.strip() or out.strip()))
-    return {"status": "done", "journey": "done"}
+        raise StepFailure("journey", "product-failure: halt before report; " + (err.strip() or out.strip()))
+    try:
+        verdict = json.loads(verdict_path.read_bytes().decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise StepFailure("journey", "invalid or missing journey verdict") from exc
+    if (verdict.get("verdict") != "pass" or verdict.get("exit_code") != 0
+            or not verdict.get("new_pid") or verdict.get("new_pid") == verdict.get("old_pid")
+            or verdict.get("exe_sha256", "").lower() != expected.lower()
+            or not verdict.get("events_path")):
+        raise StepFailure("journey", "product-failure: invalid journey pass evidence")
+    return {"status": "done", "journey": "done", **verdict}
 
 
 def step_report(driver):
@@ -1087,9 +1161,6 @@ def main():
                           help="resume with GitLab build-from-ref fallback job")
     run_p.add_argument("--allow-stale-drill", action="store_true",
                        help="Allow run even if the scheduled GitLab drill is stale or failed.")
-    status_p = sub.add_parser("status")
-    resume_p = sub.add_parser("resume")
-    resume_p.add_argument("version", nargs="?")
     resume_p.add_argument("--allow-stale-drill", action="store_true",
                           help="Override the scheduled GitLab drill freshness gate.")
     args = parser.parse_args()

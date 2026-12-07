@@ -1,0 +1,346 @@
+"""Windows session-2 adapter. UIA is used only to discover top-level HWNDs.
+
+Actions and fixed 100% coordinates come from the captured template manifest.
+The harness never substitutes file copies or registry deletion for UI upgrade/uninstall.
+"""
+import ctypes as C
+from ctypes import wintypes as W
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+try:
+    from .journey import sha256, trace_restart
+    from .journey_types import JourneyFailure
+    from . import journey_vision as vision
+except ImportError:
+    from journey import sha256, trace_restart
+    from journey_types import JourneyFailure
+    import journey_vision as vision
+
+class WindowsJourney:
+    def __init__(self, args):
+        self.args = args
+        self.old_pid = None
+        self.new_pid = None
+        self.replay = None
+        self.manifest = None
+        self.templates = None
+        self.tray_state = None
+        self.exe = Path(os.environ.get('LOCALAPPDATA', '')) / 'Programs' / 'EasyKey' / 'EasyKey.exe'
+        self.from_exe = args.from_exe
+        self.to_exe = args.to_exe
+        if os.name == 'nt':
+            self.user = C.WinDLL('user32', use_last_error=True)
+            self.kernel = C.WinDLL('kernel32', use_last_error=True)
+            self.user.OpenInputDesktop.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+            self.user.OpenInputDesktop.restype = W.HANDLE
+            self.user.CloseDesktop.argtypes = [W.HANDLE]
+            self.user.GetForegroundWindow.restype = W.HWND
+            self.user.SetForegroundWindow.argtypes = [W.HWND]
+            self.user.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+            self.kernel.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+            self.kernel.OpenProcess.restype = W.HANDLE
+            self.kernel.CloseHandle.argtypes = [W.HANDLE]
+            self.kernel.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)]
+            self.kernel.CreateToolhelp32Snapshot.argtypes = [W.DWORD, W.DWORD]
+            self.kernel.CreateToolhelp32Snapshot.restype = W.HANDLE
+            self.kernel.GetCurrentProcessId.restype = W.DWORD
+            self.kernel.WTSGetActiveConsoleSessionId.restype = W.DWORD
+
+    def snapshot(self):
+        class Entry(C.Structure):
+            _fields_ = [('dwSize', W.DWORD), ('cntUsage', W.DWORD), ('th32ProcessID', W.DWORD),
+                        ('th32DefaultHeapID', C.c_size_t), ('th32ModuleID', W.DWORD),
+                        ('cntThreads', W.DWORD), ('th32ParentProcessID', W.DWORD),
+                        ('pcPriClassBase', W.LONG), ('dwFlags', W.DWORD), ('szExeFile', W.WCHAR * 260)]
+        self.kernel.Process32FirstW.argtypes = [W.HANDLE, C.POINTER(Entry)]
+        self.kernel.Process32NextW.argtypes = [W.HANDLE, C.POINTER(Entry)]
+        snap = self.kernel.CreateToolhelp32Snapshot(2, 0)
+        if snap in (None, C.c_void_p(-1).value):
+            raise JourneyFailure(2, 'RIG_PROCESS_SNAPSHOT_FAILED')
+        result = []
+        try:
+            entry = Entry()
+            entry.dwSize = C.sizeof(entry)
+            more = self.kernel.Process32FirstW(snap, C.byref(entry))
+            while more:
+                if entry.szExeFile.casefold() == 'easykey.exe':
+                    handle = self.kernel.OpenProcess(0x1000, False, entry.th32ProcessID)
+                    if not handle:
+                        raise JourneyFailure(2, 'RIG_PROCESS_QUERY_DENIED')
+                    try:
+                        length = W.DWORD(32768)
+                        path = C.create_unicode_buffer(length.value)
+                        if not self.kernel.QueryFullProcessImageNameW(handle, 0, path, C.byref(length)):
+                            raise JourneyFailure(2, 'RIG_PROCESS_QUERY_FAILED')
+                        result.append((entry.th32ProcessID, path.value))
+                    finally:
+                        self.kernel.CloseHandle(handle)
+                more = self.kernel.Process32NextW(snap, C.byref(entry))
+        finally:
+            self.kernel.CloseHandle(snap)
+        return result
+
+    def shot(self, directory, name):
+        path = directory / name
+        try:
+            frame = vision.capture()
+            vision.save_frame(frame, path)
+        except Exception as exc:
+            raise JourneyFailure(2, 'RIG_CAPTURE_FAILED', details={'error':str(exc)}) from exc
+        black, stats = vision.check_black_frame(frame)
+        if black:
+            raise JourneyFailure(2, 'RIG_NO_INPUT_DESKTOP', details=stats)
+        return path, frame
+
+    def preflight(self, directory):
+        if os.name != 'nt':
+            raise JourneyFailure(2, 'RIG_NO_INPUT_DESKTOP')
+        # Save an actual capture even when the desktop/session checks fail.
+        path = directory / '01-preflight.png'
+        capture_error = None
+        try:
+            frame = vision.capture()
+            vision.save_frame(frame, path)
+        except Exception as exc:
+            capture_error = str(exc)
+            # Diagnostic placeholder, explicitly identified in the event details.
+            # A disconnected desktop cannot supply pixels; never call this a capture.
+            from PIL import Image
+            Image.new('RGB', (1280, 800), 'black').save(path)
+        session = W.DWORD()
+        self.kernel.ProcessIdToSessionId(self.kernel.GetCurrentProcessId(), C.byref(session))
+        console = self.kernel.WTSGetActiveConsoleSessionId()
+        desktop = self.user.OpenInputDesktop(0, False, 0x0001 | 0x0100)
+        desktop_name = C.create_unicode_buffer(256)
+        needed = W.DWORD()
+        is_default = False
+        if desktop:
+            try:
+                self.user.GetUserObjectInformationW.argtypes = [W.HANDLE, C.c_int, W.LPVOID, W.DWORD, C.POINTER(W.DWORD)]
+                if self.user.GetUserObjectInformationW(desktop, 2, desktop_name, C.sizeof(desktop_name), C.byref(needed)):
+                    is_default = desktop_name.value.casefold() == 'default'
+            finally:
+                self.user.CloseDesktop(desktop)
+        if session.value != 2 or console != session.value or not desktop or not is_default:
+            raise JourneyFailure(2, 'RIG_NO_INPUT_DESKTOP', details={
+                'process_session':session.value,'console_session':console,'desktop':desktop_name.value,
+                'capture_error':capture_error,
+                'screenshot_kind':'capture-unavailable-placeholder' if capture_error else 'desktop-capture'})
+        if capture_error:
+            raise JourneyFailure(2, 'RIG_CAPTURE_FAILED', details={'error':capture_error})
+        black, stats = vision.check_black_frame(frame)
+        if black:
+            raise JourneyFailure(2, 'RIG_NO_INPUT_DESKTOP', details=stats)
+        self.user.SetProcessDPIAware()
+        self.user.GetDpiForSystem.restype = W.UINT
+        geometry = [self.user.GetSystemMetrics(0), self.user.GetSystemMetrics(1), self.user.GetDpiForSystem()]
+        if geometry != [1280, 800, 96]:
+            raise JourneyFailure(2, 'RIG_GEOMETRY', details={'actual':geometry,'expected':[1280,800,96]})
+        return {'screenshot':path, 'assertion':{'kind':'rig','expected':[2,1280,800,96],
+                'actual':[session.value,*geometry], 'score':1}}
+
+    def top_window(self, *, pid=None, class_name=None, timeout=10):
+        # No UIA descendants, label lookup, or InvokePattern are used.
+        import comtypes.client
+        comtypes.client.GetModule('UIAutomationCore.dll')
+        from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
+        automation = comtypes.client.CreateObject(CUIAutomation, interface=IUIAutomation)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            children = automation.GetRootElement().FindAll(2, automation.CreateTrueCondition())
+            matches = []
+            for i in range(children.Length):
+                child = children.GetElement(i)
+                if (pid is None or child.CurrentProcessId == pid) and (class_name is None or child.CurrentClassName == class_name):
+                    matches.append(child.CurrentNativeWindowHandle)
+            if len(matches) == 1:
+                return matches[0]
+            time.sleep(.25)
+        raise JourneyFailure(2, 'RIG_WINDOW_NOT_FOUND', transient=True,
+                             details={'pid':pid,'class_name':class_name})
+
+    def foreground(self, hwnd):
+        current = self.kernel.GetCurrentThreadId()
+        target = self.user.GetWindowThreadProcessId(hwnd, None)
+        attached = current != target and self.user.AttachThreadInput(current, target, True)
+        try:
+            self.user.ShowWindow(hwnd, 9)
+            self.user.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                self.user.AttachThreadInput(current, target, False)
+        time.sleep(.25)
+        if self.user.GetForegroundWindow() != hwnd:
+            raise JourneyFailure(2, 'RIG_FOCUS_LOST', transient=True)
+
+    def click(self, x, y, button='left'):
+        if not (0 <= x < 1280 and 0 <= y < 800):
+            raise JourneyFailure(2, 'RIG_INVALID_COORDINATE')
+        self.user.SetCursorPos(x, y)
+        down, up = (0x0008, 0x0010) if button == 'right' else (0x0002, 0x0004)
+        self.user.mouse_event(down, 0, 0, 0, 0)
+        self.user.mouse_event(up, 0, 0, 0, 0)
+        time.sleep(.4)
+
+    def actions(self, name, directory):
+        actions = self.manifest.get('actions', {}).get(name)
+        if not actions:
+            raise JourneyFailure(2, 'RIG_MISSING_ACTION', details={'action':name})
+        for action in actions:
+            if 'window_class' in action:
+                self.foreground(self.top_window(pid=self.new_pid or self.old_pid,
+                                                class_name=action['window_class']))
+            if 'click' in action:
+                self.click(*action['click'], button=action.get('button','left'))
+            time.sleep(min(float(action.get('wait', .25)), 10))
+            self.shot(directory, 'action-' + name + '.png')
+
+    def registry(self):
+        import winreg
+        result = {}
+        for key_name in [r'Software\EasyKey', r'Software\Microsoft\Windows\CurrentVersion\Run']:
+            values = {}
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_name) as key:
+                    i = 0
+                    while True:
+                        try:
+                            name, value, kind = winreg.EnumValue(key, i)
+                            i += 1
+                            if key_name.endswith('EasyKey') or name == 'EasyKey':
+                                values[name] = value.hex() if isinstance(value, bytes) else value
+                        except OSError:
+                            break
+                result[key_name] = values
+            except FileNotFoundError:
+                result[key_name] = None
+        return result
+
+    def run_step(self, step, directory):
+        try:
+            return self._run_step(step, directory)
+        except JourneyFailure:
+            raise
+        except Exception as exc:
+            raise JourneyFailure(2, 'RIG_ADAPTER_ERROR', details={'error':str(exc)}) from exc
+
+    def _run_step(self, step, directory):
+        if step == 'rig-preflight':
+            return self.preflight(directory)
+        if step == 'pre-state-capture':
+            self.manifest, self.templates = vision.load_templates(self.args.templates)
+            if self.snapshot():
+                raise JourneyFailure(2, 'RIG_NOT_CLEAN', details={'reason':'EasyKey already running'})
+            if not self.exe.is_file():
+                raise JourneyFailure(2, 'RIG_FROM_EXE_MISSING', details={'expected_path':str(self.exe)})
+            if not self.from_exe or not self.from_exe.is_file() or sha256(self.exe) != sha256(self.from_exe):
+                raise JourneyFailure(2, 'RIG_FROM_BUILD_UNVERIFIED')
+            registry = self.registry()
+            settings = registry.get(r'Software\EasyKey') or {}
+            language, mixed, input_type = (settings.get(key) for key in ('vLanguage', 'vMixedEnglish', 'vInputType'))
+            if language not in (0, 1) or mixed not in (0, 1) or input_type not in (0, 1, 2):
+                raise JourneyFailure(2, 'RIG_INVALID_TRAY_STATE')
+            self.tray_state = ('english' if not language else 'mixed' if mixed else 'vietnamese',
+                               ('telex', 'vni', 'simple-telex')[input_type])
+            (directory / 'pre-state.json').write_bytes(json.dumps(registry, indent=2).encode('utf-8'))
+            subprocess.Popen([str(self.exe)])
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                processes = [(pid,path) for pid,path in self.snapshot() if Path(path) == self.exe]
+                if len(processes) == 1:
+                    self.old_pid = processes[0][0]
+                    break
+                time.sleep(.25)
+            if not self.old_pid:
+                raise JourneyFailure(1, 'old_pid_absent')
+            shot, _ = self.shot(directory, '02-pre-state.png')
+            return {'old_pid':self.old_pid,'pid':self.old_pid,'exe_sha256':sha256(self.exe), 'screenshot':shot,
+                    'assertion':{'kind':'from-build','expected':sha256(self.from_exe),'actual':sha256(self.exe),'score':1}}
+        if step == 'upgrade-trigger':
+            if self.to_exe and sha256(self.to_exe).lower() != self.args.expected_sha256.lower():
+                raise JourneyFailure(2, 'RIG_TO_BUILD_MISMATCH')
+            self.actions('upgrade-trigger', directory)
+            return {'pid':self.old_pid}
+        if step == 'restart-detection':
+            data = trace_restart(self.old_pid, self.exe, self.args.expected_sha256, self.snapshot)
+            self.new_pid = data['new_pid']
+            data['assertion'] = {'kind':'restart','expected':self.args.expected_sha256,
+                                 'actual':data['exe_sha256'],'score':1,'old_pid':self.old_pid,'new_pid':self.new_pid}
+            return data
+        if step == 'tray-label-checks':
+            self.actions('open-tray', directory)
+            shot, frame = self.shot(directory, '03-tray-menu.png')
+            results = {}
+            if self.tray_state is None:
+                raise JourneyFailure(2, 'RIG_INVALID_TRAY_STATE')
+            expected = vision.expected_checkmarks(*self.tray_state)
+            for surface, names in [('top-level', ('tray-vietnamese.png', 'tray-mixed.png')),
+                                   ('input-method-submenu', ('tray-telex.png',))]:
+                if surface == 'input-method-submenu':
+                    self.actions('open-input-method', directory)
+                    _, frame = self.shot(directory, '03-tray-input-method.png')
+                for name in names:
+                    entry = self.manifest['templates'][name]
+                    rivals = [self.templates[r] for r in entry['rivals']]
+                    result = vision.verify_label(frame, self.templates[name], rivals, entry['roi'])
+                    result['checkmark'] = vision.verify_checkmark(frame, entry['checkmark_roi'], expected[name])
+                    results[name] = result
+                    if not result['passed']:
+                        raise JourneyFailure(1, 'wrong_tray_label', details={'label':name, **result})
+                    if not result['checkmark']['passed']:
+                        raise JourneyFailure(1, 'wrong_tray_checkmark', details={'label':name, **result})
+            self.actions('select-vietnamese-telex', directory)
+            return {'pid':self.new_pid,'screenshot':shot,
+                    'assertion':{'kind':'tray-labels','expected':{'typing_mode':self.tray_state[0],
+                                 'input_type':self.tray_state[1], 'checkmarks':expected}, 'actual':results,
+                                 'score':min(r['score'] for r in results.values())}}
+        if step == 'typing-check':
+            if not self.args.hook_replay.is_file():
+                raise JourneyFailure(2, 'RIG_HOOK_REPLAY_MISSING')
+            text_path = directory / 'hook-replay-text.txt'
+            env = dict(os.environ, EASYKEY_RIG_TEXT_PATH=str(text_path.resolve()))
+            self.replay = subprocess.Popen([str(self.args.hook_replay.resolve())], env=env)
+            hwnd = self.top_window(pid=self.replay.pid, class_name='EasyKeyT3Rig')
+            self.foreground(hwnd)
+            deadline = time.monotonic() + 20
+            while not text_path.exists() and time.monotonic() < deadline:
+                if self.user.GetForegroundWindow() != hwnd:
+                    raise JourneyFailure(2, 'RIG_FOCUS_LOST', transient=True)
+                time.sleep(.1)
+            shot, _ = self.shot(directory, '04-hook-replay.png')
+            if not text_path.exists():
+                raise JourneyFailure(1, 'composed_text_absent')
+            actual = text_path.read_bytes().decode('utf-8')
+            expected = 'tiếng việt nam '
+            if actual != expected:
+                raise JourneyFailure(1, 'composed_text_mismatch', details={'expected':expected,'actual':actual})
+            self.user.PostMessageW(hwnd, 0x0010, 0, 0)
+            self.replay.wait(timeout=5)
+            self.replay = None
+            return {'screenshot':shot,'assertion':{'kind':'text','expected':expected,'actual':actual,'score':1}}
+        if step == 'uninstall-check':
+            self.actions('uninstall', directory)
+            deadline = time.monotonic() + 10
+            while self.snapshot() and time.monotonic() < deadline:
+                time.sleep(.25)
+            registry = self.registry()
+            (directory / 'post-uninstall.json').write_bytes(json.dumps(registry, indent=2).encode('utf-8'))
+            leftovers = {'processes':self.snapshot(),'settings':registry[r'Software\EasyKey'],
+                         'run':(registry[r'Software\Microsoft\Windows\CurrentVersion\Run'] or {}).get('EasyKey')}
+            if leftovers['processes'] or leftovers['settings'] is not None or leftovers['run'] is not None:
+                raise JourneyFailure(1, 'uninstall_leftovers', details=leftovers)
+            shot, _ = self.shot(directory, '05-uninstall.png')
+            return {'screenshot':shot,'assertion':{'kind':'uninstall','expected':'absent','actual':leftovers,'score':1}}
+        raise ValueError(step)
+
+    def reset(self):
+        # Reset only harness-owned state. Never kill an unrelated EasyKey process.
+        if self.replay and self.replay.poll() is None:
+            self.replay.terminate()
+            self.replay.wait(timeout=5)
+            self.replay = None
+        if self.old_pid or self.new_pid:
+            raise JourneyFailure(2, 'RIG_RESET_REQUIRED', details={'old_pid':self.old_pid,'new_pid':self.new_pid})
