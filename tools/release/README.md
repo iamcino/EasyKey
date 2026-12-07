@@ -151,9 +151,17 @@ Only explicitly transient rig failures get up to two attempts with a five-second
 cooldown. No-input-desktop and product failures never retry. A transient failure
 after product launch requires clean rig reset; unrelated processes are never killed.
 
-Live acceptance is pending: the dispatch rig was disconnected during implementation.
-Real reference PNGs, their manifest and recorded UI actions have not been captured.
-The ruled mapping above uses actual shipped rows and their checkmark states.
-A failed screen capture produces an explicitly labeled black diagnostic placeholder,
-not screenshot
-evidence. The events record capture_error and screenshot_kind.
+Real Light-theme reference PNGs and their manifest were captured from shipped
+1.2.6 (exe SHA-256 0fe0cc863a9c5151703acaf9e8f87cd3c1445e96c7119387416663d70d257596)
+at 1280x800/96 DPI on console session 2. Label scores exceed 0.99999 with rival
+margins above 0.67; the actual Telex checkmark occupies 12.5% of its 8x8 gutter.
+The captured state is English with Telex input: Vietnamese and Mixed unchecked,
+Telex checked. Capture hashes are recorded in manifest.json; original full frames
+and real-template-validation.json remain in the local p5-task evidence directory.
+
+Live acceptance and recorded action arrays remain pending the target ruling:
+shipped 1.2.6 and current master both report 1.2.6, while the real updater offers
+only strictly newer release versions. No target-feed override or exe-copy upgrade
+is used. Missing actions continue to fail closed. A failed screen capture produces
+an explicitly labeled black diagnostic placeholder, not screenshot evidence.
+The events record capture_error and screenshot_kind.
