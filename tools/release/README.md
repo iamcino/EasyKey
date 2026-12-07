@@ -159,9 +159,12 @@ The captured state is English with Telex input: Vietnamese and Mixed unchecked,
 Telex checked. Capture hashes are recorded in manifest.json; original full frames
 and real-template-validation.json remain in the local p5-task evidence directory.
 
-Live acceptance and recorded action arrays remain pending the target ruling:
+Per Cino Ruling C (2026-12-07 16:17 +07, gateway 185c8f), live acceptance 4
+and recorded action arrays are deferred to 1.2.7 release verification:
 shipped 1.2.6 and current master both report 1.2.6, while the real updater offers
 only strictly newer release versions. No target-feed override or exe-copy upgrade
-is used. Missing actions continue to fail closed. A failed screen capture produces
+is used. The full seven-step journey remains a hard gate in release.py before
+1.2.7 ships. P5 is submitted for review on real captures and offline evidence;
+no JOURNEY PASS is claimed. Missing actions continue to fail closed. A failed screen capture produces
 an explicitly labeled black diagnostic placeholder, not screenshot evidence.
 The events record capture_error and screenshot_kind.
