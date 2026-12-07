@@ -30,8 +30,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"• Kiểm tra bản mới nay đọc số phiên bản từ chính bản phát hành, đáng tin hơn khi một nguồn chậm cập nhật.\n• Cập nhật từ 1.2.5 trở đi tự khởi động lại; nếu bạn vừa cập nhật từ 1.2.3 hoặc 1.2.4 và phải mở lại tay, đó là lần cuối phải làm vậy."
-#define WHATS_NEW_EN L"• The update check now reads the version number from the release itself, more reliable when one source lags.\n• Updates from 1.2.5 onward restart automatically; if you just updated from 1.2.3 or 1.2.4 and had to reopen manually, that was the last time."
+#define WHATS_NEW_VI L"Bản {version}: nhãn Anh-Việt dùng dấu gạch ngang chuẩn, bản dựng được tăng cường bảo mật và sửa một lỗi hiếm khi gõ phụ âm nhanh."
+#define WHATS_NEW_EN L"Version {version}: the Anh-Việt label now uses a plain hyphen, the binary is security-hardened, and a rare quick-consonant defect is fixed."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
