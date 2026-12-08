@@ -466,133 +466,11 @@ class Driver:
         self.pat = gitlab_pat()
         self.reverify = dict(REVERIFY)
 
-    def _reclassify_journey_failure(self, journey):
-        # Fail-closed reclassification of the recorded pre-fix 04:42 rig-trigger shape.
-        error = journey.get("error") or ""
-        # Parse the JSON verdict embedded in the error message.
-        recorded = {}
-        match = None
-        import re as _re
-        m = _re.search(r"\{.*\}\s*$", error, _re.S)
-        if m:
-            try:
-                recorded = json.loads(m.group(0))
-            except (ValueError, TypeError):
-                recorded = {}
-        if recorded.get("reason") != "old_pid_alive":
-            return False
-        if recorded.get("new_pid") is not None:
-            return False
-        recorded_sha = recorded.get("exe_sha256")
-        if not isinstance(recorded_sha, str) or not recorded_sha:
-            return False
-        # FROM exe sha from journey_from_exe hash / pre-state.
-        from_sha = None
-        source_exe = self.state.get("journey_from_exe")
-        if source_exe:
-            try:
-                from_sha = sha256_file(Path(source_exe)) if False else None
-            except Exception:
-                from_sha = None
-        # Compute sha if possible.
-        if from_sha is None and source_exe:
-            try:
-                from_sha = hashlib.sha256(Path(source_exe).read_bytes()).hexdigest()
-            except (OSError, ValueError):
-                from_sha = None
-        # Fallback: pre-state capture event exe_sha256 in events.
-        events_path = recorded.get("events_path")
-        pre_state_sha = None
-        events = None
-        if events_path:
-            try:
-                events = [json.loads(line) for line in Path(events_path).read_text(encoding="utf-8").splitlines() if line.strip()]
-            except (OSError, ValueError):
-                events = None
-        if events is not None:
-            for ev in events:
-                if ev.get("step") == "pre-state-capture" and ev.get("status") == "pass":
-                    if isinstance(ev.get("exe_sha256"), str):
-                        pre_state_sha = ev.get("exe_sha256")
-                        break
-        if from_sha is None:
-            from_sha = pre_state_sha
-        if from_sha is None or recorded_sha.lower() != from_sha.lower():
-            return False
-        if events is None:
-            return False
-        # Evidence checks.
-        upgrade_trigger_present = any(ev.get("step") == "upgrade-trigger" and ev.get("status") == "pass" for ev in events)
-        restart_detection_old_pid_alive = any(ev.get("step") == "restart-detection" and ev.get("status") in ("product-failure", "fail")
-                                             and (ev.get("assertion", {}) or {}).get("actual") == "old_pid_alive"
-                                             for ev in events)
-        # Also accept assertion details reason old_pid_alive.
-        if not restart_detection_old_pid_alive:
-            restart_detection_old_pid_alive = any(ev.get("step") == "restart-detection"
-                                                 and "old_pid_alive" in str(ev.get("assertion", {}))
-                                                 for ev in events)
-        old_pid = recorded.get("old_pid")
-        updater_evidence = False
-        for ev in events:
-            if isinstance(ev.get("pid"), int) and old_pid is not None and ev.get("pid") != old_pid:
-                updater_evidence = True
-            assertion = ev.get("assertion") or {}
-            details = assertion.get("details") if isinstance(assertion, dict) else None
-            if isinstance(details, dict):
-                if details.get("updater_observed") or details.get("updater_pid") or details.get("update_ui_observed"):
-                    updater_evidence = True
-                if details.get("new_pid") not in (None, False):
-                    updater_evidence = True
-            if ev.get("status") == "pass" and ("updater" in str(ev.get("step", "")).lower()
-                                                or "update-ui" in str(ev.get("step", "")).lower()
-                                                or "update_ui" in str(ev.get("step", "")).lower()):
-                updater_evidence = True
-            if isinstance(ev.get("updater_pid"), int):
-                updater_evidence = True
-            if ev.get("updater_observed") is True or ev.get("update_ui_observed") is True:
-                updater_evidence = True
-            if ev.get("new_pid") not in (None, False) and "new_pid" in ev:
-                updater_evidence = True
-        # menu-open verification pass recorded
-        menu_verified = False
-        for ev in events:
-            step = str(ev.get("step", "")).lower()
-            if "menu" in step and ev.get("status") == "pass":
-                menu_verified = True
-            assertion = ev.get("assertion") or {}
-            if isinstance(assertion, dict):
-                if assertion.get("menu_verified") is True or assertion.get("menu_open") is True:
-                    menu_verified = True
-                details = assertion.get("details") if isinstance(assertion.get("details"), dict) else None
-                if isinstance(details, dict) and (details.get("menu_verified") is True or details.get("menu_open") is True):
-                    menu_verified = True
-            if ev.get("menu_verified") is True or ev.get("menu_open") is True:
-                menu_verified = True
-        if (not upgrade_trigger_present or not restart_detection_old_pid_alive
-                or updater_evidence or menu_verified):
-            return False
-        # Clear journey to re-run.
-        mark_step(self.state, "journey", "pending", data={}, error=None)
-        # Preserve a reclassification marker? maybe store in data.
-        j = find_step(self.state, "journey")
-        if j is not None:
-            j["data"] = {"reclassified": True, "reason": "old_pid_alive",
-                         "events_path": events_path, "old_pid": recorded.get("old_pid"),
-                         "recorded_sha": recorded_sha, "from_sha": from_sha}
-        save_state(self.state)
-        log(f"reclassified journey: reason=old_pid_alive old_pid={recorded.get('old_pid')} "
-            f"events_path={events_path} recorded_sha={recorded_sha} from_sha={from_sha}")
-        return True
-
     def run(self):
         journey = find_step(self.state, "journey")
         if (journey and journey.get("status") == "failed"
                 and "product-failure:" in (journey.get("error") or "")):
-            if self._reclassify_journey_failure(journey):
-                log("reclassified recorded rig-trigger product-failure as resumable journey")
-                journey = find_step(self.state, "journey")
-            else:
-                raise StepFailure("journey", "product-failure: saved failure is terminal; cannot resume into a pass")
+            raise StepFailure("journey", "product-failure: saved failure is terminal; cannot resume into a pass")
         steps_to_run = ["preflight"] if self.dry_run else list(STEP_NAMES)
         for name in steps_to_run:
             st = find_step(self.state, name)
@@ -1485,19 +1363,7 @@ def reverify_dispatch(driver):
             return True
         if _is_completed_success(info) and _published_release_matches(driver):
             return True
-    wait_st = find_step(driver.state, "wait-github")
-    candidate_id = g(g(wait_st, "data", {}), "github_run_id")
-    if candidate_id is None or str(candidate_id) == str(run_id):
-        return False
-    cand_info = _fetch_gh_run_info(candidate_id)
-    if not _is_completed_success(cand_info):
-        return False
-    if not _published_release_matches(driver):
-        return False
-    st.setdefault("data", {})["github_run_id"] = candidate_id
-    log(f"dispatch-github: rewrote github_run_id {run_id} -> {candidate_id} from wait-github published run")
-    save_state(driver.state)
-    return True
+    return False
 
 
 def reverify_approve(driver):
@@ -1597,6 +1463,40 @@ REVERIFY = {
 }
 
 
+def reset_step(step, reason, force_done=False):
+    if step not in STEP_NAMES:
+        raise StepFailure("reset-step", f"unknown step: {step}")
+    state = load_state()
+    for name in STEP_NAMES:
+        ensure_step(state, name)
+    st = find_step(state, step)
+    status = st.get("status")
+    if status not in ("failed", "pending"):
+        if status == "done" and force_done:
+            pass
+        else:
+            raise StepFailure("reset-step",
+                              f"cannot reset step in status {status!r}" +
+                              ("; use --force-done" if status == "done" else ""))
+    log_entry = {"step": step, "reason": reason, "timestamp": now_iso(),
+                 "previous_status": status, "previous_error": st.get("error")}
+    if force_done:
+        log_entry["force_done"] = True
+    state.setdefault("reset_log", []).append(log_entry)
+    mark_step(state, step, "pending", data={}, error=None)
+    find_step(state, step)["error"] = None
+    save_state(state)
+    log(f"{'step':22}{'status':16}")
+    for name in STEP_NAMES:
+        s = find_step(state, name)
+        log(f"{name:22}{s.get('status', 'pending'):16}")
+    return 0
+
+
+cmd_reset_step = reset_step
+do_reset_step = reset_step
+
+
 def cmd_status():
     st = load_state()
     print(json.dumps(st, indent=2, ensure_ascii=False))
@@ -1614,16 +1514,31 @@ def main():
     resume_p = sub.add_parser("resume")
     resume_p.add_argument("version", nargs="?")
     resume_p.add_argument("--gitlab-fallback", action="store_true",
-                          help="resume with GitLab build-from-ref fallback job")
+                           help="resume with GitLab build-from-ref fallback job")
     run_p.add_argument("--allow-stale-drill", action="store_true",
                        help="Allow run even if the scheduled GitLab drill is stale or failed.")
     resume_p.add_argument("--allow-stale-drill", action="store_true",
                           help="Override the scheduled GitLab drill freshness gate.")
+    reset_p = sub.add_parser("reset-step")
+    reset_p.add_argument("step")
+    reset_p.add_argument("--reason", required=True)
+    reset_p.add_argument("--force-done", action="store_true", dest="force_done",
+                         help="allow resetting a done step")
     args = parser.parse_args()
 
     if args.cmd == "status":
         cmd_status()
         return
+    if args.cmd == "reset-step":
+        try:
+            reset_step(args.step, args.reason, force_done=args.force_done)
+        except StepFailure as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
     if args.cmd == "run":
         driver = Driver(args.version, dry_run=args.dry_run, gitlab_fallback=args.gitlab_fallback, allow_stale_drill=args.allow_stale_drill)
         try:
