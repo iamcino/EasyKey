@@ -553,8 +553,9 @@ def validate_manifest_actions(path):
             if not isinstance(step, dict):
                 problems.append(f"{key}[{index}]: required step object")
                 continue
-            if not any(field in step for field in ("window_class", "click")):
-                fields.append("window_class or click")
+            meta = {"button", "wait"}
+            if not any(k not in meta for k in step):
+                fields.append("window_class, click, or another action field")
             if "window_class" in step and (not isinstance(step["window_class"], str)
                                             or not step["window_class"].strip()):
                 fields.append("non-empty window_class")
@@ -568,6 +569,10 @@ def validate_manifest_actions(path):
             if "wait" in step and (type(step["wait"]) not in (int, float)
                                    or not 0 <= step["wait"] < float("inf")):
                 fields.append("non-negative finite wait")
+            if "keys" in step:
+                keys = step["keys"]
+                if not isinstance(keys, list) or not keys:
+                    fields.append("non-empty keys list")
             if fields:
                 problems.append(f"{key}[{index}]: required " + ", ".join(fields))
     if problems:

@@ -83,24 +83,34 @@
   "actions": {
     "upgrade-trigger": [
       {
-        "click": [
-          1050,
-          776
-        ],
+        "window_class": "EasyKeyVietnameseInputMethod",
+        "wait": 0.25
+      },
+      {
+        "post_message": "WM_TRAYMESSAGE",
+        "wparam": "TRAY_ICON_UID",
+        "lparam": "WM_RBUTTONDOWN",
         "wait": 1
       },
       {
-        "click": [
-          970,
-          675
-        ],
-        "button": "right",
+        "verify_menu": "easykey-tray",
         "wait": 1
       },
       {
-        "click": [
-          1040,
-          639
+        "keys": [
+          "down",
+          "down",
+          "down",
+          "down",
+          "down",
+          "down",
+          "down",
+          "down",
+          "down",
+          "down",
+          "down",
+          "down",
+          "enter"
         ],
         "wait": 1
       }

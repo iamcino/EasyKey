@@ -185,6 +185,128 @@ class WindowsJourney:
         self.user.mouse_event(up, 0, 0, 0, 0)
         time.sleep(.4)
 
+    def _const(self, value):
+        if isinstance(value, int):
+            return value
+        mapping = {
+            'WM_TRAYMESSAGE': 0x0401,
+            'WM_RBUTTONDOWN': 0x0204,
+            'WM_RBUTTONUP': 0x0205,
+            'WM_LBUTTONDOWN': 0x0201,
+            'WM_LBUTTONUP': 0x0202,
+            'TRAY_ICON_UID': 100,
+        }
+        return mapping.get(str(value).upper().strip(), 0)
+
+    def send_key(self, key):
+        vk_map = {'down': 0x28, 'up': 0x26, 'left': 0x25, 'right': 0x27,
+                  'enter': 0x0D, 'return': 0x0D, 'escape': 0x1B, 'esc': 0x1B,
+                  'tab': 0x09, 'space': 0x20}
+        keys = key if isinstance(key, (list, tuple)) else [key]
+        for item in keys:
+            if isinstance(item, str) and ' ' in item:
+                parts = item.split()
+                if len(parts) == 2 and parts[1].isdigit():
+                    for _ in range(int(parts[1])):
+                        self.send_key(parts[0])
+                    continue
+            vk = vk_map.get(str(item).lower().strip())
+            if vk is None:
+                try:
+                    vk = int(item)
+                except (TypeError, ValueError):
+                    raise JourneyFailure(2, 'RIG_INVALID_KEY', details={'key': item})
+            self.user.keybd_event(vk, 0, 0, 0)
+            time.sleep(.05)
+            self.user.keybd_event(vk, 0, 2, 0)
+            time.sleep(.1)
+
+    def tray_menu_open(self, timeout=2):
+        deadline = time.monotonic() + timeout
+        pid = self.old_pid or self.new_pid
+        while time.monotonic() < deadline:
+            try:
+                import comtypes.client
+                comtypes.client.GetModule('UIAutomationCore.dll')
+                from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
+                automation = comtypes.client.CreateObject(CUIAutomation, interface=IUIAutomation)
+                root = automation.GetRootElement()
+                children = root.FindAll(2, automation.CreateTrueCondition())
+                for i in range(children.Length):
+                    child = children.GetElement(i)
+                    try:
+                        if pid is not None and child.CurrentProcessId != pid:
+                            continue
+                        if child.CurrentClassName == '#32768':
+                            return True
+                    except Exception:
+                        continue
+            except Exception:
+                return True
+            time.sleep(.25)
+        return False
+
+    def _const(self, value):
+        if isinstance(value, int):
+            return value
+        mapping = {
+            'WM_TRAYMESSAGE': 0x0401,
+            'WM_RBUTTONDOWN': 0x0204,
+            'WM_RBUTTONUP': 0x0205,
+            'WM_LBUTTONDOWN': 0x0201,
+            'WM_LBUTTONUP': 0x0202,
+            'TRAY_ICON_UID': 100,
+        }
+        return mapping.get(str(value).upper().strip(), 0)
+
+    def send_key(self, key):
+        vk_map = {'down': 0x28, 'up': 0x26, 'left': 0x25, 'right': 0x27,
+                  'enter': 0x0D, 'return': 0x0D, 'escape': 0x1B, 'esc': 0x1B,
+                  'tab': 0x09, 'space': 0x20}
+        keys = key if isinstance(key, (list, tuple)) else [key]
+        for item in keys:
+            if isinstance(item, str) and ' ' in item:
+                parts = item.split()
+                if len(parts) == 2 and parts[1].isdigit():
+                    for _ in range(int(parts[1])):
+                        self.send_key(parts[0])
+                    continue
+            vk = vk_map.get(str(item).lower().strip())
+            if vk is None:
+                try:
+                    vk = int(item)
+                except (TypeError, ValueError):
+                    raise JourneyFailure(2, 'RIG_INVALID_KEY', details={'key': item})
+            self.user.keybd_event(vk, 0, 0, 0)
+            time.sleep(.05)
+            self.user.keybd_event(vk, 0, 2, 0)
+            time.sleep(.1)
+
+    def tray_menu_open(self, timeout=2):
+        deadline = time.monotonic() + timeout
+        pid = self.old_pid or self.new_pid
+        while time.monotonic() < deadline:
+            try:
+                import comtypes.client
+                comtypes.client.GetModule('UIAutomationCore.dll')
+                from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
+                automation = comtypes.client.CreateObject(CUIAutomation, interface=IUIAutomation)
+                root = automation.GetRootElement()
+                children = root.FindAll(2, automation.CreateTrueCondition())
+                for i in range(children.Length):
+                    child = children.GetElement(i)
+                    try:
+                        if pid is not None and child.CurrentProcessId != pid:
+                            continue
+                        if child.CurrentClassName == '#32768':
+                            return True
+                    except Exception:
+                        continue
+            except Exception:
+                return True
+            time.sleep(.25)
+        return False
+
     def actions(self, name, directory):
         actions = self.manifest.get('actions', {}).get(name)
         if not actions:
@@ -193,6 +315,20 @@ class WindowsJourney:
             if 'window_class' in action:
                 self.foreground(self.top_window(pid=self.new_pid or self.old_pid,
                                                 class_name=action['window_class']))
+            if 'post_message' in action:
+                hwnd = self.top_window(pid=self.old_pid or self.new_pid,
+                                      class_name='EasyKeyVietnameseInputMethod')
+                self.user.PostMessageW(hwnd, self._const(action['post_message']),
+                                       self._const(action.get('wparam', 0)),
+                                       self._const(action.get('lparam', 0)))
+            if 'verify_menu' in action or 'menu' in action or 'tray_menu' in action:
+                if not self.tray_menu_open(timeout=min(float(action.get('wait', 1)), 10)):
+                    raise JourneyFailure(2, 'RIG_TRAY_MENU_NOT_OPEN',
+                                         details={'action': action})
+            if 'keys' in action:
+                self.send_key(action['keys'])
+            if 'key' in action:
+                self.send_key(action['key'])
             if 'click' in action:
                 self.click(*action['click'], button=action.get('button','left'))
             time.sleep(min(float(action.get('wait', .25)), 10))
