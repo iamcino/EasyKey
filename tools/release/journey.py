@@ -57,6 +57,8 @@ def trace_restart(old_pid, expected_path, expected_sha256, snapshot, digest=sha2
     saw_updater = updater_signal
     while time.monotonic() < deadline:
         processes = snapshot()
+        if any('easykeyupdater' in normalize(path) for _, path in processes):
+            saw_updater = True
         if any(pid == old_pid for pid, _ in processes):
             reason, previous = 'old_pid_alive', None
             candidates = [pid for pid, path in processes

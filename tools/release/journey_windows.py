@@ -28,6 +28,9 @@ class WindowsJourney:
         self.manifest = None
         self.templates = None
         self.tray_state = None
+        self.trigger_menu_open = False
+        self.updater_observed = False
+        self.update_ui_observed = False
         self.exe = Path(os.environ.get('LOCALAPPDATA', '')) / 'Programs' / 'EasyKey' / 'EasyKey.exe'
         self.from_exe = args.from_exe
         self.to_exe = args.to_exe
@@ -66,7 +69,7 @@ class WindowsJourney:
             entry.dwSize = C.sizeof(entry)
             more = self.kernel.Process32FirstW(snap, C.byref(entry))
             while more:
-                if entry.szExeFile.casefold() == 'easykey.exe':
+                if entry.szExeFile.casefold() in ('easykey.exe', 'easykeyupdater.exe'):
                     handle = self.kernel.OpenProcess(0x1000, False, entry.th32ProcessID)
                     if not handle:
                         raise JourneyFailure(2, 'RIG_PROCESS_QUERY_DENIED')
@@ -76,6 +79,8 @@ class WindowsJourney:
                         if not self.kernel.QueryFullProcessImageNameW(handle, 0, path, C.byref(length)):
                             raise JourneyFailure(2, 'RIG_PROCESS_QUERY_FAILED')
                         result.append((entry.th32ProcessID, path.value))
+                        if entry.szExeFile.casefold() == 'easykeyupdater.exe':
+                            self.updater_observed = True
                     finally:
                         self.kernel.CloseHandle(handle)
                 more = self.kernel.Process32NextW(snap, C.byref(entry))
@@ -242,68 +247,7 @@ class WindowsJourney:
                     except Exception:
                         continue
             except Exception:
-                return True
-            time.sleep(.25)
-        return False
-
-    def _const(self, value):
-        if isinstance(value, int):
-            return value
-        mapping = {
-            'WM_TRAYMESSAGE': 0x0401,
-            'WM_RBUTTONDOWN': 0x0204,
-            'WM_RBUTTONUP': 0x0205,
-            'WM_LBUTTONDOWN': 0x0201,
-            'WM_LBUTTONUP': 0x0202,
-            'TRAY_ICON_UID': 100,
-        }
-        return mapping.get(str(value).upper().strip(), 0)
-
-    def send_key(self, key):
-        vk_map = {'down': 0x28, 'up': 0x26, 'left': 0x25, 'right': 0x27,
-                  'enter': 0x0D, 'return': 0x0D, 'escape': 0x1B, 'esc': 0x1B,
-                  'tab': 0x09, 'space': 0x20}
-        keys = key if isinstance(key, (list, tuple)) else [key]
-        for item in keys:
-            if isinstance(item, str) and ' ' in item:
-                parts = item.split()
-                if len(parts) == 2 and parts[1].isdigit():
-                    for _ in range(int(parts[1])):
-                        self.send_key(parts[0])
-                    continue
-            vk = vk_map.get(str(item).lower().strip())
-            if vk is None:
-                try:
-                    vk = int(item)
-                except (TypeError, ValueError):
-                    raise JourneyFailure(2, 'RIG_INVALID_KEY', details={'key': item})
-            self.user.keybd_event(vk, 0, 0, 0)
-            time.sleep(.05)
-            self.user.keybd_event(vk, 0, 2, 0)
-            time.sleep(.1)
-
-    def tray_menu_open(self, timeout=2):
-        deadline = time.monotonic() + timeout
-        pid = self.old_pid or self.new_pid
-        while time.monotonic() < deadline:
-            try:
-                import comtypes.client
-                comtypes.client.GetModule('UIAutomationCore.dll')
-                from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
-                automation = comtypes.client.CreateObject(CUIAutomation, interface=IUIAutomation)
-                root = automation.GetRootElement()
-                children = root.FindAll(2, automation.CreateTrueCondition())
-                for i in range(children.Length):
-                    child = children.GetElement(i)
-                    try:
-                        if pid is not None and child.CurrentProcessId != pid:
-                            continue
-                        if child.CurrentClassName == '#32768':
-                            return True
-                    except Exception:
-                        continue
-            except Exception:
-                return True
+                return False
             time.sleep(.25)
         return False
 
@@ -311,7 +255,16 @@ class WindowsJourney:
         actions = self.manifest.get('actions', {}).get(name)
         if not actions:
             raise JourneyFailure(2, 'RIG_MISSING_ACTION', details={'action':name})
+        allowed_action_keys = {'window_class', 'post_message', 'wparam', 'lparam',
+                               'verify_menu', 'menu', 'tray_menu', 'keys', 'key',
+                               'click', 'button', 'wait'}
         for action in actions:
+            if not isinstance(action, dict):
+                raise JourneyFailure(2, 'RIG_INVALID_ACTION', details={'action': action})
+            unknown = set(action) - allowed_action_keys
+            if unknown:
+                raise JourneyFailure(2, 'RIG_UNKNOWN_ACTION',
+                                     details={'keys': sorted(unknown), 'action': action})
             if 'window_class' in action:
                 self.foreground(self.top_window(pid=self.new_pid or self.old_pid,
                                                 class_name=action['window_class']))
@@ -323,6 +276,7 @@ class WindowsJourney:
                                        self._const(action.get('lparam', 0)))
             if 'verify_menu' in action or 'menu' in action or 'tray_menu' in action:
                 if not self.tray_menu_open(timeout=min(float(action.get('wait', 1)), 10)):
+                    self.shot(directory, 'action-' + name + '.png')
                     raise JourneyFailure(2, 'RIG_TRAY_MENU_NOT_OPEN',
                                          details={'action': action})
             if 'keys' in action:
@@ -399,9 +353,13 @@ class WindowsJourney:
             if self.to_exe and sha256(self.to_exe).lower() != self.args.expected_sha256.lower():
                 raise JourneyFailure(2, 'RIG_TO_BUILD_MISMATCH')
             self.actions('upgrade-trigger', directory)
+            self.trigger_menu_open = True
             return {'pid':self.old_pid}
         if step == 'restart-detection':
-            data = trace_restart(self.old_pid, self.exe, self.args.expected_sha256, self.snapshot)
+            data = trace_restart(self.old_pid, self.exe, self.args.expected_sha256, self.snapshot,
+                                 trigger_menu_open=self.trigger_menu_open,
+                                 updater_observed=self.updater_observed,
+                                 update_ui_observed=self.update_ui_observed)
             self.new_pid = data['new_pid']
             data['assertion'] = {'kind':'restart','expected':self.args.expected_sha256,
                                  'actual':data['exe_sha256'],'score':1,'old_pid':self.old_pid,'new_pid':self.new_pid}
