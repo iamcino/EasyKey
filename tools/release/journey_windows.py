@@ -35,22 +35,44 @@ class WindowsJourney:
         self.from_exe = args.from_exe
         self.to_exe = args.to_exe
         if os.name == 'nt':
-            self.user = C.WinDLL('user32', use_last_error=True)
-            self.kernel = C.WinDLL('kernel32', use_last_error=True)
-            self.user.OpenInputDesktop.argtypes = [W.DWORD, W.BOOL, W.DWORD]
-            self.user.OpenInputDesktop.restype = W.HANDLE
-            self.user.CloseDesktop.argtypes = [W.HANDLE]
-            self.user.GetForegroundWindow.restype = W.HWND
-            self.user.SetForegroundWindow.argtypes = [W.HWND]
-            self.user.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
-            self.kernel.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
-            self.kernel.OpenProcess.restype = W.HANDLE
-            self.kernel.CloseHandle.argtypes = [W.HANDLE]
-            self.kernel.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)]
-            self.kernel.CreateToolhelp32Snapshot.argtypes = [W.DWORD, W.DWORD]
-            self.kernel.CreateToolhelp32Snapshot.restype = W.HANDLE
-            self.kernel.GetCurrentProcessId.restype = W.DWORD
-            self.kernel.WTSGetActiveConsoleSessionId.restype = W.DWORD
+            self._ensure_win32()
+
+    def _ensure_win32(self):
+        if hasattr(self, 'kernel') and hasattr(self, 'user'):
+            return
+        self.user = C.WinDLL('user32', use_last_error=True)
+        self.kernel = C.WinDLL('kernel32', use_last_error=True)
+        self.user.OpenInputDesktop.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+        self.user.OpenInputDesktop.restype = W.HANDLE
+        self.user.CloseDesktop.argtypes = [W.HANDLE]
+        self.user.GetForegroundWindow.restype = W.HWND
+        self.user.SetForegroundWindow.argtypes = [W.HWND]
+        self.user.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+        self.user.GetClassNameW.argtypes = [W.HWND, W.LPWSTR, C.c_int]
+        self.user.GetClassNameW.restype = C.c_int
+        self.user.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+        self.user.PostMessageW.restype = C.c_size_t
+        self.user.AttachThreadInput.argtypes = [W.DWORD, W.DWORD, W.BOOL]
+        self.user.AttachThreadInput.restype = W.BOOL
+        self.user.ShowWindow.argtypes = [W.HWND, C.c_int]
+        self.user.ShowWindow.restype = W.BOOL
+        self.user.SetCursorPos.argtypes = [C.c_int, C.c_int]
+        self.user.SetCursorPos.restype = W.BOOL
+        self.user.GetSystemMetrics.argtypes = [C.c_int]
+        self.user.GetSystemMetrics.restype = C.c_int
+        self.user.SetProcessDPIAware.argtypes = []
+        self.user.SetProcessDPIAware.restype = W.BOOL
+        self.kernel.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+        self.kernel.OpenProcess.restype = W.HANDLE
+        self.kernel.CloseHandle.argtypes = [W.HANDLE]
+        self.kernel.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)]
+        self.kernel.CreateToolhelp32Snapshot.argtypes = [W.DWORD, W.DWORD]
+        self.kernel.CreateToolhelp32Snapshot.restype = W.HANDLE
+        self.kernel.GetCurrentProcessId.restype = W.DWORD
+        self.kernel.GetCurrentThreadId.restype = W.DWORD
+        self.kernel.WTSGetActiveConsoleSessionId.restype = W.DWORD
+        self.kernel.ProcessIdToSessionId.argtypes = [W.DWORD, C.POINTER(W.DWORD)]
+        self.kernel.ProcessIdToSessionId.restype = W.BOOL
 
     def snapshot(self):
         class Entry(C.Structure):
@@ -224,6 +246,14 @@ class WindowsJourney:
     def _load_advapi(self):
         if not hasattr(self, 'advapi'):
             self.advapi = C.WinDLL('advapi32', use_last_error=True)
+            self.advapi.OpenProcessToken.argtypes = [W.HANDLE, W.DWORD, C.POINTER(W.HANDLE)]
+            self.advapi.OpenProcessToken.restype = W.BOOL
+            self.advapi.GetTokenInformation.argtypes = [W.HANDLE, W.DWORD, W.LPVOID, W.DWORD, C.POINTER(W.DWORD)]
+            self.advapi.GetTokenInformation.restype = W.BOOL
+            self.advapi.GetSidSubAuthorityCount.argtypes = [C.c_void_p]
+            self.advapi.GetSidSubAuthorityCount.restype = C.POINTER(C.c_ubyte)
+            self.advapi.GetSidSubAuthority.argtypes = [C.c_void_p, W.DWORD]
+            self.advapi.GetSidSubAuthority.restype = C.POINTER(W.DWORD)
         return self.advapi
 
     def integrity_level(self, pid=None):
@@ -248,14 +278,12 @@ class WindowsJourney:
                 if not advapi.GetTokenInformation(token, 25, buf, size.value, C.byref(size)):
                     return 'unknown'
                 sid = C.cast(buf, C.POINTER(C.c_void_p))[0]
-                advapi.GetSidSubAuthorityCount.restype = C.POINTER(C.c_ubyte)
                 count_ptr = advapi.GetSidSubAuthorityCount(sid)
                 if not count_ptr:
                     return 'unknown'
                 count = count_ptr[0]
                 if count == 0:
                     return 'unknown'
-                advapi.GetSidSubAuthority.restype = C.POINTER(W.DWORD)
                 sub_ptr = advapi.GetSidSubAuthority(sid, count - 1)
                 if not sub_ptr:
                     return 'unknown'
