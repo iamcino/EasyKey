@@ -98,18 +98,8 @@
       },
       {
         "keys": [
-          "down",
-          "down",
-          "down",
-          "down",
-          "down",
-          "down",
-          "down",
-          "down",
-          "down",
-          "down",
-          "down",
-          "down",
+          "up",
+          "up",
           "enter"
         ],
         "wait": 1
