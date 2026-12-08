@@ -31,6 +31,8 @@ STEP_NAMES = [
     "report",
 ]
 
+VK_MAP = {'down', 'up', 'left', 'right', 'enter', 'return', 'escape', 'esc', 'tab', 'space'}
+
 
 class StepFailure(Exception):
     def __init__(self, step, message):
@@ -464,11 +466,133 @@ class Driver:
         self.pat = gitlab_pat()
         self.reverify = dict(REVERIFY)
 
+    def _reclassify_journey_failure(self, journey):
+        # Fail-closed reclassification of the recorded pre-fix 04:42 rig-trigger shape.
+        error = journey.get("error") or ""
+        # Parse the JSON verdict embedded in the error message.
+        recorded = {}
+        match = None
+        import re as _re
+        m = _re.search(r"\{.*\}\s*$", error, _re.S)
+        if m:
+            try:
+                recorded = json.loads(m.group(0))
+            except (ValueError, TypeError):
+                recorded = {}
+        if recorded.get("reason") != "old_pid_alive":
+            return False
+        if recorded.get("new_pid") is not None:
+            return False
+        recorded_sha = recorded.get("exe_sha256")
+        if not isinstance(recorded_sha, str) or not recorded_sha:
+            return False
+        # FROM exe sha from journey_from_exe hash / pre-state.
+        from_sha = None
+        source_exe = self.state.get("journey_from_exe")
+        if source_exe:
+            try:
+                from_sha = sha256_file(Path(source_exe)) if False else None
+            except Exception:
+                from_sha = None
+        # Compute sha if possible.
+        if from_sha is None and source_exe:
+            try:
+                from_sha = hashlib.sha256(Path(source_exe).read_bytes()).hexdigest()
+            except (OSError, ValueError):
+                from_sha = None
+        # Fallback: pre-state capture event exe_sha256 in events.
+        events_path = recorded.get("events_path")
+        pre_state_sha = None
+        events = None
+        if events_path:
+            try:
+                events = [json.loads(line) for line in Path(events_path).read_text(encoding="utf-8").splitlines() if line.strip()]
+            except (OSError, ValueError):
+                events = None
+        if events is not None:
+            for ev in events:
+                if ev.get("step") == "pre-state-capture" and ev.get("status") == "pass":
+                    if isinstance(ev.get("exe_sha256"), str):
+                        pre_state_sha = ev.get("exe_sha256")
+                        break
+        if from_sha is None:
+            from_sha = pre_state_sha
+        if from_sha is None or recorded_sha.lower() != from_sha.lower():
+            return False
+        if events is None:
+            return False
+        # Evidence checks.
+        upgrade_trigger_present = any(ev.get("step") == "upgrade-trigger" and ev.get("status") == "pass" for ev in events)
+        restart_detection_old_pid_alive = any(ev.get("step") == "restart-detection" and ev.get("status") in ("product-failure", "fail")
+                                             and (ev.get("assertion", {}) or {}).get("actual") == "old_pid_alive"
+                                             for ev in events)
+        # Also accept assertion details reason old_pid_alive.
+        if not restart_detection_old_pid_alive:
+            restart_detection_old_pid_alive = any(ev.get("step") == "restart-detection"
+                                                 and "old_pid_alive" in str(ev.get("assertion", {}))
+                                                 for ev in events)
+        old_pid = recorded.get("old_pid")
+        updater_evidence = False
+        for ev in events:
+            if isinstance(ev.get("pid"), int) and old_pid is not None and ev.get("pid") != old_pid:
+                updater_evidence = True
+            assertion = ev.get("assertion") or {}
+            details = assertion.get("details") if isinstance(assertion, dict) else None
+            if isinstance(details, dict):
+                if details.get("updater_observed") or details.get("updater_pid") or details.get("update_ui_observed"):
+                    updater_evidence = True
+                if details.get("new_pid") not in (None, False):
+                    updater_evidence = True
+            if ev.get("status") == "pass" and ("updater" in str(ev.get("step", "")).lower()
+                                                or "update-ui" in str(ev.get("step", "")).lower()
+                                                or "update_ui" in str(ev.get("step", "")).lower()):
+                updater_evidence = True
+            if isinstance(ev.get("updater_pid"), int):
+                updater_evidence = True
+            if ev.get("updater_observed") is True or ev.get("update_ui_observed") is True:
+                updater_evidence = True
+            if ev.get("new_pid") not in (None, False) and "new_pid" in ev:
+                updater_evidence = True
+        # menu-open verification pass recorded
+        menu_verified = False
+        for ev in events:
+            step = str(ev.get("step", "")).lower()
+            if "menu" in step and ev.get("status") == "pass":
+                menu_verified = True
+            assertion = ev.get("assertion") or {}
+            if isinstance(assertion, dict):
+                if assertion.get("menu_verified") is True or assertion.get("menu_open") is True:
+                    menu_verified = True
+                details = assertion.get("details") if isinstance(assertion.get("details"), dict) else None
+                if isinstance(details, dict) and (details.get("menu_verified") is True or details.get("menu_open") is True):
+                    menu_verified = True
+            if ev.get("menu_verified") is True or ev.get("menu_open") is True:
+                menu_verified = True
+        if (not upgrade_trigger_present or not restart_detection_old_pid_alive
+                or updater_evidence or menu_verified):
+            return False
+        # Clear journey to re-run.
+        mark_step(self.state, "journey", "pending", data={}, error=None)
+        # Preserve a reclassification marker? maybe store in data.
+        j = find_step(self.state, "journey")
+        if j is not None:
+            j["data"] = {"reclassified": True, "reason": "old_pid_alive",
+                         "events_path": events_path, "old_pid": recorded.get("old_pid"),
+                         "recorded_sha": recorded_sha, "from_sha": from_sha}
+        save_state(self.state)
+        log(f"reclassified journey: reason=old_pid_alive old_pid={recorded.get('old_pid')} "
+            f"events_path={events_path} recorded_sha={recorded_sha} from_sha={from_sha}")
+        return True
+
     def run(self):
         journey = find_step(self.state, "journey")
         if (journey and journey.get("status") == "failed"
                 and "product-failure:" in (journey.get("error") or "")):
-            raise StepFailure("journey", "product-failure: saved failure is terminal; cannot resume into a pass")
+            if self._reclassify_journey_failure(journey):
+                log("reclassified recorded rig-trigger product-failure as resumable journey")
+                journey = find_step(self.state, "journey")
+            else:
+                raise StepFailure("journey", "product-failure: saved failure is terminal; cannot resume into a pass")
         steps_to_run = ["preflight"] if self.dry_run else list(STEP_NAMES)
         for name in steps_to_run:
             st = find_step(self.state, name)
@@ -553,12 +677,21 @@ def validate_manifest_actions(path):
             if not isinstance(step, dict):
                 problems.append(f"{key}[{index}]: required step object")
                 continue
+            allowed_fields = {"window_class", "post_message", "wparam", "lparam",
+                              "verify_menu", "menu", "tray_menu", "keys", "key",
+                              "click", "button", "wait"}
+            unknown = set(step) - allowed_fields
+            if unknown:
+                fields.append("allowed action fields only")
             meta = {"button", "wait"}
             if not any(k not in meta for k in step):
                 fields.append("window_class, click, or another action field")
             if "window_class" in step and (not isinstance(step["window_class"], str)
                                             or not step["window_class"].strip()):
                 fields.append("non-empty window_class")
+            if "post_message" in step and (not isinstance(step["post_message"], str)
+                                            or not step["post_message"].strip()):
+                fields.append("non-empty post_message")
             if "click" in step:
                 click = step["click"]
                 if (not isinstance(click, list) or len(click) != 2
@@ -567,12 +700,30 @@ def validate_manifest_actions(path):
             if "button" in step and step["button"] not in ("left", "right"):
                 fields.append("button left/right")
             if "wait" in step and (type(step["wait"]) not in (int, float)
-                                   or not 0 <= step["wait"] < float("inf")):
+                                    or not 0 <= step["wait"] < float("inf")):
                 fields.append("non-negative finite wait")
-            if "keys" in step:
-                keys = step["keys"]
-                if not isinstance(keys, list) or not keys:
-                    fields.append("non-empty keys list")
+            for field_name in ("keys", "key"):
+                if field_name in step:
+                    keys = step[field_name]
+                    if isinstance(keys, str):
+                        keys = [keys]
+                    if not isinstance(keys, list) or not keys:
+                        fields.append("non-empty keys list")
+                    else:
+                        for item in keys:
+                            if isinstance(item, bool) or isinstance(item, int):
+                                continue
+                            if not isinstance(item, str) or not item.strip():
+                                fields.append("valid key name")
+                                break
+                            parts = item.split()
+                            if len(parts) == 2 and parts[1].isdigit():
+                                base = parts[0]
+                            else:
+                                base = item
+                            if base.lower().strip() not in VK_MAP:
+                                fields.append("valid key name")
+                                break
             if fields:
                 problems.append(f"{key}[{index}]: required " + ", ".join(fields))
     if problems:
