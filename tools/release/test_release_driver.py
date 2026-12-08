@@ -751,7 +751,7 @@ class TestResumeAfterMasterMove(unittest.TestCase):
             ]},
         )
 
-    def test_reverify_dispatch_fallback_rewrites_state_on_published_candidate(self):
+    def test_reverify_dispatch_no_rewrite_on_published_candidate(self):
         driver = self._driver_with_candidate()
         dead_info = {"status": "completed", "conclusion": "cancelled", "headSha": self.OLD_MASTER}
         cand_info = {"status": "completed", "conclusion": "success", "headSha": self.OLD_MASTER}
@@ -761,16 +761,13 @@ class TestResumeAfterMasterMove(unittest.TestCase):
         }
         with patch.object(release, "run_subprocess", side_effect=[
             (0, json.dumps(dead_info), ""),
-            (0, json.dumps(cand_info), ""),
-            (0, json.dumps(rel_info), ""),
-        ]), patch.object(release, "download_hash", return_value=(self.EXE_SHA, 730968)), \
-             patch.object(release, "save_state") as mock_save:
-            self.assertTrue(release.reverify_dispatch(driver))
+        ]), patch.object(release, "save_state") as mock_save:
+            self.assertFalse(release.reverify_dispatch(driver))
         self.assertEqual(
             release.find_step(driver.state, "dispatch-github")["data"]["github_run_id"],
-            47878241521,
+            47900026983,
         )
-        mock_save.assert_called_once_with(driver.state)
+        mock_save.assert_not_called()
 
     def test_reverify_dispatch_fallback_rejects_exe_sha_mismatch_without_rewrite(self):
         driver = self._driver_with_candidate()

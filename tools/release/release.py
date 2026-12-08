@@ -31,6 +31,8 @@ STEP_NAMES = [
     "report",
 ]
 
+VK_MAP = {'down', 'up', 'left', 'right', 'enter', 'return', 'escape', 'esc', 'tab', 'space'}
+
 
 class StepFailure(Exception):
     def __init__(self, step, message):
@@ -553,11 +555,21 @@ def validate_manifest_actions(path):
             if not isinstance(step, dict):
                 problems.append(f"{key}[{index}]: required step object")
                 continue
-            if not any(field in step for field in ("window_class", "click")):
-                fields.append("window_class or click")
+            allowed_fields = {"window_class", "post_message", "wparam", "lparam",
+                              "verify_menu", "menu", "tray_menu", "keys", "key",
+                              "click", "button", "wait"}
+            unknown = set(step) - allowed_fields
+            if unknown:
+                fields.append("allowed action fields only")
+            meta = {"button", "wait"}
+            if not any(k not in meta for k in step):
+                fields.append("window_class, click, or another action field")
             if "window_class" in step and (not isinstance(step["window_class"], str)
                                             or not step["window_class"].strip()):
                 fields.append("non-empty window_class")
+            if "post_message" in step and (not isinstance(step["post_message"], str)
+                                            or not step["post_message"].strip()):
+                fields.append("non-empty post_message")
             if "click" in step:
                 click = step["click"]
                 if (not isinstance(click, list) or len(click) != 2
@@ -566,8 +578,30 @@ def validate_manifest_actions(path):
             if "button" in step and step["button"] not in ("left", "right"):
                 fields.append("button left/right")
             if "wait" in step and (type(step["wait"]) not in (int, float)
-                                   or not 0 <= step["wait"] < float("inf")):
+                                    or not 0 <= step["wait"] < float("inf")):
                 fields.append("non-negative finite wait")
+            for field_name in ("keys", "key"):
+                if field_name in step:
+                    keys = step[field_name]
+                    if isinstance(keys, str):
+                        keys = [keys]
+                    if not isinstance(keys, list) or not keys:
+                        fields.append("non-empty keys list")
+                    else:
+                        for item in keys:
+                            if isinstance(item, bool) or isinstance(item, int):
+                                continue
+                            if not isinstance(item, str) or not item.strip():
+                                fields.append("valid key name")
+                                break
+                            parts = item.split()
+                            if len(parts) == 2 and parts[1].isdigit():
+                                base = parts[0]
+                            else:
+                                base = item
+                            if base.lower().strip() not in VK_MAP:
+                                fields.append("valid key name")
+                                break
             if fields:
                 problems.append(f"{key}[{index}]: required " + ", ".join(fields))
     if problems:
@@ -1329,19 +1363,7 @@ def reverify_dispatch(driver):
             return True
         if _is_completed_success(info) and _published_release_matches(driver):
             return True
-    wait_st = find_step(driver.state, "wait-github")
-    candidate_id = g(g(wait_st, "data", {}), "github_run_id")
-    if candidate_id is None or str(candidate_id) == str(run_id):
-        return False
-    cand_info = _fetch_gh_run_info(candidate_id)
-    if not _is_completed_success(cand_info):
-        return False
-    if not _published_release_matches(driver):
-        return False
-    st.setdefault("data", {})["github_run_id"] = candidate_id
-    log(f"dispatch-github: rewrote github_run_id {run_id} -> {candidate_id} from wait-github published run")
-    save_state(driver.state)
-    return True
+    return False
 
 
 def reverify_approve(driver):
@@ -1441,6 +1463,40 @@ REVERIFY = {
 }
 
 
+def reset_step(step, reason, force_done=False):
+    if step not in STEP_NAMES:
+        raise StepFailure("reset-step", f"unknown step: {step}")
+    state = load_state()
+    for name in STEP_NAMES:
+        ensure_step(state, name)
+    st = find_step(state, step)
+    status = st.get("status")
+    if status not in ("failed", "pending"):
+        if status == "done" and force_done:
+            pass
+        else:
+            raise StepFailure("reset-step",
+                              f"cannot reset step in status {status!r}" +
+                              ("; use --force-done" if status == "done" else ""))
+    log_entry = {"step": step, "reason": reason, "timestamp": now_iso(),
+                 "previous_status": status, "previous_error": st.get("error")}
+    if force_done:
+        log_entry["force_done"] = True
+    state.setdefault("reset_log", []).append(log_entry)
+    mark_step(state, step, "pending", data={}, error=None)
+    find_step(state, step)["error"] = None
+    save_state(state)
+    log(f"{'step':22}{'status':16}")
+    for name in STEP_NAMES:
+        s = find_step(state, name)
+        log(f"{name:22}{s.get('status', 'pending'):16}")
+    return 0
+
+
+cmd_reset_step = reset_step
+do_reset_step = reset_step
+
+
 def cmd_status():
     st = load_state()
     print(json.dumps(st, indent=2, ensure_ascii=False))
@@ -1458,16 +1514,31 @@ def main():
     resume_p = sub.add_parser("resume")
     resume_p.add_argument("version", nargs="?")
     resume_p.add_argument("--gitlab-fallback", action="store_true",
-                          help="resume with GitLab build-from-ref fallback job")
+                           help="resume with GitLab build-from-ref fallback job")
     run_p.add_argument("--allow-stale-drill", action="store_true",
                        help="Allow run even if the scheduled GitLab drill is stale or failed.")
     resume_p.add_argument("--allow-stale-drill", action="store_true",
                           help="Override the scheduled GitLab drill freshness gate.")
+    reset_p = sub.add_parser("reset-step")
+    reset_p.add_argument("step")
+    reset_p.add_argument("--reason", required=True)
+    reset_p.add_argument("--force-done", action="store_true", dest="force_done",
+                         help="allow resetting a done step")
     args = parser.parse_args()
 
     if args.cmd == "status":
         cmd_status()
         return
+    if args.cmd == "reset-step":
+        try:
+            reset_step(args.step, args.reason, force_done=args.force_done)
+        except StepFailure as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
     if args.cmd == "run":
         driver = Driver(args.version, dry_run=args.dry_run, gitlab_fallback=args.gitlab_fallback, allow_stale_drill=args.allow_stale_drill)
         try:

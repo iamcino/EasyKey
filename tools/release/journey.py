@@ -35,19 +35,41 @@ def sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 def trace_restart(old_pid, expected_path, expected_sha256, snapshot, digest=sha256,
-                  *, timeout=45, interval=.25):
+                  *, timeout=45, interval=.25, updater_ran=None, updater_observed=None,
+                  update_ui_observed=None, updater_process_observed=None, trigger_fired=None,
+                  trigger_menu_open=None, tray_menu_open=None, menu_open=None,
+                  exe_changed=None, **kwargs):
     deadline = time.monotonic() + timeout
     previous = None
     reason = 'new_pid_absent'
     normalize = lambda path: os.path.normcase(os.path.abspath(path)).casefold()
+    updater_signal = bool(updater_ran or updater_observed or update_ui_observed
+                         or updater_process_observed
+                         or kwargs.get('updater') or kwargs.get('update_ui')
+                         or kwargs.get('updater_process'))
+    if trigger_fired is True:
+        updater_signal = True
+    if exe_changed is True:
+        updater_signal = True
+    menu_signal = trigger_menu_open if trigger_menu_open is not None else tray_menu_open
+    if menu_signal is None:
+        menu_signal = menu_open
+    saw_updater = updater_signal
     while time.monotonic() < deadline:
         processes = snapshot()
+        if any('easykeyupdater' in normalize(path) for _, path in processes):
+            saw_updater = True
         if any(pid == old_pid for pid, _ in processes):
             reason, previous = 'old_pid_alive', None
+            candidates = [pid for pid, path in processes
+                          if pid != old_pid and normalize(path) == normalize(expected_path)]
+            if candidates:
+                saw_updater = True
         else:
             candidates = [pid for pid, path in processes if pid != old_pid and normalize(path) == normalize(expected_path)]
             if len(candidates) == 1:
                 pid = candidates[0]
+                saw_updater = True
                 try:
                     actual = digest(expected_path).lower()
                 except OSError:
@@ -62,6 +84,14 @@ def trace_restart(old_pid, expected_path, expected_sha256, snapshot, digest=sha2
                 previous = None
                 reason = 'new_pid_absent' if not candidates else 'multiple_new_pids'
         time.sleep(interval)
+    if reason == 'old_pid_alive':
+        if (saw_updater or updater_signal or trigger_fired is True
+                or menu_signal is True or exe_changed is True):
+            raise JourneyFailure(1, 'old_pid_alive',
+                                 details={'updater_observed': True})
+        raise JourneyFailure(2, 'trigger_not_fired',
+                             details={'updater_observed': False,
+                                      'trigger_menu_open': bool(menu_signal) if menu_signal is not None else False})
     raise JourneyFailure(1, reason)
 
 def supervise(backend, root, to_version, *, cooldown=5):
