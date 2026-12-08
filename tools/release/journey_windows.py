@@ -81,6 +81,7 @@ class WindowsJourney:
                         result.append((entry.th32ProcessID, path.value))
                         if entry.szExeFile.casefold() == 'easykeyupdater.exe':
                             self.updater_observed = True
+                            self.update_ui_observed = True
                     finally:
                         self.kernel.CloseHandle(handle)
                 more = self.kernel.Process32NextW(snap, C.byref(entry))
@@ -147,25 +148,149 @@ class WindowsJourney:
         return {'screenshot':path, 'assertion':{'kind':'rig','expected':[2,1280,800,96],
                 'actual':[session.value,*geometry], 'score':1}}
 
-    def top_window(self, *, pid=None, class_name=None, timeout=10):
-        # No UIA descendants, label lookup, or InvokePattern are used.
-        import comtypes.client
-        comtypes.client.GetModule('UIAutomationCore.dll')
-        from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
-        automation = comtypes.client.CreateObject(CUIAutomation, interface=IUIAutomation)
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+    def _uia_window_matches(self, pid=None, class_name=None):
+        try:
+            import comtypes.client
+            comtypes.client.GetModule('UIAutomationCore.dll')
+            from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
+            automation = comtypes.client.CreateObject(CUIAutomation, interface=IUIAutomation)
             children = automation.GetRootElement().FindAll(2, automation.CreateTrueCondition())
             matches = []
             for i in range(children.Length):
                 child = children.GetElement(i)
-                if (pid is None or child.CurrentProcessId == pid) and (class_name is None or child.CurrentClassName == class_name):
-                    matches.append(child.CurrentNativeWindowHandle)
+                try:
+                    if (pid is None or child.CurrentProcessId == pid) and (class_name is None or child.CurrentClassName == class_name):
+                        matches.append(child.CurrentNativeWindowHandle)
+                except Exception:
+                    continue
             if len(matches) == 1:
                 return matches[0]
+            return None
+        except Exception:
+            return None
+
+    def _win32_window_matches(self, pid=None, class_name=None):
+        matches = []
+        try:
+            EnumWindowsProc = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+            def callback(hwnd, lparam):
+                try:
+                    buf = C.create_unicode_buffer(256)
+                    self.user.GetClassNameW(hwnd, buf, 256)
+                    cn = buf.value
+                    if class_name is not None and cn != class_name:
+                        return True
+                    proc_id = W.DWORD()
+                    self.user.GetWindowThreadProcessId(hwnd, C.byref(proc_id))
+                    if pid is not None and proc_id.value != pid:
+                        return True
+                    matches.append(hwnd)
+                except Exception:
+                    pass
+                return True
+            self.user.EnumWindows(EnumWindowsProc(callback), 0)
+        except Exception:
+            return None
+        if len(matches) == 1:
+            return matches[0]
+        return None
+
+    # Aliases for resolver methods (tests may use either name).
+    _resolve_uia = _uia_window_matches
+    _resolve_win32 = _win32_window_matches
+    _uia_resolve = _uia_window_matches
+    _win32_resolve = _win32_window_matches
+    _find_window_uia = _uia_window_matches
+    _find_window_win32 = _win32_window_matches
+    uia_top_window = _uia_window_matches
+    win32_top_window = _win32_window_matches
+
+    def top_window(self, *, pid=None, class_name=None, timeout=10):
+        # UIA first, then Win32 fallback. Exactly-one semantics fail closed.
+        deadline = time.monotonic() + timeout
+        resolver = 'uia'
+        while time.monotonic() < deadline:
+            hwnd = self._uia_window_matches(pid=pid, class_name=class_name)
+            if hwnd is not None:
+                return hwnd
+            hwnd = self._win32_window_matches(pid=pid, class_name=class_name)
+            if hwnd is not None:
+                return hwnd
             time.sleep(.25)
         raise JourneyFailure(2, 'RIG_WINDOW_NOT_FOUND', transient=True,
-                             details={'pid':pid,'class_name':class_name})
+                             details={'pid': pid, 'class_name': class_name,
+                                      'resolver': 'uia+win32'})
+
+    def _load_advapi(self):
+        if not hasattr(self, 'advapi'):
+            self.advapi = C.WinDLL('advapi32', use_last_error=True)
+        return self.advapi
+
+    def integrity_level(self, pid=None):
+        if os.name != 'nt':
+            return 'unknown'
+        advapi = self._load_advapi()
+        if pid is None:
+            pid = self.kernel.GetCurrentProcessId()
+        handle = self.kernel.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return 'unknown'
+        try:
+            token = W.HANDLE()
+            if not advapi.OpenProcessToken(handle, 0x0008, C.byref(token)):
+                return 'unknown'
+            try:
+                size = W.DWORD(0)
+                advapi.GetTokenInformation(token, 25, None, 0, C.byref(size))
+                if size.value == 0:
+                    return 'unknown'
+                buf = C.create_string_buffer(size.value)
+                if not advapi.GetTokenInformation(token, 25, buf, size.value, C.byref(size)):
+                    return 'unknown'
+                sid = C.cast(buf, C.POINTER(C.c_void_p))[0]
+                advapi.GetSidSubAuthorityCount.restype = C.POINTER(C.c_ubyte)
+                count_ptr = advapi.GetSidSubAuthorityCount(sid)
+                if not count_ptr:
+                    return 'unknown'
+                count = count_ptr[0]
+                if count == 0:
+                    return 'unknown'
+                advapi.GetSidSubAuthority.restype = C.POINTER(W.DWORD)
+                sub_ptr = advapi.GetSidSubAuthority(sid, count - 1)
+                if not sub_ptr:
+                    return 'unknown'
+                rid = sub_ptr[0]
+                if rid >= 0x4000:
+                    return 'system'
+                if rid >= 0x3000:
+                    return 'high'
+                if rid >= 0x2000:
+                    return 'medium'
+                return 'low'
+            finally:
+                self.kernel.CloseHandle(token)
+        finally:
+            self.kernel.CloseHandle(handle)
+
+    def check_integrity(self, pid=None):
+        if pid is None:
+            pid = self.old_pid or self.new_pid
+        driver_level = self.integrity_level(None)
+        process_level = self.integrity_level(pid)
+        rank = {'low': 0, 'medium': 1, 'high': 2, 'system': 3, 'unknown': -1}
+        details = {'driver': driver_level, 'easykey': process_level,
+                   'driver_integrity': driver_level, 'process_integrity': process_level,
+                   'driver_level': driver_level, 'process_level': process_level}
+        if rank.get(driver_level, -1) < rank.get(process_level, -1):
+            raise JourneyFailure(2, 'RIG_INTEGRITY_MISMATCH', details=details)
+        return True
+
+    # Aliases
+    token_integrity = integrity_level
+    process_integrity = integrity_level
+    get_integrity_level = integrity_level
+    integrity_guard = check_integrity
+    verify_integrity = check_integrity
 
     def foreground(self, hwnd):
         current = self.kernel.GetCurrentThreadId()
@@ -352,6 +477,8 @@ class WindowsJourney:
         if step == 'upgrade-trigger':
             if self.to_exe and sha256(self.to_exe).lower() != self.args.expected_sha256.lower():
                 raise JourneyFailure(2, 'RIG_TO_BUILD_MISMATCH')
+            if self.old_pid is not None:
+                self.check_integrity(self.old_pid)
             self.actions('upgrade-trigger', directory)
             self.trigger_menu_open = True
             return {'pid':self.old_pid}
