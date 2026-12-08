@@ -61,13 +61,13 @@ class TracerTests(unittest.TestCase):
     def test_trigger_not_fired_is_rig_failure(self):
         # 04:42 evidence shape: old pid alive, no updater process or menu.
         with self.assertRaises(JourneyFailure) as caught:
-            self.trace([[(40456, 'C:/EasyKey.exe')]])
+            self.trace([[(10, 'C:/EasyKey.exe')]])
         self.assertEqual(caught.exception.code, 2)
         self.assertEqual(caught.exception.reason, 'trigger_not_fired')
 
     def test_product_failure_shape_still_rc1(self):
         with self.assertRaises(JourneyFailure) as caught:
-            self.trace([[(40456, 'C:/EasyKey.exe'), (40457, 'C:/EasyKey.exe')]])
+            self.trace([[(10, 'C:/EasyKey.exe'), (11, 'C:/EasyKey.exe')]])
         self.assertEqual(caught.exception.code, 1)
         self.assertEqual(caught.exception.reason, 'old_pid_alive')
     def test_two_consecutive_polls(self):
