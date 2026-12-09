@@ -1164,9 +1164,19 @@ def step_journey(driver):
     if verdict_path.exists():
         verdict_path.unlink()
     source_version = driver.state.get("journey_from_version", "1.2.6")
+    # Leg selection by diff scope (Cino 2026-12-09 patch journey law):
+    # FULL when the release diff touches installer/uninstaller/updater
+    # surfaces, CORE otherwise; any scope error fails closed to FULL.
+    import journey_legs
+    from_ref = driver.state.get("journey_from_ref") or source_version
+    to_ref = driver.state.get("journey_to_ref") or driver.version
+    classification = journey_legs.classify_refs(from_ref, to_ref, cwd=ROOT)
+    legs = journey_legs.legs_for(classification["scope"])
     args = [sys.executable, str(journey_path), "--from-version", source_version,
             "--to-version", driver.version, "--expected-sha256", expected,
-            "--json-out", str(verdict_path)]
+            "--json-out", str(verdict_path),
+            "--scope", classification["scope"],
+            "--scope-reason", classification["reason"]]
     source_exe = driver.state.get("journey_from_exe")
     if source_exe:
         args += ["--from-exe", source_exe]
@@ -1184,7 +1194,8 @@ def step_journey(driver):
             or verdict.get("exe_sha256", "").lower() != expected.lower()
             or not verdict.get("events_path")):
         raise StepFailure("journey", "product-failure: invalid journey pass evidence")
-    return {"status": "done", "journey": "done", **verdict}
+    return {"status": "done", "journey": "done",
+            "legs": {"classification": classification, "legs": legs}, **verdict}
 
 
 def step_report(driver):
@@ -1198,6 +1209,16 @@ def step_report(driver):
     for s in driver.state.get("steps", []):
         lines.append(f"| {s['name']} | {s.get('status')} |")
     lines.append("")
+    jstep = find_step(driver.state, "journey")
+    jdata = (g(jstep, "data", {}) or {}) if jstep else {}
+    legs_data = jdata.get("legs") if isinstance(jdata, dict) else None
+    if legs_data:
+        import journey_legs
+        lines.append("## Journey legs")
+        lines.append("")
+        lines.extend(journey_legs.legs_table_lines(
+            legs_data["classification"], legs_data["legs"]))
+        lines.append("")
     gh_run = gl_pid = gl_jid = gh_sha = gl_sha = gh_size = gl_size = None
     for s in driver.state.get("steps", []):
         d = s.get("data", {}) or {}
