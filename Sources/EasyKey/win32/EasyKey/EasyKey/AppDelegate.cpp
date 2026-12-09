@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Cài đặt quay lại hàng Nâng cao gọn gàng: khi đóng, cả 7 nhóm cài đặt ẩn đi và cửa sổ thu nhỏ; bấm vào hàng Nâng cao sẽ mở ra với cả 7 nhóm đều đang mở, bấm lần nữa sẽ thu gọn tất cả."
-#define WHATS_NEW_EN L"Settings brings back the compact Advanced expander row: closed, all 7 settings groups stay hidden and the window stays small; one click opens it with every group expanded, another click collapses them all."
+#define WHATS_NEW_VI L"Nút Nâng cao trong Cài đặt chuyển lên hàng Kiểu gõ, đối diện nhãn Kiểu gõ: cỡ chữ bằng nhãn, màu xanh như nút Đổi, cửa sổ gọn không thêm chiều cao. Bấm để mở cả 7 nhóm cài đặt, bấm lần nữa để thu gọn tất cả."
+#define WHATS_NEW_EN L"The Settings Advanced toggle moves onto the Input method label row, opposite the Input method label: label font size, the same blue as the Change link, and no added height in the compact window. One click expands all 7 settings groups, another collapses them all."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
