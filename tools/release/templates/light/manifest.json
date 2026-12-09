@@ -82,12 +82,24 @@
   },
   "upgrade_confirm": {
     "window_class": "EasyKeyFluentWindow",
-    "timeout": 25,
+    "timeout": 60,
     "key": "enter",
     "wait": 1
   },
   "actions": {
     "upgrade-trigger": [
+      {
+        "window_class": "EasyKeyVietnameseInputMethod",
+        "wait": 10
+      },
+      {
+        "window_class": "EasyKeyVietnameseInputMethod",
+        "wait": 10
+      },
+      {
+        "window_class": "EasyKeyVietnameseInputMethod",
+        "wait": 10
+      },
       {
         "window_class": "EasyKeyVietnameseInputMethod",
         "wait": 0.25
