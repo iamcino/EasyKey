@@ -6,9 +6,14 @@
 
 ### Cải tiến
 
-- Nút "Nâng cao" trong Cài đặt chuyển thành nút chữ ngay trên hàng Kiểu gõ, đối diện nhãn Kiểu gõ (đúng vị trí cặp liên kết Mở tất cả nhóm trước đây), cỡ chữ bằng nhãn và màu xanh như nút Đổi: cửa sổ gọn không thêm chiều cao, bấm để mở cả 7 nhóm, bấm lần nữa để thu gọn tất cả.
 
 ### Sửa lỗi
+
+## 1.3.4 - 2026-12-10
+
+### Cải tiến
+
+- Nút "Nâng cao" trong Cài đặt chuyển thành nút chữ ngay trên hàng Kiểu gõ, đối diện nhãn Kiểu gõ (đúng vị trí cặp liên kết Mở tất cả nhóm trước đây), cỡ chữ bằng nhãn và màu xanh như nút Đổi: cửa sổ gọn không thêm chiều cao, bấm để mở cả 7 nhóm, bấm lần nữa để thu gọn tất cả.
 
 ## 1.3.3 - 2026-12-09
 
