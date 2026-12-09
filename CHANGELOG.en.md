@@ -6,6 +6,7 @@
 
 ### Improvements
 
+- The Settings "Advanced" toggle is now a text button on the Input method label row, opposite the Input method label (the spot the Expand all groups link pair held), in the label's font size and the same blue as the Change link: the compact window gains no height, one click expands all 7 groups, another collapses them all.
 
 ### Fixed
 

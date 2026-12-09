@@ -18,7 +18,7 @@ from journey_types import JourneyFailure
 from journey_windows import WindowsJourney, ensure_ui_language_pinned
 
 TEMPLATES = Path(__file__).parent / 'templates' / 'light'
-ADVANCED_CENTER = (640, 443)
+BUTTON_CENTER = (800, 341)
 REMOVE_CENTER = (700, 300)
 
 
@@ -75,7 +75,7 @@ def make_stub():
     journey.old_pid = None
     journey.user = FakeUser()
     journey.templates = {
-        'advanced-row.png': np.zeros((34, 420, 3), np.uint8),
+        'advanced-button.png': np.zeros((20, 90, 3), np.uint8),
         'remove-button.png': np.zeros((20, 120, 3), np.uint8),
     }
     state = {'advanced': False, 'group_open': False, 'clicks': []}
@@ -90,7 +90,7 @@ def make_stub():
 
     def click(x, y):
         state['clicks'].append((x, y))
-        if (x, y) == ADVANCED_CENTER:
+        if (x, y) == BUTTON_CENTER:
             state['advanced'] = True
             state['group_open'] = True
 
@@ -99,8 +99,8 @@ def make_stub():
 
 
 def fake_find_template_center(scene, template, roi):
-    if template.shape[:2] == (34, 420):
-        return ADVANCED_CENTER, .99
+    if template.shape[:2] == (20, 90):
+        return BUTTON_CENTER, .99
     return REMOVE_CENTER, .99
 
 
@@ -119,7 +119,7 @@ class AdvancedExpanderTests(unittest.TestCase):
         with self.assertRaises(JourneyFailure) as caught:
             journey.open_advanced_expander(99, 4321)
         self.assertEqual(caught.exception.code, 2)
-        self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_ROW_NOT_FOUND')
+        self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_BUTTON_NOT_FOUND')
 
     def test_advanced_row_low_score_is_rig_failure(self):
         journey, _ = make_stub()
@@ -129,7 +129,7 @@ class AdvancedExpanderTests(unittest.TestCase):
                           return_value=((640, 443), .5)):
             with self.assertRaises(JourneyFailure) as caught:
                 journey.open_advanced_expander(99, 4321)
-        self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_ROW_NOT_FOUND')
+        self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_BUTTON_NOT_FOUND')
         self.assertEqual(caught.exception.details['score'], .5)
 
     def test_advanced_click_not_opening_is_rig_failure(self):
@@ -148,7 +148,7 @@ class AdvancedExpanderTests(unittest.TestCase):
         # Advanced was opened first, then the Remove button was clicked;
         # the System group gate passed because opening Advanced set the
         # full group mask, exactly as the shipped product behaves.
-        self.assertEqual(state['clicks'], [ADVANCED_CENTER, REMOVE_CENTER])
+        self.assertEqual(state['clicks'], [BUTTON_CENTER, REMOVE_CENTER])
         self.assertTrue(state['advanced'])
 
     def test_system_still_closed_after_advanced_is_rig_failure(self):
@@ -162,6 +162,10 @@ class AdvancedExpanderTests(unittest.TestCase):
 
 
 class TemplateAssetTests(unittest.TestCase):
+    # The on-disk template asset still shows the 1.3.3 full-width row
+    # until the placement capture lands (CP2 of the placement package
+    # swaps advanced-row.png for advanced-button.png and rewrites this
+    # class to match). These two tests pin the CURRENT asset.
     def test_load_templates_includes_advanced_row(self):
         _, templates = vision.load_templates(TEMPLATES)
         self.assertIn('advanced-row.png', templates)
@@ -174,9 +178,5 @@ class TemplateAssetTests(unittest.TestCase):
         scene[426:426 + 34, 430:430 + 420] = template
         center, score = vision.find_template_center(
             scene, template, [417, 235, 446, 273])
-        self.assertEqual(center, ADVANCED_CENTER)
+        self.assertEqual(center, (640, 443))
         self.assertGreaterEqual(score, vision.MATCH_THRESHOLD)
-
-
-if __name__ == '__main__':
-    unittest.main()

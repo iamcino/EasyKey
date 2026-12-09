@@ -594,20 +594,21 @@ class WindowsJourney:
 
     def open_advanced_expander(self, hwnd, pid):
         # 1.3.3 Settings opens compact: the seven groups are not rendered
-        # until the Advanced expander row is clicked, so the System group
-        # cannot be scrolled to or clicked before this runs. The row is
-        # located by template match inside the Settings window rect (the
-        # remove-button pattern), never by fixed coordinates; the English
-        # template is guaranteed by the pre-state vUiLanguage pin.
-        template = (self.templates or {}).get('advanced-row.png')
+        # until the Advanced toggle is clicked. Since the placement fix
+        # the toggle is a text button on the Input method label row
+        # (right-aligned, the spot the expand-all links held in 1.3.2),
+        # located by template match inside the Settings window rect
+        # (the remove-button pattern), never by fixed coordinates; the
+        # English template is guaranteed by the pre-state vUiLanguage pin.
+        template = (self.templates or {}).get('advanced-button.png')
         if template is None:
-            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'reason': 'template missing'})
+            raise JourneyFailure(2, 'RIG_ADVANCED_BUTTON_NOT_FOUND', details={'reason': 'template missing'})
         rect = W.RECT()
         self.user.GetWindowRect(hwnd, C.byref(rect))
         roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
         center, score = vision.find_template_center(vision.capture(), template, roi)
         if score < vision.MATCH_THRESHOLD:
-            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'score': score})
+            raise JourneyFailure(2, 'RIG_ADVANCED_BUTTON_NOT_FOUND', details={'score': score})
         if not self._dismiss_occluder_at(center[0], center[1], pid):
             raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point': list(center)})
         self.click(*center)

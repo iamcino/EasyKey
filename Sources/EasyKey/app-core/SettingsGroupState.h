@@ -99,6 +99,14 @@ inline bool settingsGroupAdvancedOpenDefault(int mask) {
     return settingsGroupSanitize(mask) != 0;
 }
 
+//Placement of the Advanced button on the Input method label row:
+//right-aligned opposite the label, so the text bounds end exactly at
+//the content right edge. The button is a text span riding that row,
+//never a full-width row of its own below the segment.
+inline int settingsAdvancedButtonLeft(int contentRight, int textWidth) {
+    return contentRight - textWidth;
+}
+
 //The clickable band of one group header: the full client width at the
 //header row's vertical span. The header is painted on the full-width
 //canvas and reads as a full-width row, while the layout rect stops at
