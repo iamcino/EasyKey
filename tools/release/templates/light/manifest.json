@@ -113,19 +113,21 @@
     ],
     "open-tray": [
       {
-        "click": [
-          1050,
-          776
-        ],
-        "wait": 1
+        "window_class": "EasyKeyVietnameseInputMethod",
+        "wait": 0.25
       },
       {
-        "click": [
+        "cursor": [
           970,
           675
         ],
-        "button": "right",
-        "wait": 1
+        "wait": 0.1
+      },
+      {
+        "post_message": "WM_TRAYMESSAGE",
+        "wparam": "TRAY_ICON_UID",
+        "lparam": "WM_RBUTTONDOWN",
+        "wait": 2
       }
     ],
     "open-input-method": [
@@ -144,62 +146,24 @@
           489
         ],
         "wait": 0.5
-      },
-      {
-        "click": [
-          1050,
-          776
-        ],
-        "wait": 1
-      },
-      {
-        "click": [
-          970,
-          675
-        ],
-        "button": "right",
-        "wait": 1
-      },
-      {
-        "click": [
-          1040,
-          608
-        ],
-        "wait": 0.5
-      },
-      {
-        "window_class": "EasyKeySettingsWindow",
-        "wait": 0.25
-      },
-      {
-        "click": [
-          503,
-          299
-        ],
-        "wait": 0.5
-      },
-      {
-        "click": [
-          837,
-          253
-        ],
-        "wait": 0.5
       }
     ],
     "uninstall": [
       {
-        "click": [
-          1050,
-          776
-        ],
-        "wait": 1
+        "window_class": "EasyKeyVietnameseInputMethod",
+        "wait": 0.25
       },
       {
-        "click": [
+        "cursor": [
           970,
           675
         ],
-        "button": "right",
+        "wait": 0.1
+      },
+      {
+        "post_message": "WM_TRAYMESSAGE",
+        "wparam": "TRAY_ICON_UID",
+        "lparam": "WM_RBUTTONDOWN",
         "wait": 1
       },
       {
@@ -212,38 +176,6 @@
       {
         "window_class": "EasyKeySettingsWindow",
         "wait": 0.25
-      },
-      {
-        "click": [
-          640,
-          446
-        ],
-        "wait": 0.5
-      },
-      {
-        "click": [
-          640,
-          680
-        ],
-        "wait": 0.5
-      },
-      {
-        "click": [
-          788,
-          709
-        ],
-        "wait": 5
-      },
-      {
-        "window_class": "EasyKeyFluentWindow",
-        "wait": 0.5
-      },
-      {
-        "click": [
-          674,
-          451
-        ],
-        "wait": 5
       }
     ]
   },

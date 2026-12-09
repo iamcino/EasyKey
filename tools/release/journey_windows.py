@@ -524,13 +524,59 @@ class WindowsJourney:
         time.sleep(min(wait, 10))
         self.shot(directory, 'action-upgrade-confirm.png')
 
+    def settings_group_open(self, group):
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\EasyKey') as key:
+                value, _ = winreg.QueryValueEx(key, 'vSettingsGroupOpen')
+        except OSError:
+            return False
+        return bool(int(value) & (1 << group))
+
+    def remove_account(self, directory):
+        # 1.3.0 flattened Settings (R6/R7): "Remove EasyKey from Windows" moved
+        # into the foldable System group (id 7). Scroll the list to its bottom,
+        # open System only when it is folded, then accept the Remove dialog and
+        # the post-uninstall notice. Both MessageWindows focus their main button
+        # (Remove/OK), so Enter accepts each; the loop stops when the app exits.
+        pid = self.new_pid or self.old_pid
+        self.user.SetCursorPos(640, 350)
+        for _ in range(20):
+            self.user.mouse_event(0x0800, 0, 0, -120, 0)
+            time.sleep(.03)
+        time.sleep(.5)
+        if not self.settings_group_open(7):
+            self.click(640, 626)
+            time.sleep(.8)
+            for _ in range(20):
+                self.user.mouse_event(0x0800, 0, 0, -120, 0)
+                time.sleep(.03)
+            time.sleep(.5)
+        self.shot(directory, 'action-uninstall-settings.png')
+        self.click(778, 616)
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if not any(proc == pid for proc, _ in self.snapshot()):
+                break
+            handles = self._fluent_handles(pid=pid)
+            if handles:
+                try:
+                    self.foreground(handles[-1])
+                    self.send_key('enter')
+                except JourneyFailure:
+                    pass
+                time.sleep(.5)
+            else:
+                time.sleep(.3)
+        self.shot(directory, 'action-uninstall-done.png')
+
     def actions(self, name, directory):
         actions = self.manifest.get('actions', {}).get(name)
         if not actions:
             raise JourneyFailure(2, 'RIG_MISSING_ACTION', details={'action':name})
         allowed_action_keys = {'window_class', 'post_message', 'wparam', 'lparam',
                                'verify_menu', 'menu', 'tray_menu', 'keys', 'key',
-                               'click', 'button', 'wait'}
+                               'click', 'cursor', 'wheel', 'button', 'wait'}
         for action in actions:
             if not isinstance(action, dict):
                 raise JourneyFailure(2, 'RIG_INVALID_ACTION', details={'action': action})
@@ -542,7 +588,9 @@ class WindowsJourney:
                 self.foreground(self.top_window(pid=self.new_pid or self.old_pid,
                                                 class_name=action['window_class']))
             if 'post_message' in action:
-                hwnd = self.top_window(pid=self.old_pid or self.new_pid,
+                # Prefer the restarted process once restart-detection has run;
+                # only the upgrade-trigger (new_pid still None) targets the old one.
+                hwnd = self.top_window(pid=self.new_pid or self.old_pid,
                                       class_name='EasyKeyVietnameseInputMethod')
                 self.user.PostMessageW(hwnd, self._const(action['post_message']),
                                        self._const(action.get('wparam', 0)),
@@ -556,8 +604,19 @@ class WindowsJourney:
                 self.send_key(action['keys'])
             if 'key' in action:
                 self.send_key(action['key'])
+            if 'cursor' in action:
+                cursor = action['cursor']
+                if (not isinstance(cursor, (list, tuple)) or len(cursor) != 2):
+                    raise JourneyFailure(2, 'RIG_INVALID_ACTION', details={'action': action})
+                self.user.SetCursorPos(int(cursor[0]), int(cursor[1]))
             if 'click' in action:
                 self.click(*action['click'], button=action.get('button','left'))
+            if 'wheel' in action:
+                try:
+                    delta = int(action['wheel'])
+                except (TypeError, ValueError):
+                    raise JourneyFailure(2, 'RIG_INVALID_ACTION', details={'action': action})
+                self.user.mouse_event(0x0800, 0, 0, delta, 0)
             time.sleep(min(float(action.get('wait', .25)), 10))
             self.shot(directory, 'action-' + name + '.png')
 
@@ -651,6 +710,7 @@ class WindowsJourney:
             return data
         if step == 'tray-label-checks':
             self.dismiss_fluent_notices()
+            time.sleep(1)
             self.actions('open-tray', directory)
             shot, frame = self.shot(directory, '03-tray-menu.png')
             results = {}
@@ -678,6 +738,7 @@ class WindowsJourney:
                                  'input_type':self.tray_state[1], 'checkmarks':expected}, 'actual':results,
                                  'score':min(r['score'] for r in results.values())}}
         if step == 'typing-check':
+            self.dismiss_fluent_notices()
             if not self.args.hook_replay.is_file():
                 raise JourneyFailure(2, 'RIG_HOOK_REPLAY_MISSING')
             text_path = directory / 'hook-replay-text.txt'
@@ -704,6 +765,7 @@ class WindowsJourney:
         if step == 'uninstall-check':
             self.dismiss_fluent_notices()
             self.actions('uninstall', directory)
+            self.remove_account(directory)
             deadline = time.monotonic() + 10
             while self.snapshot() and time.monotonic() < deadline:
                 time.sleep(.25)

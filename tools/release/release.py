@@ -557,7 +557,7 @@ def validate_manifest_actions(path):
                 continue
             allowed_fields = {"window_class", "post_message", "wparam", "lparam",
                               "verify_menu", "menu", "tray_menu", "keys", "key",
-                              "click", "button", "wait"}
+                              "click", "cursor", "wheel", "button", "wait"}
             unknown = set(step) - allowed_fields
             if unknown:
                 fields.append("allowed action fields only")
@@ -575,6 +575,15 @@ def validate_manifest_actions(path):
                 if (not isinstance(click, list) or len(click) != 2
                         or any(type(value) not in (int, float) for value in click)):
                     fields.append("click [x,y]")
+            if "cursor" in step:
+                cursor = step["cursor"]
+                if (not isinstance(cursor, list) or len(cursor) != 2
+                        or any(type(value) not in (int, float) for value in cursor)
+                        or not (0 <= cursor[0] < 1280 and 0 <= cursor[1] < 800)):
+                    fields.append("cursor [x,y] inside 1280x800")
+            if "wheel" in step:
+                if type(step["wheel"]) is not int or not -12000 <= step["wheel"] <= 12000:
+                    fields.append("wheel int delta")
             if "button" in step and step["button"] not in ("left", "right"):
                 fields.append("button left/right")
             if "wait" in step and (type(step["wait"]) not in (int, float)

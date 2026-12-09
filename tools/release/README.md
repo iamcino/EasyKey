@@ -149,6 +149,18 @@ trigger, so a coexisting startup notice ("What's new") does not hide it. Startup
 notices are closed before the tray and uninstall checks so their window-class
 steps resolve the dialog they mean.
 
+The tray menu is opened with `WM_TRAYMESSAGE` right-click at the fixed cursor
+point (970,675), not by clicking a taskbar icon that Windows can move between
+the hidden overflow and the visible tray. The menu then lands at the recorded
+geometry. 1.3.0 flattened Settings (the former Advanced layer is gone) and moved
+"Remove EasyKey from Windows" into the foldable System group; the `uninstall`
+array only opens Settings, and `WindowsJourney.remove_account` scrolls the list to
+its end, opens System when `vSettingsGroupOpen` says it is folded, clicks Remove,
+and accepts the Remove dialog and the post-uninstall notice with Enter. The
+`select-vietnamese-telex` array only clicks the open Telex row: the app is
+already in the captured Vietnamese/Telex state, so the old Settings toggles
+(which flipped two-modes-only on 1.3.0 and hid the Mixed row) are gone.
+
 Capture tray-vietnamese.png (top-level Vietnamese), tray-mixed.png (top-level
 Mixed/Anh-Viet), and tray-telex.png (Telex in the Input method submenu) from
 shipped 1.2.6 in templates/light. Never synthesize reference images. Record
