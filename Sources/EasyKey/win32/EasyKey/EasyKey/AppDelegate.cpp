@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Bản {version}: menu khay có hàng Tiếng Anh, thông báo chuyển chế độ chỉ hiện 1,2 giây, kết quả kiểm tra bản mới và chuyển mã hiện ngay trong cửa sổ, Cài đặt bỏ lớp Nâng cao và nhớ trạng thái mở nhóm."
-#define WHATS_NEW_EN L"Version {version}: the tray menu gains an English row, the mode-switch notice shows for 1.2 seconds, update-check and convert results appear inside their windows, and Settings drops the Advanced layer and remembers which groups are open."
+#define WHATS_NEW_VI L"Sửa lỗi không thu gọn được nhóm trong Cài đặt khi bấm ở mép phải của tiêu đề nhóm.."
+#define WHATS_NEW_EN L"Fixed Settings groups not collapsing when the group header is clicked at its right edge.."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
