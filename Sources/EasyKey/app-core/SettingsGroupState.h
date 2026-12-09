@@ -53,6 +53,27 @@ inline bool settingsGroupIsOpen(int mask, int group) {
     return (mask & (1 << group)) != 0;
 }
 
+//Expand-all / collapse-all (the link pair on the Input method label
+//row): expand sets every group bit, collapse clears them all. The
+//enabled predicates drive the links' disabled state - Expand is
+//disabled exactly when every group is already open, Collapse exactly
+//when none is.
+inline int settingsGroupExpandAllMask() {
+    return settingsGroupValidMask();
+}
+
+inline int settingsGroupCollapseAllMask() {
+    return 0;
+}
+
+inline bool settingsGroupExpandAllEnabled(int mask) {
+    return settingsGroupSanitize(mask) != settingsGroupValidMask();
+}
+
+inline bool settingsGroupCollapseAllEnabled(int mask) {
+    return settingsGroupSanitize(mask) != 0;
+}
+
 //The clickable band of one group header: the full client width at the
 //header row's vertical span. The header is painted on the full-width
 //canvas and reads as a full-width row, while the layout rect stops at

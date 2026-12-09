@@ -70,6 +70,38 @@ int main() {
     check(!settingsGroupHeaderHit(200, 99, rowTop, rowBottom, clientWidth), "header hit: one row above the header misses");
     check(!settingsGroupHeaderHit(200, 138, rowTop, rowBottom, clientWidth), "header hit: one row below the header misses");
 
+    //expand-all / collapse-all: from a partial mask, expand sets every
+    //bit and collapse clears them all
+    const int partialMask = (1 << SETTINGS_GROUP_TYPING) | (1 << SETTINGS_GROUP_SYSTEM);
+    check(settingsGroupExpandAllMask() == 0xFE, "expand-all: mask is every group bit");
+    check(settingsGroupCollapseAllMask() == 0, "collapse-all: mask is empty");
+    check(settingsGroupExpandAllEnabled(partialMask), "expand-all: enabled at a partial mask");
+    check(settingsGroupCollapseAllEnabled(partialMask), "collapse-all: enabled at a partial mask");
+
+    //at the full mask Expand is disabled and Collapse enabled; at the
+    //empty mask the inverse - the links' disabled state IS the state
+    check(!settingsGroupExpandAllEnabled(0xFE), "expand-all: disabled at the full mask");
+    check(settingsGroupCollapseAllEnabled(0xFE), "collapse-all: enabled at the full mask");
+    check(settingsGroupExpandAllEnabled(0), "expand-all: enabled at the empty mask");
+    check(!settingsGroupCollapseAllEnabled(0), "collapse-all: disabled at the empty mask");
+
+    //the predicates read the sanitized mask: stray bits outside the
+    //group range do not fake a partial state
+    check(!settingsGroupExpandAllEnabled(-1), "expand-all: disabled at a junk full mask");
+    check(!settingsGroupCollapseAllEnabled(1), "collapse-all: disabled at a junk empty mask");
+
+    //negative: toggling one group after expand-all keeps the other six
+    //open and re-enables Expand
+    const int afterOneToggle = settingsGroupToggle(settingsGroupExpandAllMask(), SETTINGS_GROUP_TYPING);
+    check(afterOneToggle == 0xFC, "expand-all then toggle: only the toggled bit clears");
+    check(!settingsGroupIsOpen(afterOneToggle, SETTINGS_GROUP_TYPING), "expand-all then toggle: toggled group closed");
+    bool othersStayOpen = true;
+    for (int g = SETTINGS_GROUP_APPEARANCE; g <= SETTINGS_GROUP_SYSTEM; g++)
+        othersStayOpen = othersStayOpen && settingsGroupIsOpen(afterOneToggle, g);
+    check(othersStayOpen, "expand-all then toggle: the other six stay open");
+    check(settingsGroupExpandAllEnabled(afterOneToggle), "expand-all then toggle: Expand re-enabled");
+    check(settingsGroupCollapseAllEnabled(afterOneToggle), "expand-all then toggle: Collapse still enabled");
+
     //save/restore round trip over every storable mask: what the
     //registry write keeps is exactly what the load reads back
     for (int stored = 0; stored <= 0xFE; stored += 2) {

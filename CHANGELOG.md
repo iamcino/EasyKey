@@ -4,6 +4,10 @@
 
 ## Chưa phát hành
 
+### Cải tiến
+
+- Cài đặt có thêm hai lệnh "Mở tất cả nhóm" và "Thu gọn tất cả nhóm" ngay trên hàng nhãn Kiểu gõ: mở hoặc thu gọn cả 7 nhóm bằng một lần bấm, trạng thái được lưu lại như khi bấm từng nhóm.
+
 ### Sửa lỗi
 
 

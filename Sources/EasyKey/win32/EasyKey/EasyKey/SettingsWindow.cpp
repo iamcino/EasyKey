@@ -47,7 +47,7 @@ See LICENSE and NOTICE.
 enum ItemKind {
 	K_LANG, K_HOTKEY, K_SECTION, K_SEGMENT, K_SEGBUTTON, K_EXPANDER,
 	K_GROUP, K_SUBTOGGLE, K_SUBCOMBO, K_SUBBUTTON, K_SUBSEG, K_UILANG, K_THEME, K_SUBLABEL, K_SWATCH, K_HEXFIELD, K_NOTE,
-	K_LINK, K_VERSION
+	K_LINK, K_VERSION, K_EXPANDALL, K_COLLAPSEALL
 };
 
 enum Option {
@@ -323,7 +323,29 @@ void SettingsWindow::layout() {
 	y = heroArea.bottom + s(10);
 
 	//input type as a flat tab bar
-	add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
+	int inputSection = add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
+
+	//expand-all / collapse-all: a fixed pair of accent text links
+	//right-aligned on the Input method label row, opposite the label.
+	//Zero added height - the links ride the label row itself, their hit
+	//rects are their text bounds padded to s(20) tall, centered on the
+	//row. The disabled state carries the mask state (Expand off at 7/7
+	//open, Collapse off at 0/7), so there is no chevron and no state
+	//label to keep in sync.
+	{
+		LPCTSTR expandText = T(_T("Mở tất cả nhóm"), _T("Expand all groups"));
+		LPCTSTR collapseText = T(_T("Thu gọn tất cả nhóm"), _T("Collapse all groups"));
+		int collapseW = textWidth(fontSmall, collapseText);
+		int expandW = textWidth(fontSmall, expandText);
+		int rowTop = items[inputSection].rc.top;
+		int linkY = rowTop + (s(16) - s(20)) / 2;
+		int collapseX = right - collapseW;
+		int expandX = collapseX - s(16) - expandW;
+		int li = add(K_EXPANDALL, 0, expandText, NULL, 0);
+		items[li].rc = makeRect(expandX, linkY, expandW, s(20));
+		li = add(K_COLLAPSEALL, 0, collapseText, NULL, 0);
+		items[li].rc = makeRect(collapseX, linkY, collapseW, s(20));
+	}
 	y += s(4);
 	vector<LPCTSTR>& inputTypes = EasyKeyManager::getInputType();
 	int segment = add(K_SEGMENT, 0, NULL, NULL, s(30));
@@ -866,6 +888,16 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		else
 			drawText(g, item.label, rc, fontSmall, hot ? pal.linkHover : pal.link, 0, 1);
 		break;
+	case K_EXPANDALL:
+		//accent link like the Edit links; disabled (all groups open)
+		//renders muted and isInteractive keeps clicks off it
+		drawText(g, item.label, rc, fontSmall,
+			settingsGroupExpandAllEnabled(openGroups) ? (hot ? pal.linkHover : pal.link) : pal.sub, 0, 1);
+		break;
+	case K_COLLAPSEALL:
+		drawText(g, item.label, rc, fontSmall,
+			settingsGroupCollapseAllEnabled(openGroups) ? (hot ? pal.linkHover : pal.link) : pal.sub, 0, 1);
+		break;
 	case K_VERSION: {
 		static wstring version = _T("EasyKey ") + EasyKeyHelper::getVersionString();
 		RECT text = { rc.left, rc.top, rc.right - s(2), rc.bottom };
@@ -972,6 +1004,10 @@ bool SettingsWindow::isInteractive(const int& item, const int& part) const {
 	case K_SUBCOMBO:
 	case K_LINK:
 		return part == 0;
+	case K_EXPANDALL:
+		return part == 0 && settingsGroupExpandAllEnabled(openGroups);
+	case K_COLLAPSEALL:
+		return part == 0 && settingsGroupCollapseAllEnabled(openGroups);
 	case K_SUBTOGGLE:
 		return part == 0 && isOptionEnabled(it.id);
 	case K_SUBBUTTON:
@@ -1104,6 +1140,22 @@ void SettingsWindow::activate(const int& index, const int& part) {
 		InvalidateRect(hWnd, NULL, FALSE);
 		break;
 	}
+	case K_EXPANDALL:
+		//one click opens every group; persisted like a group toggle,
+		//and fitWindow clamps the scroll offset to the grown content
+		openGroups = settingsGroupExpandAllMask();
+		APP_SET_DATA(vSettingsGroupOpen, openGroups);
+		endHexEdit();
+		fitWindow(false);
+		InvalidateRect(hWnd, NULL, FALSE);
+		break;
+	case K_COLLAPSEALL:
+		openGroups = settingsGroupCollapseAllMask();
+		APP_SET_DATA(vSettingsGroupOpen, openGroups);
+		endHexEdit();
+		fitWindow(false);
+		InvalidateRect(hWnd, NULL, FALSE);
+		break;
 	}
 }
 
