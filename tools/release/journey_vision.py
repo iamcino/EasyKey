@@ -80,6 +80,26 @@ def verify_label(scene, expected, rivals, roi):
     return {'passed': expected_score >= MATCH_THRESHOLD and margin >= MARGIN_THRESHOLD,
             'score': expected_score, 'rival_score': rival_score, 'margin': margin}
 
+def find_template_center(scene, template, roi):
+    # Locate a template inside a scene ROI and return (center, score).
+    # Used for controls the app does not expose through UIA (the Slint
+    # Settings surface exposes only window chrome).
+    black, stats = check_black_frame(scene)
+    if black:
+        raise JourneyFailure(2, 'RIG_NO_INPUT_DESKTOP', details=stats)
+    x, y, width, height = roi
+    if min(x, y) < 0 or min(width, height) <= 0 or x+width > scene.shape[1] or y+height > scene.shape[0]:
+        raise JourneyFailure(2, 'RIG_INVALID_ROI')
+    gray_template = cv2.cvtColor(np.asarray(template), cv2.COLOR_RGB2GRAY)
+    if gray_template.shape[0] > height or gray_template.shape[1] > width or gray_template.std() < .5:
+        raise JourneyFailure(2, 'RIG_INVALID_TEMPLATE')
+    region = cv2.cvtColor(scene[y:y+height, x:x+width], cv2.COLOR_RGB2GRAY)
+    _, score, _, location = cv2.minMaxLoc(cv2.matchTemplate(region, gray_template, cv2.TM_CCOEFF_NORMED))
+    center = (x + location[0] + gray_template.shape[1] // 2,
+              y + location[1] + gray_template.shape[0] // 2)
+    return center, float(score)
+
+
 def load_templates(directory):
     directory = Path(directory)
     try:
@@ -99,6 +119,12 @@ def load_templates(directory):
             if hashlib.sha256(path.read_bytes()).hexdigest() != entry['sha256']:
                 raise ValueError('template hash mismatch: ' + name)
             templates[name] = np.array(Image.open(path).convert('RGB'))
+        remove_button = manifest.get('remove_button')
+        if remove_button is not None:
+            path = directory / remove_button['file']
+            if hashlib.sha256(path.read_bytes()).hexdigest() != remove_button['sha256']:
+                raise ValueError('template hash mismatch: ' + remove_button['file'])
+            templates[remove_button['file']] = np.array(Image.open(path).convert('RGB'))
         return manifest, templates
     except (OSError, ValueError, KeyError) as exc:
         raise JourneyFailure(2, 'RIG_MISSING_TEMPLATE', details={'error': str(exc)}) from exc

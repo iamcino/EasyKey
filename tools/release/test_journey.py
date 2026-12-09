@@ -163,6 +163,26 @@ class JournalTests(unittest.TestCase):
             self.assertEqual(len(list(Path(tmp).glob('.journey-*'))), 2)
             self.assertEqual(verdict['exit_code'], 2)
 
+    def test_find_template_center_locates_embedded_template(self):
+        import numpy as np
+        import journey_vision as vision
+        rng = np.random.default_rng(7)
+        scene = rng.integers(0, 255, (200, 300, 3), dtype=np.uint8)
+        template = scene[60:80, 120:170].copy()
+        center, score = vision.find_template_center(scene, template, [50, 40, 220, 140])
+        self.assertGreaterEqual(score, vision.MATCH_THRESHOLD)
+        self.assertEqual(center, (145, 70))
+
+    def test_find_template_center_absent_scores_low(self):
+        import numpy as np
+        import journey_vision as vision
+        rng = np.random.default_rng(11)
+        scene = rng.integers(0, 255, (200, 300, 3), dtype=np.uint8)
+        template = rng.integers(0, 255, (20, 50, 3), dtype=np.uint8)
+        _, score = vision.find_template_center(scene, template, [0, 0, 300, 200])
+        self.assertLess(score, vision.MATCH_THRESHOLD)
+
+
 class RemoveAccountTests(unittest.TestCase):
     def adapter(self):
         import journey_windows
@@ -216,7 +236,7 @@ class RemoveAccountTests(unittest.TestCase):
         rig._scroll_settings_bottom = lambda hwnd, pid: None
         rig.settings_group_open = lambda group: True
         rig.shot = lambda directory, name: None
-        rig._uia_button_center = lambda hwnd, names: None
+        rig.templates = {}
         with self.assertRaises(JourneyFailure) as ctx:
             rig.remove_account(Path('.'))
         self.assertEqual(ctx.exception.code, 2)

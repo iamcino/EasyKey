@@ -636,9 +636,10 @@ class WindowsJourney:
         # open System only when it is folded, then accept the Remove dialog and
         # the post-uninstall notice. Both MessageWindows focus their main button
         # (Remove/OK), so Enter accepts each; the loop stops when the app exits.
-        # The Remove button is located through UIA, never fixed coordinates:
-        # the 1.3.2 expand-all layout moved it, and a fixed click that misses
-        # must fail as rig-failure, not as a product uninstall defect.
+        # The Remove button is located by template match, never fixed
+        # coordinates: the 1.3.2 expand-all layout moved it, and a fixed
+        # click that misses must fail as rig-failure, not as a product
+        # uninstall defect.
         pid = self.new_pid or self.old_pid
         hwnd = self._settings_hwnd(pid)
         self.foreground(hwnd)
@@ -652,9 +653,18 @@ class WindowsJourney:
             if not self.settings_group_open(7):
                 raise JourneyFailure(2, 'RIG_SYSTEM_GROUP_NOT_OPENED')
         self.shot(directory, 'action-uninstall-settings.png')
-        center = self._uia_button_center(hwnd, ('Remove',))
-        if center is None:
-            raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND')
+        # The Slint Settings surface exposes no UIA descendants beyond window
+        # chrome (probed 2026-12-09), so the Remove button is located by
+        # template match inside the Settings window rect.
+        template = (self.templates or {}).get('remove-button.png')
+        if template is None:
+            raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND', details={'reason': 'template missing'})
+        rect = W.RECT()
+        self.user.GetWindowRect(hwnd, C.byref(rect))
+        roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
+        center, score = vision.find_template_center(vision.capture(), template, roi)
+        if score < vision.MATCH_THRESHOLD:
+            raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND', details={'score': score})
         if not self._dismiss_occluder_at(center[0], center[1], pid):
             raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':list(center)})
         self.click(*center)
