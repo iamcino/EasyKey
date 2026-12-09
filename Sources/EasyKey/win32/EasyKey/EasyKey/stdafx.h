@@ -91,6 +91,7 @@ extern int vMixedFixLast;
 extern int vTwoModesOnly;
 //open Settings groups, bit (1 << groupId) per group (SettingsGroupState.h)
 extern int vSettingsGroupOpen;
+extern int vSettingsAdvancedOpen;
 //0 English, 1 Vietnamese, 2 English and Vietnamese mixed (Vietnamese on, English words kept)
 #define TYPING_MODE (vLanguage ? (vMixedEnglish ? 2 : 1) : 0)
 extern int vInputType;

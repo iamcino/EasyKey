@@ -6,7 +6,7 @@
 
 ### Improvements
 
-- Settings gains "Expand all groups" and "Collapse all groups" commands on the Input method label row: open or fold all 7 groups in one click, persisted just like toggling each group.
+- Settings brings back the compact "Advanced" expander row: closed, all 7 settings groups are hidden and the window stays small; one click opens it with every group expanded, another click collapses them all. Individual groups still toggle on their own while Advanced is open.
 - Build validation, code-signing and GitLab release tooling now runs on Python instead of PowerShell, preserving the same signature, timestamp and packaging checks.
 
 ### Fixed
