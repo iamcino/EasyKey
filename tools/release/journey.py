@@ -11,8 +11,10 @@ import sys
 import time
 try:
     from .journey_types import JourneyFailure
+    from . import journey_legs
 except ImportError:
     from journey_types import JourneyFailure
+    import journey_legs
 
 STEPS = ('rig-preflight', 'pre-state-capture', 'upgrade-trigger', 'restart-detection',
          'tray-label-checks', 'typing-check', 'uninstall-check')
@@ -122,7 +124,7 @@ def trace_restart(old_pid, expected_path, expected_sha256, snapshot, digest=sha2
                                       'trigger_menu_open': bool(menu_signal) if menu_signal is not None else False})
     raise JourneyFailure(1, reason)
 
-def supervise(backend, root, to_version, *, cooldown=5):
+def supervise(backend, root, to_version, *, cooldown=5, legs=None, scope=None):
     for attempt in range(1, 3):
         directory = Path(root) / ('.journey-' + to_version + '-' + str(attempt))
         # Allocate without overwriting evidence from any earlier invocation.
@@ -136,9 +138,17 @@ def supervise(backend, root, to_version, *, cooldown=5):
             except FileExistsError:
                 suffix += 1
         log = EventLog(directory / 'events.jsonl', attempt)
+        run_steps = list(legs['steps']) if legs else list(STEPS)
+        skipped = list(legs['skipped']) if legs else []
         verdict = {'verdict':'pass', 'exit_code':0, 'attempt':attempt,
-                   'events_path':str(log.path), 'old_pid':None, 'new_pid':None, 'exe_sha256':None}
-        for step in STEPS:
+                   'events_path':str(log.path), 'old_pid':None, 'new_pid':None, 'exe_sha256':None,
+                   'scope':scope, 'steps_run':run_steps, 'skipped':skipped}
+        for skipped_leg in skipped:
+            log.emit(skipped_leg['step'], 'skipped',
+                     assertion={'kind':'leg-skip', 'expected':'run in FULL scope',
+                                'actual':'skipped', 'score':None,
+                                'details':{'reason':skipped_leg['reason']}})
+        for step in run_steps:
             log.emit(step, 'start')
             try:
                 data = backend.run_step(step, directory) or {}
@@ -180,13 +190,20 @@ def main(argv=None):
     parser.add_argument('--to-exe', type=Path)
     parser.add_argument('--templates', type=Path, default=Path(__file__).parent / 'templates' / 'light')
     parser.add_argument('--hook-replay', type=Path, default=Path(__file__).parent / 'HookReplaySpot.exe')
+    parser.add_argument('--scope', choices=('FULL', 'CORE'), default='FULL',
+                        help='journey leg scope selected by the driver diff classifier')
+    parser.add_argument('--scope-reason', default=None,
+                        help='classifier reason recorded in the verdict')
     args = parser.parse_args(argv)
+    legs = journey_legs.legs_for(args.scope)
     if not re.fullmatch(r'[0-9a-fA-F]{64}', args.expected_sha256):
         parser.error('--expected-sha256 must contain 64 hexadecimal characters')
     if any(not re.fullmatch(r'[A-Za-z0-9._-]+', version) for version in (args.from_version, args.to_version)):
         parser.error('versions must be safe directory names')
     if args.dry_run:
-        verdict = {'verdict':'dry-run','exit_code':0,'steps':list(STEPS),
+        verdict = {'verdict':'dry-run','exit_code':0,'steps':list(legs['steps']),
+                   'skipped':legs['skipped'], 'scope':args.scope,
+                   'scope_reason':args.scope_reason,
                    'from_version':args.from_version,'to_version':args.to_version}
     else:
         try:
@@ -195,7 +212,9 @@ def main(argv=None):
             except ImportError:
                 from journey_windows import WindowsJourney
             backend = WindowsJourney(args)
-            verdict = supervise(backend, args.json_out.resolve().parent, args.to_version)
+            verdict = supervise(backend, args.json_out.resolve().parent, args.to_version,
+                                legs=legs, scope=args.scope)
+            verdict['scope_reason'] = args.scope_reason
         except (ImportError, OSError) as exc:
             verdict = {'verdict':'rig-failure', 'exit_code':2, 'reason':'RIG_DEPENDENCY_ERROR', 'error':str(exc)}
         except JourneyFailure as exc:
