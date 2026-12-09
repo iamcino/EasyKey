@@ -65,6 +65,47 @@ class ShippedRowTests(unittest.TestCase):
             with self.assertRaises(JourneyFailure):
                 vision.load_templates(directory)
 
+class UpdateConfirmTests(unittest.TestCase):
+    def backend(self):
+        backend = WindowsJourney.__new__(WindowsJourney)
+        backend.manifest = {}
+        backend.old_pid = 10
+        backend.update_prompt_hwnd = None
+        backend.update_prompt_class = None
+        backend.update_prompt_observed = False
+        backend.update_prompt_confirmed = False
+        backend.foreground = Mock()
+        backend.send_key = Mock()
+        backend.shot = Mock()
+        return backend
+
+    def test_confirm_finds_prompt_and_sends_enter(self):
+        backend = self.backend()
+        backend._win32_window_matches = Mock(return_value=0x1234)
+        backend._uia_window_matches = Mock(return_value=None)
+        with patch('journey_windows.time.sleep'):
+            backend.confirm_update(Path('.'))
+        self.assertTrue(backend.update_prompt_observed)
+        self.assertTrue(backend.update_prompt_confirmed)
+        self.assertEqual(backend.update_prompt_hwnd, 0x1234)
+        self.assertEqual(backend.update_prompt_class, 'EasyKeyFluentWindow')
+        backend.foreground.assert_called_once_with(0x1234)
+        backend.send_key.assert_called_once_with('enter')
+        backend.shot.assert_called_once()
+
+    def test_confirm_missing_prompt_is_rig_failure(self):
+        backend = self.backend()
+        backend._win32_window_matches = Mock(return_value=None)
+        backend._uia_window_matches = Mock(return_value=None)
+        ticks = iter([0.0, 0.0, 26.0])
+        with patch('journey_windows.time.sleep'), \
+             patch('journey_windows.time.monotonic', side_effect=lambda: next(ticks, 26.0)):
+            with self.assertRaises(JourneyFailure) as caught:
+                backend.confirm_update(Path('.'))
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(caught.exception.reason, 'update_prompt_not_found')
+        self.assertFalse(backend.update_prompt_observed)
+
 class TrayAdapterTests(unittest.TestCase):
     def test_surface_captures_and_checkmark_failure(self):
         for wrong_checkmark in (False, True):

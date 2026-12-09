@@ -134,6 +134,18 @@ its state and uses the verified GitHub target hash. The target must be available
 to the real updater. The adapter never substitutes exe copies for upgrade or
 registry deletion for uninstall. --dry-run produces a plan, never pass evidence.
 
+The upgrade-trigger step now confirms the offer dialog itself. After the tray
+action, `WindowsJourney.confirm_update` waits for the prompt (class
+`EasyKeyFluentWindow`, configured by the manifest `upgrade_confirm` block, default
+timeout 25 s) and sends Enter, which the dialog maps to its focused main button,
+Update. The screenshot-verified Update point (673,409 at 1280x800/96 DPI) seeds
+the geometry but is not a fixed click: the dialog is placed with CW_USEDEFAULT,
+so its absolute origin is not guaranteed across runs at the fixed geometry. A
+prompt that never appears fails closed as the rig reason
+`update_prompt_not_found`. A prompt still up when restart detection times out is
+classified `update_prompt_unconfirmed` (exit 2), never the `old_pid_alive` product
+failure.
+
 Capture tray-vietnamese.png (top-level Vietnamese), tray-mixed.png (top-level
 Mixed/Anh-Viet), and tray-telex.png (Telex in the Input method submenu) from
 shipped 1.2.6 in templates/light. Never synthesize reference images. Record

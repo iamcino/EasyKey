@@ -31,6 +31,10 @@ class WindowsJourney:
         self.trigger_menu_open = False
         self.updater_observed = False
         self.update_ui_observed = False
+        self.update_prompt_observed = False
+        self.update_prompt_confirmed = False
+        self.update_prompt_hwnd = None
+        self.update_prompt_class = None
         self.exe = Path(os.environ.get('LOCALAPPDATA', '')) / 'Programs' / 'EasyKey' / 'EasyKey.exe'
         self.from_exe = args.from_exe
         self.to_exe = args.to_exe
@@ -47,6 +51,10 @@ class WindowsJourney:
         self.user.CloseDesktop.argtypes = [W.HANDLE]
         self.user.GetForegroundWindow.restype = W.HWND
         self.user.SetForegroundWindow.argtypes = [W.HWND]
+        self.user.IsWindow.argtypes = [W.HWND]
+        self.user.IsWindow.restype = W.BOOL
+        self.user.IsWindowVisible.argtypes = [W.HWND]
+        self.user.IsWindowVisible.restype = W.BOOL
         self.user.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
         self.user.GetClassNameW.argtypes = [W.HWND, W.LPWSTR, C.c_int]
         self.user.GetClassNameW.restype = C.c_int
@@ -404,6 +412,67 @@ class WindowsJourney:
             time.sleep(.25)
         return False
 
+    def update_prompt_open(self):
+        # Live probe for the recorded update prompt. The prompt is a custom-drawn
+        # EasyKeyFluentWindow owned by the old EasyKey process; it closes as soon
+        # as the main (Update) button is accepted, so a live handle means the
+        # confirmation never landed and the trigger is incomplete.
+        hwnd = self.update_prompt_hwnd
+        if not hwnd:
+            return False
+        try:
+            if not self.user.IsWindow(hwnd) or not self.user.IsWindowVisible(hwnd):
+                return False
+            proc_id = W.DWORD()
+            self.user.GetWindowThreadProcessId(hwnd, C.byref(proc_id))
+            if self.old_pid is not None and proc_id.value != self.old_pid:
+                return False
+            buf = C.create_unicode_buffer(256)
+            self.user.GetClassNameW(hwnd, buf, 256)
+            return self.update_prompt_class is None or buf.value == self.update_prompt_class
+        except Exception:
+            return False
+
+    def confirm_update(self, directory):
+        # Wait for the real "EasyKey X is available - Update now?" prompt and
+        # accept its main button. The dialog's layout focuses its first (accent)
+        # button, Update, and Enter activates the focused control (MessageWindow
+        # layout: "Enter answers with the main button"). A window-targeted Enter
+        # is chosen over the shot-verified screen coordinate (Update at 673,409)
+        # because the dialog is placed with CW_USEDEFAULT, so its absolute origin
+        # is not guaranteed across runs even at the asserted 1280x800/96 DPI;
+        # Enter follows the dialog's own focused main button instead.
+        spec = (self.manifest or {}).get('upgrade_confirm') or {}
+        class_name = spec.get('window_class', 'EasyKeyFluentWindow')
+        timeout = float(spec.get('timeout', 25))
+        key = spec.get('key', 'enter')
+        wait = float(spec.get('wait', 1))
+        deadline = time.monotonic() + timeout
+        hwnd = None
+        while time.monotonic() < deadline:
+            if self.old_pid is None:
+                break
+            hwnd = self._win32_window_matches(pid=self.old_pid, class_name=class_name)
+            if hwnd is None:
+                hwnd = self._uia_window_matches(pid=self.old_pid, class_name=class_name)
+            if hwnd is not None:
+                break
+            time.sleep(.25)
+        if hwnd is None:
+            self.shot(directory, 'action-upgrade-confirm.png')
+            raise JourneyFailure(2, 'update_prompt_not_found',
+                                 details={'window_class': class_name,
+                                          'timeout': timeout,
+                                          'old_pid': self.old_pid})
+        self.update_prompt_hwnd = hwnd
+        self.update_prompt_class = class_name
+        self.update_prompt_observed = True
+        self.foreground(hwnd)
+        self.send_key(key)
+        self.update_prompt_confirmed = True
+        time.sleep(min(wait, 10))
+        self.shot(directory, 'action-upgrade-confirm.png')
+
     def actions(self, name, directory):
         actions = self.manifest.get('actions', {}).get(name)
         if not actions:
@@ -509,12 +578,17 @@ class WindowsJourney:
                 self.check_integrity(self.old_pid)
             self.actions('upgrade-trigger', directory)
             self.trigger_menu_open = True
+            self.confirm_update(directory)
             return {'pid':self.old_pid}
         if step == 'restart-detection':
             data = trace_restart(self.old_pid, self.exe, self.args.expected_sha256, self.snapshot,
                                  trigger_menu_open=self.trigger_menu_open,
                                  updater_observed=self.updater_observed,
-                                 update_ui_observed=self.update_ui_observed)
+                                 update_ui_observed=self.update_ui_observed,
+                                 update_prompt_open=self.update_prompt_open,
+                                 update_prompt_observed=self.update_prompt_observed,
+                                 update_prompt_confirmed=self.update_prompt_confirmed,
+                                 update_prompt_class=self.update_prompt_class)
             self.new_pid = data['new_pid']
             data['assertion'] = {'kind':'restart','expected':self.args.expected_sha256,
                                  'actual':data['exe_sha256'],'score':1,'old_pid':self.old_pid,'new_pid':self.new_pid}

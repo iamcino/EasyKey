@@ -80,6 +80,12 @@
       ]
     }
   },
+  "upgrade_confirm": {
+    "window_class": "EasyKeyFluentWindow",
+    "timeout": 25,
+    "key": "enter",
+    "wait": 1
+  },
   "actions": {
     "upgrade-trigger": [
       {
