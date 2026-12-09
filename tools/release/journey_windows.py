@@ -535,27 +535,99 @@ class WindowsJourney:
             return False
         return bool(int(value) & (1 << group))
 
+    def _point_root_pid(self, x, y):
+        hwnd = self.user.WindowFromPoint(W.POINT(x, y))
+        if not hwnd:
+            return None, None
+        root = self.user.GetAncestor(hwnd, 2) or hwnd
+        proc_id = W.DWORD()
+        self.user.GetWindowThreadProcessId(root, C.byref(proc_id))
+        return root, proc_id.value
+
+    def _dismiss_occluder_at(self, x, y, owner_pid):
+        # A foreign topmost window (for example a third-party updater popup)
+        # can swallow wheel and click input aimed at Settings. Close the
+        # occluder and re-check; input goes only to a point whose root window
+        # belongs to the app under test.
+        for _ in range(4):
+            root, proc_id = self._point_root_pid(x, y)
+            if proc_id == owner_pid:
+                return True
+            if not root:
+                return False
+            self.user.PostMessageW(root, 0x0010, 0, 0)
+            time.sleep(.6)
+        _, proc_id = self._point_root_pid(x, y)
+        return proc_id == owner_pid
+
+    def _uia_button_center(self, hwnd, names):
+        import comtypes.client
+        comtypes.client.GetModule('UIAutomationCore.dll')
+        from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
+        automation = comtypes.client.CreateObject(CUIAutomation, interface=IUIAutomation)
+        element = automation.ElementFromHandle(hwnd)
+        condition = automation.CreatePropertyCondition(30003, 50000)
+        buttons = element.FindAll(4, condition)
+        wanted = {name.strip().lower() for name in names}
+        for index in range(buttons.Length):
+            button = buttons.GetElement(index)
+            try:
+                name = (button.CurrentName or '').strip().lower()
+                if name not in wanted or not button.CurrentIsEnabled or button.CurrentIsOffscreen:
+                    continue
+                rect = button.CurrentBoundingRectangle
+                return ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+            except Exception:
+                continue
+        return None
+
+    def _settings_hwnd(self, pid):
+        handles = self._fluent_handles(pid=pid)
+        if not handles:
+            raise JourneyFailure(2, 'RIG_SETTINGS_WINDOW_MISSING')
+        return handles[-1]
+
+    def _scroll_settings_bottom(self, hwnd, pid):
+        rect = W.RECT()
+        self.user.GetWindowRect(hwnd, C.byref(rect))
+        x = (rect.left + rect.right) // 2
+        y = (rect.top + rect.bottom) // 2
+        if not self._dismiss_occluder_at(x, y, pid):
+            raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':[x, y]})
+        self.user.SetCursorPos(x, y)
+        for _ in range(20):
+            self.user.mouse_event(0x0800, 0, 0, -120, 0)
+            time.sleep(.03)
+        time.sleep(.5)
+
     def remove_account(self, directory):
         # 1.3.0 flattened Settings (R6/R7): "Remove EasyKey from Windows" moved
         # into the foldable System group (id 7). Scroll the list to its bottom,
         # open System only when it is folded, then accept the Remove dialog and
         # the post-uninstall notice. Both MessageWindows focus their main button
         # (Remove/OK), so Enter accepts each; the loop stops when the app exits.
+        # The Remove button is located through UIA, never fixed coordinates:
+        # the 1.3.2 expand-all layout moved it, and a fixed click that misses
+        # must fail as rig-failure, not as a product uninstall defect.
         pid = self.new_pid or self.old_pid
-        self.user.SetCursorPos(640, 350)
-        for _ in range(20):
-            self.user.mouse_event(0x0800, 0, 0, -120, 0)
-            time.sleep(.03)
-        time.sleep(.5)
+        hwnd = self._settings_hwnd(pid)
+        self.foreground(hwnd)
+        self._scroll_settings_bottom(hwnd, pid)
         if not self.settings_group_open(7):
+            if not self._dismiss_occluder_at(640, 626, pid):
+                raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':[640, 626]})
             self.click(640, 626)
             time.sleep(.8)
-            for _ in range(20):
-                self.user.mouse_event(0x0800, 0, 0, -120, 0)
-                time.sleep(.03)
-            time.sleep(.5)
+            self._scroll_settings_bottom(hwnd, pid)
+            if not self.settings_group_open(7):
+                raise JourneyFailure(2, 'RIG_SYSTEM_GROUP_NOT_OPENED')
         self.shot(directory, 'action-uninstall-settings.png')
-        self.click(778, 616)
+        center = self._uia_button_center(hwnd, ('Remove',))
+        if center is None:
+            raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND')
+        if not self._dismiss_occluder_at(center[0], center[1], pid):
+            raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':list(center)})
+        self.click(*center)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             if not any(proc == pid for proc, _ in self.snapshot()):
