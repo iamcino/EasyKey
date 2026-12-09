@@ -6,6 +6,9 @@
 
 ### Fixed
 
+
+## 1.3.1 - 2026-12-09
+
 - Fixed Settings group headers not toggling when clicked at the right edge of the header row (next to the collapse chevron): the header's clickable area now spans the full window width.
 
 ## 1.3.0 - 2026-12-09
