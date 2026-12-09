@@ -191,6 +191,11 @@
       }
     ]
   },
+  "remove_button": {
+    "file": "remove-button.png",
+    "sha256": "7c752eedbc2ad86de0a33a82c3782da06b9f2015cb4b8da372328043587659ce",
+    "source": "cropped from shipped 1.3.2 Settings screenshot .journey-1.3.2-1-5/action-uninstall-settings.png"
+  },
   "capture_evidence": {
     "top-level": {
       "file": "capture-light-easykey-top.png",
