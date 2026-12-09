@@ -142,6 +142,19 @@ add_executable(AutostartPlanTests
 target_include_directories(AutostartPlanTests PRIVATE ${APP_CORE_DIR})
 add_test(NAME AutostartPlanTests COMMAND AutostartPlanTests)
 
+#Tray menu state machine: mode rows, radio checks, chord hint placement
+add_executable(TrayMenuModelTests
+    TrayMenuModelTests.cpp
+    ${APP_CORE_DIR}/TrayMenuModel.cpp
+)
+target_include_directories(TrayMenuModelTests PRIVATE ${APP_CORE_DIR})
+if(MSVC)
+    target_compile_options(TrayMenuModelTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(TrayMenuModelTests PRIVATE LINUX)
+endif()
+add_test(NAME TrayMenuModelTests COMMAND TrayMenuModelTests)
+
 #Chromium address bar, EV mode: the mixed-mode context from words typed before a
 #Ctrl/Alt chord (Ctrl+T, Ctrl+W, Alt+D) must not steer the first word after it
 add_executable(MixedContextTests
