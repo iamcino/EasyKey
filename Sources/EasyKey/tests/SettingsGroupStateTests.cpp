@@ -134,6 +134,19 @@ int main() {
               "advanced negative: next Advanced click closes everything");
     }
 
+    //the Advanced button placement on the Input method label row:
+    //right-aligned (text bounds end at the content right edge), and
+    //NOT a full-width row - its span is the text width only, leaving
+    //the label side of the row to the label
+    check(settingsAdvancedButtonLeft(426, 62) == 364,
+          "advanced button: left edge places text at the right edge");
+    check(settingsAdvancedButtonLeft(426, 62) + 62 == 426,
+          "advanced button: right-aligned at the content edge");
+    check(settingsAdvancedButtonLeft(426, 62) > 426 / 2,
+          "advanced button negative: span is text-width, not a full-width row");
+    check(settingsAdvancedButtonLeft(426, 30) > settingsAdvancedButtonLeft(426, 62),
+          "advanced button: narrower text sits further right");
+
     //save/restore round trip over every storable mask: what the
     //registry write keeps is exactly what the load reads back
     for (int stored = 0; stored <= 0xFE; stored += 2) {

@@ -324,7 +324,21 @@ void SettingsWindow::layout() {
 	y = heroArea.bottom + s(10);
 
 	//input type as a flat tab bar
-	add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
+	int inputSection = add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
+
+	//the Advanced toggle is a single text button on the Input method
+	//label row, right-aligned opposite the label - the spot the
+	//expand-all link pair held in 1.3.2 (owner decision 2026-12-09
+	//23:18). It rides the label row itself, so the compact window
+	//gains no height; its rect is the text bounds padded to s(20)
+	//tall, centered on the row.
+	{
+		LPCTSTR advancedText = T(_T("Nâng cao"), _T("Advanced"));
+		int textW = textWidth(fontStrong, advancedText);
+		int btnX = settingsAdvancedButtonLeft(right, textW);
+		int li = add(K_EXPANDER, 0, advancedText, NULL, 0);
+		items[li].rc = makeRect(btnX, items[inputSection].rc.top + (s(16) - s(20)) / 2, textW, s(20));
+	}
 	y += s(4);
 	vector<LPCTSTR>& inputTypes = EasyKeyManager::getInputType();
 	int segment = add(K_SEGMENT, 0, NULL, NULL, s(30));
@@ -337,16 +351,9 @@ void SettingsWindow::layout() {
 	}
 	y += s(10);
 
-	//the Advanced expander: one full-width row directly under the
-	//Input method segment (the pre-1.3.0 position), merging the two
-	//expand-all links into a single control. Closed, the seven groups
-	//are hidden entirely and the window stays compact; open, the
-	//groups sit in the card below it. The chevron shows the container
-	//state; the label is fixed.
-	i = add(K_EXPANDER, 0, T(_T("Nâng cao"), _T("Advanced")), NULL, s(38));
-	items[i].ctl = makeRect(items[i].rc.right - s(14) - s(16), centerY(items[i].rc) - s(8), s(16), s(16));
-	items[i].textRight = items[i].ctl.left - s(12);
-
+	//the seven groups sit in the card under the segment, gated by the
+	//Advanced container state the label-row button owns. Closed, they
+	//are not laid out at all and the window stays compact.
 	int groupsTop = y;
 	bool afterLabel = false;
 	int buttonWidth = s(64);
@@ -877,16 +884,12 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		else
 			drawText(g, item.label, rc, fontSmall, hot ? pal.linkHover : pal.link, 0, 1);
 		break;
-	case K_EXPANDER: {
-		//the Advanced row paints like a group header; its chevron
-		//shows the container state, not a group's
-	divider();
-		rowHover();
-		drawText(g, item.label, makeRect(rc.left + s(14), rc.top, item.textRight - rc.left - s(14), rc.bottom - rc.top),
-			fontTitle, pal.text, 0, 1);
-		drawChevron(g, pal.sub, (ctl.left + ctl.right) / 2.0f, (float)centerY(ctl), (float)s(10), advancedOpen);
+	case K_EXPANDER:
+		//the Advanced button on the Input method label row: the label
+		//font (fontStrong, same as the section label) in the Doi link
+		//blue. No chevron - the groups themselves show the state.
+		drawText(g, item.label, rc, fontStrong, hot ? pal.linkHover : pal.link, 0, 1);
 		break;
-	}
 	case K_VERSION: {
 		static wstring version = _T("EasyKey ") + EasyKeyHelper::getVersionString();
 		RECT text = { rc.left, rc.top, rc.right - s(2), rc.bottom };
@@ -1025,7 +1028,7 @@ bool SettingsWindow::hitTest(const POINT& pt, int& item, int& part) const {
 		//(the strip a user aiming at the chevron lands in) hit nothing
 		//and the group never toggled. The scrollbar track is tested
 		//before items on button-down, so the band cannot shadow it.
-		bool inside = it.kind == K_GROUP || it.kind == K_EXPANDER
+		bool inside = it.kind == K_GROUP
 			? settingsGroupHeaderHit(content.x, content.y, it.rc.top, it.rc.bottom, client.right)
 			: PtInRect(&area, content);
 		if (inside && isInteractive(i, 0)) {

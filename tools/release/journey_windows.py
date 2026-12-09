@@ -594,20 +594,21 @@ class WindowsJourney:
 
     def open_advanced_expander(self, hwnd, pid):
         # 1.3.3 Settings opens compact: the seven groups are not rendered
-        # until the Advanced expander row is clicked, so the System group
-        # cannot be scrolled to or clicked before this runs. The row is
-        # located by template match inside the Settings window rect (the
-        # remove-button pattern), never by fixed coordinates; the English
-        # template is guaranteed by the pre-state vUiLanguage pin.
-        template = (self.templates or {}).get('advanced-row.png')
+        # until the Advanced toggle is clicked. Since the placement fix
+        # the toggle is a text button on the Input method label row
+        # (right-aligned, the spot the expand-all links held in 1.3.2),
+        # located by template match inside the Settings window rect
+        # (the remove-button pattern), never by fixed coordinates; the
+        # English template is guaranteed by the pre-state vUiLanguage pin.
+        template = (self.templates or {}).get('advanced-button.png')
         if template is None:
-            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'reason': 'template missing'})
+            raise JourneyFailure(2, 'RIG_ADVANCED_BUTTON_NOT_FOUND', details={'reason': 'template missing'})
         rect = W.RECT()
         self.user.GetWindowRect(hwnd, C.byref(rect))
         roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
         center, score = vision.find_template_center(vision.capture(), template, roi)
         if score < vision.MATCH_THRESHOLD:
-            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'score': score})
+            raise JourneyFailure(2, 'RIG_ADVANCED_BUTTON_NOT_FOUND', details={'score': score})
         if not self._dismiss_occluder_at(center[0], center[1], pid):
             raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point': list(center)})
         self.click(*center)
@@ -682,7 +683,7 @@ class WindowsJourney:
     def _settings_hwnd(self, pid):
         return self.top_window(pid=pid, class_name='EasyKeySettingsWindow', timeout=10)
 
-    def _scroll_settings_bottom(self, hwnd, pid):
+    def _scroll_settings(self, hwnd, pid, ticks):
         rect = W.RECT()
         self.user.GetWindowRect(hwnd, C.byref(rect))
         x = (rect.left + rect.right) // 2
@@ -695,10 +696,40 @@ class WindowsJourney:
         if y is None:
             raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':[x, candidates[0]]})
         self.user.SetCursorPos(x, y)
-        for _ in range(20):
+        for _ in range(ticks):
             self.user.mouse_event(0x0800, 0, 0, -120, 0)
             time.sleep(.03)
         time.sleep(.5)
+
+    def _scroll_settings_bottom(self, hwnd, pid):
+        self._scroll_settings(hwnd, pid, 20)
+
+    def find_remove_button(self, hwnd, pid):
+        # The Remove button sits deep in the System group; with all
+        # seven groups open the list is far taller than the window, and
+        # one blind scroll-to-bottom left the button below the fold on
+        # the 1.3.3 FULL journey (best score 0.6618, journey checkpoint
+        # 20261209T164419-578508). Scroll in steps and re-match after
+        # every step; only a full match is returned for clicking - a
+        # partial match is never clicked. Budget exhausted: the same
+        # named rig-failure, with the best score and scroll count.
+        template = (self.templates or {}).get('remove-button.png')
+        if template is None:
+            raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND', details={'reason': 'template missing'})
+        best = 0.0
+        budget = 8
+        for attempt in range(budget + 1):
+            rect = W.RECT()
+            self.user.GetWindowRect(hwnd, C.byref(rect))
+            roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
+            center, score = vision.find_template_center(vision.capture(), template, roi)
+            best = max(best, score)
+            if score >= vision.MATCH_THRESHOLD:
+                return center
+            if attempt < budget:
+                self._scroll_settings(hwnd, pid, 6)
+                time.sleep(.4)
+        raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND', details={'score': best, 'scrolls': budget})
 
     def remove_account(self, directory):
         # 1.3.0 flattened Settings (R6/R7): "Remove EasyKey from Windows" moved
@@ -727,16 +758,9 @@ class WindowsJourney:
         self.shot(directory, 'action-uninstall-settings.png')
         # The Slint Settings surface exposes no UIA descendants beyond window
         # chrome (probed 2026-12-09), so the Remove button is located by
-        # template match inside the Settings window rect.
-        template = (self.templates or {}).get('remove-button.png')
-        if template is None:
-            raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND', details={'reason': 'template missing'})
-        rect = W.RECT()
-        self.user.GetWindowRect(hwnd, C.byref(rect))
-        roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
-        center, score = vision.find_template_center(vision.capture(), template, roi)
-        if score < vision.MATCH_THRESHOLD:
-            raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND', details={'score': score})
+        # template match inside the Settings window rect - by scroll
+        # search, not one blind scroll (see find_remove_button).
+        center = self.find_remove_button(hwnd, pid)
         if not self._dismiss_occluder_at(center[0], center[1], pid):
             raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':list(center)})
         self.click(*center)
