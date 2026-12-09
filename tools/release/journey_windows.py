@@ -106,12 +106,14 @@ class WindowsJourney:
                     try:
                         length = W.DWORD(32768)
                         path = C.create_unicode_buffer(length.value)
-                        if not self.kernel.QueryFullProcessImageNameW(handle, 0, path, C.byref(length)):
-                            raise JourneyFailure(2, 'RIG_PROCESS_QUERY_FAILED')
-                        result.append((entry.th32ProcessID, path.value))
-                        if entry.szExeFile.casefold() == 'easykeyupdater.exe':
-                            self.updater_observed = True
-                            self.update_ui_observed = True
+                        if self.kernel.QueryFullProcessImageNameW(handle, 0, path, C.byref(length)):
+                            result.append((entry.th32ProcessID, path.value))
+                            if entry.szExeFile.casefold() == 'easykeyupdater.exe':
+                                self.updater_observed = True
+                                self.update_ui_observed = True
+                        # else: the process exited between the snapshot and the
+                        # query (the old EasyKey dying mid-restart is exactly
+                        # this); skip it - the next snapshot re-observes the set.
                     finally:
                         self.kernel.CloseHandle(handle)
                 more = self.kernel.Process32NextW(snap, C.byref(entry))
