@@ -235,6 +235,7 @@ class RemoveAccountTests(unittest.TestCase):
         rig.foreground = lambda hwnd: None
         rig._scroll_settings_bottom = lambda hwnd, pid: None
         rig.settings_group_open = lambda group: True
+        rig.settings_advanced_open = lambda: True
         rig.shot = lambda directory, name: None
         rig.templates = {}
         with self.assertRaises(JourneyFailure) as ctx:

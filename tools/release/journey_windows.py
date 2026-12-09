@@ -19,6 +19,29 @@ except ImportError:
     from journey_types import JourneyFailure
     import journey_vision as vision
 
+UI_LANGUAGE_ENGLISH_TEMPLATES = 2
+
+
+def ensure_ui_language_pinned(read, write, expected=UI_LANGUAGE_ENGLISH_TEMPLATES):
+    """Pin vUiLanguage to the value the tray templates assume.
+
+    read() returns the current value (or None when unreadable); write(v)
+    stores a new one. A mismatch is set and read back; when the value
+    still is not the expected one, the pre-state cannot serve the
+    English tray templates and fails as RIG_INVALID_TRAY_STATE naming
+    vUiLanguage, instead of surfacing later as a false wrong_tray_label.
+    Returns the pinned value.
+    """
+    current = read()
+    if current != expected:
+        write(expected)
+        current = read()
+    if current != expected:
+        raise JourneyFailure(2, 'RIG_INVALID_TRAY_STATE',
+                             details={'vUiLanguage': current, 'expected': expected})
+    return current
+
+
 class WindowsJourney:
     def __init__(self, args):
         self.args = args
@@ -546,6 +569,53 @@ class WindowsJourney:
             return False
         return bool(int(value) & (1 << group))
 
+    def settings_advanced_open(self):
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\EasyKey') as key:
+                value, _ = winreg.QueryValueEx(key, 'vSettingsAdvancedOpen')
+        except OSError:
+            return False
+        return int(value) != 0
+
+    def pin_ui_language(self):
+        import winreg
+        def read():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\EasyKey') as key:
+                    value, _ = winreg.QueryValueEx(key, 'vUiLanguage')
+                return int(value)
+            except OSError:
+                return None
+        def write(value):
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\EasyKey') as key:
+                winreg.SetValueEx(key, 'vUiLanguage', 0, winreg.REG_DWORD, value)
+        return ensure_ui_language_pinned(read, write)
+
+    def open_advanced_expander(self, hwnd, pid):
+        # 1.3.3 Settings opens compact: the seven groups are not rendered
+        # until the Advanced expander row is clicked, so the System group
+        # cannot be scrolled to or clicked before this runs. The row is
+        # located by template match inside the Settings window rect (the
+        # remove-button pattern), never by fixed coordinates; the English
+        # template is guaranteed by the pre-state vUiLanguage pin.
+        template = (self.templates or {}).get('advanced-row.png')
+        if template is None:
+            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'reason': 'template missing'})
+        rect = W.RECT()
+        self.user.GetWindowRect(hwnd, C.byref(rect))
+        roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
+        center, score = vision.find_template_center(vision.capture(), template, roi)
+        if score < vision.MATCH_THRESHOLD:
+            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'score': score})
+        if not self._dismiss_occluder_at(center[0], center[1], pid):
+            raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point': list(center)})
+        self.click(*center)
+        time.sleep(.8)
+        if not self.settings_advanced_open():
+            raise JourneyFailure(2, 'RIG_ADVANCED_NOT_OPENED')
+
+
     def _point_root_pid(self, x, y):
         hwnd = self.user.WindowFromPoint(W.POINT(x, y))
         if not hwnd:
@@ -643,6 +713,8 @@ class WindowsJourney:
         pid = self.new_pid or self.old_pid
         hwnd = self._settings_hwnd(pid)
         self.foreground(hwnd)
+        if not self.settings_advanced_open():
+            self.open_advanced_expander(hwnd, pid)
         self._scroll_settings_bottom(hwnd, pid)
         if not self.settings_group_open(7):
             if not self._dismiss_occluder_at(640, 626, pid):
@@ -774,6 +846,7 @@ class WindowsJourney:
                 raise JourneyFailure(2, 'RIG_FROM_EXE_MISSING', details={'expected_path':str(self.exe)})
             if not self.from_exe or not self.from_exe.is_file() or sha256(self.exe) != sha256(self.from_exe):
                 raise JourneyFailure(2, 'RIG_FROM_BUILD_UNVERIFIED')
+            self.pin_ui_language()
             registry = self.registry()
             settings = registry.get(r'Software\EasyKey') or {}
             language, mixed, input_type = (settings.get(key) for key in ('vLanguage', 'vMixedEnglish', 'vInputType'))

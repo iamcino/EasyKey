@@ -125,6 +125,12 @@ def load_templates(directory):
             if hashlib.sha256(path.read_bytes()).hexdigest() != remove_button['sha256']:
                 raise ValueError('template hash mismatch: ' + remove_button['file'])
             templates[remove_button['file']] = np.array(Image.open(path).convert('RGB'))
+        advanced_row = manifest.get('advanced_row')
+        if advanced_row is not None:
+            path = directory / advanced_row['file']
+            if hashlib.sha256(path.read_bytes()).hexdigest() != advanced_row['sha256']:
+                raise ValueError('template hash mismatch: ' + advanced_row['file'])
+            templates[advanced_row['file']] = np.array(Image.open(path).convert('RGB'))
         return manifest, templates
     except (OSError, ValueError, KeyError) as exc:
         raise JourneyFailure(2, 'RIG_MISSING_TEMPLATE', details={'error': str(exc)}) from exc
