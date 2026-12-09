@@ -642,7 +642,7 @@ static void loadTrayIcon() {
 		auto lighter = [](const int& c) { return c + (255 - c) * 18 / 100; };
 		tileTopColor = RGB(lighter(GetRValue(tileColor)), lighter(GetGValue(tileColor)), lighter(GetBValue(tileColor)));
 		letterColor = RGB(0xFF, 0xFF, 0xFF);
-		lstrcpyn(nid.szTip, (!vTwoModesOnly && vMixedEnglish) ? TR("EasyKey: đang gõ Anh-Việt", "EasyKey: typing English and Vietnamese") :
+		lstrcpyn(nid.szTip, (!vTwoModesOnly && vMixedEnglish) ? TR("EasyKey: đang gõ Anh-Việt", "EasyKey: typing Mixed") :
 			TR("EasyKey: đang gõ tiếng Việt", "EasyKey: typing Vietnamese"), 128);
 	}
 	else {

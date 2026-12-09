@@ -90,7 +90,7 @@ private:
 	void paint(HDC hdc);
 	void paintItem(Gdiplus::Graphics& g, const Item& item, const int& index);
 	void paintSwitch(Gdiplus::Graphics& g, const RECT& rc, const bool& on, const bool& hot, const bool& enabled);
-	void drawText(Gdiplus::Graphics& g, LPCTSTR text, const RECT& rc, FluentFont* font, const DWORD& color, const int& hAlign, const int& vAlign);
+	void drawText(Gdiplus::Graphics& g, LPCTSTR text, const RECT& rc, FluentFont* font, const DWORD& color, const int& hAlign, const int& vAlign, const bool& wrap = false);
 	RECT toView(const RECT& rc) const;
 
 	bool hitTest(const POINT& pt, int& item, int& part) const;

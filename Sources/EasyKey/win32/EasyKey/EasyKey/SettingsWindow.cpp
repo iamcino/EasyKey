@@ -78,13 +78,13 @@ struct RowInfo {
 //K_SUBLABEL marks where the appearance rows (language, accent swatches, custom color) go
 static const RowInfo advancedRows[] = {
 	{ K_GROUP, 1, _T("Gõ"), _T("Typing") },
-	{ K_SUBTOGGLE, OPT_TWO_MODES, _T("Chỉ dùng 2 chế độ Anh và Việt"), _T("Only 2 modes (English and Vietnamese)"), _T("Ẩn chế độ gõ Anh-Việt (hỗn hợp)"), _T("Hide mixed English and Vietnamese mode") },
+	{ K_SUBTOGGLE, OPT_TWO_MODES, _T("Chỉ dùng 2 chế độ Anh và Việt"), _T("Only 2 modes (English and Vietnamese)"), _T("Ẩn chế độ gõ Anh-Việt (hỗn hợp)"), _T("Hide the Mixed mode") },
 	{ K_SUBTOGGLE, OPT_SPELLING, _T("Gõ thông minh"), _T("Smart typing"), _T("Chỉ bỏ dấu khi đúng chính tả, gõ sai thì trả lại phím"), _T("Marks only real words, puts the keys back otherwise") },
 	{ K_SUBTOGGLE, OPT_MODERN, _T("Dấu kiểu mới: hoà, thuý"), _T("Modern marks: hoà, thuý") },
 	{ K_SUBTOGGLE, OPT_MACRO, _T("Gõ tắt: ko → không"), _T("Shortcuts: ko → không") },
 	{ K_SUBBUTTON, ACT_MACRO_TABLE, _T("Bảng gõ tắt"), _T("Shortcut list") },
 	{ K_SUBTOGGLE, OPT_ESCAPE, _T("Esc trả lại phím vừa gõ: việt → vieejt"), _T("Esc puts back the keys typed: việt → vieejt") },
-	{ K_SUBTOGGLE, OPT_PASSWORD_BYPASS, _T("Tự động gõ thô trong ô mật khẩu"), _T("Auto-raw in password fields"), _T("Tránh đánh dấu tiếng Việt hoặc bung gõ tắt trong ô password"), _T("Prevents Vietnamese marks and macro expansions in password fields") },
+	{ K_SUBTOGGLE, OPT_PASSWORD_BYPASS, _T("Tự động gõ thô trong ô mật khẩu"), _T("Auto-raw in password fields"), _T("Không đánh dấu hay bung gõ tắt trong ô mật khẩu"), _T("No Vietnamese marks or shortcut expansions in password fields") },
 	{ K_SUBTOGGLE, OPT_INPUT_HOTKEY, _T("Đổi kiểu gõ bằng phím tắt"), _T("Switch input method with keys"), _T("Telex → VNI → Simple Telex"), _T("Telex → VNI → Simple Telex") },
 	{ K_GROUP, 2, _T("Giao diện"), _T("Appearance") },
 	{ K_SUBLABEL, 0, NULL, NULL },
@@ -103,7 +103,7 @@ static const RowInfo advancedRows[] = {
 	{ K_SUBTOGGLE, OPT_MACRO_AUTO_CAPS, _T("Tự viết hoa theo từ gõ tắt"), _T("Match the capitalization of shortcuts") },
 	{ K_GROUP, 6, _T("Ứng dụng"), _T("Apps") },
 	{ K_SUBTOGGLE, OPT_SMART_SWITCH, _T("Nhớ chế độ Việt/Anh theo từng ứng dụng"), _T("Remember Vietnamese/English per app") },
-	{ K_SUBBUTTON, ACT_GAME_APPS, _T("Chế độ game"), _T("Game mode"), _T("Phím vào game, Enter gõ tiếng Việt (game bỏ phím giả lập thì đổi sang Anh để chat)"), _T("Keys go to the game, Enter types Vietnamese (switch to English if the game drops simulated keys)") },
+	{ K_SUBBUTTON, ACT_GAME_APPS, _T("Chế độ game"), _T("Game mode"), _T("Trong game Enter gõ tiếng Việt; phím giả lập bị bỏ thì chat bằng tiếng Anh"), _T("Enter types Vietnamese in game; chat in English if simulated keys are dropped") },
 	{ K_SUBTOGGLE, OPT_CLIPBOARD, _T("Gửi chữ qua Clipboard"), _T("Send text through the clipboard") },
 	{ K_SUBTOGGLE, OPT_FLYOUT, _T("Hiện thông báo khi chuyển Việt/Anh"), _T("Show a notice when switching") },
 	{ K_SUBTOGGLE, OPT_BEEP, _T("Kêu bíp khi chuyển Việt/Anh"), _T("Beep when switching") },
@@ -412,7 +412,7 @@ void SettingsWindow::layout() {
 				afterLabel = false;
 				continue;
 			}
-			i = add(row.kind, row.id, T(row.vi, row.en), T(row.hintVi, row.hintEn), s(row.hintVi ? 46 : 36));
+			i = add(row.kind, row.id, T(row.vi, row.en), T(row.hintVi, row.hintEn), s(row.hintVi ? 58 : 36));
 			items[i].afterLabel = afterLabel;
 			afterLabel = false;
 			if (row.kind == K_SUBTOGGLE)
@@ -587,10 +587,10 @@ RECT SettingsWindow::toView(const RECT& rc) const {
 }
 
 void SettingsWindow::drawText(Gdiplus::Graphics& g, LPCTSTR text, const RECT& rc, FluentFont* font, const DWORD& color,
-							  const int& hAlign, const int& vAlign) {
+							  const int& hAlign, const int& vAlign, const bool& wrap) {
 	if (!text || !*text || rc.right <= rc.left)
 		return;
-	textBatch.add(text, rc, font, color, hAlign, vAlign, false, clipOf(g));
+	textBatch.add(text, rc, font, color, hAlign, vAlign, wrap, clipOf(g));
 }
 
 void SettingsWindow::paintSwitch(Gdiplus::Graphics& g, const RECT& rc, const bool& on, const bool& hot, const bool& enabled) {
@@ -628,7 +628,7 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 			top.bottom = cy + s(1);
 			bottom.top = cy + s(1);
 			drawText(g, item.label, top, font, color, 0, 2);
-			drawText(g, item.hint, bottom, fontCaption, hintColor, 0, 0);
+			drawText(g, item.hint, bottom, fontCaption, hintColor, 0, 0, true);
 		} else {
 			drawText(g, item.label, label, font, color, 0, 1);
 		}
