@@ -412,6 +412,51 @@ class WindowsJourney:
             time.sleep(.25)
         return False
 
+    def _fluent_handles(self, pid=None, class_name='EasyKeyFluentWindow'):
+        # Every top-level window of the given class owned by pid. Unlike
+        # top_window this does not require exactly one: a startup notice (for
+        # example "What's new") can coexist with the update prompt.
+        handles = []
+        try:
+            EnumProc = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+            def callback(hwnd, lparam):
+                try:
+                    buf = C.create_unicode_buffer(256)
+                    self.user.GetClassNameW(hwnd, buf, 256)
+                    if class_name is not None and buf.value != class_name:
+                        return True
+                    proc_id = W.DWORD()
+                    self.user.GetWindowThreadProcessId(hwnd, C.byref(proc_id))
+                    if pid is not None and proc_id.value != pid:
+                        return True
+                    handles.append(hwnd)
+                except Exception:
+                    pass
+                return True
+            self.user.EnumWindows(EnumProc(callback), 0)
+        except Exception:
+            return []
+        return handles
+
+    def dismiss_fluent_notices(self, pid=None):
+        # Close startup notices (the "What's new" MessageWindow) so later
+        # window_class steps resolve the dialog they mean. WM_CLOSE reaches the
+        # dialog's own close path without depending on focus.
+        pid = pid if pid is not None else (self.new_pid or self.old_pid)
+        if pid is None:
+            return
+        handles = self._fluent_handles(pid=pid)
+        for hwnd in handles:
+            if hwnd == self.update_prompt_hwnd:
+                continue
+            try:
+                self.user.PostMessageW(hwnd, 0x0010, 0, 0)
+            except Exception:
+                pass
+        deadline = time.monotonic() + 3
+        while self._fluent_handles(pid=pid) and time.monotonic() < deadline:
+            time.sleep(.1)
+
     def update_prompt_open(self):
         # Live probe for the recorded update prompt. The prompt is a custom-drawn
         # EasyKeyFluentWindow owned by the old EasyKey process; it closes as soon
@@ -433,7 +478,7 @@ class WindowsJourney:
         except Exception:
             return False
 
-    def confirm_update(self, directory):
+    def confirm_update(self, directory, existing=()):
         # Wait for the real "EasyKey X is available - Update now?" prompt and
         # accept its main button. The dialog's layout focuses its first (accent)
         # button, Update, and Enter activates the focused control (MessageWindow
@@ -442,20 +487,25 @@ class WindowsJourney:
         # because the dialog is placed with CW_USEDEFAULT, so its absolute origin
         # is not guaranteed across runs even at the asserted 1280x800/96 DPI;
         # Enter follows the dialog's own focused main button instead.
+        #
+        # existing holds FluentWindow handles seen before the trigger (a startup
+        # notice can already be open); the prompt is the new handle, so the
+        # confirmation still targets it when a notice coexists.
         spec = (self.manifest or {}).get('upgrade_confirm') or {}
         class_name = spec.get('window_class', 'EasyKeyFluentWindow')
         timeout = float(spec.get('timeout', 25))
         key = spec.get('key', 'enter')
         wait = float(spec.get('wait', 1))
+        before = set(existing or ())
         deadline = time.monotonic() + timeout
         hwnd = None
         while time.monotonic() < deadline:
             if self.old_pid is None:
                 break
-            hwnd = self._win32_window_matches(pid=self.old_pid, class_name=class_name)
-            if hwnd is None:
-                hwnd = self._uia_window_matches(pid=self.old_pid, class_name=class_name)
-            if hwnd is not None:
+            new = [h for h in self._fluent_handles(pid=self.old_pid, class_name=class_name)
+                   if h not in before]
+            if new:
+                hwnd = new[-1]
                 break
             time.sleep(.25)
         if hwnd is None:
@@ -463,7 +513,8 @@ class WindowsJourney:
             raise JourneyFailure(2, 'update_prompt_not_found',
                                  details={'window_class': class_name,
                                           'timeout': timeout,
-                                          'old_pid': self.old_pid})
+                                          'old_pid': self.old_pid,
+                                          'already_open': len(before)})
         self.update_prompt_hwnd = hwnd
         self.update_prompt_class = class_name
         self.update_prompt_observed = True
@@ -576,9 +627,14 @@ class WindowsJourney:
                 raise JourneyFailure(2, 'RIG_TO_BUILD_MISMATCH')
             if self.old_pid is not None:
                 self.check_integrity(self.old_pid)
+            # A startup "What's new" notice holds the foreground and would block
+            # the tray-window trigger; close it first, then treat any FluentWindow
+            # opened afterwards as the update prompt.
+            self.dismiss_fluent_notices(pid=self.old_pid)
+            before = self._fluent_handles(pid=self.old_pid)
             self.actions('upgrade-trigger', directory)
             self.trigger_menu_open = True
-            self.confirm_update(directory)
+            self.confirm_update(directory, existing=before)
             return {'pid':self.old_pid}
         if step == 'restart-detection':
             data = trace_restart(self.old_pid, self.exe, self.args.expected_sha256, self.snapshot,
@@ -594,6 +650,7 @@ class WindowsJourney:
                                  'actual':data['exe_sha256'],'score':1,'old_pid':self.old_pid,'new_pid':self.new_pid}
             return data
         if step == 'tray-label-checks':
+            self.dismiss_fluent_notices()
             self.actions('open-tray', directory)
             shot, frame = self.shot(directory, '03-tray-menu.png')
             results = {}
@@ -645,6 +702,7 @@ class WindowsJourney:
             self.replay = None
             return {'screenshot':shot,'assertion':{'kind':'text','expected':expected,'actual':actual,'score':1}}
         if step == 'uninstall-check':
+            self.dismiss_fluent_notices()
             self.actions('uninstall', directory)
             deadline = time.monotonic() + 10
             while self.snapshot() and time.monotonic() < deadline:

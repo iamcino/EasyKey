@@ -144,7 +144,10 @@ so its absolute origin is not guaranteed across runs at the fixed geometry. A
 prompt that never appears fails closed as the rig reason
 `update_prompt_not_found`. A prompt still up when restart detection times out is
 classified `update_prompt_unconfirmed` (exit 2), never the `old_pid_alive` product
-failure.
+failure. The prompt is selected as the FluentWindow that appears after the
+trigger, so a coexisting startup notice ("What's new") does not hide it. Startup
+notices are closed before the tray and uninstall checks so their window-class
+steps resolve the dialog they mean.
 
 Capture tray-vietnamese.png (top-level Vietnamese), tray-mixed.png (top-level
 Mixed/Anh-Viet), and tray-telex.png (Telex in the Input method submenu) from

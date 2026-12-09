@@ -100,6 +100,7 @@ class UpdateConfirmTests(unittest.TestCase):
         backend = WindowsJourney.__new__(WindowsJourney)
         backend.manifest = {}
         backend.old_pid = 10
+        backend.new_pid = None
         backend.update_prompt_hwnd = None
         backend.update_prompt_class = None
         backend.update_prompt_observed = False
@@ -111,8 +112,7 @@ class UpdateConfirmTests(unittest.TestCase):
 
     def test_confirm_finds_prompt_and_sends_enter(self):
         backend = self.backend()
-        backend._win32_window_matches = Mock(return_value=0x1234)
-        backend._uia_window_matches = Mock(return_value=None)
+        backend._fluent_handles = Mock(return_value=[0x1234])
         with patch('journey_windows.time.sleep'):
             backend.confirm_update(Path('.'))
         self.assertTrue(backend.update_prompt_observed)
@@ -123,10 +123,17 @@ class UpdateConfirmTests(unittest.TestCase):
         backend.send_key.assert_called_once_with('enter')
         backend.shot.assert_called_once()
 
+    def test_confirm_targets_new_prompt_beside_existing_notice(self):
+        backend = self.backend()
+        backend._fluent_handles = Mock(return_value=[0x55, 0x1234])
+        with patch('journey_windows.time.sleep'):
+            backend.confirm_update(Path('.'), existing=(0x55,))
+        self.assertEqual(backend.update_prompt_hwnd, 0x1234)
+        backend.foreground.assert_called_once_with(0x1234)
+
     def test_confirm_missing_prompt_is_rig_failure(self):
         backend = self.backend()
-        backend._win32_window_matches = Mock(return_value=None)
-        backend._uia_window_matches = Mock(return_value=None)
+        backend._fluent_handles = Mock(return_value=[])
         ticks = iter([0.0, 0.0, 26.0])
         with patch('journey_windows.time.sleep'), \
              patch('journey_windows.time.monotonic', side_effect=lambda: next(ticks, 26.0)):
@@ -135,6 +142,19 @@ class UpdateConfirmTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 2)
         self.assertEqual(caught.exception.reason, 'update_prompt_not_found')
         self.assertFalse(backend.update_prompt_observed)
+
+    def test_dismiss_closes_fluent_notice(self):
+        backend = self.backend()
+        backend.new_pid = 20
+        backend.user = Mock()
+        calls = {'n': 0}
+        def handles(pid=None, class_name='EasyKeyFluentWindow'):
+            calls['n'] += 1
+            return [0x77] if calls['n'] == 1 else []
+        backend._fluent_handles = handles
+        with patch('journey_windows.time.sleep'):
+            backend.dismiss_fluent_notices()
+        backend.user.PostMessageW.assert_called_once_with(0x77, 0x0010, 0, 0)
 
 class TrayAdapterTests(unittest.TestCase):
     def test_surface_captures_and_checkmark_failure(self):
