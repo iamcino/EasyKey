@@ -880,7 +880,7 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 	case K_EXPANDER: {
 		//the Advanced row paints like a group header; its chevron
 		//shows the container state, not a group's
-	|divider();
+	divider();
 		rowHover();
 		drawText(g, item.label, makeRect(rc.left + s(14), rc.top, item.textRight - rc.left - s(14), rc.bottom - rc.top),
 			fontTitle, pal.text, 0, 1);
