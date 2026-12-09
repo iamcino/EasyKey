@@ -53,4 +53,20 @@ inline bool settingsGroupIsOpen(int mask, int group) {
     return (mask & (1 << group)) != 0;
 }
 
+//The clickable band of one group header: the full client width at the
+//header row's vertical span. The header is painted on the full-width
+//canvas and reads as a full-width row, while the layout rect stops at
+//the card inset (SIDE) - testing hits against the layout rect leaves
+//the strip beside the card dead, and a click aimed at the chevron at
+//the row's right end lands in that strip (field defect, 1.3.0: clicks
+//right of the card edge never toggled the group). The band derives
+//from the client width the paint code draws on, so it tracks the
+//drawn width at every scale and cannot drift from it when widths
+//change. Bounds follow PtInRect: left/top inclusive, right/bottom
+//exclusive. The scrollbar track is tested before items on
+//button-down, so the full-width band never shadows it.
+inline bool settingsGroupHeaderHit(int x, int y, int rowTop, int rowBottom, int clientWidth) {
+    return x >= 0 && x < clientWidth && y >= rowTop && y < rowBottom;
+}
+
 #endif /* SettingsGroupState_h */

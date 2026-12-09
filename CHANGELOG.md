@@ -2,6 +2,12 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## Chưa phát hành
+
+### Sửa lỗi
+
+- Sửa lỗi bấm vào mép phải của tiêu đề nhóm trong Cài đặt (cạnh mũi tên thu gọn) không thu gọn hay mở nhóm được: vùng bấm của tiêu đề nhóm nay phủ hết chiều rộng cửa sổ.
+
 ## 1.3.0 - 2026-12-09
 
 ### Cải tiến
