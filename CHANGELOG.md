@@ -6,11 +6,15 @@
 
 ### Cải tiến
 
-- Cài đặt quay lại hàng "Nâng cao" gọn gàng như trước: khi đóng, cả 7 nhóm cài đặt ẩn đi và cửa sổ thu nhỏ; bấm vào hàng Nâng cao sẽ mở ra với cả 7 nhóm đều đang mở, bấm lần nữa sẽ thu gọn tất cả. Từng nhóm vẫn mở/đóng riêng được khi Nâng cao đang mở.
-- Các công cụ kiểm tra bản dựng, ký mã và phát hành GitLab nay chạy bằng Python thay vì PowerShell, giữ nguyên cách kiểm tra chữ ký, timestamp và đóng gói.
 
 ### Sửa lỗi
 
+## 1.3.3 - 2026-12-09
+
+### Cải tiến
+
+- Cài đặt quay lại hàng "Nâng cao" gọn gàng như trước: khi đóng, cả 7 nhóm cài đặt ẩn đi và cửa sổ thu nhỏ; bấm vào hàng Nâng cao sẽ mở ra với cả 7 nhóm đều đang mở, bấm lần nữa sẽ thu gọn tất cả. Từng nhóm vẫn mở/đóng riêng được khi Nâng cao đang mở.
+- Các công cụ kiểm tra bản dựng, ký mã và phát hành GitLab nay chạy bằng Python thay vì PowerShell, giữ nguyên cách kiểm tra chữ ký, timestamp và đóng gói.
 
 ## 1.3.2 - 2026-12-09
 
