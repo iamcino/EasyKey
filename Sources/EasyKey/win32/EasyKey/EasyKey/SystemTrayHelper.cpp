@@ -21,6 +21,7 @@ See LICENSE and NOTICE.
 #include "EasyKeyManager.h"
 #include "TrayGlyph.h"
 #include "GameCandidateFinder.h"
+#include "../../../app-core/TrayMenuModel.h"
 #include <commdlg.h>
 #include <cmath>
 
@@ -33,6 +34,7 @@ See LICENSE and NOTICE.
 
 #define POPUP_VIET_ON_OFF 900
 #define POPUP_MIXED 901
+#define POPUP_ENGLISH 902
 
 #define POPUP_TELEX 910
 #define POPUP_VNI 911
@@ -73,6 +75,7 @@ static LPCTSTR menuText(const UINT& command) {
 	switch (command) {
 	case POPUP_VIET_ON_OFF: return TR("Tiếng Việt", "Vietnamese");
 	case POPUP_MIXED: return TR("Anh-Việt", "Mixed");
+	case POPUP_ENGLISH: return TR("Tiếng Anh", "English");
 	case POPUP_TELEX: return _T("Telex");
 	case POPUP_VNI: return _T("VNI");
 	case POPUP_SIMPLE_TELEX: return _T("Simple Telex");
@@ -158,11 +161,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 				NULL
 			);
 			switch (commandId) {
-			case POPUP_VIET_ON_OFF: //picking the checked mode goes back to English
-				AppDelegate::getInstance()->setTypingMode(TYPING_MODE == 1 ? 0 : 1);
+			case POPUP_VIET_ON_OFF:
+				AppDelegate::getInstance()->setTypingMode(1);
 				break;
 			case POPUP_MIXED:
-				AppDelegate::getInstance()->setTypingMode(TYPING_MODE == 2 ? 0 : 2);
+				AppDelegate::getInstance()->setTypingMode(2);
+				break;
+			case POPUP_ENGLISH:
+				AppDelegate::getInstance()->setTypingMode(0);
 				break;
 			case POPUP_GAME_MODE: {
 				bool on = !isGameApp(gameApp);
@@ -272,7 +278,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 				AppDelegate::getInstance()->onTableCode(4);
 				break;
 			case POPUP_CHECK_UPDATE:
-				Updater::checkAndOffer(NULL, false);
+				AppDelegate::getInstance()->onTrayCheckForUpdates();
 				break;
 			case POPUP_CONTROL_PANEL:
 				AppDelegate::getInstance()->onControlPanel();
@@ -335,9 +341,10 @@ void SystemTrayHelper::createPopupMenu() {
 	if (popupMenu)
 		DestroyMenu(popupMenu); //submenus go with it
 	popupMenu = CreatePopupMenu();
-	AppendMenu(popupMenu, MF_CHECKED, POPUP_VIET_ON_OFF, menuText(POPUP_VIET_ON_OFF));
-	if (!vTwoModesOnly)
-		AppendMenu(popupMenu, MF_UNCHECKED, POPUP_MIXED, menuText(POPUP_MIXED));
+	for (const TrayModeRow& row : trayModeRows(vLanguage, vMixedEnglish, vTwoModesOnly, true)) {
+		const UINT command = row.mode == 1 ? POPUP_VIET_ON_OFF : row.mode == 2 ? POPUP_MIXED : POPUP_ENGLISH;
+		AppendMenu(popupMenu, MF_STRING, command, menuText(command));
+	}
 	AppendMenu(popupMenu, MF_SEPARATOR, 0, 0);
 
 	menuInputType = CreatePopupMenu();
@@ -635,7 +642,7 @@ static void loadTrayIcon() {
 		auto lighter = [](const int& c) { return c + (255 - c) * 18 / 100; };
 		tileTopColor = RGB(lighter(GetRValue(tileColor)), lighter(GetGValue(tileColor)), lighter(GetBValue(tileColor)));
 		letterColor = RGB(0xFF, 0xFF, 0xFF);
-		lstrcpyn(nid.szTip, (!vTwoModesOnly && vMixedEnglish) ? TR("EasyKey: đang gõ Anh-Việt", "EasyKey: typing English and Vietnamese") :
+		lstrcpyn(nid.szTip, (!vTwoModesOnly && vMixedEnglish) ? TR("EasyKey: đang gõ Anh-Việt", "EasyKey: typing Mixed") :
 			TR("EasyKey: đang gõ tiếng Việt", "EasyKey: typing Vietnamese"), 128);
 	}
 	else {
@@ -734,20 +741,13 @@ void SystemTrayHelper::updateData() {
 
 	//show the switch key next to the Vietnamese mode it goes back to, like a menu accelerator
 	wstring hotKey = EasyKeyHelper::getHotKeyString(vSwitchKeyStatus);
-	if (vTwoModesOnly) {
-		wstring text = menuText(POPUP_VIET_ON_OFF);
-		if (!hotKey.empty())
+	for (const TrayModeRow& row : trayModeRows(vLanguage, vMixedEnglish, vTwoModesOnly, !hotKey.empty())) {
+		const UINT command = row.mode == 1 ? POPUP_VIET_ON_OFF : row.mode == 2 ? POPUP_MIXED : POPUP_ENGLISH;
+		wstring text = menuText(command);
+		if (row.chordHint)
 			text += _T("\t") + hotKey;
-		ModifyMenu(popupMenu, POPUP_VIET_ON_OFF, MF_BYCOMMAND | (vLanguage ? MF_CHECKED : MF_UNCHECKED),
-			POPUP_VIET_ON_OFF, text.c_str());
-	} else {
-		for (UINT command : { POPUP_VIET_ON_OFF, POPUP_MIXED }) {
-			wstring text = menuText(command);
-			if (!hotKey.empty() && (command == POPUP_MIXED) == (vMixedEnglish != 0))
-				text += _T("\t") + hotKey;
-			ModifyMenu(popupMenu, command, MF_BYCOMMAND | (TYPING_MODE == (command == POPUP_MIXED ? 2 : 1) ? MF_CHECKED : MF_UNCHECKED),
-				command, text.c_str());
-		}
+		ModifyMenu(popupMenu, command, MF_BYCOMMAND | (row.checked ? MF_CHECKED : MF_UNCHECKED),
+			command, text.c_str());
 	}
 
 	MODIFY_MENU(menuInputType, POPUP_TELEX, vInputType == 0);

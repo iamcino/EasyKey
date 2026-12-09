@@ -19,6 +19,9 @@ the MIT license, see LICENSES/MIT.txt.
  * exe is renamed to EasyKey.old.exe, the new one takes its name and starts, and
  * the old file is deleted in the background once the next start is up. Nothing is installed without asking.
  */
+//result of an Updater::checkInline, delivered to the About window
+enum InlineCheckResult { INLINE_UP_TO_DATE, INLINE_UPDATE_AVAILABLE, INLINE_FAILED };
+
 class Updater {
 public:
 	//latest version from version.json, true when it is newer than this exe.
@@ -26,6 +29,11 @@ public:
 	static bool check(string& newVersion, bool& failed);
 	//check, then ask and install, in the background. With silent, say nothing when already up to date or offline
 	static void checkAndOffer(const HWND& owner, const bool& silent);
+	//check in the background and report the result to the owner through
+	//AppDelegate::onInlineCheckResult instead of notices or the offer
+	//dialog (the About window's inline status). False while another
+	//updater job is already running.
+	static bool checkInline(const HWND& owner);
 	//check in the background without asking; a newer version shows in the tray and Settings
 	static void checkQuietly();
 	//the newer version a check found, empty while EasyKey is up to date

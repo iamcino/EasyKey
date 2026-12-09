@@ -57,7 +57,7 @@ public: //event
 	//a short notice in the flyout
 	void showNotice(const wstring& title, const wstring& detail);
 	//a background check found a newer version: mark the tray icon, the tray menu and Settings
-	void onUpdateAvailable();
+	void onUpdateAvailable(const int& notice);
 	void onUninstall();
 	void onDefaultConfig();
 
@@ -76,5 +76,14 @@ public: //event
 
 	void onControlPanel();
 	void onEasyKeyAbout();
+	//the tray menu's manual check: with a known update it offers the
+	//install as before; otherwise it opens About and runs the check
+	//with the result written inline there
+	void onTrayCheckForUpdates();
+	//an Updater::checkInline finished: forward the result to About
+	void onInlineCheckResult(const int& result, const string& version);
+	//convert the clipboard text once, without any notice; the caller
+	//reports the outcome in its own surface
+	bool runQuickConvert();
 	void onEasyKeyExit();
 };

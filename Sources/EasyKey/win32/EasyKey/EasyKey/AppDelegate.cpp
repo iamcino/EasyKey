@@ -16,6 +16,7 @@ See LICENSE and NOTICE.
 -----------------------------------------------------------*/
 #include <algorithm>
 #include "AppDelegate.h"
+#include "../../../app-core/UpdateNoticePolicy.h"
 #include "ThemeHelper.h"
 #include "Updater.h"
 #include "MessageWindow.h"
@@ -43,6 +44,7 @@ int vLanguage = 1;
 int vMixedEnglish = 0;
 int vMixedFixLast = 0;
 int vTwoModesOnly = 0;
+int vSettingsGroupOpen = 0;
 int vInputType = 0;
 int vFreeMark = 0;
 int vCodeTable = 0;
@@ -343,10 +345,12 @@ void AppDelegate::showNotice(const wstring& title, const wstring& detail) {
 		flyout->showMessage(title, detail, false);
 }
 
-void AppDelegate::onUpdateAvailable() {
+void AppDelegate::onUpdateAvailable(const int& notice) {
 	SystemTrayHelper::updateData();
 	if (settingsWindow)
 		settingsWindow->fillData();
+	if (notice == UPDATE_NOTICE_INLINE_ONLY)
+		return; //the inline status line is the result (Unit 2 gate P2-1)
 	showNotice(TR("Đã có EasyKey ", "EasyKey ") + utf8ToWideString(Updater::availableVersion()) + TR("", " is available"),
 		TR("Bấm vào biểu tượng ở khay hệ thống để cập nhật", "Update from the tray icon menu"));
 }
@@ -478,14 +482,35 @@ void AppDelegate::onConvertTool() {
 	}
 }
 
+bool AppDelegate::runQuickConvert() {
+	return EasyKeyHelper::quickConvert();
+}
+
 void AppDelegate::onQuickConvert() {
-	if (EasyKeyHelper::quickConvert()) {
+	if (runQuickConvert()) {
 		//alert when complete
 		if (!convertToolDontAlertWhenCompleted) {
 			showNotice(TR("Đã chuyển mã", "Converted"),
 				TR("Kết quả đã nằm trong Clipboard", "The result is in the clipboard"));
 		}
 	}
+}
+
+void AppDelegate::onTrayCheckForUpdates() {
+	if (!Updater::availableVersion().empty()) {
+		//the menu item reads Update to X.Y.Z in this state: it is the
+		//install offer, not a manual check, and keeps its dialog
+		Updater::checkAndOffer(NULL, false);
+		return;
+	}
+	onEasyKeyAbout();
+	if (aboutWindow)
+		((AboutWindow*)aboutWindow)->beginUpdateCheck();
+}
+
+void AppDelegate::onInlineCheckResult(const int& result, const string& version) {
+	if (aboutWindow)
+		((AboutWindow*)aboutWindow)->showCheckResult(result, version);
 }
 
 void AppDelegate::onInputType(const int & type) {
