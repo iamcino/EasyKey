@@ -3,7 +3,7 @@
 #
 # Mirrors the section-extraction logic of:
 #   .github/workflows/msbuild.yml  "Write the release notes" step (lines ~268-291)
-#   tools/release-gitlab.ps1      Get-Section function (lines ~202-212)
+#   tools/release-gitlab.py       get_section function
 # Semantics replicated:
 #   - split the changelog into lines
 #   - a "## " line starts a section boundary
@@ -47,7 +47,7 @@ def read_text(root, rel):
 
 
 def get_section(text, version, label):
-    # Mirrors Get-Section in msbuild.yml (~273-286) and release-gitlab.ps1 (~202-212).
+    # Mirrors Get-Section in msbuild.yml (~273-286) and get_section in release-gitlab.py.
     lines = text.splitlines()
     section = []
     found = False

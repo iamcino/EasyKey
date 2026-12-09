@@ -193,10 +193,9 @@ jobs:
     - name: Release dry-run (GitHub leg)
       shell: pwsh
       run: |
-        $errs = $null
-        [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'tools/release-gitlab.ps1'), [ref]$null, [ref]$errs) | Out-Null
-        if ($errs) { throw "release-gitlab.ps1 parse failed: $($errs -join '; ')" }
-        & ./tools/release-gitlab.ps1 -Ref HEAD -DryRun -UnsignedExe "${{env.SOLUTION_FILE_PATH}}/x64/Release/EasyKey.exe"
+        python -c "import py_compile, os; py_compile.compile('tools/release-gitlab.py', cfile=os.path.join(os.environ['RUNNER_TEMP'], 'release-gitlab.pyc'), doraise=True)"
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        python tools/release-gitlab.py -Ref HEAD -DryRun -UnsignedExe "${{env.SOLUTION_FILE_PATH}}/x64/Release/EasyKey.exe"
 
     - name: Upload a Build Artifact
       id: upload

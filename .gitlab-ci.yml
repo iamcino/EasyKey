@@ -86,7 +86,7 @@ release:
     - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE != "merge_request_event"
       when: manual
   script:
-    - '& .\tools\release-gitlab.ps1 -Repo $env:CI_PROJECT_DIR -Ref $env:CI_COMMIT_SHA -FromGitHub'
+    - 'python tools\release-gitlab.py -Repo $env:CI_PROJECT_DIR -Ref $env:CI_COMMIT_SHA -FromGitHub'
 
 release-fallback:
   stage: release
@@ -112,7 +112,7 @@ release-fallback:
       $pfx = Join-Path $env:TEMP "easykey-$env:CI_JOB_ID.pfx"
       [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:EASYKEY_SIGN_PFX_BASE64))
       try {
-        & .\tools\release-gitlab.ps1 -Repo $env:CI_PROJECT_DIR -Ref $env:CI_COMMIT_SHA -PfxPath $pfx
+        python tools\release-gitlab.py -Repo $env:CI_PROJECT_DIR -Ref $env:CI_COMMIT_SHA -PfxPath $pfx
       } finally {
         Remove-Item $pfx -Force -ErrorAction SilentlyContinue
       }
@@ -136,7 +136,7 @@ release-drill:
       $pfx = Join-Path $env:TEMP "easykey-drill-$env:CI_JOB_ID.pfx"
       [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:EASYKEY_SIGN_PFX_BASE64))
       try {
-        & .\tools\release-gitlab.ps1 -Repo $env:CI_PROJECT_DIR -Ref $env:CI_COMMIT_SHA -PfxPath $pfx -DryRun
+        python tools\release-gitlab.py -Repo $env:CI_PROJECT_DIR -Ref $env:CI_COMMIT_SHA -PfxPath $pfx -DryRun
       } finally {
         Remove-Item $pfx -Force -ErrorAction SilentlyContinue
       }
