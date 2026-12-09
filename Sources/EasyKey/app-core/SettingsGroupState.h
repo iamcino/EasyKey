@@ -74,6 +74,31 @@ inline bool settingsGroupCollapseAllEnabled(int mask) {
     return settingsGroupSanitize(mask) != 0;
 }
 
+//The Advanced container (the single expander that replaced the
+//expand-all link pair): one control owns both the container flag and
+//the mask. Opening the container expands every group; closing it
+//collapses all of them. Individual group toggles never touch the
+//flag, so a partial mask with the container open is a stable state -
+//the next Advanced click still closes everything.
+struct SettingsGroupAdvancedState {
+    int mask;
+    bool advancedOpen;
+};
+
+inline SettingsGroupAdvancedState settingsGroupAdvancedToggle(int mask, bool advancedOpen) {
+    (void)mask; //the transition is flag-driven: open always expands all, close always clears
+    if (advancedOpen)
+        return { settingsGroupCollapseAllMask(), false };
+    return { settingsGroupExpandAllMask(), true };
+}
+
+//Migration default for the first run that has the container: a stored
+//mask with any group open starts with the container open and the mask
+//preserved; a zero or absent mask starts closed.
+inline bool settingsGroupAdvancedOpenDefault(int mask) {
+    return settingsGroupSanitize(mask) != 0;
+}
+
 //The clickable band of one group header: the full client width at the
 //header row's vertical span. The header is painted on the full-width
 //canvas and reads as a full-width row, while the layout rect stops at

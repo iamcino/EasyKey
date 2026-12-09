@@ -47,7 +47,7 @@ See LICENSE and NOTICE.
 enum ItemKind {
 	K_LANG, K_HOTKEY, K_SECTION, K_SEGMENT, K_SEGBUTTON, K_EXPANDER,
 	K_GROUP, K_SUBTOGGLE, K_SUBCOMBO, K_SUBBUTTON, K_SUBSEG, K_UILANG, K_THEME, K_SUBLABEL, K_SWATCH, K_HEXFIELD, K_NOTE,
-	K_LINK, K_VERSION, K_EXPANDALL, K_COLLAPSEALL
+	K_LINK, K_VERSION
 };
 
 enum Option {
@@ -159,6 +159,7 @@ static LPCTSTR codeTableName(const int& code) {
 SettingsWindow::SettingsWindow(const HINSTANCE& hInstance) {
 	this->hInstance = hInstance;
 	openGroups = vSettingsGroupOpen;
+	advancedOpen = vSettingsAdvancedOpen != 0;
 	SetRectEmpty(&heroArea);
 	SetRectEmpty(&expandArea);
 	ThemeHelper::startGdiplus();
@@ -323,29 +324,7 @@ void SettingsWindow::layout() {
 	y = heroArea.bottom + s(10);
 
 	//input type as a flat tab bar
-	int inputSection = add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
-
-	//expand-all / collapse-all: a fixed pair of accent text links
-	//right-aligned on the Input method label row, opposite the label.
-	//Zero added height - the links ride the label row itself, their hit
-	//rects are their text bounds padded to s(20) tall, centered on the
-	//row. The disabled state carries the mask state (Expand off at 7/7
-	//open, Collapse off at 0/7), so there is no chevron and no state
-	//label to keep in sync.
-	{
-		LPCTSTR expandText = T(_T("Mở tất cả nhóm"), _T("Expand all groups"));
-		LPCTSTR collapseText = T(_T("Thu gọn tất cả nhóm"), _T("Collapse all groups"));
-		int collapseW = textWidth(fontSmall, collapseText);
-		int expandW = textWidth(fontSmall, expandText);
-		int rowTop = items[inputSection].rc.top;
-		int linkY = rowTop + (s(16) - s(20)) / 2;
-		int collapseX = right - collapseW;
-		int expandX = collapseX - s(16) - expandW;
-		int li = add(K_EXPANDALL, 0, expandText, NULL, 0);
-		items[li].rc = makeRect(expandX, linkY, expandW, s(20));
-		li = add(K_COLLAPSEALL, 0, collapseText, NULL, 0);
-		items[li].rc = makeRect(collapseX, linkY, collapseW, s(20));
-	}
+	add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
 	y += s(4);
 	vector<LPCTSTR>& inputTypes = EasyKeyManager::getInputType();
 	int segment = add(K_SEGMENT, 0, NULL, NULL, s(30));
@@ -358,8 +337,16 @@ void SettingsWindow::layout() {
 	}
 	y += s(10);
 
-	//the groups fold directly under Input method (R6: the outer
-	//Advanced layer is gone); expandArea is the card framing them
+	//the Advanced expander: one full-width row directly under the
+	//Input method segment (the pre-1.3.0 position), merging the two
+	//expand-all links into a single control. Closed, the seven groups
+	//are hidden entirely and the window stays compact; open, the
+	//groups sit in the card below it. The chevron shows the container
+	//state; the label is fixed.
+	i = add(K_EXPANDER, 0, T(_T("Nâng cao"), _T("Advanced")), NULL, s(38));
+	items[i].ctl = makeRect(items[i].rc.right - s(14) - s(16), centerY(items[i].rc) - s(8), s(16), s(16));
+	items[i].textRight = items[i].ctl.left - s(12);
+
 	int groupsTop = y;
 	bool afterLabel = false;
 	int buttonWidth = s(64);
@@ -370,88 +357,90 @@ void SettingsWindow::layout() {
 	int comboWidth = s(140);
 	for (auto& table : codeTables)
 		comboWidth = max(comboWidth, textWidth(fontSmall, T(table.vi, table.en)) + s(10 + 32));
-	bool groupOpen = true;
-	for (const RowInfo& row : advancedRows) {
-		if (row.kind == K_GROUP) {
-			//each group folds; its header is a row with a chevron
-			groupOpen = (openGroups & (1 << row.id)) != 0;
-			i = add(row.kind, row.id, T(row.vi, row.en), NULL, s(38));
-			items[i].ctl = makeRect(items[i].rc.right - s(14) - s(16), centerY(items[i].rc) - s(8), s(16), s(16));
-			items[i].textRight = items[i].ctl.left - s(12);
-			afterLabel = groupOpen;
-			continue;
-		}
-		if (!groupOpen)
-			continue;
-		if (row.kind == K_SUBLABEL) {
-			//display language and color mode: three choices each in a small segmented control
-			auto addChoices = [&](const int& id, const int& kind, LPCTSTR label, LPCTSTR* names) {
-				i = add(K_SUBSEG, id, label, NULL, s(38));
-				items[i].afterLabel = afterLabel;
+	if (advancedOpen) {
+		bool groupOpen = true;
+		for (const RowInfo& row : advancedRows) {
+			if (row.kind == K_GROUP) {
+				//each group folds; its header is a row with a chevron
+				groupOpen = (openGroups & (1 << row.id)) != 0;
+				i = add(row.kind, row.id, T(row.vi, row.en), NULL, s(38));
+				items[i].ctl = makeRect(items[i].rc.right - s(14) - s(16), centerY(items[i].rc) - s(8), s(16), s(16));
+				items[i].textRight = items[i].ctl.left - s(12);
+				afterLabel = groupOpen;
+				continue;
+			}
+			if (!groupOpen)
+				continue;
+			if (row.kind == K_SUBLABEL) {
+				//display language and color mode: three choices each in a small segmented control
+				auto addChoices = [&](const int& id, const int& kind, LPCTSTR label, LPCTSTR* names) {
+					i = add(K_SUBSEG, id, label, NULL, s(38));
+					items[i].afterLabel = afterLabel;
+					afterLabel = false;
+					int widths[3], total = s(4);
+					for (int n = 0; n < 3; n++) {
+						widths[n] = textWidth(fontCaption, names[n]) + s(12);
+						total += widths[n] + s(2);
+					}
+					items[i].ctl = makeRect(items[i].rc.right - s(14) - total, centerY(items[i].rc) - s(15), total, s(30));
+					items[i].textRight = items[i].ctl.left - s(10);
+					int x = items[i].ctl.left + s(2);
+					for (int n = 0; n < 3; n++) {
+						push(kind, n, names[n], NULL, makeRect(x, items[i].ctl.top + s(2), widths[n], s(26)));
+						x += widths[n] + s(2);
+					}
+				};
+				LPCTSTR languages[] = { T(_T("Theo Windows"), _T("Windows")), _T("Tiếng Việt"), _T("English") };
+				addChoices(0, K_UILANG, T(_T("Ngôn ngữ giao diện"), _T("Display language")), languages);
+				LPCTSTR modes[] = { T(_T("Theo Windows"), _T("Windows")), T(_T("Sáng"), _T("Light")), T(_T("Tối"), _T("Dark")) };
+				addChoices(1, K_THEME, T(_T("Chế độ màu"), _T("Color mode")), modes);
+
+				//accent: label row, then the swatches, five to a row
+				add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Trái: chế độ sáng · Phải: tối"), _T("Left: light mode · Right: dark")), s(36));
+				int cell = (right - left - s(20)) / 5;
+				for (int n = 0; n <= CUSTOM_ACCENT; n++) {
+					LPCTSTR name = n == CUSTOM_ACCENT ? T(_T("Tuỳ chỉnh"), _T("Custom")) : ThemeHelper::getPresetName(n);
+					push(K_SWATCH, n, name, NULL, makeRect(left + s(10) + (n % 5) * cell, y + (n / 5) * s(54), cell, s(52)));
+				}
+				y += s(54) * 2 + s(4);
+
+				if (vAccentColor == CUSTOM_ACCENT) {
+					//two hex fields, each with its label above
+					int fieldWidth = (right - left - s(28) - s(10)) / 2;
+					push(K_HEXFIELD, 0, T(_T("Chế độ sáng"), _T("Light mode")), NULL, makeRect(left + s(14), y, fieldWidth, s(52)));
+					push(K_HEXFIELD, 1, T(_T("Chế độ tối"), _T("Dark mode")), NULL, makeRect(left + s(14) + fieldWidth + s(10), y, fieldWidth, s(52)));
+					for (int n = 0; n < 2; n++) {
+						Item& field = items[items.size() - 2 + n];
+						field.ctl = makeRect(field.rc.left, field.rc.top + s(20), field.rc.right - field.rc.left, s(30));
+					}
+					y += s(56);
+					i = add(K_SUBTOGGLE, OPT_AUTO_DARK, T(_T("Tự tạo màu cho chế độ tối"), _T("Make the dark mode shade for me")), NULL, s(40));
+					items[i].afterLabel = true;
+					placeSwitch(items[i]);
+					add(K_NOTE, 0, NULL, NULL, s(26));
+				}
 				afterLabel = false;
-				int widths[3], total = s(4);
-				for (int n = 0; n < 3; n++) {
-					widths[n] = textWidth(fontCaption, names[n]) + s(12);
-					total += widths[n] + s(2);
-				}
-				items[i].ctl = makeRect(items[i].rc.right - s(14) - total, centerY(items[i].rc) - s(15), total, s(30));
-				items[i].textRight = items[i].ctl.left - s(10);
-				int x = items[i].ctl.left + s(2);
-				for (int n = 0; n < 3; n++) {
-					push(kind, n, names[n], NULL, makeRect(x, items[i].ctl.top + s(2), widths[n], s(26)));
-					x += widths[n] + s(2);
-				}
-			};
-			LPCTSTR languages[] = { T(_T("Theo Windows"), _T("Windows")), _T("Tiếng Việt"), _T("English") };
-			addChoices(0, K_UILANG, T(_T("Ngôn ngữ giao diện"), _T("Display language")), languages);
-			LPCTSTR modes[] = { T(_T("Theo Windows"), _T("Windows")), T(_T("Sáng"), _T("Light")), T(_T("Tối"), _T("Dark")) };
-			addChoices(1, K_THEME, T(_T("Chế độ màu"), _T("Color mode")), modes);
-
-			//accent: label row, then the swatches, five to a row
-			add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Trái: chế độ sáng · Phải: tối"), _T("Left: light mode · Right: dark")), s(36));
-			int cell = (right - left - s(20)) / 5;
-			for (int n = 0; n <= CUSTOM_ACCENT; n++) {
-				LPCTSTR name = n == CUSTOM_ACCENT ? T(_T("Tuỳ chỉnh"), _T("Custom")) : ThemeHelper::getPresetName(n);
-				push(K_SWATCH, n, name, NULL, makeRect(left + s(10) + (n % 5) * cell, y + (n / 5) * s(54), cell, s(52)));
+				continue;
 			}
-			y += s(54) * 2 + s(4);
-
-			if (vAccentColor == CUSTOM_ACCENT) {
-				//two hex fields, each with its label above
-				int fieldWidth = (right - left - s(28) - s(10)) / 2;
-				push(K_HEXFIELD, 0, T(_T("Chế độ sáng"), _T("Light mode")), NULL, makeRect(left + s(14), y, fieldWidth, s(52)));
-				push(K_HEXFIELD, 1, T(_T("Chế độ tối"), _T("Dark mode")), NULL, makeRect(left + s(14) + fieldWidth + s(10), y, fieldWidth, s(52)));
-				for (int n = 0; n < 2; n++) {
-					Item& field = items[items.size() - 2 + n];
-					field.ctl = makeRect(field.rc.left, field.rc.top + s(20), field.rc.right - field.rc.left, s(30));
-				}
-				y += s(56);
-				i = add(K_SUBTOGGLE, OPT_AUTO_DARK, T(_T("Tự tạo màu cho chế độ tối"), _T("Make the dark mode shade for me")), NULL, s(40));
-				items[i].afterLabel = true;
-				placeSwitch(items[i]);
-				add(K_NOTE, 0, NULL, NULL, s(26));
-			}
+			i = add(row.kind, row.id, T(row.vi, row.en), T(row.hintVi, row.hintEn), s(row.hintVi ? 58 : 36));
+			items[i].afterLabel = afterLabel;
 			afterLabel = false;
-			continue;
+			if (row.kind == K_SUBTOGGLE)
+				placeSwitch(items[i]);
+			else
+				placeField(items[i], row.kind == K_SUBCOMBO ? comboWidth : buttonWidth);
+			if (row.id == OPT_INPUT_HOTKEY && vSwitchInputType) {
+				//the keys, with a link to change them, under the switch
+				i = add(K_HOTKEY, 1, T(_T("Phím tắt"), _T("Keys")), NULL, s(36));
+				items[i].linkAction = ACT_CAPTURE_INPUT;
+				LPCTSTR text = capturing && captureTarget == 1 ? T(_T("Huỷ"), _T("Cancel")) : T(_T("Đổi"), _T("Edit"));
+				int rowLinkWidth = textWidth(fontSmall, text) + s(12);
+				items[i].link = makeRect(items[i].rc.right - s(8) - rowLinkWidth, centerY(items[i].rc) - s(12), rowLinkWidth, s(24));
+			}
 		}
-		i = add(row.kind, row.id, T(row.vi, row.en), T(row.hintVi, row.hintEn), s(row.hintVi ? 58 : 36));
-		items[i].afterLabel = afterLabel;
-		afterLabel = false;
-		if (row.kind == K_SUBTOGGLE)
-			placeSwitch(items[i]);
-		else
-			placeField(items[i], row.kind == K_SUBCOMBO ? comboWidth : buttonWidth);
-		if (row.id == OPT_INPUT_HOTKEY && vSwitchInputType) {
-			//the keys, with a link to change them, under the switch
-			i = add(K_HOTKEY, 1, T(_T("Phím tắt"), _T("Keys")), NULL, s(36));
-			items[i].linkAction = ACT_CAPTURE_INPUT;
-			LPCTSTR text = capturing && captureTarget == 1 ? T(_T("Huỷ"), _T("Cancel")) : T(_T("Đổi"), _T("Edit"));
-			int rowLinkWidth = textWidth(fontSmall, text) + s(12);
-			items[i].link = makeRect(items[i].rc.right - s(8) - rowLinkWidth, centerY(items[i].rc) - s(12), rowLinkWidth, s(24));
-		}
+		y += s(4);
+		expandArea = makeRect(left, groupsTop, right - left, y - groupsTop);
 	}
-	y += s(4);
-	expandArea = makeRect(left, groupsTop, right - left, y - groupsTop);
 	y += s(8);
 
 	//footer; the shortcut list and the converter open from the tray menu
@@ -888,16 +877,16 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		else
 			drawText(g, item.label, rc, fontSmall, hot ? pal.linkHover : pal.link, 0, 1);
 		break;
-	case K_EXPANDALL:
-		//accent link like the Edit links; disabled (all groups open)
-		//renders muted and isInteractive keeps clicks off it
-		drawText(g, item.label, rc, fontSmall,
-			settingsGroupExpandAllEnabled(openGroups) ? (hot ? pal.linkHover : pal.link) : pal.sub, 0, 1);
+	case K_EXPANDER: {
+		//the Advanced row paints like a group header; its chevron
+		//shows the container state, not a group's
+	divider();
+		rowHover();
+		drawText(g, item.label, makeRect(rc.left + s(14), rc.top, item.textRight - rc.left - s(14), rc.bottom - rc.top),
+			fontTitle, pal.text, 0, 1);
+		drawChevron(g, pal.sub, (ctl.left + ctl.right) / 2.0f, (float)centerY(ctl), (float)s(10), advancedOpen);
 		break;
-	case K_COLLAPSEALL:
-		drawText(g, item.label, rc, fontSmall,
-			settingsGroupCollapseAllEnabled(openGroups) ? (hot ? pal.linkHover : pal.link) : pal.sub, 0, 1);
-		break;
+	}
 	case K_VERSION: {
 		static wstring version = _T("EasyKey ") + EasyKeyHelper::getVersionString();
 		RECT text = { rc.left, rc.top, rc.right - s(2), rc.bottom };
@@ -1004,10 +993,8 @@ bool SettingsWindow::isInteractive(const int& item, const int& part) const {
 	case K_SUBCOMBO:
 	case K_LINK:
 		return part == 0;
-	case K_EXPANDALL:
-		return part == 0 && settingsGroupExpandAllEnabled(openGroups);
-	case K_COLLAPSEALL:
-		return part == 0 && settingsGroupCollapseAllEnabled(openGroups);
+	case K_EXPANDER:
+		return part == 0;
 	case K_SUBTOGGLE:
 		return part == 0 && isOptionEnabled(it.id);
 	case K_SUBBUTTON:
@@ -1038,7 +1025,7 @@ bool SettingsWindow::hitTest(const POINT& pt, int& item, int& part) const {
 		//(the strip a user aiming at the chevron lands in) hit nothing
 		//and the group never toggled. The scrollbar track is tested
 		//before items on button-down, so the band cannot shadow it.
-		bool inside = it.kind == K_GROUP
+		bool inside = it.kind == K_GROUP || it.kind == K_EXPANDER
 			? settingsGroupHeaderHit(content.x, content.y, it.rc.top, it.rc.bottom, client.right)
 			: PtInRect(&area, content);
 		if (inside && isInteractive(i, 0)) {
@@ -1140,22 +1127,21 @@ void SettingsWindow::activate(const int& index, const int& part) {
 		InvalidateRect(hWnd, NULL, FALSE);
 		break;
 	}
-	case K_EXPANDALL:
-		//one click opens every group; persisted like a group toggle,
-		//and fitWindow clamps the scroll offset to the grown content
-		openGroups = settingsGroupExpandAllMask();
+	case K_EXPANDER: {
+		//the two old links merged into this one control: opening the
+		//container expands every group, closing it collapses all of
+		//them; both values persist, and fitWindow clamps the scroll
+		//offset to the shrunken content on close
+		auto next = settingsGroupAdvancedToggle(openGroups, advancedOpen);
+		openGroups = next.mask;
+		advancedOpen = next.advancedOpen;
 		APP_SET_DATA(vSettingsGroupOpen, openGroups);
+		APP_SET_DATA(vSettingsAdvancedOpen, advancedOpen ? 1 : 0);
 		endHexEdit();
 		fitWindow(false);
 		InvalidateRect(hWnd, NULL, FALSE);
 		break;
-	case K_COLLAPSEALL:
-		openGroups = settingsGroupCollapseAllMask();
-		APP_SET_DATA(vSettingsGroupOpen, openGroups);
-		endHexEdit();
-		fitWindow(false);
-		InvalidateRect(hWnd, NULL, FALSE);
-		break;
+	}
 	}
 }
 

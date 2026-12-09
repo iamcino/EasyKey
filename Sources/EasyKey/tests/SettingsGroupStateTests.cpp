@@ -102,6 +102,38 @@ int main() {
     check(settingsGroupExpandAllEnabled(afterOneToggle), "expand-all then toggle: Expand re-enabled");
     check(settingsGroupCollapseAllEnabled(afterOneToggle), "expand-all then toggle: Collapse still enabled");
 
+    //the Advanced container transitions: closed -> open expands every
+    //group (whatever the latent mask was), open -> closed clears all
+    check(settingsGroupAdvancedToggle(0, false).mask == 0xFE && settingsGroupAdvancedToggle(0, false).advancedOpen,
+          "advanced: closed opens with all bits set");
+    check(settingsGroupAdvancedToggle(0x02, false).mask == 0xFE && settingsGroupAdvancedToggle(0x02, false).advancedOpen,
+          "advanced: closed with a latent partial mask still expands all");
+    check(settingsGroupAdvancedToggle(0xFE, true).mask == 0 && !settingsGroupAdvancedToggle(0xFE, true).advancedOpen,
+          "advanced: open full closes and clears");
+    check(settingsGroupAdvancedToggle(0xFC, true).mask == 0 && !settingsGroupAdvancedToggle(0xFC, true).advancedOpen,
+          "advanced: open partial closes and clears");
+
+    //migration default: any stored group open -> container open; zero
+    //or junk-only masks -> closed
+    check(settingsGroupAdvancedOpenDefault(0x02), "advanced migration: one group open starts open");
+    check(settingsGroupAdvancedOpenDefault(0xFE), "advanced migration: full mask starts open");
+    check(settingsGroupAdvancedOpenDefault(-1), "advanced migration: junk full mask starts open");
+    check(!settingsGroupAdvancedOpenDefault(0), "advanced migration: zero mask starts closed");
+    check(!settingsGroupAdvancedOpenDefault(1), "advanced migration: junk-only mask starts closed");
+
+    //negative: an individual group toggle while the container is open
+    //changes only the mask - the container flag is untouched, and the
+    //next Advanced click from that partial state still closes all
+    {
+        SettingsGroupAdvancedState state { settingsGroupExpandAllMask(), true };
+        state.mask = settingsGroupToggle(state.mask, SETTINGS_GROUP_TYPING);
+        check(state.mask == 0xFC && state.advancedOpen,
+              "advanced negative: group toggle while open keeps the container open");
+        SettingsGroupAdvancedState closed = settingsGroupAdvancedToggle(state.mask, state.advancedOpen);
+        check(closed.mask == 0 && !closed.advancedOpen,
+              "advanced negative: next Advanced click closes everything");
+    }
+
     //save/restore round trip over every storable mask: what the
     //registry write keeps is exactly what the load reads back
     for (int stored = 0; stored <= 0xFE; stored += 2) {
