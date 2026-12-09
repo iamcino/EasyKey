@@ -22,6 +22,7 @@ See LICENSE and NOTICE.
 #include <cmath>
 #include <cwctype>
 #include "SettingsWindow.h"
+#include "../../../app-core/SettingsGroupState.h"
 #include "GameCandidateFinder.h"
 #include <commdlg.h>
 #include "AppDelegate.h"
@@ -157,6 +158,7 @@ static LPCTSTR codeTableName(const int& code) {
 
 SettingsWindow::SettingsWindow(const HINSTANCE& hInstance) {
 	this->hInstance = hInstance;
+	openGroups = vSettingsGroupOpen;
 	SetRectEmpty(&heroArea);
 	SetRectEmpty(&expandArea);
 	ThemeHelper::startGdiplus();
@@ -1099,10 +1101,12 @@ void SettingsWindow::activate(const int& index, const int& part) {
 		doAction(item.id);
 		break;
 	case K_GROUP: {
-		//one group open at a time; opening one shows all of it
+		//groups toggle independently and the mask is persisted, so
+		//the window reopens the way the user left it
 		int group = item.id;
-		bool opening = (openGroups & (1 << group)) == 0;
-		openGroups = opening ? 1 << group : 0;
+		openGroups = settingsGroupToggle(openGroups, group);
+		APP_SET_DATA(vSettingsGroupOpen, openGroups);
+		bool opening = settingsGroupIsOpen(openGroups, group);
 		endHexEdit();
 		fitWindow(false);
 		if (opening)
@@ -1117,8 +1121,6 @@ void SettingsWindow::doAction(const int& action) {
 	switch (action) {
 	case ACT_EXPAND:
 		expanded = !expanded;
-		if (!expanded)
-			openGroups = 0; //Nâng cao opens again with every group closed
 		endHexEdit();
 		fitWindow(false);
 		if (expanded) {

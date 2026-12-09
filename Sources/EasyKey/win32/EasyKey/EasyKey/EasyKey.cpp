@@ -18,6 +18,7 @@ See LICENSE and NOTICE.
 #include "AppDelegate.h"
 #include "GameCandidateFinder.h"
 #include "../../../app-core/GameModeState.h"
+#include "../../../app-core/SettingsGroupState.h"
 #include "../../../app-core/PasswordState.h"
 #include "../../../app-core/ExeName.h"
 #include "../../../app-core/DefaultGames.h"
@@ -387,6 +388,8 @@ void EasyKeyInit() {
 	APP_GET_DATA(vMixedEnglish, 0);
 	APP_GET_DATA(vMixedFixLast, 0);
 	APP_GET_DATA(vTwoModesOnly, 0);
+	APP_GET_DATA(vSettingsGroupOpen, settingsGroupDefaultOpen());
+	vSettingsGroupOpen = settingsGroupSanitize(vSettingsGroupOpen);
 	if (vTwoModesOnly && vMixedEnglish)
 		vMixedEnglish = 0;
 	APP_GET_DATA(vInputType, 0);

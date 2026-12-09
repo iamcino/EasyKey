@@ -43,6 +43,7 @@ int vLanguage = 1;
 int vMixedEnglish = 0;
 int vMixedFixLast = 0;
 int vTwoModesOnly = 0;
+int vSettingsGroupOpen = 0;
 int vInputType = 0;
 int vFreeMark = 0;
 int vCodeTable = 0;

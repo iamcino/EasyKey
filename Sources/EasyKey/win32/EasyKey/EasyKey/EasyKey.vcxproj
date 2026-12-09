@@ -104,6 +104,7 @@
     <ClInclude Include="..\..\..\app-core\VersionInfo.h" />
     <ClInclude Include="..\..\..\app-core\GameModeState.h" />
     <ClInclude Include="..\..\..\app-core\TrayMenuModel.h" />
+    <ClInclude Include="..\..\..\app-core\SettingsGroupState.h" />
     <ClInclude Include="..\..\..\app-core\PasswordState.h" />
     <ClInclude Include="..\..\..\app-core\AutostartPlan.h" />
     <ClInclude Include="..\..\..\app-core\VersionToken.h" />
@@ -204,6 +205,9 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\TrayMenuModelTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\SettingsGroupStateTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\MixedContextTests.cpp">
