@@ -11,6 +11,13 @@
 ### Sửa lỗi
 
 
+## 1.3.2 - 2026-12-09
+
+### Fixed
+
+- Khôi phục khả năng mở/thu gọn toàn bộ nhóm cài đặt bằng cặp liên kết Mở tất cả nhóm / Thu gọn tất cả nhóm trên hàng Kiểu gõ.
+
+
 ## 1.3.1 - 2026-12-09
 
 - Sửa lỗi bấm vào mép phải của tiêu đề nhóm trong Cài đặt (cạnh mũi tên thu gọn) không thu gọn hay mở nhóm được: vùng bấm của tiêu đề nhóm nay phủ hết chiều rộng cửa sổ.
