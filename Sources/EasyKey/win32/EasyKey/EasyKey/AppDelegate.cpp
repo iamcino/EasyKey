@@ -16,6 +16,7 @@ See LICENSE and NOTICE.
 -----------------------------------------------------------*/
 #include <algorithm>
 #include "AppDelegate.h"
+#include "../../../app-core/UpdateNoticePolicy.h"
 #include "ThemeHelper.h"
 #include "Updater.h"
 #include "MessageWindow.h"
@@ -344,10 +345,12 @@ void AppDelegate::showNotice(const wstring& title, const wstring& detail) {
 		flyout->showMessage(title, detail, false);
 }
 
-void AppDelegate::onUpdateAvailable() {
+void AppDelegate::onUpdateAvailable(const int& notice) {
 	SystemTrayHelper::updateData();
 	if (settingsWindow)
 		settingsWindow->fillData();
+	if (notice == UPDATE_NOTICE_INLINE_ONLY)
+		return; //the inline status line is the result (Unit 2 gate P2-1)
 	showNotice(TR("Đã có EasyKey ", "EasyKey ") + utf8ToWideString(Updater::availableVersion()) + TR("", " is available"),
 		TR("Bấm vào biểu tượng ở khay hệ thống để cập nhật", "Update from the tray icon menu"));
 }

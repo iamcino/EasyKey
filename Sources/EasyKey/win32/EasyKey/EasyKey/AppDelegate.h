@@ -57,7 +57,7 @@ public: //event
 	//a short notice in the flyout
 	void showNotice(const wstring& title, const wstring& detail);
 	//a background check found a newer version: mark the tray icon, the tray menu and Settings
-	void onUpdateAvailable();
+	void onUpdateAvailable(const int& notice);
 	void onUninstall();
 	void onDefaultConfig();
 

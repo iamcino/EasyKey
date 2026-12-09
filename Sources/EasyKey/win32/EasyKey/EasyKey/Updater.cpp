@@ -15,6 +15,7 @@ the MIT license, see LICENSES/MIT.txt.
 #include <cstddef>
 #include <cstring>
 #include <memory>
+#include "../../../app-core/UpdateNoticePolicy.h"
 #include <vector>
 #include "Updater.h"
 #include "HttpBody.h"
@@ -468,7 +469,7 @@ static void finishJob(Job* job) {
 	if (job->kind == JOB_CHECK) {
 		if (job->newer && job->version != available) {
 			available = job->version;
-			AppDelegate::getInstance()->onUpdateAvailable();
+			AppDelegate::getInstance()->onUpdateAvailable(updateNoticeForCheck(job->inlineStatus));
 		}
 		if (job->quiet) {
 			busy = false;

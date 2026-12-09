@@ -45,6 +45,12 @@
     <ClInclude Include="..\..\..\app-core\SettingsGroupState.h">
       <Filter>app-core</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\..\app-core\TrayMenuModel.h">
+      <Filter>app-core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\app-core\UpdateNoticePolicy.h">
+      <Filter>app-core</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\..\app-core\PasswordState.h">
     <ClInclude Include="..\..\..\app-core\AutostartPlan.h">
     <ClInclude Include="..\..\..\app-core\VersionToken.h">
@@ -217,6 +223,12 @@
       <Filter>app-core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\SettingsGroupStateTests.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\TrayMenuModelTests.cpp">
+      <Filter>app-core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\UpdateNoticePolicyTests.cpp">
       <Filter>app-core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\MixedContextTests.cpp">

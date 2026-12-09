@@ -157,6 +157,7 @@ add_test(NAME TrayMenuModelTests COMMAND TrayMenuModelTests)
 
 #Settings group-state persistence: bitmask default, sanitize, toggling
 add_executable(SettingsGroupStateTests SettingsGroupStateTests.cpp)
+add_executable(UpdateNoticePolicyTests UpdateNoticePolicyTests.cpp)
 target_include_directories(SettingsGroupStateTests PRIVATE ${APP_CORE_DIR})
 if(MSVC)
     target_compile_options(SettingsGroupStateTests PRIVATE /utf-8)

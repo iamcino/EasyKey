@@ -97,7 +97,8 @@ void AboutWindow::beginUpdateCheck() {
 		//another updater job is running and will not report here:
 		//fall back to the last known state instead of a hanging text
 		const string& known = Updater::availableVersion();
-		updateStatus = known.empty() ? L"" :
+		updateStatus = known.empty() ?
+			TR("Một lượt kiểm tra khác đang chạy…", "Another check is already running…") :
 			TR("↑ Cập nhật lên ", "↑ Update to ") + utf8ToWideString(known);
 		relayout();
 	}
