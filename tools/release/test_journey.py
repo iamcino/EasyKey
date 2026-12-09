@@ -184,7 +184,22 @@ class RemoveAccountTests(unittest.TestCase):
         rig = self.adapter()
         rig._point_root_pid = lambda x, y: (900, 777)
         rig.user = SimpleNamespace(PostMessageW=lambda *a: None)
+        rig.foreground = lambda hwnd: None
+        rig.send_key = lambda key: None
+        rig._uia_button_center = lambda hwnd, names: None
+        rig.click = lambda x, y: None
         self.assertFalse(rig._dismiss_occluder_at(100, 100, 11))
+
+    def test_occluder_clears_on_escape_step(self):
+        rig = self.adapter()
+        state = {'cleared': False}
+        rig._point_root_pid = lambda x, y: (901, 11) if state['cleared'] else (900, 777)
+        rig.user = SimpleNamespace(PostMessageW=lambda *a: None)
+        rig.foreground = lambda hwnd: None
+        rig.send_key = lambda key: state.update(cleared=True)
+        rig._uia_button_center = lambda hwnd, names: None
+        rig.click = lambda x, y: None
+        self.assertTrue(rig._dismiss_occluder_at(100, 100, 11))
 
     def test_missing_remove_button_is_rig_failure(self):
         import journey_windows

@@ -546,16 +546,33 @@ class WindowsJourney:
 
     def _dismiss_occluder_at(self, x, y, owner_pid):
         # A foreign topmost window (for example a third-party updater popup)
-        # can swallow wheel and click input aimed at Settings. Close the
-        # occluder and re-check; input goes only to a point whose root window
-        # belongs to the app under test.
-        for _ in range(4):
+        # can swallow wheel and click input aimed at Settings. Dismiss the
+        # occluder with escalating steps and re-check after each; input goes
+        # only to a point whose root window belongs to the app under test.
+        # Some dialogs ignore WM_CLOSE (the IDM update prompt does), so Esc
+        # and a UIA Cancel/Close button click follow before giving up.
+        for step in range(4):
             root, proc_id = self._point_root_pid(x, y)
             if proc_id == owner_pid:
                 return True
             if not root:
                 return False
-            self.user.PostMessageW(root, 0x0010, 0, 0)
+            if step == 0:
+                self.user.PostMessageW(root, 0x0010, 0, 0)
+            elif step == 1:
+                try:
+                    self.foreground(root)
+                except JourneyFailure:
+                    pass
+                self.send_key('escape')
+            elif step == 2:
+                center = self._uia_button_center(root, ('Cancel', 'Close', 'No', 'Later'))
+                if center is not None:
+                    self.click(*center)
+                else:
+                    self.user.PostMessageW(root, 0x0010, 0, 0)
+            else:
+                self.user.PostMessageW(root, 0x0010, 0, 0)
             time.sleep(.6)
         _, proc_id = self._point_root_pid(x, y)
         return proc_id == owner_pid
@@ -588,9 +605,14 @@ class WindowsJourney:
         rect = W.RECT()
         self.user.GetWindowRect(hwnd, C.byref(rect))
         x = (rect.left + rect.right) // 2
-        y = (rect.top + rect.bottom) // 2
-        if not self._dismiss_occluder_at(x, y, pid):
-            raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':[x, y]})
+        candidates = [((rect.top + rect.bottom) // 2), rect.bottom - 90, rect.top + 140]
+        y = None
+        for candidate in candidates:
+            if self._dismiss_occluder_at(x, candidate, pid):
+                y = candidate
+                break
+        if y is None:
+            raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':[x, candidates[0]]})
         self.user.SetCursorPos(x, y)
         for _ in range(20):
             self.user.mouse_event(0x0800, 0, 0, -120, 0)
