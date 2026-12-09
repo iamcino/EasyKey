@@ -336,103 +336,100 @@ void SettingsWindow::layout() {
 	}
 	y += s(10);
 
-	//everything else is folded into one expander (compact single-line header)
-	int expander = add(K_EXPANDER, ACT_EXPAND, T(_T("Nâng cao"), _T("Advanced")), NULL, s(38));
-	items[expander].ctl = makeRect(items[expander].rc.right - s(14) - s(16), centerY(items[expander].rc) - s(8), s(16), s(16));
-	items[expander].textRight = items[expander].ctl.left - s(12);
-	if (expanded) {
-		bool afterLabel = false;
-		int buttonWidth = s(64);
-		LPCTSTR buttonTexts[] = { T(_T("Mở"), _T("Open")),
-			T(_T("Khôi phục"), _T("Reset")), T(_T("Xem cách sửa"), _T("How to fix")), T(_T("Gỡ"), _T("Remove")), T(_T("Chọn game"), _T("Games")) };
-		for (LPCTSTR text : buttonTexts)
-			buttonWidth = max(buttonWidth, textWidth(fontSmall, text) + s(28));
-		int comboWidth = s(140);
-		for (auto& table : codeTables)
-			comboWidth = max(comboWidth, textWidth(fontSmall, T(table.vi, table.en)) + s(10 + 32));
-		bool groupOpen = true;
-		for (const RowInfo& row : advancedRows) {
-			if (row.kind == K_GROUP) {
-				//each group folds; its header is a row with a chevron
-				groupOpen = (openGroups & (1 << row.id)) != 0;
-				i = add(row.kind, row.id, T(row.vi, row.en), NULL, s(38));
-				items[i].ctl = makeRect(items[i].rc.right - s(14) - s(16), centerY(items[i].rc) - s(8), s(16), s(16));
-				items[i].textRight = items[i].ctl.left - s(12);
-				afterLabel = groupOpen;
-				continue;
-			}
-			if (!groupOpen)
-				continue;
-			if (row.kind == K_SUBLABEL) {
-				//display language and color mode: three choices each in a small segmented control
-				auto addChoices = [&](const int& id, const int& kind, LPCTSTR label, LPCTSTR* names) {
-					i = add(K_SUBSEG, id, label, NULL, s(38));
-					items[i].afterLabel = afterLabel;
-					afterLabel = false;
-					int widths[3], total = s(4);
-					for (int n = 0; n < 3; n++) {
-						widths[n] = textWidth(fontCaption, names[n]) + s(12);
-						total += widths[n] + s(2);
-					}
-					items[i].ctl = makeRect(items[i].rc.right - s(14) - total, centerY(items[i].rc) - s(15), total, s(30));
-					items[i].textRight = items[i].ctl.left - s(10);
-					int x = items[i].ctl.left + s(2);
-					for (int n = 0; n < 3; n++) {
-						push(kind, n, names[n], NULL, makeRect(x, items[i].ctl.top + s(2), widths[n], s(26)));
-						x += widths[n] + s(2);
-					}
-				};
-				LPCTSTR languages[] = { T(_T("Theo Windows"), _T("Windows")), _T("Tiếng Việt"), _T("English") };
-				addChoices(0, K_UILANG, T(_T("Ngôn ngữ giao diện"), _T("Display language")), languages);
-				LPCTSTR modes[] = { T(_T("Theo Windows"), _T("Windows")), T(_T("Sáng"), _T("Light")), T(_T("Tối"), _T("Dark")) };
-				addChoices(1, K_THEME, T(_T("Chế độ màu"), _T("Color mode")), modes);
-
-				//accent: label row, then the swatches, five to a row
-				add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Trái: chế độ sáng · Phải: tối"), _T("Left: light mode · Right: dark")), s(36));
-				int cell = (right - left - s(20)) / 5;
-				for (int n = 0; n <= CUSTOM_ACCENT; n++) {
-					LPCTSTR name = n == CUSTOM_ACCENT ? T(_T("Tuỳ chỉnh"), _T("Custom")) : ThemeHelper::getPresetName(n);
-					push(K_SWATCH, n, name, NULL, makeRect(left + s(10) + (n % 5) * cell, y + (n / 5) * s(54), cell, s(52)));
-				}
-				y += s(54) * 2 + s(4);
-
-				if (vAccentColor == CUSTOM_ACCENT) {
-					//two hex fields, each with its label above
-					int fieldWidth = (right - left - s(28) - s(10)) / 2;
-					push(K_HEXFIELD, 0, T(_T("Chế độ sáng"), _T("Light mode")), NULL, makeRect(left + s(14), y, fieldWidth, s(52)));
-					push(K_HEXFIELD, 1, T(_T("Chế độ tối"), _T("Dark mode")), NULL, makeRect(left + s(14) + fieldWidth + s(10), y, fieldWidth, s(52)));
-					for (int n = 0; n < 2; n++) {
-						Item& field = items[items.size() - 2 + n];
-						field.ctl = makeRect(field.rc.left, field.rc.top + s(20), field.rc.right - field.rc.left, s(30));
-					}
-					y += s(56);
-					i = add(K_SUBTOGGLE, OPT_AUTO_DARK, T(_T("Tự tạo màu cho chế độ tối"), _T("Make the dark mode shade for me")), NULL, s(40));
-					items[i].afterLabel = true;
-					placeSwitch(items[i]);
-					add(K_NOTE, 0, NULL, NULL, s(26));
-				}
-				afterLabel = false;
-				continue;
-			}
-			i = add(row.kind, row.id, T(row.vi, row.en), T(row.hintVi, row.hintEn), s(row.hintVi ? 58 : 36));
-			items[i].afterLabel = afterLabel;
-			afterLabel = false;
-			if (row.kind == K_SUBTOGGLE)
-				placeSwitch(items[i]);
-			else
-				placeField(items[i], row.kind == K_SUBCOMBO ? comboWidth : buttonWidth);
-			if (row.id == OPT_INPUT_HOTKEY && vSwitchInputType) {
-				//the keys, with a link to change them, under the switch
-				i = add(K_HOTKEY, 1, T(_T("Phím tắt"), _T("Keys")), NULL, s(36));
-				items[i].linkAction = ACT_CAPTURE_INPUT;
-				LPCTSTR text = capturing && captureTarget == 1 ? T(_T("Huỷ"), _T("Cancel")) : T(_T("Đổi"), _T("Edit"));
-				int rowLinkWidth = textWidth(fontSmall, text) + s(12);
-				items[i].link = makeRect(items[i].rc.right - s(8) - rowLinkWidth, centerY(items[i].rc) - s(12), rowLinkWidth, s(24));
-			}
+	//the groups fold directly under Input method (R6: the outer
+	//Advanced layer is gone); expandArea is the card framing them
+	int groupsTop = y;
+	bool afterLabel = false;
+	int buttonWidth = s(64);
+	LPCTSTR buttonTexts[] = { T(_T("Mở"), _T("Open")),
+		T(_T("Khôi phục"), _T("Reset")), T(_T("Xem cách sửa"), _T("How to fix")), T(_T("Gỡ"), _T("Remove")), T(_T("Chọn game"), _T("Games")) };
+	for (LPCTSTR text : buttonTexts)
+		buttonWidth = max(buttonWidth, textWidth(fontSmall, text) + s(28));
+	int comboWidth = s(140);
+	for (auto& table : codeTables)
+		comboWidth = max(comboWidth, textWidth(fontSmall, T(table.vi, table.en)) + s(10 + 32));
+	bool groupOpen = true;
+	for (const RowInfo& row : advancedRows) {
+		if (row.kind == K_GROUP) {
+			//each group folds; its header is a row with a chevron
+			groupOpen = (openGroups & (1 << row.id)) != 0;
+			i = add(row.kind, row.id, T(row.vi, row.en), NULL, s(38));
+			items[i].ctl = makeRect(items[i].rc.right - s(14) - s(16), centerY(items[i].rc) - s(8), s(16), s(16));
+			items[i].textRight = items[i].ctl.left - s(12);
+			afterLabel = groupOpen;
+			continue;
 		}
-		y += s(4);
-		expandArea = makeRect(left, items[expander].rc.top, right - left, y - items[expander].rc.top);
+		if (!groupOpen)
+			continue;
+		if (row.kind == K_SUBLABEL) {
+			//display language and color mode: three choices each in a small segmented control
+			auto addChoices = [&](const int& id, const int& kind, LPCTSTR label, LPCTSTR* names) {
+				i = add(K_SUBSEG, id, label, NULL, s(38));
+				items[i].afterLabel = afterLabel;
+				afterLabel = false;
+				int widths[3], total = s(4);
+				for (int n = 0; n < 3; n++) {
+					widths[n] = textWidth(fontCaption, names[n]) + s(12);
+					total += widths[n] + s(2);
+				}
+				items[i].ctl = makeRect(items[i].rc.right - s(14) - total, centerY(items[i].rc) - s(15), total, s(30));
+				items[i].textRight = items[i].ctl.left - s(10);
+				int x = items[i].ctl.left + s(2);
+				for (int n = 0; n < 3; n++) {
+					push(kind, n, names[n], NULL, makeRect(x, items[i].ctl.top + s(2), widths[n], s(26)));
+					x += widths[n] + s(2);
+				}
+			};
+			LPCTSTR languages[] = { T(_T("Theo Windows"), _T("Windows")), _T("Tiếng Việt"), _T("English") };
+			addChoices(0, K_UILANG, T(_T("Ngôn ngữ giao diện"), _T("Display language")), languages);
+			LPCTSTR modes[] = { T(_T("Theo Windows"), _T("Windows")), T(_T("Sáng"), _T("Light")), T(_T("Tối"), _T("Dark")) };
+			addChoices(1, K_THEME, T(_T("Chế độ màu"), _T("Color mode")), modes);
+
+			//accent: label row, then the swatches, five to a row
+			add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Trái: chế độ sáng · Phải: tối"), _T("Left: light mode · Right: dark")), s(36));
+			int cell = (right - left - s(20)) / 5;
+			for (int n = 0; n <= CUSTOM_ACCENT; n++) {
+				LPCTSTR name = n == CUSTOM_ACCENT ? T(_T("Tuỳ chỉnh"), _T("Custom")) : ThemeHelper::getPresetName(n);
+				push(K_SWATCH, n, name, NULL, makeRect(left + s(10) + (n % 5) * cell, y + (n / 5) * s(54), cell, s(52)));
+			}
+			y += s(54) * 2 + s(4);
+
+			if (vAccentColor == CUSTOM_ACCENT) {
+				//two hex fields, each with its label above
+				int fieldWidth = (right - left - s(28) - s(10)) / 2;
+				push(K_HEXFIELD, 0, T(_T("Chế độ sáng"), _T("Light mode")), NULL, makeRect(left + s(14), y, fieldWidth, s(52)));
+				push(K_HEXFIELD, 1, T(_T("Chế độ tối"), _T("Dark mode")), NULL, makeRect(left + s(14) + fieldWidth + s(10), y, fieldWidth, s(52)));
+				for (int n = 0; n < 2; n++) {
+					Item& field = items[items.size() - 2 + n];
+					field.ctl = makeRect(field.rc.left, field.rc.top + s(20), field.rc.right - field.rc.left, s(30));
+				}
+				y += s(56);
+				i = add(K_SUBTOGGLE, OPT_AUTO_DARK, T(_T("Tự tạo màu cho chế độ tối"), _T("Make the dark mode shade for me")), NULL, s(40));
+				items[i].afterLabel = true;
+				placeSwitch(items[i]);
+				add(K_NOTE, 0, NULL, NULL, s(26));
+			}
+			afterLabel = false;
+			continue;
+		}
+		i = add(row.kind, row.id, T(row.vi, row.en), T(row.hintVi, row.hintEn), s(row.hintVi ? 58 : 36));
+		items[i].afterLabel = afterLabel;
+		afterLabel = false;
+		if (row.kind == K_SUBTOGGLE)
+			placeSwitch(items[i]);
+		else
+			placeField(items[i], row.kind == K_SUBCOMBO ? comboWidth : buttonWidth);
+		if (row.id == OPT_INPUT_HOTKEY && vSwitchInputType) {
+			//the keys, with a link to change them, under the switch
+			i = add(K_HOTKEY, 1, T(_T("Phím tắt"), _T("Keys")), NULL, s(36));
+			items[i].linkAction = ACT_CAPTURE_INPUT;
+			LPCTSTR text = capturing && captureTarget == 1 ? T(_T("Huỷ"), _T("Cancel")) : T(_T("Đổi"), _T("Edit"));
+			int rowLinkWidth = textWidth(fontSmall, text) + s(12);
+			items[i].link = makeRect(items[i].rc.right - s(8) - rowLinkWidth, centerY(items[i].rc) - s(12), rowLinkWidth, s(24));
+		}
 	}
+	y += s(4);
+	expandArea = makeRect(left, groupsTop, right - left, y - groupsTop);
 	y += s(8);
 
 	//footer; the shortcut list and the converter open from the tray menu
@@ -738,18 +735,6 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		drawText(g, item.label, rc, on ? fontStrong : fontSmall, on || hot ? pal.text : pal.sub, 1, 1);
 		break;
 	}
-	case K_EXPANDER:
-		if (expanded) {
-			//the header and its rows share one card, see paint()
-			if (hot)
-				fillRect(g, pressed ? pal.cardPressed : pal.cardHover, rc);
-			drawLine(g, pal.divider, rc.left + 1, rc.right - 1, rc.bottom - 1);
-		} else {
-			fillRound(g, rc, (float)s(10), pressed ? pal.cardPressed : hot ? pal.cardHover : pal.card, pal.stroke);
-		}
-		drawLabel(fontBody, rc.left + s(14), pal.text, pal.sub);
-		drawChevron(g, pal.text, (ctl.left + ctl.right) / 2.0f, (float)centerY(ctl), (float)s(10), expanded);
-		break;
 	case K_GROUP: {
 		bool open = (openGroups & (1 << item.id)) != 0;
 		divider();
@@ -896,7 +881,7 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		Gdiplus::GraphicsPath path;
 		RECT inner = ring;
 		InflateRect(&inner, -1, -1); //centre the 2px pen on the ring
-		bool large = item.kind == K_LANG || item.kind == K_EXPANDER;
+		bool large = item.kind == K_LANG;
 		addRoundRect(path, inner, (float)s(large ? 12 : 8));
 		Gdiplus::Pen pen((Gdiplus::ARGB)pal.text, 2);
 		g.DrawPath(&pen, &path);
@@ -936,16 +921,14 @@ void SettingsWindow::paint(HDC hdc) {
 		if (IntersectRect(&visible, &heroArea, &view))
 			fillRound(g, toView(heroArea), (float)s(12), pal.card, pal.stroke);
 		Gdiplus::GraphicsPath expandPath;
-		if (expanded) {
-			addRoundRect(expandPath, toView(expandArea), (float)s(10));
-			if (IntersectRect(&visible, &expandArea, &view))
-				fillRound(g, toView(expandArea), (float)s(10), pal.card, pal.stroke);
-		}
+		addRoundRect(expandPath, toView(expandArea), (float)s(10));
+		if (IntersectRect(&visible, &expandArea, &view))
+			fillRound(g, toView(expandArea), (float)s(10), pal.card, pal.stroke);
 		for (int i = 0; i < (int)items.size(); i++) {
 			if (!IntersectRect(&visible, &items[i].rc, &view))
 				continue;
-			//rows of the open expander stay inside its rounded card
-			bool clip = expanded && items[i].kind >= K_EXPANDER && items[i].kind <= K_NOTE;
+			//rows of the groups stay inside their rounded card
+			bool clip = items[i].kind >= K_GROUP && items[i].kind <= K_NOTE;
 			if (clip)
 				g.SetClip(&expandPath);
 			paintItem(g, items[i], i);
@@ -985,7 +968,6 @@ bool SettingsWindow::isInteractive(const int& item, const int& part) const {
 		return part == 0 && it.id != vAccentColor;
 	case K_HEXFIELD:
 		return part == 0 && (it.id == 0 || !vAccentAutoDark);
-	case K_EXPANDER:
 	case K_GROUP:
 	case K_SUBCOMBO:
 	case K_LINK:
@@ -1095,7 +1077,6 @@ void SettingsWindow::activate(const int& index, const int& part) {
 	case K_SUBCOMBO:
 		showDropDown(item);
 		break;
-	case K_EXPANDER:
 	case K_SUBBUTTON:
 	case K_LINK:
 		doAction(item.id);
@@ -1119,19 +1100,6 @@ void SettingsWindow::activate(const int& index, const int& part) {
 
 void SettingsWindow::doAction(const int& action) {
 	switch (action) {
-	case ACT_EXPAND:
-		expanded = !expanded;
-		endHexEdit();
-		fitWindow(false);
-		if (expanded) {
-			//bring the new rows into view
-			for (const Item& item : items) {
-				if (item.kind == K_EXPANDER)
-					scrollTo(item.rc.top - s(8));
-			}
-		}
-		InvalidateRect(hWnd, NULL, FALSE);
-		break;
 	case ACT_CAPTURE:
 	case ACT_CAPTURE_INPUT: {
 		int target = action == ACT_CAPTURE ? 0 : 1;
