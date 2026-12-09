@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Sửa lỗi không thu gọn được nhóm trong Cài đặt khi bấm ở mép phải của tiêu đề nhóm.."
-#define WHATS_NEW_EN L"Fixed Settings groups not collapsing when the group header is clicked at its right edge.."
+#define WHATS_NEW_VI L"Khôi phục khả năng mở và thu gọn toàn bộ nhóm cài đặt: thêm cặp liên kết Mở tất cả nhóm và Thu gọn tất cả nhóm trên hàng Kiểu gõ trong Cài đặt.: author what's new for {version}."
+#define WHATS_NEW_EN L"Restored expanding and collapsing all settings groups at once: added Expand all groups and Collapse all groups links on the Input method row in Settings.: author what's new for {version}."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)

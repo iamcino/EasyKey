@@ -11,6 +11,13 @@
 ### Fixed
 
 
+## 1.3.2 - 2026-12-09
+
+### Fixed
+
+- Restored expanding/collapsing all settings groups via Expand all groups / Collapse all groups links on the Input method row.
+
+
 ## 1.3.1 - 2026-12-09
 
 - Fixed Settings group headers not toggling when clicked at the right edge of the header row (next to the collapse chevron): the header's clickable area now spans the full window width.
