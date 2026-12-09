@@ -582,10 +582,7 @@ class WindowsJourney:
         return None
 
     def _settings_hwnd(self, pid):
-        handles = self._fluent_handles(pid=pid)
-        if not handles:
-            raise JourneyFailure(2, 'RIG_SETTINGS_WINDOW_MISSING')
-        return handles[-1]
+        return self.top_window(pid=pid, class_name='EasyKeySettingsWindow', timeout=10)
 
     def _scroll_settings_bottom(self, hwnd, pid):
         rect = W.RECT()
