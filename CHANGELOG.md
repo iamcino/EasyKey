@@ -2,6 +2,15 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## Chưa phát hành
+
+### Cải tiến
+
+- Menu khay có thêm hàng Tiếng Anh: chọn thẳng chế độ gõ tiếng Anh, không còn phải bấm vào chế độ đang chọn để quay về tiếng Anh.
+- Thông báo chuyển chế độ chỉ hiện 1,2 giây thay vì 4 giây. Kiểm tra bản mới từ menu khay hiện kết quả ngay trong cửa sổ Giới thiệu, và kết quả chuyển mã hiện ngay trong cửa sổ Chuyển mã, không qua thông báo nổi.
+- Cài đặt bỏ lớp "Nâng cao": các nhóm cài đặt hiện thẳng dưới Kiểu gõ, mở được nhiều nhóm cùng lúc và trạng thái mở được nhớ cho lần mở sau.
+- Hàng Gõ tắt và Bảng gõ tắt chuyển vào nhóm "Gõ nhanh và gõ tắt"; tên chế độ hỗn hợp thống nhất là "Anh-Việt"; các dòng chú thích trong Cài đặt ngắn gọn hơn và tự xuống dòng khi dài.
+
 ## 1.2.7 - 2026-12-07
 
 ### Sửa lỗi

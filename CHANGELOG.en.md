@@ -2,6 +2,15 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## Unreleased
+
+### Improvements
+
+- The tray menu gains an English row: switch straight to English typing instead of clicking the currently selected mode to fall back to English.
+- The mode-switch notice now shows for 1.2 seconds instead of 4. Checking for updates from the tray shows its result inside the About window, and convert results show inside the Convert window, with no flyout notice.
+- Settings drops the "Advanced" layer: the setting groups sit directly under Input method, several groups can stay open at once, and the open state is remembered for next time.
+- The Shortcuts toggle and Shortcut list move into the "Quick typing and shortcuts" group; the mixed mode is consistently named "Mixed"; Settings hint lines are shorter and wrap instead of clipping.
+
 ## 1.2.7 - 2026-12-07
 
 ### Fixed
