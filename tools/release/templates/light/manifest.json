@@ -5,8 +5,8 @@
     96
   ],
   "theme": "Light",
-  "source_version": "1.2.6",
-  "source_exe_sha256": "0fe0cc863a9c5151703acaf9e8f87cd3c1445e96c7119387416663d70d257596",
+  "source_version": "1.3.0",
+  "source_exe_sha256": "001799252db20ffed776af53eb066e3a053651cfd935a7d8910483ada29dc005",
   "spec_mapping": {
     "tray-vi-telex": {
       "template": "tray-telex.png",
@@ -24,18 +24,18 @@
   "templates": {
     "tray-vietnamese.png": {
       "roi": [
-        975,
-        428,
-        100,
-        16
+        1004,
+        413,
+        110,
+        20
       ],
       "checkmark_roi": [
-        951,
-        432,
-        8,
-        8
+        981,
+        415,
+        14,
+        14
       ],
-      "sha256": "697963a0442a497168fc19a73edf547aa0272959e4471eeb5848d4ce2294552f",
+      "sha256": "9e97a36ab63eaeeafae8923db77297d2bed4cf04bfc11b6d523244d43354115c",
       "rivals": [
         "tray-mixed.png",
         "tray-telex.png"
@@ -43,18 +43,18 @@
     },
     "tray-mixed.png": {
       "roi": [
-        975,
-        450,
-        100,
-        16
+        1004,
+        435,
+        110,
+        20
       ],
       "checkmark_roi": [
-        951,
-        454,
-        8,
-        8
+        981,
+        437,
+        14,
+        14
       ],
-      "sha256": "6ef160583bcc36e5599c2bf5f750280f39acc6519f691acdc7f16fc589829965",
+      "sha256": "e921157349ceb0438dba150295ff039a0026665d6022ba97002cb8ea296c46a8",
       "rivals": [
         "tray-vietnamese.png",
         "tray-telex.png"
@@ -62,18 +62,18 @@
     },
     "tray-telex.png": {
       "roi": [
-        815,
-        481,
-        100,
-        16
+        844,
+        485,
+        110,
+        20
       ],
       "checkmark_roi": [
-        791,
-        485,
-        8,
-        8
+        821,
+        488,
+        14,
+        14
       ],
-      "sha256": "42352e69550499520d6e1682c00b63f0653793f3563fa72418242913a096012e",
+      "sha256": "4b1152e9a93d284008eebcc47972c7f220c80c7cf3f86148d55475e80cf405f0",
       "rivals": [
         "tray-vietnamese.png",
         "tray-mixed.png"
@@ -250,11 +250,11 @@
   "capture_evidence": {
     "top-level": {
       "file": "capture-light-easykey-top.png",
-      "sha256": "9780a843f55bfdc8cce73d8c072d1334286c6a89853d4031e708c1b64ef629c3"
+      "sha256": "e0513b8cdfb2503ec4bd2c9199d575d49caa350676d18a0beb0cba9ecfe59243"
     },
     "input-method-submenu": {
       "file": "capture-light-submenu.png",
-      "sha256": "1851b62e8301a5243a1c3cfbd3e23f176eb8e14777aca0cd468aa3141d869348"
+      "sha256": "c787562d6c8ce0487fe64a0f52cb674b2cb83bda23a7bccbdb4794ea7fd8f0e5"
     }
   },
   "capture_state": {

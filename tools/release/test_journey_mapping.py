@@ -65,6 +65,36 @@ class ShippedRowTests(unittest.TestCase):
             with self.assertRaises(JourneyFailure):
                 vision.load_templates(directory)
 
+class RealTemplateRegressionTests(unittest.TestCase):
+    def test_shipped_templates_tolerate_row_shift_with_rival_margin(self):
+        directory = Path(__file__).resolve().parent / 'templates' / 'light'
+        manifest, templates = vision.load_templates(directory)
+        canvas = np.full((800, 1280, 3), 240, dtype=np.uint8)
+        # Place each real 1.3.0 row 2 px in from its ROI origin to emulate a
+        # small menu shift; the widened ROI must still find it unambiguously.
+        for name, entry in manifest['templates'].items():
+            x, y, _width, _height = entry['roi']
+            template = templates[name]
+            canvas[y+2:y+2+template.shape[0], x+2:x+2+template.shape[1]] = template
+        for name, entry in manifest['templates'].items():
+            rivals = [templates[rival] for rival in entry['rivals']]
+            result = vision.verify_label(canvas, templates[name], rivals, entry['roi'])
+            self.assertTrue(result['passed'], (name, result))
+            self.assertLess(result['rival_score'], result['score'])
+            self.assertGreaterEqual(result['margin'], vision.MARGIN_THRESHOLD)
+
+    def test_shipped_label_roi_is_wider_than_template(self):
+        directory = Path(__file__).resolve().parent / 'templates' / 'light'
+        manifest, templates = vision.load_templates(directory)
+        for name, entry in manifest['templates'].items():
+            x, y, width, height = entry['roi']
+            template = templates[name]
+            self.assertGreater(width, template.shape[1])
+            self.assertGreaterEqual(height, template.shape[0])
+            self.assertLessEqual(x + width, 1280)
+            self.assertLessEqual(y + height, 800)
+
+
 class UpdateConfirmTests(unittest.TestCase):
     def backend(self):
         backend = WindowsJourney.__new__(WindowsJourney)
