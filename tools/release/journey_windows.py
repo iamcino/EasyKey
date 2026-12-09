@@ -82,6 +82,14 @@ class WindowsJourney:
         self.kernel.ProcessIdToSessionId.argtypes = [W.DWORD, C.POINTER(W.DWORD)]
         self.kernel.ProcessIdToSessionId.restype = W.BOOL
 
+    @staticmethod
+    def _process_vanished(error):
+        # ERROR_INVALID_PARAMETER (87): the pid exited between snapshot
+        # enumeration and OpenProcess - the old EasyKey dying mid-restart is
+        # exactly this. Any other error (access denied on a live elevated
+        # process) stays a rig failure.
+        return error == 87
+
     def snapshot(self):
         class Entry(C.Structure):
             _fields_ = [('dwSize', W.DWORD), ('cntUsage', W.DWORD), ('th32ProcessID', W.DWORD),
@@ -102,6 +110,9 @@ class WindowsJourney:
                 if entry.szExeFile.casefold() in ('easykey.exe', 'easykeyupdater.exe'):
                     handle = self.kernel.OpenProcess(0x1000, False, entry.th32ProcessID)
                     if not handle:
+                        if self._process_vanished(C.get_last_error()):
+                            more = self.kernel.Process32NextW(snap, C.byref(entry))
+                            continue
                         raise JourneyFailure(2, 'RIG_PROCESS_QUERY_DENIED')
                     try:
                         length = W.DWORD(32768)

@@ -201,6 +201,12 @@ class RemoveAccountTests(unittest.TestCase):
         rig.click = lambda x, y: None
         self.assertTrue(rig._dismiss_occluder_at(100, 100, 11))
 
+    def test_vanished_process_error_is_only_87(self):
+        import journey_windows
+        self.assertTrue(journey_windows.WindowsJourney._process_vanished(87))
+        self.assertFalse(journey_windows.WindowsJourney._process_vanished(5))
+        self.assertFalse(journey_windows.WindowsJourney._process_vanished(0))
+
     def test_missing_remove_button_is_rig_failure(self):
         import journey_windows
         from journey_types import JourneyFailure
