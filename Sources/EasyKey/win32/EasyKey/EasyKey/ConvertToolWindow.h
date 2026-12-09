@@ -21,9 +21,13 @@ See LICENSE and NOTICE.
 class ConvertToolWindow : public FluentWindow {
 private:
 	int savedHotKey = 0; //the hotkey while new keys are being typed
+	wstring convertStatus; //empty until the first convert from this window
 public:
 	ConvertToolWindow(const HINSTANCE& hInstance);
 	void show();
+	//the last convert's outcome, written over the button row and kept
+	//until the next convert replaces it
+	void showConvertStatus(const wstring& text);
 protected:
 	void layout() override;
 	wstring title() const override;

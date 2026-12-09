@@ -80,8 +80,42 @@ void AboutWindow::layout() {
 	wstring update = TR("Kiểm tra cập nhật", "Check for updates");
 	addButton(ID_UPDATE, update, makeRect(pad, y, buttonWidth(update), s(32)), true);
 	addText(L"© 2026 Cino", makeRect(pad, y, layoutWidth - pad * 2, s(32)), fontCaption, pal.sub, 2);
-	y += s(32) + s(22);
+	y += s(32);
+	if (!updateStatus.empty()) {
+		//the manual check's result, kept while About stays open
+		addText(updateStatus, makeRect(pad, y + s(6), layoutWidth - pad * 2, s(18)), fontCaption, pal.sub);
+		y += s(24);
+	}
+	y += s(22);
 	contentHeight = y;
+}
+
+void AboutWindow::beginUpdateCheck() {
+	updateStatus = TR("Đang kiểm tra bản mới…", "Checking for updates…");
+	relayout();
+	if (!Updater::checkInline(hWnd)) {
+		//another updater job is running and will not report here:
+		//fall back to the last known state instead of a hanging text
+		const string& known = Updater::availableVersion();
+		updateStatus = known.empty() ? L"" :
+			TR("↑ Cập nhật lên ", "↑ Update to ") + utf8ToWideString(known);
+		relayout();
+	}
+}
+
+void AboutWindow::showCheckResult(const int& result, const string& version) {
+	switch (result) {
+	case INLINE_UPDATE_AVAILABLE:
+		updateStatus = TR("↑ Cập nhật lên ", "↑ Update to ") + utf8ToWideString(version);
+		break;
+	case INLINE_FAILED:
+		updateStatus = TR("Chưa kiểm tra được bản mới", "Could not check for updates");
+		break;
+	default:
+		updateStatus = TR("✓ Đã là bản mới nhất", "✓ Up to date");
+		break;
+	}
+	relayout();
 }
 
 void AboutWindow::onActivate(const int& id) {
@@ -102,7 +136,7 @@ void AboutWindow::onActivate(const int& id) {
 		ShellExecute(NULL, _T("open"), _T("https://github.com/tuyenvm/OpenKey"), NULL, NULL, SW_SHOWNORMAL);
 		break;
 	case ID_UPDATE:
-		Updater::checkAndOffer(hWnd, false);
+		beginUpdateCheck();
 		break;
 	}
 }

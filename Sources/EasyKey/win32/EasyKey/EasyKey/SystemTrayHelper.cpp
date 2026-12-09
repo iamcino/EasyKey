@@ -278,7 +278,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 				AppDelegate::getInstance()->onTableCode(4);
 				break;
 			case POPUP_CHECK_UPDATE:
-				Updater::checkAndOffer(NULL, false);
+				AppDelegate::getInstance()->onTrayCheckForUpdates();
 				break;
 			case POPUP_CONTROL_PANEL:
 				AppDelegate::getInstance()->onControlPanel();

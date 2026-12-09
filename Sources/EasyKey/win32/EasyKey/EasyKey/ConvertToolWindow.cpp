@@ -100,6 +100,11 @@ void ConvertToolWindow::layout() {
 	addText(note, makeRect(left + s(2), y, right - left - s(4), noteH), fontCaption, pal.sub, 0, true);
 	y += noteH + s(16);
 
+	if (!convertStatus.empty()) {
+		addText(convertStatus, makeRect(left + s(2), y, right - left - s(4), s(18)), fontCaption, pal.sub);
+		y += s(18) + s(10);
+	}
+
 	//main button on the right, like Windows dialogs
 	wstring convert = TR("Chuyển mã", "Convert"), closeText = TR("Đóng", "Close");
 	int buttonW = max(buttonWidth(convert), buttonWidth(closeText));
@@ -107,6 +112,11 @@ void ConvertToolWindow::layout() {
 	addButton(ID_CONVERT, convert, makeRect(right - buttonW * 2 - s(8), y, buttonW, s(32)), true);
 	y += s(32) + s(18);
 	contentHeight = y;
+}
+
+void ConvertToolWindow::showConvertStatus(const wstring& text) {
+	convertStatus = text;
+	relayout();
 }
 
 void ConvertToolWindow::onActivate(const int& id) {
@@ -157,7 +167,9 @@ void ConvertToolWindow::onActivate(const int& id) {
 		break;
 	}
 	case ID_CONVERT:
-		AppDelegate::getInstance()->onQuickConvert();
+		if (AppDelegate::getInstance()->runQuickConvert())
+			showConvertStatus(TR("✓ Đã chuyển mã - kết quả đã nằm trong Clipboard",
+				"✓ Converted - the result is in the clipboard"));
 		break;
 	case ID_CLOSE:
 		close();

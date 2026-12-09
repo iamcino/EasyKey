@@ -22,6 +22,12 @@ class AboutWindow : public FluentWindow {
 public:
 	AboutWindow(const HINSTANCE& hInstance);
 	void show();
+	//run a manual update check and write the result under the button
+	void beginUpdateCheck();
+	//an Updater::checkInline result arrived (InlineCheckResult)
+	void showCheckResult(const int& result, const string& version);
+private:
+	wstring updateStatus; //empty until the first manual check reports
 protected:
 	void layout() override;
 	wstring title() const override;

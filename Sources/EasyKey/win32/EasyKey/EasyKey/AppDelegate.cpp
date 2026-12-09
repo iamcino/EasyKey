@@ -478,14 +478,35 @@ void AppDelegate::onConvertTool() {
 	}
 }
 
+bool AppDelegate::runQuickConvert() {
+	return EasyKeyHelper::quickConvert();
+}
+
 void AppDelegate::onQuickConvert() {
-	if (EasyKeyHelper::quickConvert()) {
+	if (runQuickConvert()) {
 		//alert when complete
 		if (!convertToolDontAlertWhenCompleted) {
 			showNotice(TR("Đã chuyển mã", "Converted"),
 				TR("Kết quả đã nằm trong Clipboard", "The result is in the clipboard"));
 		}
 	}
+}
+
+void AppDelegate::onTrayCheckForUpdates() {
+	if (!Updater::availableVersion().empty()) {
+		//the menu item reads Update to X.Y.Z in this state: it is the
+		//install offer, not a manual check, and keeps its dialog
+		Updater::checkAndOffer(NULL, false);
+		return;
+	}
+	onEasyKeyAbout();
+	if (aboutWindow)
+		((AboutWindow*)aboutWindow)->beginUpdateCheck();
+}
+
+void AppDelegate::onInlineCheckResult(const int& result, const string& version) {
+	if (aboutWindow)
+		((AboutWindow*)aboutWindow)->showCheckResult(result, version);
 }
 
 void AppDelegate::onInputType(const int & type) {

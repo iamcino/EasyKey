@@ -204,6 +204,7 @@ struct Job {
 	HWND owner;
 	bool silent;
 	bool quiet = false; //only note the new version, see checkQuietly
+	bool inlineStatus = false; //report to the owner inline, see checkInline
 	bool newer = false;
 	bool failed = false; //version.json could not be read
 	string version, exe;
@@ -474,6 +475,14 @@ static void finishJob(Job* job) {
 			delete job;
 			return;
 		}
+		if (job->inlineStatus) {
+			busy = false;
+			AppDelegate::getInstance()->onInlineCheckResult(
+				job->failed ? INLINE_FAILED : job->newer ? INLINE_UPDATE_AVAILABLE : INLINE_UP_TO_DATE,
+				job->version);
+			delete job;
+			return;
+		}
 		if (!job->newer) {
 			busy = false;
 			if (!job->silent && job->failed)
@@ -556,6 +565,18 @@ void Updater::checkAndOffer(const HWND& owner, const bool& silent) {
 		AppDelegate::getInstance()->showNotice(TR("Đang kiểm tra bản mới…", "Checking for updates…"),
 			TR("Phiên bản hiện tại ", "Current version ") + EasyKeyHelper::getVersionString());
 	startJob(job);
+}
+
+bool Updater::checkInline(const HWND& owner) {
+	if (busy || !createMessageWindow())
+		return false;
+	Job* job = new Job();
+	job->kind = JOB_CHECK;
+	job->owner = owner;
+	job->silent = true; //the owner window shows the progress and the result inline
+	job->inlineStatus = true;
+	startJob(job);
+	return true;
 }
 
 void Updater::checkQuietly() {

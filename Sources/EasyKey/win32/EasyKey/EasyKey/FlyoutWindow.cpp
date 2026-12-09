@@ -25,7 +25,7 @@ the MIT license, see LICENSES/MIT.txt.
 #define FLYOUT_CLASS _T("EasyKeySwitchFlyout")
 #define WM_FLYOUT_SHOW (WM_APP + 1)
 #define WM_FLYOUT_MESSAGE (WM_APP + 2)
-#define MESSAGE_HOLD_TIME 4000
+#define MESSAGE_HOLD_TIME 1200
 #define TIMER_HOLD 1
 #define TIMER_FADE 2
 #define HOLD_TIME 1200
