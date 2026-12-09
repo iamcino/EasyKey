@@ -7,6 +7,7 @@
 ### Cải tiến
 
 - Cài đặt có thêm hai lệnh "Mở tất cả nhóm" và "Thu gọn tất cả nhóm" ngay trên hàng nhãn Kiểu gõ: mở hoặc thu gọn cả 7 nhóm bằng một lần bấm, trạng thái được lưu lại như khi bấm từng nhóm.
+- Các công cụ kiểm tra bản dựng, ký mã và phát hành GitLab nay chạy bằng Python thay vì PowerShell, giữ nguyên cách kiểm tra chữ ký, timestamp và đóng gói.
 
 ### Sửa lỗi
 

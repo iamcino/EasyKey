@@ -142,7 +142,7 @@ jobs:
     - name: Elevation invariant guard
       shell: pwsh
       run: |
-        .\tools\check-elevation-invariant.ps1 -Root Sources
+        python tools/check-elevation-invariant.py -Root Sources
         if ($LASTEXITCODE -ne 0) { exit 1 }
 
     #the guard must FAIL on the planted fixture; reset LASTEXITCODE afterwards because
@@ -150,7 +150,7 @@ jobs:
     - name: Elevation guard negative test
       shell: pwsh
       run: |
-        .\tools\check-elevation-invariant.ps1 -Root tools\elevation-guard-fixture
+        python tools/check-elevation-invariant.py -Root tools\elevation-guard-fixture
         if ($LASTEXITCODE -eq 0) { Write-Host 'elevation guard failed to catch the planted callsite'; exit 1 }
         $global:LASTEXITCODE = 0
 
@@ -193,10 +193,9 @@ jobs:
     - name: Release dry-run (GitHub leg)
       shell: pwsh
       run: |
-        $errs = $null
-        [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'tools/release-gitlab.ps1'), [ref]$null, [ref]$errs) | Out-Null
-        if ($errs) { throw "release-gitlab.ps1 parse failed: $($errs -join '; ')" }
-        & ./tools/release-gitlab.ps1 -Ref HEAD -DryRun -UnsignedExe "${{env.SOLUTION_FILE_PATH}}/x64/Release/EasyKey.exe"
+        python -c "import py_compile, os; py_compile.compile('tools/release-gitlab.py', cfile=os.path.join(os.environ['RUNNER_TEMP'], 'release-gitlab.pyc'), doraise=True)"
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        python tools/release-gitlab.py -Ref HEAD -DryRun -UnsignedExe "${{env.SOLUTION_FILE_PATH}}/x64/Release/EasyKey.exe"
 
     - name: Upload a Build Artifact
       id: upload
@@ -277,19 +276,16 @@ jobs:
           $pfxTemp = Join-Path $env:RUNNER_TEMP 'signing.pfx'
           [IO.File]::WriteAllBytes($pfxTemp, [Convert]::FromBase64String($env:EASYKEY_SIGN_PFX_BASE64))
           try {
-            $signArgs = @{
-              Path = $exe
-              PfxPath = $pfxTemp
-            }
+            $signArgs = @('-Path', $exe, '-PfxPath', $pfxTemp)
             if ($env:EASYKEY_EXPECTED_THUMBPRINT) {
-              $signArgs['ExpectedThumbprint'] = $env:EASYKEY_EXPECTED_THUMBPRINT
+              $signArgs += @('-ExpectedThumbprint', $env:EASYKEY_EXPECTED_THUMBPRINT)
             }
             $urls = @($env:EASYKEY_TIMESTAMP_URL, $env:EASYKEY_TIMESTAMP_URL_FALLBACK) | Where-Object { $_ }
             if ($urls.Count -gt 0) {
-              $signArgs['TimestampUrl'] = $urls
+              $signArgs += @('-TimestampUrl', ($urls -join ','))
             }
-            & tools\signing\sign.ps1 @signArgs
-            & tools\signing\verify.ps1 -Path $exe -JsonPath signature.json
+            python tools\signing\sign.py @signArgs
+            python tools\signing\verify.py -Path $exe -JsonPath signature.json
           } finally {
             Remove-Item $pfxTemp -Force -ErrorAction SilentlyContinue
           }

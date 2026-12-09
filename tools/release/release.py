@@ -384,10 +384,10 @@ def extract_timestamp_urls(root):
                 urls.append(val)
     if not urls:
         try:
-            common_text = read_text(root / "tools" / "signing" / "common.ps1")
-            m = re.search(r"DefaultTimestampUrls\s*=\s*@\(([^)]*)\)", common_text, re.S)
+            common_text = read_text(root / "tools" / "signing" / "common.py")
+            m = re.search(r"DEFAULT_TIMESTAMP_URLS\s*=\s*\[([^]]*)\]", common_text, re.S)
             if m:
-                for u in re.findall(r"'([^']+)'", m.group(1)):
+                for u in re.findall(r'"([^"]+)"', m.group(1)):
                     urls.append(u)
         except Exception:
             pass
