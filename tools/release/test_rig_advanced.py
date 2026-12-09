@@ -75,7 +75,7 @@ def make_stub():
     journey.old_pid = None
     journey.user = FakeUser()
     journey.templates = {
-        'advanced-button.png': np.zeros((20, 90, 3), np.uint8),
+        'advanced-button.png': np.zeros((14, 70, 3), np.uint8),
         'remove-button.png': np.zeros((20, 120, 3), np.uint8),
     }
     state = {'advanced': False, 'group_open': False, 'clicks': [], 'scrolls': []}
@@ -100,7 +100,7 @@ def make_stub():
 
 
 def fake_find_template_center(scene, template, roi):
-    if template.shape[:2] == (20, 90):
+    if template.shape[:2] == (14, 70):
         return BUTTON_CENTER, .99
     return REMOVE_CENTER, .99
 
@@ -210,7 +210,7 @@ class RemoveButtonScrollSearchTests(unittest.TestCase):
         remove_scores = iter([.3, .99])
 
         def find(scene, template, roi):
-            if template.shape[:2] == (20, 90):
+            if template.shape[:2] == (14, 70):
                 return BUTTON_CENTER, .99
             return REMOVE_CENTER, next(remove_scores)
 
@@ -223,21 +223,27 @@ class RemoveButtonScrollSearchTests(unittest.TestCase):
 
 
 class TemplateAssetTests(unittest.TestCase):
-    # The on-disk template asset still shows the 1.3.3 full-width row
-    # until the placement capture lands (CP2 of the placement package
-    # swaps advanced-row.png for advanced-button.png and rewrites this
-    # class to match). These two tests pin the CURRENT asset.
-    def test_load_templates_includes_advanced_row(self):
+    # The placement package's CP2 capture swapped the asset: the
+    # template is now the Advanced BUTTON on the Input method label
+    # row, cropped from the shipped-form branch build's EN compact
+    # capture (e0-en-compact.png, sha256 7c8f21ad...). The old
+    # full-width row template is gone.
+    def test_load_templates_includes_advanced_button(self):
         _, templates = vision.load_templates(TEMPLATES)
-        self.assertIn('advanced-row.png', templates)
-        self.assertEqual(templates['advanced-row.png'].shape[:2], (34, 420))
+        self.assertIn('advanced-button.png', templates)
+        self.assertEqual(templates['advanced-button.png'].shape[:2], (14, 70))
+        self.assertNotIn('advanced-row.png', templates)
 
     def test_advanced_template_self_match_in_scene(self):
         _, templates = vision.load_templates(TEMPLATES)
-        template = templates['advanced-row.png']
-        scene = np.full((800, 1280, 3), 255, np.uint8)
-        scene[426:426 + 34, 430:430 + 420] = template
+        template = templates['advanced-button.png']
+        scene = np.full((210, 440, 3), 243, np.uint8)
+        scene[99:99 + 14, 357:357 + 70] = template
         center, score = vision.find_template_center(
-            scene, template, [417, 235, 446, 273])
-        self.assertEqual(center, (640, 443))
+            scene, template, [0, 0, 440, 210])
+        self.assertEqual(center, (392, 106))
         self.assertGreaterEqual(score, vision.MATCH_THRESHOLD)
+
+
+if __name__ == '__main__':
+    unittest.main()
