@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Bản {version}: nhãn Anh-Việt dùng dấu gạch ngang chuẩn, bản dựng được tăng cường bảo mật và sửa một lỗi hiếm khi gõ phụ âm nhanh."
-#define WHATS_NEW_EN L"Version {version}: the Anh-Việt label now uses a plain hyphen, the binary is security-hardened, and a rare quick-consonant defect is fixed."
+#define WHATS_NEW_VI L"Bản {version}: menu khay có hàng Tiếng Anh, thông báo chuyển chế độ chỉ hiện 1,2 giây, kết quả kiểm tra bản mới và chuyển mã hiện ngay trong cửa sổ, Cài đặt bỏ lớp Nâng cao và nhớ trạng thái mở nhóm."
+#define WHATS_NEW_EN L"Version {version}: the tray menu gains an English row, the mode-switch notice shows for 1.2 seconds, update-check and convert results appear inside their windows, and Settings drops the Advanced layer and remembers which groups are open."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)

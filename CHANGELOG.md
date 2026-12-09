@@ -2,7 +2,7 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
-## Chưa phát hành
+## 1.3.0 - 2026-12-09
 
 ### Cải tiến
 
