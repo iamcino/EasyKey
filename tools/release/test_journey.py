@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 import numpy as np
@@ -161,6 +162,86 @@ class JournalTests(unittest.TestCase):
             self.assertEqual(fake.resets, 1)
             self.assertEqual(len(list(Path(tmp).glob('.journey-*'))), 2)
             self.assertEqual(verdict['exit_code'], 2)
+
+    def test_find_template_center_locates_embedded_template(self):
+        import numpy as np
+        import journey_vision as vision
+        rng = np.random.default_rng(7)
+        scene = rng.integers(0, 255, (200, 300, 3), dtype=np.uint8)
+        template = scene[60:80, 120:170].copy()
+        center, score = vision.find_template_center(scene, template, [50, 40, 220, 140])
+        self.assertGreaterEqual(score, vision.MATCH_THRESHOLD)
+        self.assertEqual(center, (145, 70))
+
+    def test_find_template_center_absent_scores_low(self):
+        import numpy as np
+        import journey_vision as vision
+        rng = np.random.default_rng(11)
+        scene = rng.integers(0, 255, (200, 300, 3), dtype=np.uint8)
+        template = rng.integers(0, 255, (20, 50, 3), dtype=np.uint8)
+        _, score = vision.find_template_center(scene, template, [0, 0, 300, 200])
+        self.assertLess(score, vision.MATCH_THRESHOLD)
+
+
+class RemoveAccountTests(unittest.TestCase):
+    def adapter(self):
+        import journey_windows
+        rig = object.__new__(journey_windows.WindowsJourney)
+        rig.old_pid = 10
+        rig.new_pid = 11
+        return rig
+
+    def test_occluder_dismissed_then_point_owned(self):
+        rig = self.adapter()
+        owners = [(900, 777), (901, 11)]
+        posts = []
+        rig._point_root_pid = lambda x, y: owners.pop(0) if owners else (901, 11)
+        rig.user = SimpleNamespace(PostMessageW=lambda hwnd, msg, w, l: posts.append((hwnd, msg)))
+        self.assertTrue(rig._dismiss_occluder_at(100, 100, 11))
+        self.assertEqual(posts, [(900, 0x0010)])
+
+    def test_occluder_never_clears_fails_closed(self):
+        rig = self.adapter()
+        rig._point_root_pid = lambda x, y: (900, 777)
+        rig.user = SimpleNamespace(PostMessageW=lambda *a: None)
+        rig.foreground = lambda hwnd: None
+        rig.send_key = lambda key: None
+        rig._uia_button_center = lambda hwnd, names: None
+        rig.click = lambda x, y: None
+        self.assertFalse(rig._dismiss_occluder_at(100, 100, 11))
+
+    def test_occluder_clears_on_escape_step(self):
+        rig = self.adapter()
+        state = {'cleared': False}
+        rig._point_root_pid = lambda x, y: (901, 11) if state['cleared'] else (900, 777)
+        rig.user = SimpleNamespace(PostMessageW=lambda *a: None)
+        rig.foreground = lambda hwnd: None
+        rig.send_key = lambda key: state.update(cleared=True)
+        rig._uia_button_center = lambda hwnd, names: None
+        rig.click = lambda x, y: None
+        self.assertTrue(rig._dismiss_occluder_at(100, 100, 11))
+
+    def test_vanished_process_error_is_only_87(self):
+        import journey_windows
+        self.assertTrue(journey_windows.WindowsJourney._process_vanished(87))
+        self.assertFalse(journey_windows.WindowsJourney._process_vanished(5))
+        self.assertFalse(journey_windows.WindowsJourney._process_vanished(0))
+
+    def test_missing_remove_button_is_rig_failure(self):
+        import journey_windows
+        from journey_types import JourneyFailure
+        rig = self.adapter()
+        rig._settings_hwnd = lambda pid: 42
+        rig.foreground = lambda hwnd: None
+        rig._scroll_settings_bottom = lambda hwnd, pid: None
+        rig.settings_group_open = lambda group: True
+        rig.shot = lambda directory, name: None
+        rig.templates = {}
+        with self.assertRaises(JourneyFailure) as ctx:
+            rig.remove_account(Path('.'))
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertEqual(ctx.exception.reason, 'RIG_REMOVE_BUTTON_NOT_FOUND')
+
 
 if __name__ == '__main__':
     unittest.main()
