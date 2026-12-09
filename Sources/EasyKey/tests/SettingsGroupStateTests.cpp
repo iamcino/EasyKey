@@ -53,6 +53,23 @@ int main() {
     check(settingsGroupToggle(mask, 0) == mask, "toggle: id 0 is a no-op");
     check(settingsGroupToggle(mask, 8) == mask, "toggle: id 8 is a no-op");
 
+    //header hit band (field defect 1.3.0): the layout rect stops at the
+    //card inset (SIDE=14 of a 440-wide client, so the old hit area ended
+    //at x=426) and clicks in the strip beside the card - where a click
+    //aimed at the chevron lands - never toggled the group. The band is
+    //the full client width at the header row's vertical span.
+    const int rowTop = 100, rowBottom = 138, clientWidth = 440;
+    check(settingsGroupHeaderHit(430, 119, rowTop, rowBottom, clientWidth), "header hit: right strip beside the card (x=430) hits");
+    check(settingsGroupHeaderHit(439, 119, rowTop, rowBottom, clientWidth), "header hit: last client pixel (x=439) hits");
+    check(settingsGroupHeaderHit(426, 119, rowTop, rowBottom, clientWidth), "header hit: old inset edge (x=426) hits");
+    check(settingsGroupHeaderHit(0, 119, rowTop, rowBottom, clientWidth), "header hit: left strip beside the card (x=0) hits");
+    check(settingsGroupHeaderHit(200, 100, rowTop, rowBottom, clientWidth), "header hit: top edge row hits");
+    check(settingsGroupHeaderHit(200, 137, rowTop, rowBottom, clientWidth), "header hit: bottom edge row hits");
+    check(!settingsGroupHeaderHit(440, 119, rowTop, rowBottom, clientWidth), "header hit: x at client width misses");
+    check(!settingsGroupHeaderHit(-1, 119, rowTop, rowBottom, clientWidth), "header hit: negative x misses");
+    check(!settingsGroupHeaderHit(200, 99, rowTop, rowBottom, clientWidth), "header hit: one row above the header misses");
+    check(!settingsGroupHeaderHit(200, 138, rowTop, rowBottom, clientWidth), "header hit: one row below the header misses");
+
     //save/restore round trip over every storable mask: what the
     //registry write keeps is exactly what the load reads back
     for (int stored = 0; stored <= 0xFE; stored += 2) {

@@ -996,7 +996,16 @@ bool SettingsWindow::hitTest(const POINT& pt, int& item, int& part) const {
 			return true;
 		}
 		const RECT& area = (it.kind == K_SUBBUTTON || it.kind == K_HEXFIELD) ? it.ctl : it.rc;
-		if (PtInRect(&area, content) && isInteractive(i, 0)) {
+		//group headers take the full client width: the row is painted on
+		//the full-width canvas and reads as a full-width row, but its
+		//layout rect stops at the card inset, so a click beside the card
+		//(the strip a user aiming at the chevron lands in) hit nothing
+		//and the group never toggled. The scrollbar track is tested
+		//before items on button-down, so the band cannot shadow it.
+		bool inside = it.kind == K_GROUP
+			? settingsGroupHeaderHit(content.x, content.y, it.rc.top, it.rc.bottom, client.right)
+			: PtInRect(&area, content);
+		if (inside && isInteractive(i, 0)) {
 			item = i;
 			return true;
 		}
