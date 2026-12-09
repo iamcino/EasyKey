@@ -215,4 +215,4 @@ Windows baseline: 17/17 CTest targets passed, including linked Engine.cpp target
 
 The gate enforces pre_sign_bytes only. The budget moves down on accepted shrinks. Raising it requires explicit owner approval plus a toolchain change. Do not auto-rebaseline from a larger exe. Compiler/linker versions and pre-sign hash identify the measurement.
 
-The workflow change is delivered only as codeopt-t0/msbuild-size-gate.patch against origin/master. Claude/Cino must land it, coordinated by Garen. Until then this PR adds the checker and budget, not an active workflow gate. Existing step summary output is preserved.
+The workflow size gate is active (checker + budget in tools/size-budget.json). The T0 acceptance evidence that measured the budget was removed from the repo root in the codeopt-t0 cleanup; it remains in git history at commit 6b9e2ca.
