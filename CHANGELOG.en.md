@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- Settings gains "Expand all groups" and "Collapse all groups" commands on the Input method label row: open or fold all 7 groups in one click, persisted just like toggling each group.
+
 ### Fixed
 
 
