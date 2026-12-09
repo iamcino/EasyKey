@@ -1,4 +1,4 @@
-// Negative-test fixture for tools/check-elevation-invariant.ps1.
+// Negative-test fixture for tools/check-elevation-invariant.py.
 // This file is never compiled; CI runs the guard on this folder and the
 // step passes only when the guard FAILS here. If the guard ever stops
 // catching these planted callsites, the build goes red.

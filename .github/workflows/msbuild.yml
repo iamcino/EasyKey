@@ -142,7 +142,7 @@ jobs:
     - name: Elevation invariant guard
       shell: pwsh
       run: |
-        .\tools\check-elevation-invariant.ps1 -Root Sources
+        python tools/check-elevation-invariant.py -Root Sources
         if ($LASTEXITCODE -ne 0) { exit 1 }
 
     #the guard must FAIL on the planted fixture; reset LASTEXITCODE afterwards because
@@ -150,7 +150,7 @@ jobs:
     - name: Elevation guard negative test
       shell: pwsh
       run: |
-        .\tools\check-elevation-invariant.ps1 -Root tools\elevation-guard-fixture
+        python tools/check-elevation-invariant.py -Root tools\elevation-guard-fixture
         if ($LASTEXITCODE -eq 0) { Write-Host 'elevation guard failed to catch the planted callsite'; exit 1 }
         $global:LASTEXITCODE = 0
 
