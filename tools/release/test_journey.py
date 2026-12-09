@@ -37,7 +37,7 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 2)
 
 class TracerTests(unittest.TestCase):
-    def trace(self, snapshots, digest='abc', timeout=.01):
+    def trace(self, snapshots, digest='abc', timeout=.01, **kwargs):
         snapshots = iter(snapshots)
         last = []
         def snap():
@@ -47,7 +47,7 @@ class TracerTests(unittest.TestCase):
         ticks = iter(i * .001 for i in range(1000))
         with patch('journey.time.monotonic', side_effect=lambda: next(ticks)), patch('journey.time.sleep'):
             return trace_restart(10, 'C:/EasyKey.exe', 'abc', snap,
-                                 lambda path: digest, timeout=timeout, interval=0)
+                                 lambda path: digest, timeout=timeout, interval=0, **kwargs)
     def test_absent_new_pid_fails(self):
         with self.assertRaises(JourneyFailure) as caught:
             self.trace([[]])
@@ -68,6 +68,43 @@ class TracerTests(unittest.TestCase):
     def test_product_failure_shape_still_rc1(self):
         with self.assertRaises(JourneyFailure) as caught:
             self.trace([[(10, 'C:/EasyKey.exe'), (11, 'C:/EasyKey.exe')]])
+        self.assertEqual(caught.exception.code, 1)
+        self.assertEqual(caught.exception.reason, 'old_pid_alive')
+
+    def test_confirmed_update_prompt_allows_restart(self):
+        # The prompt was accepted; the updater restarts the new build.
+        result = self.trace([[(10, 'C:/EasyKey.exe')], [],
+                             [(11, 'C:/EasyKey.exe')], [(11, 'C:/EasyKey.exe')]],
+                            update_prompt_observed=True, update_prompt_confirmed=True,
+                            update_prompt_open=lambda: False)
+        self.assertEqual(result['new_pid'], 11)
+        self.assertEqual(result['exe_sha256'], 'abc')
+
+    def test_unconfirmed_update_prompt_is_rig_failure(self):
+        # Defect shape: old pid alive, updater candidate present (the old
+        # product-failure classification) but the real prompt is still up
+        # because the rig never accepted it. Must be a rig reason, code 2.
+        with self.assertRaises(JourneyFailure) as caught:
+            self.trace([[(10, 'C:/EasyKey.exe'), (11, 'C:/EasyKey.exe')]],
+                       update_prompt_observed=True, update_prompt_confirmed=False,
+                       update_prompt_open=lambda: True)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(caught.exception.reason, 'update_prompt_unconfirmed')
+        self.assertTrue(caught.exception.details['prompt_open'])
+
+    def test_prompt_recorded_unconfirmed_is_rig_failure(self):
+        with self.assertRaises(JourneyFailure) as caught:
+            self.trace([[(10, 'C:/EasyKey.exe'), (11, 'C:/EasyKey.exe')]],
+                       update_prompt_observed=True, update_prompt_confirmed=False,
+                       update_prompt_open=lambda: False)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual(caught.exception.reason, 'update_prompt_unconfirmed')
+
+    def test_confirmed_prompt_with_stalled_restart_stays_product_failure(self):
+        with self.assertRaises(JourneyFailure) as caught:
+            self.trace([[(10, 'C:/EasyKey.exe'), (11, 'C:/EasyKey.exe')]],
+                       update_prompt_observed=True, update_prompt_confirmed=True,
+                       update_prompt_open=lambda: False)
         self.assertEqual(caught.exception.code, 1)
         self.assertEqual(caught.exception.reason, 'old_pid_alive')
     def test_two_consecutive_polls(self):

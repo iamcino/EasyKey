@@ -38,10 +38,23 @@ def trace_restart(old_pid, expected_path, expected_sha256, snapshot, digest=sha2
                   *, timeout=45, interval=.25, updater_ran=None, updater_observed=None,
                   update_ui_observed=None, updater_process_observed=None, trigger_fired=None,
                   trigger_menu_open=None, tray_menu_open=None, menu_open=None,
-                  exe_changed=None, **kwargs):
+                  exe_changed=None, update_prompt_open=None, update_prompt_observed=None,
+                  update_prompt_confirmed=None, **kwargs):
     deadline = time.monotonic() + timeout
     previous = None
     reason = 'new_pid_absent'
+    # An update prompt that the rig opened but never confirmed is a trigger/rig
+    # defect, not a product failure. Track both the recorded observation and a
+    # live probe so a still-open prompt at timeout classifies as a rig reason.
+    prompt_seen = bool(update_prompt_observed)
+    prompt_class = kwargs.get('update_prompt_class')
+    def prompt_present():
+        if update_prompt_open is None:
+            return False
+        try:
+            return bool(update_prompt_open())
+        except Exception:
+            return False
     normalize = lambda path: os.path.normcase(os.path.abspath(path)).casefold()
     updater_signal = bool(updater_ran or updater_observed or update_ui_observed
                          or updater_process_observed
@@ -56,6 +69,8 @@ def trace_restart(old_pid, expected_path, expected_sha256, snapshot, digest=sha2
         menu_signal = menu_open
     saw_updater = updater_signal
     while time.monotonic() < deadline:
+        if prompt_present():
+            prompt_seen = True
         processes = snapshot()
         if any('easykeyupdater' in normalize(path) for _, path in processes):
             saw_updater = True
@@ -85,6 +100,19 @@ def trace_restart(old_pid, expected_path, expected_sha256, snapshot, digest=sha2
                 reason = 'new_pid_absent' if not candidates else 'multiple_new_pids'
         time.sleep(interval)
     if reason == 'old_pid_alive':
+        # A prompt still showing at timeout (or one explicitly recorded as not
+        # confirmed) means the rig never accepted the update offer. That is a
+        # trigger/rig classification with its own reason - never a product
+        # failure. If the prompt closed but the old pid survived, the product
+        # did start the updater and stalled, which stays a product failure.
+        prompt_still_open = prompt_present()
+        if prompt_still_open or (prompt_seen and update_prompt_confirmed is False):
+            details = {'prompt_open': prompt_still_open,
+                       'prompt_observed': prompt_seen,
+                       'prompt_confirmed': update_prompt_confirmed}
+            if prompt_class:
+                details['prompt_window_class'] = prompt_class
+            raise JourneyFailure(2, 'update_prompt_unconfirmed', details=details)
         if (saw_updater or updater_signal or trigger_fired is True
                 or menu_signal is True or exe_changed is True):
             raise JourneyFailure(1, 'old_pid_alive',
