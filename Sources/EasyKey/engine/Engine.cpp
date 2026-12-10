@@ -247,8 +247,35 @@ static bool isMacroBoundaryKey(const Uint32& key) {
     return !(IS_NUMBER_KEY(code) && !(key & CAPS_MASK));
 }
 
+//A letter key for the apostrophe-contraction rule: an apostrophe is word-internal
+//(not a macro split boundary) only when flanked by letters on both sides. English
+//letters are VK codes A-Z (shift state ignored); Vietnamese letters carry
+//CHAR_CODE_MASK.
+static bool isMacroLetterKey(const Uint32& key) {
+    if (key & CHAR_CODE_MASK)
+        return true;
+    Uint16 code = (Uint16)(key & CHAR_MASK);
+    return code >= 'A' && code <= 'Z';
+}
+
+//Context-aware boundary test used while scanning the accumulated macro key: an
+//apostrophe counts as a split boundary only when it is NOT flanked by letters on
+//both sides (word-edge / possessive), so contractions like "it's" stay one token.
+static bool isMacroSplitBoundary(const std::vector<Uint32>& key, size_t idx) {
+    if (!isMacroBoundaryKey(key[idx]))
+        return false;
+    Uint16 code = (Uint16)(key[idx] & CHAR_MASK);
+    bool isApostrophe = !(key[idx] & CHAR_CODE_MASK) && code == KEY_QUOTE;
+    if (isApostrophe) {
+        bool prevLetter = (idx > 0) && isMacroLetterKey(key[idx - 1]);
+        bool nextLetter = (idx + 1 < key.size()) && isMacroLetterKey(key[idx + 1]);
+        if (prevLetter && nextLetter)
+            return false;
+    }
+    return true;
+}
+
 //Look the macro up for the keys typed so far: the whole run first, so a name
-//with punctuation in it ("dc.") still matches, then the word after the last
 //boundary, so "(ko" finds "ko". hBPC is set to the length that gets replaced.
 static vector<Uint32> _macroLookupKey; //reused: assign keeps its capacity, so a lookup allocates nothing per word
 static bool findMacroAtWordEnd() {
@@ -259,7 +286,7 @@ static bool findMacroAtWordEnd() {
         return true;
     }
     size_t start = hMacroKey.size();
-    while (start > 0 && !isMacroBoundaryKey(hMacroKey[start - 1]))
+    while (start > 0 && !isMacroSplitBoundary(hMacroKey, start - 1))
         start--;
     if (start == 0 || start == hMacroKey.size())
         return false;
