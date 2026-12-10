@@ -66,13 +66,10 @@ class PreflightActionsTests(unittest.TestCase):
     def test_preflight_blocks_before_network_or_publish(self):
         self.path.write_bytes(b'{"actions": {}}')
         with patch.object(release, 'RELEASE_DIR', self.root), \
-             patch.object(release, 'check_drill_freshness', return_value=(True, 'fixture')), \
-             patch.object(release, 'run_subprocess', return_value=(0, 'OK', '')) as run, \
-             patch.object(release, 'gl_master_sha') as gitlab:
+             patch.object(release, 'run_subprocess', return_value=(0, 'OK', '')) as run:
             with self.assertRaisesRegex(release.StepFailure, 'upgrade-trigger'):
-                release.step_preflight(SimpleNamespace(pat='fixture', version='1.2.7'))
+                release.step_preflight(SimpleNamespace(version='1.2.7'))
             self.assertEqual(run.call_count, 2)
-            gitlab.assert_not_called()
 
 
 class ResumeJourneyTests(unittest.TestCase):
@@ -91,7 +88,6 @@ class ResumeJourneyTests(unittest.TestCase):
                     return {}
                 return run
             with patch.object(release, 'STATE_FILE', state_file), \
-                 patch.object(release, 'gitlab_pat', return_value='fixture'), \
                  patch.object(release, 'REVERIFY', {key: lambda driver: True for key in release.STEP_NAMES}), \
                  patch.object(release, 'STEP_FUNCS', {key: execute(key) for key in release.STEP_NAMES}), \
                  patch.object(release.sys, 'argv', ['release.py', 'resume']), \

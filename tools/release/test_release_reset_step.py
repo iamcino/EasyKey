@@ -130,7 +130,6 @@ class ResetStepTests(unittest.TestCase):
                     return {}
                 return run
             with patch.object(release, 'STATE_FILE', sf), \
-                 patch.object(release, 'gitlab_pat', return_value='fixture'), \
                  patch.object(release, 'REVERIFY', {k: (lambda d: True) for k in release.STEP_NAMES}), \
                  patch.object(release, 'STEP_FUNCS', {k: execute(k) for k in release.STEP_NAMES}), \
                  patch.object(release.sys, 'argv', ['release.py', 'resume']):
