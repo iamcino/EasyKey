@@ -561,6 +561,14 @@ class WindowsJourney:
         time.sleep(min(wait, 10))
         self.shot(directory, 'action-upgrade-confirm.png')
 
+    def _compact_heights(self):
+        # Lazily created: several rig test harnesses construct the
+        # journey without __init__, so the attribute may not exist.
+        heights = getattr(self, '_settings_compact_height', None)
+        if heights is None:
+            heights = self._settings_compact_height = {}
+        return heights
+
     def _settings_height(self, hwnd):
         rect = W.RECT()
         self.user.GetWindowRect(hwnd, C.byref(rect))
@@ -573,7 +581,7 @@ class WindowsJourney:
         # seven group headers of content, which grows the fitted
         # window well past the compact height the rig recorded for
         # this window before its first expander click.
-        baseline = self._settings_compact_height.get(hwnd)
+        baseline = self._compact_heights().get(hwnd)
         if baseline is None:
             return False
         return self._settings_height(hwnd) > baseline + 100
@@ -602,8 +610,8 @@ class WindowsJourney:
         # pre-state vUiLanguage pin. Idempotent: a window the rig has
         # already expanded (height past its recorded compact baseline)
         # is left alone - a second click would close the expander.
-        if hwnd not in self._settings_compact_height:
-            self._settings_compact_height[hwnd] = self._settings_height(hwnd)
+        if hwnd not in self._compact_heights():
+            self._compact_heights()[hwnd] = self._settings_height(hwnd)
         if self.settings_expander_expanded(hwnd):
             return
         template = (self.templates or {}).get('advanced-row.png')

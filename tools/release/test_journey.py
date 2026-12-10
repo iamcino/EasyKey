@@ -234,8 +234,19 @@ class RemoveAccountTests(unittest.TestCase):
         rig._settings_hwnd = lambda pid: 42
         rig.foreground = lambda hwnd: None
         rig._scroll_settings_bottom = lambda hwnd, pid: None
-        rig.settings_group_open = lambda group: True
-        rig.settings_advanced_open = lambda: True
+        # Restored-expander contract (2026-12-10): no registry state
+        # probes exist anymore; the window is modelled already
+        # expanded - its height sits well past the compact baseline
+        # the rig recorded for it - so the flow reaches the Remove
+        # button search, which is the failure under test.
+        def get_window_rect(hwnd, ref):
+            rect = ref._obj
+            rect.left, rect.top, rect.right, rect.bottom = (0, 0, 440, 700)
+            return True
+        rig.user = SimpleNamespace(GetWindowRect=get_window_rect)
+        rig._settings_compact_height = {42: 250}
+        rig._dismiss_occluder_at = lambda x, y, pid: True
+        rig.click = lambda x, y: None
         rig.shot = lambda directory, name: None
         rig.templates = {}
         with self.assertRaises(JourneyFailure) as ctx:
