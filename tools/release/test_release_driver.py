@@ -1074,11 +1074,13 @@ class TestWaitGitlab(unittest.TestCase):
             {"ref": "master", "variables": [{"key": "EASYKEY_RELEASE_FALLBACK", "value": "1"}]},
         )
 
-    def test_gitlab_ci_release_fallback_gated_and_vt_optional_needs(self):
+    def test_gitlab_ci_is_mirror_integrity_only(self):
         ci_text = (Path(__file__).resolve().parents[2] / ".gitlab-ci.yml").read_text(encoding="utf-8")
-        self.assertIn('$EASYKEY_RELEASE_FALLBACK == "1"', ci_text)
-        self.assertIn("job: release\n      optional: true", ci_text)
-        self.assertIn("job: release-fallback\n      optional: true", ci_text)
+        self.assertIn("mirror-integrity:", ci_text)
+        self.assertIn("refs/heads/master", ci_text)
+        self.assertNotIn("EASYKEY_RELEASE_FALLBACK", ci_text)
+        self.assertNotIn("release-fallback", ci_text)
+        self.assertNotIn("engine-tests", ci_text)
 
 
 class TestReverifyPreflight(unittest.TestCase):
