@@ -1,9 +1,14 @@
-"""Rig fixes for the 1.3.3 Advanced expander and the vUiLanguage pin.
+"""Rig support for the Advanced expander and the vUiLanguage pin.
 
-Named cases from spec-easykey-rig-advanced-2026-12-09:
+Named cases:
 - compact -> opens Advanced -> System reachable
 - Advanced template missing -> rig-failure
 - vUiLanguage mismatch -> pinned, or named rig failure when unpinnable
+
+Since the 1.2.7 restore (2026-12-10) the expander is the full-width
+row again and its state is session-only - the product writes no
+registry state, so the rig reads expansion from the window height
+past the compact baseline it recorded for that window.
 """
 import tempfile
 import unittest
@@ -18,8 +23,11 @@ from journey_types import JourneyFailure
 from journey_windows import WindowsJourney, ensure_ui_language_pinned
 
 TEMPLATES = Path(__file__).parent / 'templates' / 'light'
-BUTTON_CENTER = (800, 341)
+ROW_CENTER = (800, 341)
 REMOVE_CENTER = (700, 300)
+SYSTEM_HEADER_POINT = (640, 626)
+COMPACT_RECT = (417, 235, 863, 508)    # height 273
+EXPANDED_RECT = (417, 235, 863, 774)   # height 539: seven group headers taller
 
 
 class UiLanguagePinTests(unittest.TestCase):
@@ -60,8 +68,8 @@ class UiLanguagePinTests(unittest.TestCase):
 
 
 class FakeUser:
-    def __init__(self, rect=(417, 235, 863, 508)):
-        self.rect = rect
+    def __init__(self):
+        self.rect = COMPACT_RECT
 
     def GetWindowRect(self, hwnd, ref):
         rect = ref._obj
@@ -75,14 +83,13 @@ def make_stub():
     journey.old_pid = None
     journey.user = FakeUser()
     journey.templates = {
-        'advanced-button.png': np.zeros((14, 70, 3), np.uint8),
+        'advanced-row.png': np.zeros((34, 420, 3), np.uint8),
         'remove-button.png': np.zeros((20, 120, 3), np.uint8),
     }
-    state = {'advanced': False, 'group_open': False, 'clicks': [], 'scrolls': []}
+    journey._settings_compact_height = {}
+    state = {'clicks': [], 'scrolls': []}
     journey.foreground = lambda hwnd: None
     journey._settings_hwnd = lambda pid: 99
-    journey.settings_advanced_open = lambda: state['advanced']
-    journey.settings_group_open = lambda group: state['group_open']
     journey._scroll_settings_bottom = lambda hwnd, pid: None
     journey._scroll_settings = lambda hwnd, pid, ticks: state['scrolls'].append(ticks)
     journey._dismiss_occluder_at = lambda x, y, pid: True
@@ -91,17 +98,16 @@ def make_stub():
 
     def click(x, y):
         state['clicks'].append((x, y))
-        if (x, y) == BUTTON_CENTER:
-            state['advanced'] = True
-            state['group_open'] = True
+        if (x, y) == ROW_CENTER:
+            journey.user.rect = EXPANDED_RECT
 
     journey.click = click
     return journey, state
 
 
 def fake_find_template_center(scene, template, roi):
-    if template.shape[:2] == (14, 70):
-        return BUTTON_CENTER, .99
+    if template.shape[:2] == (34, 420):
+        return ROW_CENTER, .99
     return REMOVE_CENTER, .99
 
 
@@ -120,7 +126,7 @@ class AdvancedExpanderTests(unittest.TestCase):
         with self.assertRaises(JourneyFailure) as caught:
             journey.open_advanced_expander(99, 4321)
         self.assertEqual(caught.exception.code, 2)
-        self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_BUTTON_NOT_FOUND')
+        self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_ROW_NOT_FOUND')
 
     def test_advanced_row_low_score_is_rig_failure(self):
         journey, _ = make_stub()
@@ -130,7 +136,7 @@ class AdvancedExpanderTests(unittest.TestCase):
                           return_value=((640, 443), .5)):
             with self.assertRaises(JourneyFailure) as caught:
                 journey.open_advanced_expander(99, 4321)
-        self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_BUTTON_NOT_FOUND')
+        self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_ROW_NOT_FOUND')
         self.assertEqual(caught.exception.details['score'], .5)
 
     def test_advanced_click_not_opening_is_rig_failure(self):
@@ -141,25 +147,49 @@ class AdvancedExpanderTests(unittest.TestCase):
                              lambda: journey.open_advanced_expander(99, 4321))
         self.assertEqual(caught.exception.reason, 'RIG_ADVANCED_NOT_OPENED')
 
+    def test_open_is_idempotent_when_already_expanded(self):
+        journey, state = make_stub()
+        self.run_stubbed(journey,
+                         lambda: journey.open_advanced_expander(99, 4321))
+        self.run_stubbed(journey,
+                         lambda: journey.open_advanced_expander(99, 4321))
+        # the second call sees the height past the compact baseline
+        # and does not click again (a second click would close it)
+        self.assertEqual(state['clicks'], [ROW_CENTER])
+        self.assertTrue(journey.settings_expander_expanded(99))
+
     def test_compact_opens_advanced_then_system_reachable(self):
         journey, state = make_stub()
         with tempfile.TemporaryDirectory() as directory:
             self.run_stubbed(journey,
                              lambda: journey.remove_account(Path(directory)))
-        # Advanced was opened first, then the Remove button was clicked;
-        # the System group gate passed because opening Advanced set the
-        # full group mask, exactly as the shipped product behaves.
-        self.assertEqual(state['clicks'], [BUTTON_CENTER, REMOVE_CENTER])
-        self.assertTrue(state['advanced'])
+        # Advanced row clicked first, then the System group header,
+        # then the Remove button inside the opened group.
+        self.assertEqual(state['clicks'],
+                         [ROW_CENTER, SYSTEM_HEADER_POINT, REMOVE_CENTER])
+        self.assertTrue(journey.settings_expander_expanded(99))
 
-    def test_system_still_closed_after_advanced_is_rig_failure(self):
+    def test_system_group_never_opens_is_rig_failure(self):
+        # the Remove button never matches: the scroll search inside
+        # find_remove_button is the fail-closed verification that the
+        # System group actually opened
         journey, state = make_stub()
-        journey.settings_group_open = lambda group: False
+
+        def find(scene, template, roi):
+            if template.shape[:2] == (34, 420):
+                return ROW_CENTER, .99
+            return REMOVE_CENTER, .5
+
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaises(JourneyFailure) as caught:
-                self.run_stubbed(journey,
-                                 lambda: journey.remove_account(Path(directory)))
-        self.assertEqual(caught.exception.reason, 'RIG_SYSTEM_GROUP_NOT_OPENED')
+            with patch.object(journey_windows.vision, 'capture',
+                              return_value=np.zeros((800, 1280, 3), np.uint8)), \
+                 patch.object(journey_windows.vision, 'find_template_center',
+                              side_effect=find), \
+                 patch('time.sleep', lambda seconds: None):
+                with self.assertRaises(JourneyFailure) as caught:
+                    journey.remove_account(Path(directory))
+        self.assertEqual(caught.exception.reason, 'RIG_REMOVE_BUTTON_NOT_FOUND')
+        self.assertNotIn(REMOVE_CENTER, state['clicks'])
 
 
 class RemoveButtonScrollSearchTests(unittest.TestCase):
@@ -210,38 +240,37 @@ class RemoveButtonScrollSearchTests(unittest.TestCase):
         remove_scores = iter([.3, .99])
 
         def find(scene, template, roi):
-            if template.shape[:2] == (14, 70):
-                return BUTTON_CENTER, .99
+            if template.shape[:2] == (34, 420):
+                return ROW_CENTER, .99
             return REMOVE_CENTER, next(remove_scores)
 
         with tempfile.TemporaryDirectory() as directory:
             self.run_stubbed(
                 journey, find,
                 lambda: journey.remove_account(Path(directory)))
-        self.assertEqual(state['clicks'], [BUTTON_CENTER, REMOVE_CENTER])
+        self.assertEqual(state['clicks'],
+                         [ROW_CENTER, SYSTEM_HEADER_POINT, REMOVE_CENTER])
         self.assertEqual(state['scrolls'], [6])
 
 
 class TemplateAssetTests(unittest.TestCase):
-    # The placement package's CP2 capture swapped the asset: the
-    # template is now the Advanced BUTTON on the Input method label
-    # row, cropped from the shipped-form branch build's EN compact
-    # capture (e0-en-compact.png, sha256 7c8f21ad...). The old
-    # full-width row template is gone.
-    def test_load_templates_includes_advanced_button(self):
+    # The restore brings back the full-width Advanced ROW template
+    # (420x34 crop of the expander row, sha256 74d0d2a7... in the
+    # manifest); the 1.3.4 label-row button template is gone.
+    def test_load_templates_includes_advanced_row(self):
         _, templates = vision.load_templates(TEMPLATES)
-        self.assertIn('advanced-button.png', templates)
-        self.assertEqual(templates['advanced-button.png'].shape[:2], (14, 70))
-        self.assertNotIn('advanced-row.png', templates)
+        self.assertIn('advanced-row.png', templates)
+        self.assertEqual(templates['advanced-row.png'].shape[:2], (34, 420))
+        self.assertNotIn('advanced-button.png', templates)
 
     def test_advanced_template_self_match_in_scene(self):
         _, templates = vision.load_templates(TEMPLATES)
-        template = templates['advanced-button.png']
+        template = templates['advanced-row.png']
         scene = np.full((210, 440, 3), 243, np.uint8)
-        scene[99:99 + 14, 357:357 + 70] = template
+        scene[99:99 + 34, 10:10 + 420] = template
         center, score = vision.find_template_center(
             scene, template, [0, 0, 440, 210])
-        self.assertEqual(center, (392, 106))
+        self.assertEqual(center, (220, 116))
         self.assertGreaterEqual(score, vision.MATCH_THRESHOLD)
 
 

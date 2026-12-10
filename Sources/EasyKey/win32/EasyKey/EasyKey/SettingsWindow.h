@@ -53,8 +53,8 @@ private:
 	vector<Item> items;
 	RECT heroArea, expandArea;
 	int contentHeight = 0, scrollY = 0;
-	int openGroups = 0; //bit per group of Nâng cao, restored from vSettingsGroupOpen
-	bool advancedOpen = false; //the Advanced container state, restored from vSettingsAdvancedOpen
+	bool expanded = false;
+	int openGroups = 0; //bit per group of Nâng cao, all start closed
 
 	int hotItem = -1, hotPart = 0;
 	int pressedItem = -1, pressedPart = 0;

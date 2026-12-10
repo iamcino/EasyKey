@@ -211,9 +211,9 @@
     "input_type": "telex"
   },
   "actions_status": "recorded-on-1.2.6-rig-uninstall-confirmation-assertion-added-remove-measured-not-clicked",
-  "advanced_button": {
-    "file": "advanced-button.png",
-    "sha256": "1c536dc73a4f19d4e0fdfcad8930cbe2ec74f6f1940f8943ba851e6c177a73f4",
-    "source": "cropped from placement rig capture e0-en-compact.png (CP2 actor run on the b953e25 branch build, garen-pc 2026-12-09)"
+  "advanced_row": {
+    "file": "advanced-row.png",
+    "sha256": "74d0d2a7b0628d9ea6874af2925dc2032c01c2e04d9bf0114a8e15140b2cacae",
+    "source": "cropped from shipped 1.3.3 Settings screenshot .journey-1.3.3-1-2/action-uninstall.png; restored with the 1.2.7 expander (2026-12-10), re-verify against the restored build at CP2"
   }
 }

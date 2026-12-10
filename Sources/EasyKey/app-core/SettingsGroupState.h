@@ -4,11 +4,14 @@
 //  Copyright (C) 2026 Cino
 //  SPDX-License-Identifier: GPL-3.0-only
 //
-//  Pure state for the Settings window's foldable groups (R7a): the
-//  open-group bitmask persisted in the registry as vSettingsGroupOpen.
-//  Bit (1 << groupId) per group, ids as in the SettingsWindow row
-//  table. Several groups may be open at once - toggling one group
-//  never touches the others (the single-accordion reset is gone).
+//  Pure state for the Settings window's Advanced expander and its
+//  foldable groups, restored to the original 1.2.7 semantics (owner
+//  ruling 2026-12-10): the expander is a full-width row of its own;
+//  the groups behind it form an accordion - at most one open at a
+//  time; closing the expander resets the group mask to 0, so it
+//  always reopens with every group closed. Both the expander flag
+//  and the mask are session state: the window opens compact on every
+//  launch and no arrangement is persisted or restored.
 //
 
 #ifndef SettingsGroupState_h
@@ -25,86 +28,48 @@ enum SettingsGroupId {
     SETTINGS_GROUP_SYSTEM = 7,
 };
 
-//every bit a stored mask may legitimately carry
+//every bit a mask may legitimately carry
 inline int settingsGroupValidMask() {
     return 0xFE; //bits 1..7
 }
 
-//first run, before anything is stored: only Typing starts open
-inline int settingsGroupDefaultOpen() {
-    return 1 << SETTINGS_GROUP_TYPING;
-}
-
-//a mask read back from the registry, with unknown bits dropped so a
-//corrupt or newer value can never open a group that does not exist
+//a mask with unknown bits dropped, so a corrupt value can never open
+//a group that does not exist
 inline int settingsGroupSanitize(int mask) {
     return mask & settingsGroupValidMask();
-}
-
-//one group header clicked: flip only its bit, keep every other group
-//as it was; an out-of-range id changes nothing
-inline int settingsGroupToggle(int mask, int group) {
-    if (group < SETTINGS_GROUP_TYPING || group > SETTINGS_GROUP_SYSTEM)
-        return settingsGroupSanitize(mask);
-    return settingsGroupSanitize(mask) ^ (1 << group);
 }
 
 inline bool settingsGroupIsOpen(int mask, int group) {
     return (mask & (1 << group)) != 0;
 }
 
-//Expand-all / collapse-all (the link pair on the Input method label
-//row): expand sets every group bit, collapse clears them all. The
-//enabled predicates drive the links' disabled state - Expand is
-//disabled exactly when every group is already open, Collapse exactly
-//when none is.
-inline int settingsGroupExpandAllMask() {
-    return settingsGroupValidMask();
-}
-
-inline int settingsGroupCollapseAllMask() {
+//session start: the expander is closed and every group is closed
+inline int settingsGroupSessionMask() {
     return 0;
 }
 
-inline bool settingsGroupExpandAllEnabled(int mask) {
-    return settingsGroupSanitize(mask) != settingsGroupValidMask();
+//one group header clicked, accordion style: opening a group closes
+//every other group, and clicking the one open group closes it, so
+//the mask is always either 0 or a single bit; an out-of-range id
+//changes nothing
+inline int settingsGroupToggleAccordion(int mask, int group) {
+    if (group < SETTINGS_GROUP_TYPING || group > SETTINGS_GROUP_SYSTEM)
+        return settingsGroupSanitize(mask);
+    return settingsGroupIsOpen(mask, group) ? 0 : (1 << group);
 }
 
-inline bool settingsGroupCollapseAllEnabled(int mask) {
-    return settingsGroupSanitize(mask) != 0;
-}
-
-//The Advanced container (the single expander that replaced the
-//expand-all link pair): one control owns both the container flag and
-//the mask. Opening the container expands every group; closing it
-//collapses all of them. Individual group toggles never touch the
-//flag, so a partial mask with the container open is a stable state -
-//the next Advanced click still closes everything.
-struct SettingsGroupAdvancedState {
+//the expander row clicked: the flag flips; opening leaves the mask
+//as it is (after any close it is already 0), closing resets the
+//mask to 0 - the expander always reopens with every group closed
+struct SettingsExpanderState {
     int mask;
-    bool advancedOpen;
+    bool expanded;
 };
 
-inline SettingsGroupAdvancedState settingsGroupAdvancedToggle(int mask, bool advancedOpen) {
-    (void)mask; //the transition is flag-driven: open always expands all, close always clears
-    if (advancedOpen)
-        return { settingsGroupCollapseAllMask(), false };
-    return { settingsGroupExpandAllMask(), true };
-}
-
-//Migration default for the first run that has the container: a stored
-//mask with any group open starts with the container open and the mask
-//preserved; a zero or absent mask starts closed.
-inline bool settingsGroupAdvancedOpenDefault(int mask) {
-    return settingsGroupSanitize(mask) != 0;
-}
-
-//Placement of the Advanced button on the Input method label row:
-//right-aligned opposite the label, so the text bounds end exactly at
-//the content right edge. The button is a text span riding that row,
-//never a full-width row of its own below the segment.
-inline int settingsAdvancedButtonLeft(int contentRight, int textWidth) {
-    return contentRight - textWidth;
+inline SettingsExpanderState settingsExpanderToggle(int mask, bool expanded) {
+    if (expanded)
+        return { 0, false };
+    return { settingsGroupSanitize(mask), true };
 }
 
 //The clickable band of one group header: the full client width at the
