@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Cài đặt khôi phục hàng Nâng cao nguyên bản như bản 1.2.7: một hàng riêng ngay dưới hàng Kiểu gõ với chevron bên phải, bấm để mở 7 nhóm cài đặt dạng accordion (mỗi lúc chỉ mở một nhóm), thu gọn thì mọi nhóm đều đóng lại, và cửa sổ luôn mở ở dạng thu gọn mỗi lần khởi chạy."
-#define WHATS_NEW_EN L"Settings restores the original 1.2.7 Advanced expander row: a full-width row of its own below the Input method segment with a chevron at the right, opening the 7 settings groups as an accordion (one group at a time), collapsing resets every group to closed, and the window opens compact on every launch."
+#define WHATS_NEW_VI L"Bản {version}: từ tiếng Anh không còn bị biến thành tiếng Việt khi phím dấu đứng giữa từ (tắt Bỏ dấu tự do), gõ tắt hoạt động cạnh dấu ngoặc/dấu nháy và không còn mở rộng trong từ như it's, don't."
+#define WHATS_NEW_EN L"Version {version}: English words no longer turn into Vietnamese when a tone key falls mid-word (Free tone mark off), macros expand next to brackets and quotes and no longer expand inside contractions like it's and don't."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
