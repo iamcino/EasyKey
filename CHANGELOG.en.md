@@ -6,9 +6,14 @@
 
 ### Improvements
 
-- Settings restores the original 1.2.7 "Advanced" expander row: a full-width row of its own below the Input method segment with a chevron at the right, opening the 7 settings groups as an accordion (one group at a time), collapsing resets every group to closed, and the window opens compact on every launch - the "Advanced" text button on the Input method label row is gone and group arrangement is no longer remembered between launches.
 
 ### Fixed
+
+## 1.3.5 - 2026-12-10
+
+### Improvements
+
+- Settings restores the original 1.2.7 "Advanced" expander row: a full-width row of its own below the Input method segment with a chevron at the right, opening the 7 settings groups as an accordion (one group at a time), collapsing resets every group to closed, and the window opens compact on every launch - the "Advanced" text button on the Input method label row is gone and group arrangement is no longer remembered between launches.
 
 ## 1.3.4 - 2026-12-10
 
