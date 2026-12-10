@@ -213,7 +213,7 @@
  "actions_status": "recorded-on-1.2.6-rig-uninstall-confirmation-assertion-added-remove-measured-not-clicked",
  "advanced_row": {
   "file": "advanced-row.png",
-  "sha256": "53b8427647b2b0651833194de78bc8ce77d1c9341528795013ac227b060567fa",
-  "source": "re-cropped from the 1.2.7 reference build compact capture at the restore CP2 rig proof (2026-12-10, light theme, en); matches the 1.2.7 and restored builds at 1.0000 - the previous crop came from a 1.3.3 screenshot and scored only 0.5586 on both"
+  "sha256": "cf1a43e0705ed7c05504e7f779e8e844d64de2f0d9162c0b0b9dab66defff5e3",
+  "source": "re-cropped from the 1.2.7 reference build compact capture at the true Advanced row (client center 219,181) at the restore CP2 rig proof (2026-12-10, light theme, en); matches the 1.2.7 and restored builds at 1.0000. The first re-crop (53b84276) sat on the Input-method label band at y~103 and self-matched there - wrong element, caught at CP2 run-12 diagnosis."
  }
 }
