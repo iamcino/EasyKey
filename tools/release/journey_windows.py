@@ -50,6 +50,7 @@ class WindowsJourney:
         self.replay = None
         self.manifest = None
         self.templates = None
+        self._settings_compact_height = {}
         self.tray_state = None
         self.trigger_menu_open = False
         self.updater_observed = False
@@ -560,23 +561,30 @@ class WindowsJourney:
         time.sleep(min(wait, 10))
         self.shot(directory, 'action-upgrade-confirm.png')
 
-    def settings_group_open(self, group):
-        import winreg
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\EasyKey') as key:
-                value, _ = winreg.QueryValueEx(key, 'vSettingsGroupOpen')
-        except OSError:
-            return False
-        return bool(int(value) & (1 << group))
+    def _compact_heights(self):
+        # Lazily created: several rig test harnesses construct the
+        # journey without __init__, so the attribute may not exist.
+        heights = getattr(self, '_settings_compact_height', None)
+        if heights is None:
+            heights = self._settings_compact_height = {}
+        return heights
 
-    def settings_advanced_open(self):
-        import winreg
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\EasyKey') as key:
-                value, _ = winreg.QueryValueEx(key, 'vSettingsAdvancedOpen')
-        except OSError:
+    def _settings_height(self, hwnd):
+        rect = W.RECT()
+        self.user.GetWindowRect(hwnd, C.byref(rect))
+        return rect.bottom - rect.top
+
+    def settings_expander_expanded(self, hwnd):
+        # Since the 1.2.7 restore the expander state is session-only:
+        # the product writes nothing to the registry, so the rig reads
+        # the state from the window itself. Opening the expander adds
+        # seven group headers of content, which grows the fitted
+        # window well past the compact height the rig recorded for
+        # this window before its first expander click.
+        baseline = self._compact_heights().get(hwnd)
+        if baseline is None:
             return False
-        return int(value) != 0
+        return self._settings_height(hwnd) > baseline + 100
 
     def pin_ui_language(self):
         import winreg
@@ -593,27 +601,33 @@ class WindowsJourney:
         return ensure_ui_language_pinned(read, write)
 
     def open_advanced_expander(self, hwnd, pid):
-        # 1.3.3 Settings opens compact: the seven groups are not rendered
-        # until the Advanced toggle is clicked. Since the placement fix
-        # the toggle is a text button on the Input method label row
-        # (right-aligned, the spot the expand-all links held in 1.3.2),
-        # located by template match inside the Settings window rect
-        # (the remove-button pattern), never by fixed coordinates; the
-        # English template is guaranteed by the pre-state vUiLanguage pin.
-        template = (self.templates or {}).get('advanced-button.png')
+        # Restored 1.2.7 form: Settings opens compact on every launch
+        # and the seven groups are not rendered until the full-width
+        # Advanced expander row under the Input method segment is
+        # clicked. The row is located by template match inside the
+        # Settings window rect (the remove-button pattern), never by
+        # fixed coordinates; the English template is guaranteed by the
+        # pre-state vUiLanguage pin. Idempotent: a window the rig has
+        # already expanded (height past its recorded compact baseline)
+        # is left alone - a second click would close the expander.
+        if hwnd not in self._compact_heights():
+            self._compact_heights()[hwnd] = self._settings_height(hwnd)
+        if self.settings_expander_expanded(hwnd):
+            return
+        template = (self.templates or {}).get('advanced-row.png')
         if template is None:
-            raise JourneyFailure(2, 'RIG_ADVANCED_BUTTON_NOT_FOUND', details={'reason': 'template missing'})
+            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'reason': 'template missing'})
         rect = W.RECT()
         self.user.GetWindowRect(hwnd, C.byref(rect))
         roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
         center, score = vision.find_template_center(vision.capture(), template, roi)
         if score < vision.MATCH_THRESHOLD:
-            raise JourneyFailure(2, 'RIG_ADVANCED_BUTTON_NOT_FOUND', details={'score': score})
+            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'score': score})
         if not self._dismiss_occluder_at(center[0], center[1], pid):
             raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point': list(center)})
         self.click(*center)
         time.sleep(.8)
-        if not self.settings_advanced_open():
+        if not self.settings_expander_expanded(hwnd):
             raise JourneyFailure(2, 'RIG_ADVANCED_NOT_OPENED')
 
 
@@ -731,6 +745,29 @@ class WindowsJourney:
                 time.sleep(.4)
         raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND', details={'score': best, 'scrolls': budget})
 
+    def _system_header_point(self, hwnd):
+        # The System group is the seventh and last group header under
+        # the Advanced expander. From the expander row's center, the
+        # System header's center sits 266 px lower: the expander row
+        # (38) plus the six group headers above System (6 x 38),
+        # center to center, at the rig's 100% scale. Scrolling shifts
+        # the row and the header by the same amount, so the screen
+        # offset is constant; the row is re-matched after the expander
+        # opens, so any window move or scroll the open caused is
+        # already inside the matched center. (This replaces the fixed
+        # (640, 626) click the placement-era rig used; the point is
+        # re-measured at the restore CP2 rig proof.)
+        rect = W.RECT()
+        self.user.GetWindowRect(hwnd, C.byref(rect))
+        roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
+        template = (self.templates or {}).get('advanced-row.png')
+        if template is None:
+            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'reason': 'template missing'})
+        center, score = vision.find_template_center(vision.capture(), template, roi)
+        if score < vision.MATCH_THRESHOLD:
+            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'score': score})
+        return ((rect.left + rect.right) // 2, center[1] + 266)
+
     def remove_account(self, directory):
         # 1.3.0 flattened Settings (R6/R7): "Remove EasyKey from Windows" moved
         # into the foldable System group (id 7). Scroll the list to its bottom,
@@ -744,17 +781,18 @@ class WindowsJourney:
         pid = self.new_pid or self.old_pid
         hwnd = self._settings_hwnd(pid)
         self.foreground(hwnd)
-        if not self.settings_advanced_open():
-            self.open_advanced_expander(hwnd, pid)
+        self.open_advanced_expander(hwnd, pid)
+        # Accordion semantics: the System group starts closed (the
+        # expander always reopens with every group closed), so click
+        # its header once, at the point derived from the expander
+        # row's fresh match. The scroll-search for the Remove button
+        # below is the fail-closed verification that it opened.
+        point = self._system_header_point(hwnd)
+        if not self._dismiss_occluder_at(point[0], point[1], pid):
+            raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point': list(point)})
+        self.click(*point)
+        time.sleep(.8)
         self._scroll_settings_bottom(hwnd, pid)
-        if not self.settings_group_open(7):
-            if not self._dismiss_occluder_at(640, 626, pid):
-                raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':[640, 626]})
-            self.click(640, 626)
-            time.sleep(.8)
-            self._scroll_settings_bottom(hwnd, pid)
-            if not self.settings_group_open(7):
-                raise JourneyFailure(2, 'RIG_SYSTEM_GROUP_NOT_OPENED')
         self.shot(directory, 'action-uninstall-settings.png')
         # The Slint Settings surface exposes no UIA descendants beyond window
         # chrome (probed 2026-12-09), so the Remove button is located by

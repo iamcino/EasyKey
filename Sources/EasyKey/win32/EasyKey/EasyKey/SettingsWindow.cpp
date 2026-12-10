@@ -158,8 +158,6 @@ static LPCTSTR codeTableName(const int& code) {
 
 SettingsWindow::SettingsWindow(const HINSTANCE& hInstance) {
 	this->hInstance = hInstance;
-	openGroups = vSettingsGroupOpen;
-	advancedOpen = vSettingsAdvancedOpen != 0;
 	SetRectEmpty(&heroArea);
 	SetRectEmpty(&expandArea);
 	ThemeHelper::startGdiplus();
@@ -324,21 +322,7 @@ void SettingsWindow::layout() {
 	y = heroArea.bottom + s(10);
 
 	//input type as a flat tab bar
-	int inputSection = add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
-
-	//the Advanced toggle is a single text button on the Input method
-	//label row, right-aligned opposite the label - the spot the
-	//expand-all link pair held in 1.3.2 (owner decision 2026-12-09
-	//23:18). It rides the label row itself, so the compact window
-	//gains no height; its rect is the text bounds padded to s(20)
-	//tall, centered on the row.
-	{
-		LPCTSTR advancedText = T(_T("Nâng cao"), _T("Advanced"));
-		int textW = textWidth(fontStrong, advancedText);
-		int btnX = settingsAdvancedButtonLeft(right, textW);
-		int li = add(K_EXPANDER, 0, advancedText, NULL, 0);
-		items[li].rc = makeRect(btnX, items[inputSection].rc.top + (s(16) - s(20)) / 2, textW, s(20));
-	}
+	add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
 	y += s(4);
 	vector<LPCTSTR>& inputTypes = EasyKeyManager::getInputType();
 	int segment = add(K_SEGMENT, 0, NULL, NULL, s(30));
@@ -351,20 +335,20 @@ void SettingsWindow::layout() {
 	}
 	y += s(10);
 
-	//the seven groups sit in the card under the segment, gated by the
-	//Advanced container state the label-row button owns. Closed, they
-	//are not laid out at all and the window stays compact.
-	int groupsTop = y;
-	bool afterLabel = false;
-	int buttonWidth = s(64);
-	LPCTSTR buttonTexts[] = { T(_T("Mở"), _T("Open")),
-		T(_T("Khôi phục"), _T("Reset")), T(_T("Xem cách sửa"), _T("How to fix")), T(_T("Gỡ"), _T("Remove")), T(_T("Chọn game"), _T("Games")) };
-	for (LPCTSTR text : buttonTexts)
-		buttonWidth = max(buttonWidth, textWidth(fontSmall, text) + s(28));
-	int comboWidth = s(140);
-	for (auto& table : codeTables)
-		comboWidth = max(comboWidth, textWidth(fontSmall, T(table.vi, table.en)) + s(10 + 32));
-	if (advancedOpen) {
+	//everything else is folded into one expander (compact single-line header)
+	int expander = add(K_EXPANDER, ACT_EXPAND, T(_T("Nâng cao"), _T("Advanced")), NULL, s(38));
+	items[expander].ctl = makeRect(items[expander].rc.right - s(14) - s(16), centerY(items[expander].rc) - s(8), s(16), s(16));
+	items[expander].textRight = items[expander].ctl.left - s(12);
+	if (expanded) {
+		bool afterLabel = false;
+		int buttonWidth = s(64);
+		LPCTSTR buttonTexts[] = { T(_T("Mở"), _T("Open")),
+			T(_T("Khôi phục"), _T("Reset")), T(_T("Xem cách sửa"), _T("How to fix")), T(_T("Gỡ"), _T("Remove")), T(_T("Chọn game"), _T("Games")) };
+		for (LPCTSTR text : buttonTexts)
+			buttonWidth = max(buttonWidth, textWidth(fontSmall, text) + s(28));
+		int comboWidth = s(140);
+		for (auto& table : codeTables)
+			comboWidth = max(comboWidth, textWidth(fontSmall, T(table.vi, table.en)) + s(10 + 32));
 		bool groupOpen = true;
 		for (const RowInfo& row : advancedRows) {
 			if (row.kind == K_GROUP) {
@@ -446,7 +430,7 @@ void SettingsWindow::layout() {
 			}
 		}
 		y += s(4);
-		expandArea = makeRect(left, groupsTop, right - left, y - groupsTop);
+		expandArea = makeRect(left, items[expander].rc.top, right - left, y - items[expander].rc.top);
 	}
 	y += s(8);
 
@@ -885,10 +869,16 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 			drawText(g, item.label, rc, fontSmall, hot ? pal.linkHover : pal.link, 0, 1);
 		break;
 	case K_EXPANDER:
-		//the Advanced button on the Input method label row: the label
-		//font (fontStrong, same as the section label) in the Doi link
-		//blue. No chevron - the groups themselves show the state.
-		drawText(g, item.label, rc, fontStrong, hot ? pal.linkHover : pal.link, 0, 1);
+		if (expanded) {
+			//the header and its rows share one card, see paint()
+			if (hot)
+				fillRect(g, pressed ? pal.cardPressed : pal.cardHover, rc);
+			drawLine(g, pal.divider, rc.left + 1, rc.right - 1, rc.bottom - 1);
+		} else {
+			fillRound(g, rc, (float)s(10), pressed ? pal.cardPressed : hot ? pal.cardHover : pal.card, pal.stroke);
+		}
+		drawLabel(fontBody, rc.left + s(14), pal.text, pal.sub);
+		drawChevron(g, pal.text, (ctl.left + ctl.right) / 2.0f, (float)centerY(ctl), (float)s(10), expanded);
 		break;
 	case K_VERSION: {
 		static wstring version = _T("EasyKey ") + EasyKeyHelper::getVersionString();
@@ -905,7 +895,7 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		Gdiplus::GraphicsPath path;
 		RECT inner = ring;
 		InflateRect(&inner, -1, -1); //centre the 2px pen on the ring
-		bool large = item.kind == K_LANG;
+		bool large = item.kind == K_LANG || item.kind == K_EXPANDER;
 		addRoundRect(path, inner, (float)s(large ? 12 : 8));
 		Gdiplus::Pen pen((Gdiplus::ARGB)pal.text, 2);
 		g.DrawPath(&pen, &path);
@@ -945,14 +935,16 @@ void SettingsWindow::paint(HDC hdc) {
 		if (IntersectRect(&visible, &heroArea, &view))
 			fillRound(g, toView(heroArea), (float)s(12), pal.card, pal.stroke);
 		Gdiplus::GraphicsPath expandPath;
-		addRoundRect(expandPath, toView(expandArea), (float)s(10));
-		if (IntersectRect(&visible, &expandArea, &view))
-			fillRound(g, toView(expandArea), (float)s(10), pal.card, pal.stroke);
+		if (expanded) {
+			addRoundRect(expandPath, toView(expandArea), (float)s(10));
+			if (IntersectRect(&visible, &expandArea, &view))
+				fillRound(g, toView(expandArea), (float)s(10), pal.card, pal.stroke);
+		}
 		for (int i = 0; i < (int)items.size(); i++) {
 			if (!IntersectRect(&visible, &items[i].rc, &view))
 				continue;
-			//rows of the groups stay inside their rounded card
-			bool clip = items[i].kind >= K_GROUP && items[i].kind <= K_NOTE;
+			//rows of the open expander stay inside its rounded card
+			bool clip = expanded && items[i].kind >= K_EXPANDER && items[i].kind <= K_NOTE;
 			if (clip)
 				g.SetClip(&expandPath);
 			paintItem(g, items[i], i);
@@ -1112,36 +1104,20 @@ void SettingsWindow::activate(const int& index, const int& part) {
 	case K_SUBCOMBO:
 		showDropDown(item);
 		break;
+	case K_EXPANDER:
 	case K_SUBBUTTON:
 	case K_LINK:
 		doAction(item.id);
 		break;
 	case K_GROUP: {
-		//groups toggle independently and the mask is persisted, so
-		//the window reopens the way the user left it
+		//one group open at a time; opening one shows all of it
 		int group = item.id;
-		openGroups = settingsGroupToggle(openGroups, group);
-		APP_SET_DATA(vSettingsGroupOpen, openGroups);
-		bool opening = settingsGroupIsOpen(openGroups, group);
+		bool opening = (openGroups & (1 << group)) == 0;
+		openGroups = settingsGroupToggleAccordion(openGroups, group);
 		endHexEdit();
 		fitWindow(false);
 		if (opening)
 			revealGroup(group);
-		InvalidateRect(hWnd, NULL, FALSE);
-		break;
-	}
-	case K_EXPANDER: {
-		//the two old links merged into this one control: opening the
-		//container expands every group, closing it collapses all of
-		//them; both values persist, and fitWindow clamps the scroll
-		//offset to the shrunken content on close
-		auto next = settingsGroupAdvancedToggle(openGroups, advancedOpen);
-		openGroups = next.mask;
-		advancedOpen = next.advancedOpen;
-		APP_SET_DATA(vSettingsGroupOpen, openGroups);
-		APP_SET_DATA(vSettingsAdvancedOpen, advancedOpen ? 1 : 0);
-		endHexEdit();
-		fitWindow(false);
 		InvalidateRect(hWnd, NULL, FALSE);
 		break;
 	}
@@ -1150,6 +1126,22 @@ void SettingsWindow::activate(const int& index, const int& part) {
 
 void SettingsWindow::doAction(const int& action) {
 	switch (action) {
+	case ACT_EXPAND: {
+		auto next = settingsExpanderToggle(openGroups, expanded);
+		openGroups = next.mask;
+		expanded = next.expanded;
+		endHexEdit();
+		fitWindow(false);
+		if (expanded) {
+			//bring the new rows into view
+			for (const Item& item : items) {
+				if (item.kind == K_EXPANDER)
+					scrollTo(item.rc.top - s(8));
+			}
+		}
+		InvalidateRect(hWnd, NULL, FALSE);
+		break;
+	}
 	case ACT_CAPTURE:
 	case ACT_CAPTURE_INPUT: {
 		int target = action == ACT_CAPTURE ? 0 : 1;

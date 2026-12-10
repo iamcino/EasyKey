@@ -388,18 +388,10 @@ void EasyKeyInit() {
 	APP_GET_DATA(vMixedEnglish, 0);
 	APP_GET_DATA(vMixedFixLast, 0);
 	APP_GET_DATA(vTwoModesOnly, 0);
-	APP_GET_DATA(vSettingsGroupOpen, settingsGroupDefaultOpen());
-	vSettingsGroupOpen = settingsGroupSanitize(vSettingsGroupOpen);
-	APP_GET_DATA(vSettingsAdvancedOpen, -1);
-	if (vSettingsAdvancedOpen < 0) {
-		//first run with the Advanced container: derive its start state
-		//from the mask the previous build left behind (any group open
-		//-> container open, mask preserved; none -> closed) and store
-		//it, so later runs read the flag itself
-		vSettingsAdvancedOpen = settingsGroupAdvancedOpenDefault(vSettingsGroupOpen) ? 1 : 0;
-		APP_SET_DATA(vSettingsAdvancedOpen, vSettingsAdvancedOpen);
-	} else
-		vSettingsAdvancedOpen = vSettingsAdvancedOpen ? 1 : 0;
+	//vSettingsGroupOpen and vSettingsAdvancedOpen are not read: since
+	//the 1.2.7 restore the expander state is session-only and Settings
+	//opens compact on every launch. The stored values stay untouched
+	//in the registry for older builds.
 	if (vTwoModesOnly && vMixedEnglish)
 		vMixedEnglish = 0;
 	APP_GET_DATA(vInputType, 0);
