@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Cài đặt khôi phục hàng Nâng cao nguyên bản như bản 1.2.7: một hàng riêng ngay dưới hàng Kiểu gõ với chevron bên phải, bấm để mở 7 nhóm cài đặt dạng accordion (mỗi lúc chỉ mở một nhóm), thu gọn thì mọi nhóm đều đóng lại, và cửa sổ luôn mở ở dạng thu gọn mỗi lần khởi chạy."
-#define WHATS_NEW_EN L"Settings restores the original 1.2.7 Advanced expander row: a full-width row of its own below the Input method segment with a chevron at the right, opening the 7 settings groups as an accordion (one group at a time), collapsing resets every group to closed, and the window opens compact on every launch."
+#define WHATS_NEW_VI L"Sửa ba lỗi gõ: gõ tắt nay hoạt động cạnh dấu ngoặc và dấu nháy mà không nuốt ký tự vừa gõ; từ tiếng Anh có dấu nháy ở giữa như it's, don't không còn bị mở rộng gõ tắt; và khi tắt Bỏ dấu tự do, từ tiếng Anh có phím dấu ở giữa từ như reset, test, message, office được giữ nguyên thay vì biến thành tiếng Việt."
+#define WHATS_NEW_EN L"Fixes three typing issues: macros now expand next to brackets and quotes without swallowing the character you typed; English contractions with a mid-word apostrophe such as it's and don't no longer trigger macro expansion; and with Free tone mark off, English words with a mid-word tone key such as reset, test, message and office stay as typed instead of turning into Vietnamese."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
