@@ -431,6 +431,18 @@ void testMacroBoundary() {
     expectMacroTyping("english [ko]", "[ko]", L"[kh\u00f4ng]", true);
     expectMacroTyping("english mid-word", "xko ", L"xko ", true);
 
+    //apostrophe-contraction (English it's): an apostrophe flanked by letters on
+    //both sides is word-internal and never splits the macro key.
+    addMacro("s", "X");
+    addMacro("S", "X");
+    addMacro("n", "X");
+    expectMacroTyping("contraction it's stays", "it's ", L"it's ");
+    expectMacroTyping("contraction standalone s still expands", "s ", L"X ");
+    expectMacroTyping("contraction it' s boundary", "it' s ", L"it' X ");
+    expectMacroTyping("contraction leading apostrophe", "'tis ", L"'t\u00ed ");
+    expectMacroTyping("contraction two apostrophes", "rock'n'roll ", L"rock'n'roll ");
+    expectMacroTyping("contraction caps IT'S stays", "IT'S ", L"IT'S ");
+
     testCfg().inputType = savedInputType;
     testCfg().useMacro = 0;
     initMacroMap(nullptr, 0);
