@@ -9,6 +9,8 @@
 
 ### Sửa lỗi
 
+- Gõ tắt nay hoạt động cạnh dấu ngoặc và dấu nháy: `(đúng ko)` thành `(đúng không)`, `ko'` thành `không'` (trước đây ra `không\`), tương tự với `[ ]`, `{ }`, `"`, `\`, `|` và các dấu câu khác; ký tự vừa gõ được giữ nguyên.
+
 ## 1.3.5 - 2026-12-10
 
 ### Cải tiến

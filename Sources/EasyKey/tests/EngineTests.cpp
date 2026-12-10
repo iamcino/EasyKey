@@ -13,6 +13,7 @@ int main(int argc, char** argv) {
     testUtf8Conversion();
     testMacroSerialization();
     testMacroFileIO();
+    testMacroBoundary();
     testGameMode();
     testPasswordField();
     testVersionInfo();

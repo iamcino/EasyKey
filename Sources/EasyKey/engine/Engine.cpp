@@ -47,7 +47,8 @@ static vector<Uint8> _breakCode = {
 #endif
 };
 
-static vector<Uint8> _macroBreakCode = {
+//the keys that close a word for quick start/end consonant
+static vector<Uint8> _quickConsonantBreakCode = {
     KEY_RETURN, KEY_COMMA, KEY_DOT, KEY_SLASH, KEY_SEMICOLON, KEY_QUOTE, KEY_BACK_SLASH, KEY_MINUS, KEY_EQUALS
 };
 
@@ -221,11 +222,51 @@ bool isWordBreak(const vKeyEvent& event, const vKeyEventState& /*state*/, const 
     return false;
 }
 
-bool isMacroBreakCode(const int& data) {
-    for (i = 0; i < _macroBreakCode.size(); i++) {
-        if (_macroBreakCode[i] == data) {
+bool isQuickConsonantBreakCode(const int& data) {
+    for (i = 0; i < _quickConsonantBreakCode.size(); i++) {
+        if (_quickConsonantBreakCode[i] == data) {
             return true;
         }
+    }
+    return false;
+}
+
+//A macro name is the word right before a boundary. Every character that is not
+//part of a word is a boundary: Enter and each printable punctuation key - the
+//character keys except a digit typed without Shift ("(" is Shift+9, so it is
+//one). The same test splits the macro key: what comes after the last boundary
+//in it is the word that was just typed.
+static bool isMacroBoundaryKey(const Uint32& key) {
+    if (key & CHAR_CODE_MASK) //a Vietnamese letter
+        return false;
+    Uint16 code = (Uint16)(key & CHAR_MASK);
+    if (code == KEY_RETURN)
+        return true;
+    if (std::find(_charKeyCode.begin(), _charKeyCode.end(), code) == _charKeyCode.end())
+        return false;
+    return !(IS_NUMBER_KEY(code) && !(key & CAPS_MASK));
+}
+
+//Look the macro up for the keys typed so far: the whole run first, so a name
+//with punctuation in it ("dc.") still matches, then the word after the last
+//boundary, so "(ko" finds "ko". hBPC is set to the length that gets replaced.
+static vector<Uint32> _macroLookupKey; //reused: assign keeps its capacity, so a lookup allocates nothing per word
+static bool findMacroAtWordEnd() {
+    vector<Uint32>& key = _macroLookupKey; //findMacro rewrites the key it is given, so it gets a copy
+    key.assign(hMacroKey.begin(), hMacroKey.end());
+    if (findMacro(key, hMacroData)) {
+        hBPC = (Byte)hMacroKey.size();
+        return true;
+    }
+    size_t start = hMacroKey.size();
+    while (start > 0 && !isMacroBoundaryKey(hMacroKey[start - 1]))
+        start--;
+    if (start == 0 || start == hMacroKey.size())
+        return false;
+    key.assign(hMacroKey.begin() + start, hMacroKey.end());
+    if (findMacro(key, hMacroData)) {
+        hBPC = (Byte)key.size();
+        return true;
     }
     return false;
 }
@@ -1699,12 +1740,15 @@ void vEnglishMode(const vKeyEventState& state, const Uint16& data, const bool& i
     hCode = vDoNothing;
     if (state == vKeyEventState::MouseDown || (otherControlKey && !isCaps)) {
         hMacroKey.clear();
-    } else if (data == KEY_SPACE) {
-        if (!_hasHandledMacro && findMacro(hMacroKey, hMacroData)) {
+    } else if (data == KEY_SPACE || isMacroBoundaryKey(data | (isCaps ? CAPS_MASK : 0))) {
+        if (!_hasHandledMacro && findMacroAtWordEnd()) {
             hCode = vReplaceMaro;
-            hBPC = (Byte)hMacroKey.size();
+            hMacroKey.clear();
         }
-        hMacroKey.clear();
+        if (data == KEY_SPACE || data == KEY_RETURN)
+            hMacroKey.clear();
+        else
+            hMacroKey.push_back(data | (isCaps ? CAPS_MASK : 0));
     } else if (data == KEY_DELETE) {
         if (hMacroKey.size() > 0) {
             hMacroKey.pop_back();
@@ -1756,11 +1800,12 @@ void vKeyHandleEvent(const vKeyEvent& event,
         hExt = 1; //word break
         
         //check macro feature
-        if (vKeyActiveConfig().useMacro && isMacroBreakCode(data) && !_hasHandledMacro && findMacro(hMacroKey, hMacroData)) {
+        if (vKeyActiveConfig().useMacro && event == vKeyEvent::Keyboard && isMacroBoundaryKey(data | (capsStatus == 1 ? CAPS_MASK : 0)) &&
+            !_hasHandledMacro && findMacroAtWordEnd()) {
             hCode = vReplaceMaro;
-            hBPC = (Byte)hMacroKey.size();
+            hMacroKey.clear(); //the next name starts after this boundary
             _hasHandledMacro = true;
-        } else if ((vKeyActiveConfig().quickStartConsonant || vKeyActiveConfig().quickEndConsonant) && !tempDisableKey && isMacroBreakCode(data)) {
+        } else if ((vKeyActiveConfig().quickStartConsonant || vKeyActiveConfig().quickEndConsonant) && !tempDisableKey && isQuickConsonantBreakCode(data)) {
             checkQuickConsonant();
         } else if (vKeyActiveConfig().mixedEnglish && !_hasHandledMacro && event != vKeyEvent::Mouse &&
                    (wordBreak || numBreak) &&
@@ -1829,9 +1874,8 @@ void vKeyHandleEvent(const vKeyEvent& event,
         if (_spaceCount > 0) {
             _mixedDecider.forgetLast();
         }
-        if (vKeyActiveConfig().useMacro && !_hasHandledMacro && findMacro(hMacroKey, hMacroData)) { //macro
+        if (vKeyActiveConfig().useMacro && !_hasHandledMacro && findMacroAtWordEnd()) { //macro
             hCode = vReplaceMaro;
-            hBPC = (Byte)hMacroKey.size();
             _spaceCount++;
             _hasHandledMacro = true;
         } else if ((vKeyActiveConfig().quickStartConsonant || vKeyActiveConfig().quickEndConsonant) && !tempDisableKey && checkQuickConsonant()) {
@@ -1912,6 +1956,8 @@ void vKeyHandleEvent(const vKeyEvent& event,
             }
         }
     } else { //START AND CHECK KEY
+        if (_index == 0)
+            _hasHandledMacro = false; //a new word: a macro fired at the boundary before it does not cover it
         if (_spaceCount > 0) {
             hBPC = 0;
             hNCC = 0;
@@ -1975,7 +2021,22 @@ void vKeyHandleEvent(const vKeyEvent& event,
         
         //insert or replace key for macro feature
         if (vKeyActiveConfig().useMacro) {
-            if (hCode == vDoNothing) {
+            if (hCode == vDoNothing && IS_BRACKET_KEY(data) && _index > 0 && CHR(_index - 1) == data &&
+                !_hasHandledMacro && findMacroAtWordEnd()) {
+                //the bracket stayed a bracket (Telex did not make it ơ/ư): it closes
+                //the word like any other punctuation, and the macro before it expands
+                hCode = vReplaceMaro;
+                _hasHandledMacro = true;
+                _index = 0;
+                _stateIndex = 0;
+                _rawKeys.clear();
+                tempDisableKey = false;
+                _longWordHelper.clear();
+                _specialChar.clear();
+                _typingStates.clear();
+                hMacroKey.clear();
+                hMacroKey.push_back(data | (_isCaps ? CAPS_MASK : 0));
+            } else if (hCode == vDoNothing) {
                 hMacroKey.push_back(data | (_isCaps ? CAPS_MASK : 0));
             } else if (hCode == vWillProcess || hCode == vRestore) {
                 for (i = 0; i < hBPC; i++) {
