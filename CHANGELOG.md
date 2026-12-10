@@ -6,9 +6,14 @@
 
 ### Cải tiến
 
-- Cài đặt khôi phục hàng "Nâng cao" nguyên bản như bản 1.2.7: một hàng riêng ngay dưới hàng Kiểu gõ với chevron bên phải, bấm để mở 7 nhóm cài đặt dạng accordion (mỗi lúc chỉ mở một nhóm), thu gọn thì mọi nhóm đều đóng lại, và cửa sổ luôn mở ở dạng thu gọn mỗi lần khởi chạy - không còn nút chữ "Nâng cao" trên hàng Kiểu gõ và không còn ghi nhớ trạng thái mở của các nhóm giữa các lần chạy.
 
 ### Sửa lỗi
+
+## 1.3.5 - 2026-12-10
+
+### Cải tiến
+
+- Cài đặt khôi phục hàng "Nâng cao" nguyên bản như bản 1.2.7: một hàng riêng ngay dưới hàng Kiểu gõ với chevron bên phải, bấm để mở 7 nhóm cài đặt dạng accordion (mỗi lúc chỉ mở một nhóm), thu gọn thì mọi nhóm đều đóng lại, và cửa sổ luôn mở ở dạng thu gọn mỗi lần khởi chạy - không còn nút chữ "Nâng cao" trên hàng Kiểu gõ và không còn ghi nhớ trạng thái mở của các nhóm giữa các lần chạy.
 
 ## 1.3.4 - 2026-12-10
 
