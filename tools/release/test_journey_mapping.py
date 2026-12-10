@@ -172,7 +172,7 @@ class TrayAdapterTests(unittest.TestCase):
             backend.shot = Mock(side_effect=[(Path('03-tray-menu.png'), top),
                                              (Path('03-tray-input-method.png'), submenu)])
             checks = []
-            def check(frame, roi, expected):
+            def check(frame, roi, expected, **kwargs):
                 checks.append(expected)
                 return {'passed': not wrong_checkmark, 'expected': expected}
             with patch('journey_windows.vision.verify_label', return_value={'passed':True, 'score':1}) as label, \

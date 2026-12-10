@@ -27,7 +27,7 @@ def expected_checkmarks(typing_mode, input_type):
             'tray-telex.png': input_type == 'telex'}
 
 
-def verify_checkmark(scene, roi, expected):
+def verify_checkmark(scene, roi, expected, dy=0):
     # Light-theme check gutter only, excluding text, borders and hover highlight.
     black, stats = check_black_frame(scene)
     if black:
@@ -35,12 +35,15 @@ def verify_checkmark(scene, roi, expected):
     if not isinstance(roi, (list, tuple)) or len(roi) != 4 or any(type(v) is not int for v in roi):
         raise JourneyFailure(2, 'RIG_INVALID_ROI')
     x, y, width, height = roi
+    y = y + int(dy)
     if min(x, y) < 0 or min(width, height) <= 0 or x+width > scene.shape[1] or y+height > scene.shape[0]:
         raise JourneyFailure(2, 'RIG_INVALID_ROI')
     gray = cv2.cvtColor(scene[y:y+height, x:x+width], cv2.COLOR_RGB2GRAY)
     ink_fraction = float((gray < 128).mean())
     # A filled/hovered gutter is not evidence of a checkmark.
-    actual = .08 <= ink_fraction <= .60
+    # Glyph ink measured 4.1% of the 14x14 gutter on the Viktor-PC rig
+    # (8 dark pixels, empty gutter 0%); floor 2% keeps empty and glyph apart.
+    actual = .02 <= ink_fraction <= .60
     return {'passed': ink_fraction <= .60 and actual == expected,
             'expected': expected, 'actual': actual, 'ink_fraction': ink_fraction}
 
@@ -68,17 +71,35 @@ def verify_label(scene, expected, rivals, roi):
     x, y, width, height = roi
     if min(x, y) < 0 or min(width, height) <= 0 or x+width > scene.shape[1] or y+height > scene.shape[0]:
         raise JourneyFailure(2, 'RIG_INVALID_ROI')
-    row = cv2.cvtColor(scene[y:y+height, x:x+width], cv2.COLOR_RGB2GRAY)
+    # Menu anchor shifts a few pixels between rigs (taskbar layout); search a
+    # vertically expanded window and report the row offset so the checkmark
+    # gutter can follow the matched row. Offset 0 on the reference rig.
+    expand = 12
+    y0 = max(0, y - expand)
+    y1 = min(scene.shape[0], y + height + expand)
+    row = cv2.cvtColor(scene[y0:y1, x:x+width], cv2.COLOR_RGB2GRAY)
     def score(template):
         gray = cv2.cvtColor(np.asarray(template), cv2.COLOR_RGB2GRAY)
-        if gray.shape[0] > height or gray.shape[1] > width or gray.std() < .5:
+        if gray.shape[0] > row.shape[0] or gray.shape[1] > width or gray.std() < .5:
             raise JourneyFailure(2, 'RIG_INVALID_TEMPLATE')
-        return float(cv2.minMaxLoc(cv2.matchTemplate(row, gray, cv2.TM_CCOEFF_NORMED))[1])
-    expected_score = score(expected)
-    rival_score = max((score(rival) for rival in rivals), default=0.)
+        _, best, _, location = cv2.minMaxLoc(cv2.matchTemplate(row, gray, cv2.TM_CCOEFF_NORMED))
+        return float(best), location
+    expected_score, location = score(expected)
+    def rival_at_location(template):
+        # Rivals are scored on the matched patch only: an expanded window
+        # also contains neighbouring rows, and a rival matching its own row
+        # elsewhere in the window is not evidence against this row.
+        gray = cv2.cvtColor(np.asarray(template), cv2.COLOR_RGB2GRAY)
+        patch = row[location[1]:location[1] + gray.shape[0], location[0]:location[0] + gray.shape[1]]
+        if patch.shape != gray.shape or gray.std() < .5 or patch.std() < .5:
+            return 0.
+        return float(cv2.minMaxLoc(cv2.matchTemplate(patch, gray, cv2.TM_CCOEFF_NORMED))[1])
+    rival_score = max((rival_at_location(rival) for rival in rivals), default=0.)
     margin = expected_score - rival_score
+    template_h = np.asarray(expected).shape[0]
+    dy = (y0 + location[1]) - (y + (height - template_h) // 2)
     return {'passed': expected_score >= MATCH_THRESHOLD and margin >= MARGIN_THRESHOLD,
-            'score': expected_score, 'rival_score': rival_score, 'margin': margin}
+            'score': expected_score, 'rival_score': rival_score, 'margin': margin, 'dy': int(dy)}
 
 def find_template_center(scene, template, roi):
     # Locate a template inside a scene ROI and return (center, score).

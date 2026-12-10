@@ -975,7 +975,7 @@ class WindowsJourney:
                     entry = self.manifest['templates'][name]
                     rivals = [self.templates[r] for r in entry['rivals']]
                     result = vision.verify_label(frame, self.templates[name], rivals, entry['roi'])
-                    result['checkmark'] = vision.verify_checkmark(frame, entry['checkmark_roi'], expected[name])
+                    result['checkmark'] = vision.verify_checkmark(frame, entry['checkmark_roi'], expected[name], dy=result.get('dy', 0))
                     results[name] = result
                     if not result['passed']:
                         raise JourneyFailure(1, 'wrong_tray_label', details={'label':name, **result})
