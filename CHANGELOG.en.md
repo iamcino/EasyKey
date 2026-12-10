@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- Macros now expand next to brackets and quotes: `(đúng ko)` becomes `(đúng không)`, `ko'` becomes `không'` (it used to come out as `không\`), and the same holds for `[ ]`, `{ }`, `"`, `\`, `|` and other punctuation; the character you typed comes out exactly as typed.
+
 ## 1.3.5 - 2026-12-10
 
 ### Improvements

@@ -75,12 +75,15 @@
 #define KEY_RIGHT_SHIFT                         161
 #define KEY_DOT                                 VK_OEM_PERIOD
 
-#define KEY_BACKQUOTE                           220
+//the OEM keys by their Windows names (US layout): VK_OEM_3 is ` ~,
+//VK_OEM_5 is \ | and VK_OEM_7 is ' ". These three used to be swapped
+//(220/222/192), so a re-sent ' came out as \ and " as |
+#define KEY_BACKQUOTE                           VK_OEM_3
 #define KEY_MINUS                               189
 #define KEY_EQUALS                              187
-#define KEY_BACK_SLASH                          222
+#define KEY_BACK_SLASH                          VK_OEM_5
 #define KEY_SEMICOLON                           186
-#define KEY_QUOTE                               192
+#define KEY_QUOTE                               VK_OEM_7
 #define KEY_COMMA                               VK_OEM_COMMA
 #define KEY_SLASH                               191
 
