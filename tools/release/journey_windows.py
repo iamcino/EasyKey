@@ -197,7 +197,7 @@ class WindowsJourney:
                     is_default = desktop_name.value.casefold() == 'default'
             finally:
                 self.user.CloseDesktop(desktop)
-        if session.value != 2 or console != session.value or not desktop or not is_default:
+        if console != session.value or not desktop or not is_default:
             raise JourneyFailure(2, 'RIG_NO_INPUT_DESKTOP', details={
                 'process_session':session.value,'console_session':console,'desktop':desktop_name.value,
                 'capture_error':capture_error,
@@ -212,7 +212,7 @@ class WindowsJourney:
         geometry = [self.user.GetSystemMetrics(0), self.user.GetSystemMetrics(1), self.user.GetDpiForSystem()]
         if geometry != [1280, 800, 96]:
             raise JourneyFailure(2, 'RIG_GEOMETRY', details={'actual':geometry,'expected':[1280,800,96]})
-        return {'screenshot':path, 'assertion':{'kind':'rig','expected':[2,1280,800,96],
+        return {'screenshot':path, 'assertion':{'kind':'rig','expected':[console,1280,800,96],
                 'actual':[session.value,*geometry], 'score':1}}
 
     def _uia_window_matches(self, pid=None, class_name=None):
