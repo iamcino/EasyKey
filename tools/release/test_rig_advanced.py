@@ -25,7 +25,10 @@ from journey_windows import WindowsJourney, ensure_ui_language_pinned
 TEMPLATES = Path(__file__).parent / 'templates' / 'light'
 ROW_CENTER = (800, 341)
 REMOVE_CENTER = (700, 300)
-SYSTEM_HEADER_POINT = (640, 626)
+# Derived by _system_header_point: window center x (640) and the
+# row match center y + 266 (expander row + six headers, center to
+# center). Replaces the placement-era fixed point (640, 626).
+SYSTEM_HEADER_POINT = (640, 607)
 COMPACT_RECT = (417, 235, 863, 508)    # height 273
 EXPANDED_RECT = (417, 235, 863, 774)   # height 539: seven group headers taller
 

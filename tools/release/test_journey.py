@@ -248,9 +248,22 @@ class RemoveAccountTests(unittest.TestCase):
         rig._dismiss_occluder_at = lambda x, y, pid: True
         rig.click = lambda x, y: None
         rig.shot = lambda directory, name: None
-        rig.templates = {}
-        with self.assertRaises(JourneyFailure) as ctx:
-            rig.remove_account(Path('.'))
+        # The System header point derives from a fresh advanced-row
+        # match; the Remove template stays absent, which is the
+        # failure under test.
+        rig.templates = {'advanced-row.png': object()}
+        vision_module = journey_windows.vision
+        original_find = vision_module.find_template_center
+        original_capture = vision_module.capture
+        vision_module.find_template_center = (
+            lambda scene, template, roi: ((320, 300), 0.99))
+        vision_module.capture = lambda: None
+        try:
+            with self.assertRaises(JourneyFailure) as ctx:
+                rig.remove_account(Path('.'))
+        finally:
+            vision_module.find_template_center = original_find
+            vision_module.capture = original_capture
         self.assertEqual(ctx.exception.code, 2)
         self.assertEqual(ctx.exception.reason, 'RIG_REMOVE_BUTTON_NOT_FOUND')
 

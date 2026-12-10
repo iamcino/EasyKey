@@ -745,6 +745,29 @@ class WindowsJourney:
                 time.sleep(.4)
         raise JourneyFailure(2, 'RIG_REMOVE_BUTTON_NOT_FOUND', details={'score': best, 'scrolls': budget})
 
+    def _system_header_point(self, hwnd):
+        # The System group is the seventh and last group header under
+        # the Advanced expander. From the expander row's center, the
+        # System header's center sits 266 px lower: the expander row
+        # (38) plus the six group headers above System (6 x 38),
+        # center to center, at the rig's 100% scale. Scrolling shifts
+        # the row and the header by the same amount, so the screen
+        # offset is constant; the row is re-matched after the expander
+        # opens, so any window move or scroll the open caused is
+        # already inside the matched center. (This replaces the fixed
+        # (640, 626) click the placement-era rig used; the point is
+        # re-measured at the restore CP2 rig proof.)
+        rect = W.RECT()
+        self.user.GetWindowRect(hwnd, C.byref(rect))
+        roi = [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]
+        template = (self.templates or {}).get('advanced-row.png')
+        if template is None:
+            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'reason': 'template missing'})
+        center, score = vision.find_template_center(vision.capture(), template, roi)
+        if score < vision.MATCH_THRESHOLD:
+            raise JourneyFailure(2, 'RIG_ADVANCED_ROW_NOT_FOUND', details={'score': score})
+        return ((rect.left + rect.right) // 2, center[1] + 266)
+
     def remove_account(self, directory):
         # 1.3.0 flattened Settings (R6/R7): "Remove EasyKey from Windows" moved
         # into the foldable System group (id 7). Scroll the list to its bottom,
@@ -759,16 +782,15 @@ class WindowsJourney:
         hwnd = self._settings_hwnd(pid)
         self.foreground(hwnd)
         self.open_advanced_expander(hwnd, pid)
-        self._scroll_settings_bottom(hwnd, pid)
         # Accordion semantics: the System group starts closed (the
         # expander always reopens with every group closed), so click
-        # its header once. The restored layout's header position is
-        # re-measured at the restore CP2 rig proof; the scroll-search
-        # for the Remove button below is the fail-closed verification
-        # that the group actually opened.
-        if not self._dismiss_occluder_at(640, 626, pid):
-            raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point':[640, 626]})
-        self.click(640, 626)
+        # its header once, at the point derived from the expander
+        # row's fresh match. The scroll-search for the Remove button
+        # below is the fail-closed verification that it opened.
+        point = self._system_header_point(hwnd)
+        if not self._dismiss_occluder_at(point[0], point[1], pid):
+            raise JourneyFailure(2, 'RIG_CLICK_OCCLUDED', details={'point': list(point)})
+        self.click(*point)
         time.sleep(.8)
         self._scroll_settings_bottom(hwnd, pid)
         self.shot(directory, 'action-uninstall-settings.png')
