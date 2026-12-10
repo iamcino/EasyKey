@@ -238,3 +238,200 @@ void testMacroFileIO() {
     remove(testFile);
 }
 
+
+//Macro boundaries (field report 2026-12-10): a macro expands at every word
+//boundary the user types, and the boundary character comes out exactly as
+//typed. The driver feeds the key code the platform hook really receives for a
+//character - written out here from the platform's own key tables (Windows
+//VK_OEM_*, X11 keycodes), never through the engine's KEY_* names - so a
+//mislabelled engine key code shows up as a wrong character on screen.
+namespace {
+struct PhysicalKey {
+    Uint16 code;
+    bool shift;
+};
+
+PhysicalKey physicalKey(char c) {
+#ifdef _WIN32
+    const Uint16 quote = VK_OEM_7, backSlash = VK_OEM_5, backQuote = VK_OEM_3,
+        leftBracket = VK_OEM_4, rightBracket = VK_OEM_6, comma = VK_OEM_COMMA, dot = VK_OEM_PERIOD,
+        slash = VK_OEM_2, semicolon = VK_OEM_1, minus = VK_OEM_MINUS, equals = VK_OEM_PLUS,
+        digit0 = '0', digit1 = '1', digit9 = '9', enter = VK_RETURN;
+#else
+    const Uint16 quote = 48, backSlash = 51, backQuote = 49, leftBracket = 34, rightBracket = 35,
+        comma = 59, dot = 60, slash = 61, semicolon = 47, minus = 20, equals = 21,
+        digit0 = 19, digit1 = 10, digit9 = 18, enter = 36;
+#endif
+    switch (c) {
+        case '\'': return {quote, false};        case '"': return {quote, true};
+        case '\\': return {backSlash, false};    case '|': return {backSlash, true};
+        case '`': return {backQuote, false};     case '~': return {backQuote, true};
+        case '[': return {leftBracket, false};   case '{': return {leftBracket, true};
+        case ']': return {rightBracket, false};  case '}': return {rightBracket, true};
+        case '(': return {digit9, true};         case ')': return {digit0, true};
+        case '!': return {digit1, true};
+        case ',': return {comma, false};         case '<': return {comma, true};
+        case '.': return {dot, false};           case '>': return {dot, true};
+        case '/': return {slash, false};         case '?': return {slash, true};
+        case ';': return {semicolon, false};     case ':': return {semicolon, true};
+        case '-': return {minus, false};         case '_': return {minus, true};
+        case '=': return {equals, false};        case '+': return {equals, true};
+        case '\n': return {enter, false};
+    }
+    //letters, digits, space: the engine's names for these are not in question
+    return {charToKeyCode(c), c >= 'A' && c <= 'Z'};
+}
+
+//SendKeyCode for a key code with no character mapping (Enter) sends the key
+//itself as a real key event, so the application types what is printed on it
+void resendKey(wstring& text, Uint32 sent, char typed) {
+    if (keyCodeToCharacter(sent))
+        text += (wchar_t)keyCodeToCharacter(sent);
+    else
+        text += (wchar_t)(Uint8)typed;
+}
+
+//what the application shows: a passed-through key types the character printed
+//on it; everything the engine re-sends goes through keyCodeToCharacter, the
+//way the Windows hook's SendKeyCode does, and a macro packet ends with the
+//trigger key re-sent with its Shift state (handleMacro in EasyKey.cpp)
+wstring typeMacroKeys(const string& keys, const vKeyConfig& config, bool englishMode = false) {
+    //each run starts in a fresh field: a click forgets the word and the macro key
+    if (englishMode)
+        vEnglishMode(vKeyEventState::MouseDown, 0, false, false);
+    else
+        vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0, config, 0, false);
+    startNewSession();
+    wstring text;
+    for (char c : keys) {
+        PhysicalKey key = physicalKey(c);
+        Uint32 sent = key.code | (key.shift ? CAPS_MASK : 0);
+        if (englishMode)
+            vEnglishMode(vKeyEventState::KeyDown, key.code, key.shift, false);
+        else
+            vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, key.code, config, key.shift ? 1 : 0, false);
+        if (pData->code == vReplaceMaro) {
+            for (int i = 0; i < pData->backspaceCount && !text.empty(); i++)
+                text.pop_back();
+            for (size_t i = 0; i < pData->macroData.size(); i++)
+                sendKeyCode(text, pData->macroData[i]);
+            resendKey(text, sent, c);
+        } else if (englishMode || pData->code == vDoNothing) {
+            if (key.code == KEY_DELETE) {
+                if (!text.empty()) text.pop_back();
+            } else if (c == '\n') {
+                text += L'\n';
+            } else {
+                text += (wchar_t)(Uint8)c;
+            }
+        } else if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) {
+            for (int i = 0; i < pData->backspaceCount && !text.empty(); i++)
+                text.pop_back();
+            for (int i = pData->newCharCount - 1; i >= 0; i--)
+                sendKeyCode(text, pData->charData[i]);
+            if (pData->code == vRestore || pData->code == vRestoreAndStartNewSession)
+                resendKey(text, sent, c);
+            if (pData->code == vRestoreAndStartNewSession)
+                startNewSession();
+        }
+    }
+    return text;
+}
+
+void expectMacroTyping(const char* name, const string& keys, const wstring& expected, bool englishMode = false) {
+    total++;
+    wstring actual = typeMacroKeys(keys, testCfg(), englishMode);
+    if (actual != expected) {
+        failures++;
+        printf("FAIL [macro boundary %s] \"%s\": expected \"%s\", got \"%s\"\n", name, keys.c_str(),
+               toUtf8(expected).c_str(), toUtf8(actual).c_str());
+    }
+}
+} // namespace
+
+void testMacroBoundary() {
+    initMacroMap(nullptr, 0);
+    addMacro("ko", "kh\xc3\xb4ng"); //không
+    addMacro("dc.", "\xc4\x91\xc6\xb0\xe1\xbb\xa3" "c"); //được: a name ending in punctuation
+    testCfg().useMacro = 1;
+    const int savedInputType = testCfg().inputType; //testVNI leaves VNI behind
+    testCfg().inputType = vTelex;
+
+    //field case 1: brackets around and after the macro
+    expectMacroTyping("field (dung ko)", "(ddungs ko)", L"(\u0111\u00fang kh\u00f4ng)");
+    expectMacroTyping("ko)", "ko)", L"kh\u00f4ng)");
+    expectMacroTyping("ko]", "ko]", L"kh\u00f4ng]");
+    expectMacroTyping("ko}", "ko}", L"kh\u00f4ng}");
+    expectMacroTyping("(ko)", "(ko)", L"(kh\u00f4ng)");
+    //Telex makes a bracket at the start of a word into \u01a1 (Shift: \u01a0); typed
+    //twice it is a plain bracket, the way Telex users write one
+    expectMacroTyping("[ko]", "[[ko]", L"[kh\u00f4ng]");
+    expectMacroTyping("{ko}", "{{ko}", L"{kh\u00f4ng}");
+    expectMacroTyping("opening (ko space", "(ko ", L"(kh\u00f4ng ");
+    expectMacroTyping("opening [ko space", "[[ko ", L"[kh\u00f4ng ");
+    expectMacroTyping("opening {ko space", "{{ko ", L"{kh\u00f4ng ");
+    //a bracket Telex turns into a letter belongs to the word: nh] is nh\u01b0
+    expectMacroTyping("telex nh] stays a word", "nh] ", L"nh\u01b0 ");
+    //VNI has no bracket letters: every bracket is a boundary as typed
+    testCfg().inputType = vVNI;
+    expectMacroTyping("VNI [ko]", "[ko]", L"[kh\u00f4ng]");
+    expectMacroTyping("VNI {ko}", "{ko}", L"{kh\u00f4ng}");
+    expectMacroTyping("VNI (ko)", "(ko)", L"(kh\u00f4ng)");
+    expectMacroTyping("VNI opening [ko space", "[ko ", L"[kh\u00f4ng ");
+    expectMacroTyping("VNI ko'", "ko'", L"kh\u00f4ng'");
+    expectMacroTyping("VNI ko|", "ko|", L"kh\u00f4ng|");
+    expectMacroTyping("VNI field (dung ko)", "(du1ng ko)", L"(d\u00fang kh\u00f4ng)");
+    testCfg().inputType = vTelex;
+    //field case 2: the quote comes out as typed, never as a backslash
+    expectMacroTyping("ko'", "ko'", L"kh\u00f4ng'");
+    expectMacroTyping("ko\"", "ko\"", L"kh\u00f4ng\"");
+    expectMacroTyping("'ko'", "'ko'", L"'kh\u00f4ng'");
+    expectMacroTyping("\"ko\"", "\"ko\"", L"\"kh\u00f4ng\"");
+    //field case 3: backslash and pipe
+    expectMacroTyping("ko|", "ko|", L"kh\u00f4ng|");
+    expectMacroTyping("ko\\", "ko\\", L"kh\u00f4ng\\");
+    expectMacroTyping("|ko|", "|ko|", L"|kh\u00f4ng|");
+    //the rest of the printable punctuation follows the same rule
+    expectMacroTyping("ko!", "ko!", L"kh\u00f4ng!");
+    expectMacroTyping("ko?", "ko?", L"kh\u00f4ng?");
+    expectMacroTyping("ko`", "ko`", L"kh\u00f4ng`");
+    expectMacroTyping("<ko>", "<ko>", L"<kh\u00f4ng>");
+
+    //regression guards: the triggers that always worked
+    expectMacroTyping("space", "ko ", L"kh\u00f4ng ");
+    expectMacroTyping("comma", "ko,", L"kh\u00f4ng,");
+    expectMacroTyping("dot", "ko.", L"kh\u00f4ng.");
+    expectMacroTyping("semicolon", "ko;", L"kh\u00f4ng;");
+    expectMacroTyping("slash", "ko/", L"kh\u00f4ng/");
+    expectMacroTyping("minus", "ko-", L"kh\u00f4ng-");
+    expectMacroTyping("equals", "ko=", L"kh\u00f4ng=");
+    expectMacroTyping("return", "ko\n", L"kh\u00f4ng\n");
+    //never mid-word
+    expectMacroTyping("mid-word xko", "xko ", L"xko ");
+    expectMacroTyping("mid-word kon", "kon ", L"kon ");
+    //the macro key starts over after each boundary
+    expectMacroTyping("twice ko,ko", "ko,ko ", L"kh\u00f4ng,kh\u00f4ng ");
+    expectMacroTyping("twice (ko)(ko)", "(ko)(ko) ", L"(kh\u00f4ng)(kh\u00f4ng) ");
+    //a name that ends in punctuation still expands on the next boundary
+    expectMacroTyping("name with dot", "dc. ", L"\u0111\u01b0\u1ee3c ");
+    //caps behavior unchanged: autoCapsMacro off, only the exact name expands
+    expectMacroTyping("caps off Ko", "Ko ", L"Ko ");
+    expectMacroTyping("caps off KO", "KO ", L"KO ");
+    testCfg().autoCapsMacro = 1;
+    expectMacroTyping("caps on Ko", "Ko ", L"Kh\u00f4ng ");
+    expectMacroTyping("caps on KO", "KO ", L"KH\u00d4NG ");
+    expectMacroTyping("caps on (Ko)", "(Ko)", L"(Kh\u00f4ng)");
+    testCfg().autoCapsMacro = 0;
+
+    //English mode with macros on: the same boundaries
+    expectMacroTyping("english space", "ko ", L"kh\u00f4ng ", true);
+    expectMacroTyping("english (ko)", "(ko)", L"(kh\u00f4ng)", true);
+    expectMacroTyping("english ko'", "ko'", L"kh\u00f4ng'", true);
+    expectMacroTyping("english ko|", "ko|", L"kh\u00f4ng|", true);
+    expectMacroTyping("english [ko]", "[ko]", L"[kh\u00f4ng]", true);
+    expectMacroTyping("english mid-word", "xko ", L"xko ", true);
+
+    testCfg().inputType = savedInputType;
+    testCfg().useMacro = 0;
+    initMacroMap(nullptr, 0);
+}
