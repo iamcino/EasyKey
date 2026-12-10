@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
     testMacroFileIO();
     testMacroBoundary();
     testMacroApostrophe();
+    testEnglishRestore();
     testGameMode();
     testPasswordField();
     testVersionInfo();

@@ -66,7 +66,7 @@ void testLiteralK() {
     expectIso("LiteralK", "peek ", L"peek ");
     expectIso("LiteralK", "week ", L"week ");
     //editing across the boundary
-    expectIso("LiteralK", "DDawks< ", L"Đắ ");
+    expectIso("LiteralK", "DDawks< ", L"DDawk "); //a-breve final: syllable gate restores raw (Cino 22:33-22:36)
     expectIso("LiteralK", "DDawks < ", L"Đắk ");
     expectIso("LiteralK", "DDawks <k ", L"DDawksk ");
     expectIso("LiteralK", "DDawks <<s ", L"DDawk ");
@@ -974,8 +974,8 @@ void testCapsLock() {
     expectCaps("CapsLock-EV", "vie^etj", L"vieẹt");
     //between-word toggles (suite status rule, as the anchor tests use)
     testCfg().mixedFixLast = 0;
-    expectCaps("CapsLock-EV", "There ^ are ", L"Thể  are ", 0);
-    expectCaps("CapsLock-EV", "There ^are ", L"Thể are ", 0);
+    expectCaps("CapsLock-EV", "There ^ are ", L"There  are ", 0); //english-restore: There stays raw
+    expectCaps("CapsLock-EV", "There ^are ", L"There are ", 0); //english-restore: There stays raw
     //the CapsLock packet and the closed session are asserted separately
     //from the final text on every between-word row
     expectCapsTuple("CapsLock-EV", "There ^ are ", 6, vDoNothing, 1, 0, 0, 0);
@@ -1001,7 +1001,7 @@ void testCapsLock() {
     //the underscore in Mixed is a normal key (ext 3), never the CapsLock
     //early return; on Windows KEY_MINUS is 189, not 0x14
     expectCaps("CapsLock-EV", "user_id ", L"user_id ", 0);
-    expectCapsTuple("CapsLock-EV", "user_id ", 4, vDoNothing, 3, 3, 3, 0);
+    expectCapsTuple("CapsLock-EV", "user_id ", 4, vDoNothing, 3, 0, 0, 0); //english-restore: user already raw at underscore
     //the session continued across the underscore: Escape restores the
     //whole raw word, which needs its full key history
     expectCaps("CapsLock-EV", "user_id~", L"user_id", 0);

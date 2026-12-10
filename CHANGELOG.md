@@ -11,6 +11,7 @@
 
 - Gõ tắt nay hoạt động cạnh dấu ngoặc và dấu nháy: `(đúng ko)` thành `(đúng không)`, `ko'` thành `không'` (trước đây ra `không\`), tương tự với `[ ]`, `{ }`, `"`, `\`, `|` và các dấu câu khác; ký tự vừa gõ được giữ nguyên.
 - Gõ tắt không còn tự mở rộng trong từ tiếng Anh có dấu nháy đơn ở giữa như `it's`, `don't`, `o'clock`: phần sau dấu nháy không còn bị coi là một từ gõ tắt riêng. Dấu nháy ở đầu hoặc cuối từ vẫn giữ nguyên hành vi cũ (`ko'` thành `không'`, `'ko'` thành `'không'`).
+- Từ tiếng Anh không còn bị biến thành tiếng Việt khi phím dấu đứng giữa từ (tắt "Bỏ dấu tự do"): gõ `reset`, `test`, `message`, `office` giữ nguyên thay vì thành `rết`, `tét`, `mesage`, `ofice`. Gõ tiếng Việt đúng thứ tự dấu ở cuối từ (`tets` thành `tét`, `tieengs` thành `tiếng`) không đổi; bật "Bỏ dấu tự do" giữ nguyên hành vi cũ. Kết quả phím hình không phải âm tiết tiếng Việt thật (`law`, `wrong`, `data`, `photo`) cũng được trả lại nguyên văn.
 
 ## 1.3.5 - 2026-12-10
 

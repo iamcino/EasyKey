@@ -11,6 +11,7 @@
 
 - Macros now expand next to brackets and quotes: `(đúng ko)` becomes `(đúng không)`, `ko'` becomes `không'` (it used to come out as `không\`), and the same holds for `[ ]`, `{ }`, `"`, `\`, `|` and other punctuation; the character you typed comes out exactly as typed.
 - Macros no longer expand inside English contractions with a mid-word apostrophe such as `it's`, `don't` or `o'clock`: the part after the apostrophe is no longer treated as a macro name of its own. An apostrophe at the start or end of a word keeps the previous behavior (`ko'` becomes `không'`, `'ko'` becomes `'không'`).
+- English words no longer turn into Vietnamese when a tone key falls mid-word (with "Free tone mark" off): typing `reset`, `test`, `message`, `office` stays as typed instead of becoming `rết`, `tét`, `mesage`, `ofice`. Vietnamese typed with the tone key last (`tets` for `tét`, `tieengs` for `tiếng`) is unchanged, and turning "Free tone mark" on keeps the old behavior. Shape-key results that are not real Vietnamese syllables (`law`, `wrong`, `data`, `photo`) also come back as typed.
 
 ## 1.3.5 - 2026-12-10
 

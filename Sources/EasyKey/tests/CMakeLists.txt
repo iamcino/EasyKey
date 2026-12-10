@@ -15,6 +15,7 @@ add_executable(EngineTests
     EngineToneTests.cpp
     EngineMixedTests.cpp
     EngineConversionMacroTests.cpp
+    EngineEnglishRestoreTests.cpp
     EngineBypassTests.cpp
     EngineDataTests.cpp
     EngineGameStateTests.cpp

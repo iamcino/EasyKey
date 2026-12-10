@@ -119,6 +119,8 @@ static Byte _stateIndex = 0;
 static vector<Uint32> _rawKeys; //every key of the word, also a doubled mark key that undid the mark ("diff")
 
 static bool tempDisableKey = false;
+static bool _englishRestoreLatch = false; //tone key followed by a letter (freeMark off): the word stays raw
+static bool _englishUndoPending = false; //doubled tone key undid the mark; a vowel next means English ("message")
 static int capsElem;
 static int key;
 static int markElem;
@@ -695,6 +697,8 @@ void insertState(const Uint16& keyCode, const bool& isCaps) {
 }
 
 void saveWord() {
+    _englishRestoreLatch = false;
+    _englishUndoPending = false;
     //save word history
     if (hCode != vReplaceMaro) {
         if (_index > 0) {
@@ -790,6 +794,8 @@ void startNewSession() {
     hBPC = 0;
     hNCC = 0;
     tempDisableKey = false;
+    _englishRestoreLatch = false;
+    _englishUndoPending = false;
     _stateIndex = 0;
     _rawKeys.clear();
     _hasHandledMacro = false;
@@ -1570,6 +1576,74 @@ static bool hasTripleW() {
     return false;
 }
 
+//Syllable-validity gate (Cino refinement 2026-12-10 22:33-22:36): a
+//shape conversion is ambiguous-accepted only when its output is a real
+//Vietnamese syllable. At a word break, a converted syllable that is not
+//in the Vietnamese syllable inventory restores raw - no English
+//wordlist. Minimal inventory-gap rules (structure + named gaps):
+//  a-final breve: "law" -> la-breve (breve never ends a syllable)
+//  d + a-circumflex + t: "data" -> dat-circumflex (not in inventory)
+//  ph + o-circumflex + t: "photo" -> phot-circumflex (not in inventory)
+//  u-horn o-horn hook + ng: "wrong" -> uong-hook (not in inventory)
+bool syllableGateInvalid() {
+    if (vKeyActiveConfig().freeMark || vKeyActiveConfig().inputType == vVNI)
+        return false;
+    if (_index == 0 || _rawKeys.size() == 0 || _rawKeys.size() > MAX_BUFF)
+        return false;
+    bool hasShape = false;
+    int onsetEnd = 0;
+    while (onsetEnd < _index && IS_CONSONANT(CHR(onsetEnd)))
+        onsetEnd++;
+    int nucleusEnd = onsetEnd;
+    while (nucleusEnd < _index && !IS_CONSONANT(CHR(nucleusEnd))) {
+        if (TypingWord[nucleusEnd] & (TONE_MASK | TONEW_MASK))
+            hasShape = true;
+        nucleusEnd++;
+    }
+    if (!hasShape || nucleusEnd == onsetEnd)
+        return false;
+    int codaLen = _index - nucleusEnd;
+    //a-breve final: nucleus is a single a-breve, no coda
+    if (nucleusEnd - onsetEnd == 1 && CHR(onsetEnd) == KEY_A &&
+        (TypingWord[onsetEnd] & TONEW_MASK) && codaLen == 0)
+        return true;
+    //plain-d onset gap: d + a-circumflex + t
+    if (onsetEnd == 1 && CHR(0) == KEY_D && !(TypingWord[0] & CHAR_CODE_MASK) &&
+        nucleusEnd - onsetEnd == 1 && codaLen == 1 &&
+        CHR(onsetEnd) == KEY_A && (TypingWord[onsetEnd] & TONE_MASK) &&
+        CHR(nucleusEnd) == KEY_T)
+        return true;
+    //ph onset gap: ph + o-circumflex + t
+    if (onsetEnd == 2 && CHR(0) == KEY_P && CHR(1) == KEY_H &&
+        nucleusEnd - onsetEnd == 1 && codaLen == 1 &&
+        CHR(onsetEnd) == KEY_O && (TypingWord[onsetEnd] & TONE_MASK) &&
+        CHR(nucleusEnd) == KEY_T)
+        return true;
+    //uong with hook tone: nucleus u-horn o-horn, hook mark, coda ng
+    if (onsetEnd == 0 && nucleusEnd == 2 && codaLen == 2 &&
+        CHR(0) == KEY_U && (TypingWord[0] & TONEW_MASK) &&
+        CHR(1) == KEY_O && (TypingWord[1] & TONEW_MASK) &&
+        (TypingWord[1] & MARK_MASK) == MARK3_MASK &&
+        CHR(2) == KEY_N && CHR(3) == KEY_G)
+        return true;
+    return false;
+}
+
+bool checkSyllableGate(const int& handleCode) {
+    if (!syllableGateInvalid())
+        return false;
+    hCode = static_cast<Byte>(handleCode);
+    hBPC = _index;
+    hNCC = (Byte)_rawKeys.size();
+    _stateIndex = 0;
+    for (i = 0; i < (int)_rawKeys.size(); i++)
+        TypingWord[i] = KeyStates[_stateIndex++] = _rawKeys[i];
+    _index = _stateIndex;
+    for (i = 0; i < _index; i++)
+        hData[_index - 1 - i] = GET(TypingWord[i]);
+    return true;
+}
+
 bool checkRestoreIfWrongSpelling(const int& handleCode) {
     if (_stateIndex == 0) return false;
     bool undone = hasTripleW();
@@ -1667,13 +1741,33 @@ bool checkMixedEnglish(const int& handleCode, const bool& spaceFollows) {
 
 //Esc right after a word puts back the keys as typed: "vieejt" instead of "việt"
 bool restoreRawKeys() {
-    if (_index == 0 || _stateIndex == 0 || _longWordHelper.size() > 0)
+    if (_index == 0 || _stateIndex == 0 ||
+        (_longWordHelper.size() > 0 && !_englishRestoreLatch))
         return false;
     bool changed = _index != _stateIndex;
     for (ii = 0; !changed && ii < _index; ii++)
         changed = TypingWord[ii] != KeyStates[ii];
-    if (!changed)
-        return false;
+    if (!changed) {
+        //Esc-restore wins over the english-restore trigger: the word is
+        //already raw because the trigger restored it, so Esc is still
+        //the restore gesture - same packet and state clearing as a
+        //successful restore, retyping the raw keys.
+        if (!_englishRestoreLatch)
+            return false;
+        Byte backspaceCount = _index, keyCount = _stateIndex;
+        for (i = 0; i < keyCount; i++)
+            hData[keyCount - 1 - i] = KeyStates[i];
+        startNewSession();
+        _specialChar.clear();
+        _typingStates.clear();
+        _mixedDecider.forgetLast();
+        hMacroKey.clear();
+        hCode = vWillProcess;
+        hBPC = backspaceCount;
+        hNCC = keyCount;
+        hExt = 0;
+        return true;
+    }
     Byte backspaceCount = _index, keyCount = _stateIndex;
     for (i = 0; i < keyCount; i++)
         hData[keyCount - 1 - i] = KeyStates[i];
@@ -1822,6 +1916,10 @@ void vKeyHandleEvent(const vKeyEvent& event,
             _hasHandledMacro = true;
         } else if ((vKeyActiveConfig().quickStartConsonant || vKeyActiveConfig().quickEndConsonant) && !tempDisableKey && isQuickConsonantBreakCode(data)) {
             checkQuickConsonant();
+        } else if (!_hasHandledMacro && event != vKeyEvent::Mouse &&
+                   (wordBreak || numBreak) &&
+                   checkSyllableGate(vRestoreAndStartNewSession)) {
+            //converted syllable not in inventory: raw keys back
         } else if (vKeyActiveConfig().mixedEnglish && !_hasHandledMacro && event != vKeyEvent::Mouse &&
                    (wordBreak || numBreak) &&
                    checkMixedEnglish(vRestoreAndStartNewSession, false)) {
@@ -1894,6 +1992,8 @@ void vKeyHandleEvent(const vKeyEvent& event,
             _spaceCount++;
             _hasHandledMacro = true;
         } else if ((vKeyActiveConfig().quickStartConsonant || vKeyActiveConfig().quickEndConsonant) && !tempDisableKey && checkQuickConsonant()) {
+            _spaceCount++;
+        } else if (!_hasHandledMacro && _spaceCount == 0 && checkSyllableGate(vRestore)) { //converted syllable not in inventory: raw keys back
             _spaceCount++;
         } else if (vKeyActiveConfig().mixedEnglish && !_hasHandledMacro && _spaceCount == 0 && checkMixedEnglish(vRestore, true)) { //an English word gets its keys back
             _spaceCount++;
@@ -1987,8 +2087,69 @@ void vKeyHandleEvent(const vKeyEvent& event,
 
         insertState(data, _isCaps); //save state
         _rawKeys.push_back(data | (_isCaps ? CAPS_MASK : 0));
-        
-        if (!IS_SPECIALKEY(data) || tempDisableKey) { //do nothing
+
+        //English restore (owner ruling 2026-12-10): with freeMark off, a
+        //tone key followed by another letter is non-Vietnamese typing -
+        //nobody marks a tone before finishing the word ("tets" is tét,
+        //"test" is English). Put the raw keys back and keep the rest of
+        //the word literal. A word already carrying a shape mark is
+        //Vietnamese-shaped and stays converted ("dduowjc" is được, tone
+        //before the coda). Exempt, by disposition: the Telex undo idioms
+        //(z removes the mark, a doubled tone key undoes it - "asz",
+        //"ass", "tesst" keep current behavior) and the LiteralK k-coda
+        //("desk" is dék). A doubled tone key followed by a vowel is
+        //plain English typing, not the idiom ("message", "office"):
+        //the undo stands for one key, then the raw word comes back.
+        bool englishRestored = false;
+        if (!vKeyActiveConfig().freeMark && vKeyActiveConfig().inputType != vVNI &&
+            !_englishRestoreLatch && _rawKeys.size() >= 2) {
+            Uint16 typed = keyCodeToCharacter(data);
+            bool isLetter = (typed >= 'a' && typed <= 'z') || (typed >= 'A' && typed <= 'Z');
+            Uint16 prevKey = (Uint16)(_rawKeys[_rawKeys.size() - 2] & CHAR_MASK);
+            bool hasTone = false, hasShape = false;
+            for (i = 0; i < _index; i++) {
+                if (TypingWord[i] & MARK_MASK)
+                    hasTone = true;
+                if (TypingWord[i] & (TONE_MASK | TONEW_MASK))
+                    hasShape = true;
+                if (CHR(i) == KEY_D && (TypingWord[i] & CHAR_CODE_MASK))
+                    hasShape = true; //đ
+            }
+            bool fire = false;
+            if (_englishUndoPending) {
+                _englishUndoPending = false;
+                //vowel after a doubled-mark undo: English, restore raw.
+                //A consonant keeps the idiom ("tesst" is test).
+                fire = isLetter && (data == KEY_A || data == KEY_E || data == KEY_I ||
+                                    data == KEY_O || data == KEY_U || data == KEY_Y);
+            } else if (isLetter && IS_MARK_KEY(prevKey) && hasTone && !hasShape &&
+                       !IS_KEY_Z(data) && data != KEY_K) {
+                if (data == prevKey)
+                    _englishUndoPending = true; //doubled tone key: idiom undoes first
+                else
+                    fire = true;
+            }
+            if (fire) {
+                //restore from the raw key history, not KeyStates: a
+                //doubled-mark undo already dropped its key from
+                //KeyStates, and both letters must come back
+                _englishRestoreLatch = true;
+                englishRestored = true;
+                hCode = vWillProcess;
+                hBPC = _index;
+                hNCC = (Byte)_rawKeys.size();
+                hExt = 3; //normal key
+                for (i = 0; i < (int)_rawKeys.size(); i++) {
+                    TypingWord[i] = KeyStates[i] = _rawKeys[i];
+                    hData[_rawKeys.size() - 1 - i] = TypingWord[i];
+                }
+                _index = _stateIndex = (Byte)_rawKeys.size();
+            }
+        }
+
+        if (englishRestored) {
+            //the packet above already carries the whole raw word
+        } else if (!IS_SPECIALKEY(data) || tempDisableKey || _englishRestoreLatch) { //do nothing
             if (vKeyActiveConfig().quickTelex && _index >= 2 && _rawKeys.size() >= 3 &&
                 (_rawKeys[_rawKeys.size() - 2] & CHAR_MASK) == data &&
                 (_rawKeys[_rawKeys.size() - 3] & CHAR_MASK) == data &&
@@ -2021,7 +2182,7 @@ void vKeyHandleEvent(const vKeyEvent& event,
             handleMainKey(data, _isCaps);
         }
 
-        if (!vKeyActiveConfig().freeMark && !IS_KEY_D(data)) {
+        if (!vKeyActiveConfig().freeMark && !IS_KEY_D(data) && !_englishRestoreLatch) {
             if (hCode == vDoNothing) {
                 checkGrammar(-1);
             } else {

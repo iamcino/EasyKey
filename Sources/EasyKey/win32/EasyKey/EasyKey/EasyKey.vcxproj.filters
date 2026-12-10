@@ -367,6 +367,9 @@
     <ClCompile Include="..\..\..\tests\EngineConversionMacroTests.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineEnglishRestoreTests.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\EngineBypassTests.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
