@@ -14,6 +14,7 @@ int main(int argc, char** argv) {
     testMacroSerialization();
     testMacroFileIO();
     testMacroBoundary();
+    testMacroApostrophe();
     testGameMode();
     testPasswordField();
     testVersionInfo();
