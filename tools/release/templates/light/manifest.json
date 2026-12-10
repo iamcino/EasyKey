@@ -1,219 +1,219 @@
 {
-  "geometry": [
-    1280,
-    800,
-    96
-  ],
-  "theme": "Light",
-  "source_version": "1.3.0",
-  "source_exe_sha256": "001799252db20ffed776af53eb066e3a053651cfd935a7d8910483ada29dc005",
-  "spec_mapping": {
-    "tray-vi-telex": {
-      "template": "tray-telex.png",
-      "surface": "input-method-submenu"
-    },
-    "tray-en": {
-      "template": "tray-vietnamese.png",
-      "checked": false
-    },
-    "tray-mixed": {
-      "template": "tray-mixed.png",
-      "surface": "top-level"
-    }
+ "geometry": [
+  1280,
+  800,
+  96
+ ],
+ "theme": "Light",
+ "source_version": "1.3.0",
+ "source_exe_sha256": "001799252db20ffed776af53eb066e3a053651cfd935a7d8910483ada29dc005",
+ "spec_mapping": {
+  "tray-vi-telex": {
+   "template": "tray-telex.png",
+   "surface": "input-method-submenu"
   },
-  "templates": {
-    "tray-vietnamese.png": {
-      "roi": [
-        1004,
-        413,
-        110,
-        20
-      ],
-      "checkmark_roi": [
-        981,
-        415,
-        14,
-        14
-      ],
-      "sha256": "9e97a36ab63eaeeafae8923db77297d2bed4cf04bfc11b6d523244d43354115c",
-      "rivals": [
-        "tray-mixed.png",
-        "tray-telex.png"
-      ]
-    },
-    "tray-mixed.png": {
-      "roi": [
-        1004,
-        435,
-        110,
-        20
-      ],
-      "checkmark_roi": [
-        981,
-        437,
-        14,
-        14
-      ],
-      "sha256": "e921157349ceb0438dba150295ff039a0026665d6022ba97002cb8ea296c46a8",
-      "rivals": [
-        "tray-vietnamese.png",
-        "tray-telex.png"
-      ]
-    },
-    "tray-telex.png": {
-      "roi": [
-        844,
-        485,
-        110,
-        20
-      ],
-      "checkmark_roi": [
-        821,
-        488,
-        14,
-        14
-      ],
-      "sha256": "4b1152e9a93d284008eebcc47972c7f220c80c7cf3f86148d55475e80cf405f0",
-      "rivals": [
-        "tray-vietnamese.png",
-        "tray-mixed.png"
-      ]
-    }
+  "tray-en": {
+   "template": "tray-vietnamese.png",
+   "checked": false
   },
-  "upgrade_confirm": {
-    "window_class": "EasyKeyFluentWindow",
-    "timeout": 60,
-    "key": "enter",
-    "wait": 1
-  },
-  "actions": {
-    "upgrade-trigger": [
-      {
-        "window_class": "EasyKeyVietnameseInputMethod",
-        "wait": 10
-      },
-      {
-        "window_class": "EasyKeyVietnameseInputMethod",
-        "wait": 10
-      },
-      {
-        "window_class": "EasyKeyVietnameseInputMethod",
-        "wait": 10
-      },
-      {
-        "window_class": "EasyKeyVietnameseInputMethod",
-        "wait": 0.25
-      },
-      {
-        "post_message": "WM_TRAYMESSAGE",
-        "wparam": "TRAY_ICON_UID",
-        "lparam": "WM_RBUTTONDOWN",
-        "wait": 1
-      },
-      {
-        "verify_menu": "easykey-tray",
-        "wait": 1
-      },
-      {
-        "keys": [
-          "up",
-          "up",
-          "enter"
-        ],
-        "wait": 1
-      }
-    ],
-    "open-tray": [
-      {
-        "window_class": "EasyKeyVietnameseInputMethod",
-        "wait": 0.25
-      },
-      {
-        "cursor": [
-          970,
-          675
-        ],
-        "wait": 0.1
-      },
-      {
-        "post_message": "WM_TRAYMESSAGE",
-        "wparam": "TRAY_ICON_UID",
-        "lparam": "WM_RBUTTONDOWN",
-        "wait": 2
-      }
-    ],
-    "open-input-method": [
-      {
-        "click": [
-          1040,
-          489
-        ],
-        "wait": 0.5
-      }
-    ],
-    "select-vietnamese-telex": [
-      {
-        "click": [
-          860,
-          489
-        ],
-        "wait": 0.5
-      }
-    ],
-    "uninstall": [
-      {
-        "window_class": "EasyKeyVietnameseInputMethod",
-        "wait": 0.25
-      },
-      {
-        "cursor": [
-          970,
-          675
-        ],
-        "wait": 0.1
-      },
-      {
-        "post_message": "WM_TRAYMESSAGE",
-        "wparam": "TRAY_ICON_UID",
-        "lparam": "WM_RBUTTONDOWN",
-        "wait": 1
-      },
-      {
-        "click": [
-          1040,
-          608
-        ],
-        "wait": 0.5
-      },
-      {
-        "window_class": "EasyKeySettingsWindow",
-        "wait": 0.25
-      }
-    ]
-  },
-  "remove_button": {
-    "file": "remove-button.png",
-    "sha256": "7c752eedbc2ad86de0a33a82c3782da06b9f2015cb4b8da372328043587659ce",
-    "source": "cropped from shipped 1.3.2 Settings screenshot .journey-1.3.2-1-5/action-uninstall-settings.png"
-  },
-  "capture_evidence": {
-    "top-level": {
-      "file": "capture-light-easykey-top.png",
-      "sha256": "e0513b8cdfb2503ec4bd2c9199d575d49caa350676d18a0beb0cba9ecfe59243"
-    },
-    "input-method-submenu": {
-      "file": "capture-light-submenu.png",
-      "sha256": "c787562d6c8ce0487fe64a0f52cb674b2cb83bda23a7bccbdb4794ea7fd8f0e5"
-    }
-  },
-  "capture_state": {
-    "typing_mode": "english",
-    "input_type": "telex"
-  },
-  "actions_status": "recorded-on-1.2.6-rig-uninstall-confirmation-assertion-added-remove-measured-not-clicked",
-  "advanced_row": {
-    "file": "advanced-row.png",
-    "sha256": "74d0d2a7b0628d9ea6874af2925dc2032c01c2e04d9bf0114a8e15140b2cacae",
-    "source": "cropped from shipped 1.3.3 Settings screenshot .journey-1.3.3-1-2/action-uninstall.png; restored with the 1.2.7 expander (2026-12-10), re-verify against the restored build at CP2"
+  "tray-mixed": {
+   "template": "tray-mixed.png",
+   "surface": "top-level"
   }
+ },
+ "templates": {
+  "tray-vietnamese.png": {
+   "roi": [
+    1004,
+    413,
+    110,
+    20
+   ],
+   "checkmark_roi": [
+    981,
+    415,
+    14,
+    14
+   ],
+   "sha256": "9e97a36ab63eaeeafae8923db77297d2bed4cf04bfc11b6d523244d43354115c",
+   "rivals": [
+    "tray-mixed.png",
+    "tray-telex.png"
+   ]
+  },
+  "tray-mixed.png": {
+   "roi": [
+    1004,
+    435,
+    110,
+    20
+   ],
+   "checkmark_roi": [
+    981,
+    437,
+    14,
+    14
+   ],
+   "sha256": "e921157349ceb0438dba150295ff039a0026665d6022ba97002cb8ea296c46a8",
+   "rivals": [
+    "tray-vietnamese.png",
+    "tray-telex.png"
+   ]
+  },
+  "tray-telex.png": {
+   "roi": [
+    844,
+    485,
+    110,
+    20
+   ],
+   "checkmark_roi": [
+    821,
+    488,
+    14,
+    14
+   ],
+   "sha256": "4b1152e9a93d284008eebcc47972c7f220c80c7cf3f86148d55475e80cf405f0",
+   "rivals": [
+    "tray-vietnamese.png",
+    "tray-mixed.png"
+   ]
+  }
+ },
+ "upgrade_confirm": {
+  "window_class": "EasyKeyFluentWindow",
+  "timeout": 60,
+  "key": "enter",
+  "wait": 1
+ },
+ "actions": {
+  "upgrade-trigger": [
+   {
+    "window_class": "EasyKeyVietnameseInputMethod",
+    "wait": 10
+   },
+   {
+    "window_class": "EasyKeyVietnameseInputMethod",
+    "wait": 10
+   },
+   {
+    "window_class": "EasyKeyVietnameseInputMethod",
+    "wait": 10
+   },
+   {
+    "window_class": "EasyKeyVietnameseInputMethod",
+    "wait": 0.25
+   },
+   {
+    "post_message": "WM_TRAYMESSAGE",
+    "wparam": "TRAY_ICON_UID",
+    "lparam": "WM_RBUTTONDOWN",
+    "wait": 1
+   },
+   {
+    "verify_menu": "easykey-tray",
+    "wait": 1
+   },
+   {
+    "keys": [
+     "up",
+     "up",
+     "enter"
+    ],
+    "wait": 1
+   }
+  ],
+  "open-tray": [
+   {
+    "window_class": "EasyKeyVietnameseInputMethod",
+    "wait": 0.25
+   },
+   {
+    "cursor": [
+     970,
+     675
+    ],
+    "wait": 0.1
+   },
+   {
+    "post_message": "WM_TRAYMESSAGE",
+    "wparam": "TRAY_ICON_UID",
+    "lparam": "WM_RBUTTONDOWN",
+    "wait": 2
+   }
+  ],
+  "open-input-method": [
+   {
+    "click": [
+     1040,
+     489
+    ],
+    "wait": 0.5
+   }
+  ],
+  "select-vietnamese-telex": [
+   {
+    "click": [
+     860,
+     489
+    ],
+    "wait": 0.5
+   }
+  ],
+  "uninstall": [
+   {
+    "window_class": "EasyKeyVietnameseInputMethod",
+    "wait": 0.25
+   },
+   {
+    "cursor": [
+     970,
+     675
+    ],
+    "wait": 0.1
+   },
+   {
+    "post_message": "WM_TRAYMESSAGE",
+    "wparam": "TRAY_ICON_UID",
+    "lparam": "WM_RBUTTONDOWN",
+    "wait": 1
+   },
+   {
+    "click": [
+     1040,
+     608
+    ],
+    "wait": 0.5
+   },
+   {
+    "window_class": "EasyKeySettingsWindow",
+    "wait": 0.25
+   }
+  ]
+ },
+ "remove_button": {
+  "file": "remove-button.png",
+  "sha256": "7c752eedbc2ad86de0a33a82c3782da06b9f2015cb4b8da372328043587659ce",
+  "source": "cropped from shipped 1.3.2 Settings screenshot .journey-1.3.2-1-5/action-uninstall-settings.png"
+ },
+ "capture_evidence": {
+  "top-level": {
+   "file": "capture-light-easykey-top.png",
+   "sha256": "e0513b8cdfb2503ec4bd2c9199d575d49caa350676d18a0beb0cba9ecfe59243"
+  },
+  "input-method-submenu": {
+   "file": "capture-light-submenu.png",
+   "sha256": "c787562d6c8ce0487fe64a0f52cb674b2cb83bda23a7bccbdb4794ea7fd8f0e5"
+  }
+ },
+ "capture_state": {
+  "typing_mode": "english",
+  "input_type": "telex"
+ },
+ "actions_status": "recorded-on-1.2.6-rig-uninstall-confirmation-assertion-added-remove-measured-not-clicked",
+ "advanced_row": {
+  "file": "advanced-row.png",
+  "sha256": "53b8427647b2b0651833194de78bc8ce77d1c9341528795013ac227b060567fa",
+  "source": "re-cropped from the 1.2.7 reference build compact capture at the restore CP2 rig proof (2026-12-10, light theme, en); matches the 1.2.7 and restored builds at 1.0000 - the previous crop came from a 1.3.3 screenshot and scored only 0.5586 on both"
+ }
 }
