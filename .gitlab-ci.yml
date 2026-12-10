@@ -2,11 +2,13 @@
 # GitHub is the primary host (CI, releases, VirusTotal). GitLab mirrors the repo;
 # this pipeline only verifies the GitLab master tip matches the GitHub master tip.
 # Fails loud on mismatch.
+# Script lines are quoted: unquoted colon-space inside a line parses as a YAML
+# map and GitLab then creates the pipeline with zero jobs (U13 root cause).
 
 stages: [mirror]
 
 default:
-  tags: [easykey-windows]
+  tags: [udm-windows]
 
 workflow:
   rules:
@@ -18,12 +20,12 @@ workflow:
 mirror-integrity:
   stage: mirror
   script:
-    - $ErrorActionPreference = 'Stop'
-    - $github = (git ls-remote https://github.com/iamcino/EasyKey.git refs/heads/master).Split("`t")[0].Trim()
-    - if (-not $github) { throw "mirror-integrity: failed to read GitHub master tip" }
-    - $gitlab = (git ls-remote https://gitlab.com/cino-group/easykey.git refs/heads/master).Split("`t")[0].Trim()
-    - if (-not $gitlab) { throw "mirror-integrity: failed to read GitLab master tip" }
-    - Write-Host "GitHub master: $github"
-    - Write-Host "GitLab master: $gitlab"
-    - if ($github -ne $gitlab) { throw "mirror-integrity MISMATCH: GitHub master $github != GitLab master $gitlab" }
-    - Write-Host "mirror-integrity OK: tips match ($github)"
+    - "$ErrorActionPreference = 'Stop'"
+    - "$github = (git ls-remote https://github.com/iamcino/EasyKey.git refs/heads/master).Split(\"`t\")[0].Trim()"
+    - "if (-not $github) { throw \"mirror-integrity: failed to read GitHub master tip\" }"
+    - "$gitlab = (git ls-remote https://gitlab.com/cino-group/easykey.git refs/heads/master).Split(\"`t\")[0].Trim()"
+    - "if (-not $gitlab) { throw \"mirror-integrity: failed to read GitLab master tip\" }"
+    - "Write-Host \"GitHub master: $github\""
+    - "Write-Host \"GitLab master: $gitlab\""
+    - "if ($github -ne $gitlab) { throw \"mirror-integrity MISMATCH: GitHub master $github != GitLab master $gitlab\" }"
+    - "Write-Host \"mirror-integrity OK: tips match ($github)\""
