@@ -255,7 +255,13 @@ static bool isMacroLetterKey(const Uint32& key) {
     if (key & CHAR_CODE_MASK)
         return true;
     Uint16 code = (Uint16)(key & CHAR_MASK);
-    return code >= 'A' && code <= 'Z';
+    return code == KEY_A || code == KEY_B || code == KEY_C || code == KEY_D ||
+           code == KEY_E || code == KEY_F || code == KEY_G || code == KEY_H ||
+           code == KEY_I || code == KEY_J || code == KEY_K || code == KEY_L ||
+           code == KEY_M || code == KEY_N || code == KEY_O || code == KEY_P ||
+           code == KEY_Q || code == KEY_R || code == KEY_S || code == KEY_T ||
+           code == KEY_U || code == KEY_V || code == KEY_W || code == KEY_X ||
+           code == KEY_Y || code == KEY_Z;
 }
 
 //Context-aware boundary test used while scanning the accumulated macro key: an
