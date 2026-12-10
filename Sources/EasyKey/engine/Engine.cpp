@@ -250,8 +250,10 @@ static bool isMacroBoundaryKey(const Uint32& key) {
 //Look the macro up for the keys typed so far: the whole run first, so a name
 //with punctuation in it ("dc.") still matches, then the word after the last
 //boundary, so "(ko" finds "ko". hBPC is set to the length that gets replaced.
+static vector<Uint32> _macroLookupKey; //reused: assign keeps its capacity, so a lookup allocates nothing per word
 static bool findMacroAtWordEnd() {
-    vector<Uint32> key = hMacroKey; //findMacro rewrites the key it is given
+    vector<Uint32>& key = _macroLookupKey; //findMacro rewrites the key it is given, so it gets a copy
+    key.assign(hMacroKey.begin(), hMacroKey.end());
     if (findMacro(key, hMacroData)) {
         hBPC = (Byte)hMacroKey.size();
         return true;
