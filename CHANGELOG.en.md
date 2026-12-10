@@ -10,6 +10,7 @@
 ### Fixed
 
 - Macros now expand next to brackets and quotes: `(đúng ko)` becomes `(đúng không)`, `ko'` becomes `không'` (it used to come out as `không\`), and the same holds for `[ ]`, `{ }`, `"`, `\`, `|` and other punctuation; the character you typed comes out exactly as typed.
+- Macros no longer expand inside English contractions with a mid-word apostrophe such as `it's`, `don't` or `o'clock`: the part after the apostrophe is no longer treated as a macro name of its own. An apostrophe at the start or end of a word keeps the previous behavior (`ko'` becomes `không'`, `'ko'` becomes `'không'`).
 
 ## 1.3.5 - 2026-12-10
 

@@ -435,3 +435,52 @@ void testMacroBoundary() {
     testCfg().useMacro = 0;
     initMacroMap(nullptr, 0);
 }
+
+//Apostrophe contractions (owner order 2026-12-10, after #202): an apostrophe
+//flanked by letters is word-internal, so the tail of an English contraction
+//is never a macro key of its own and never expands. An apostrophe at a word
+//edge keeps the #202 boundary behavior exactly: the token before it is
+//evaluated at the apostrophe, and the next word starts a fresh key.
+void testMacroApostrophe() {
+    const int savedInputType = testCfg().inputType;
+    testCfg().inputType = vTelex;
+    testCfg().useMacro = 1;
+
+    //contractions: the tail after the apostrophe never expands
+    initMacroMap(nullptr, 0);
+    addMacro("s", "ESS");
+    addMacro("t", "TEE");
+    addMacro("n", "ENN");
+    addMacro("clock", "CLOCK-EXP");
+    expectMacroTyping("apostrophe it's", "it's ", L"it's ");
+    expectMacroTyping("apostrophe don't", "don't ", L"don't ");
+    expectMacroTyping("apostrophe can't", "can't ", L"can't ");
+    expectMacroTyping("apostrophe o'clock", "o'clock ", L"o'clock ");
+    expectMacroTyping("apostrophe rock'n'roll", "rock'n'roll ", L"rock'n'roll ");
+    expectMacroTyping("apostrophe standalone s", "s ", L"ESS ");
+    expectMacroTyping("apostrophe english it's", "it's ", L"it's ", true);
+
+    //caps: the tail keeps its case and still never expands
+    initMacroMap(nullptr, 0);
+    addMacro("S", "ESS");
+    expectMacroTyping("apostrophe IT'S", "IT'S ", L"IT'S ");
+
+    //word-edge apostrophe: the #202 boundary, evaluated as today
+    initMacroMap(nullptr, 0);
+    addMacro("ko", "kh\xc3\xb4ng"); //không
+    addMacro("dogs", "DOGS-EXP");
+    addMacro("it", "IT-EXP");
+    addMacro("vn", "VN-EXP");
+    addMacro("s", "ESS");
+    expectMacroTyping("apostrophe ko'", "ko'", L"kh\u00f4ng'");
+    expectMacroTyping("apostrophe 'ko'", "'ko'", L"'kh\u00f4ng'");
+    expectMacroTyping("apostrophe dogs' space", "dogs' ", L"DOGS-EXP' ");
+    expectMacroTyping("apostrophe it' s", "it' s ", L"IT-EXP' ESS ");
+    //leading apostrophe is a boundary/reset; the word after it accumulates
+    //(the spec's 'tis shape, with a name Telex itself does not convert)
+    expectMacroTyping("apostrophe 'vn", "'vn ", L"'VN-EXP ");
+
+    testCfg().inputType = savedInputType;
+    testCfg().useMacro = 0;
+    initMacroMap(nullptr, 0);
+}

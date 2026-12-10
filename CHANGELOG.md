@@ -10,6 +10,7 @@
 ### Sửa lỗi
 
 - Gõ tắt nay hoạt động cạnh dấu ngoặc và dấu nháy: `(đúng ko)` thành `(đúng không)`, `ko'` thành `không'` (trước đây ra `không\`), tương tự với `[ ]`, `{ }`, `"`, `\`, `|` và các dấu câu khác; ký tự vừa gõ được giữ nguyên.
+- Gõ tắt không còn tự mở rộng trong từ tiếng Anh có dấu nháy đơn ở giữa như `it's`, `don't`, `o'clock`: phần sau dấu nháy không còn bị coi là một từ gõ tắt riêng. Dấu nháy ở đầu hoặc cuối từ vẫn giữ nguyên hành vi cũ (`ko'` thành `không'`, `'ko'` thành `'không'`).
 
 ## 1.3.5 - 2026-12-10
 

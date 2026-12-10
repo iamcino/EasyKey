@@ -286,6 +286,7 @@ void testUtf8Conversion();
 void testMacroSerialization();
 void testMacroFileIO();
 void testMacroBoundary();
+void testMacroApostrophe();
 void testGameMode();
 void testPasswordField();
 void testVersionInfo();

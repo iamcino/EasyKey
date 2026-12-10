@@ -247,6 +247,21 @@ static bool isMacroBoundaryKey(const Uint32& key) {
     return !(IS_NUMBER_KEY(code) && !(key & CAPS_MASK));
 }
 
+//An apostrophe flanked by word keys on both sides is word-internal, not a
+//boundary: in "it's" the tail after the apostrophe is part of the same word,
+//so it never becomes a macro key of its own. The double quote (the same key
+//with Shift) is always a boundary. An apostrophe at a word edge - nothing
+//before it, or a boundary before it - stays a boundary exactly as #202
+//shipped, so "ko'" and "'ko'" still expand at the apostrophe.
+static bool isInternalApostrophe(size_t index) {
+    Uint32 typed = hMacroKey[index];
+    if ((typed & CHAR_MASK) != KEY_QUOTE || (typed & CAPS_MASK))
+        return false;
+    return index > 0 && index + 1 < hMacroKey.size() &&
+           !isMacroBoundaryKey(hMacroKey[index - 1]) &&
+           !isMacroBoundaryKey(hMacroKey[index + 1]);
+}
+
 //Look the macro up for the keys typed so far: the whole run first, so a name
 //with punctuation in it ("dc.") still matches, then the word after the last
 //boundary, so "(ko" finds "ko". hBPC is set to the length that gets replaced.
@@ -259,7 +274,7 @@ static bool findMacroAtWordEnd() {
         return true;
     }
     size_t start = hMacroKey.size();
-    while (start > 0 && !isMacroBoundaryKey(hMacroKey[start - 1]))
+    while (start > 0 && (!isMacroBoundaryKey(hMacroKey[start - 1]) || isInternalApostrophe(start - 1)))
         start--;
     if (start == 0 || start == hMacroKey.size())
         return false;
