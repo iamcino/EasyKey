@@ -95,13 +95,13 @@ target_compile_definitions(PacketDeliveryTests PRIVATE EASYKEY_TEST)
 #capitalization (caret may land mid-word); Alt-Tab switch and dot/Enter keep it
 add_executable(EngineCapitalTests
     EngineCapitalTests.cpp
-    /ConvertTool.cpp
-    /Engine.cpp
-    /Macro.cpp
-    /MixedWords.cpp
-    /MixedModeDecider.cpp
-    /SmartSwitchKey.cpp
-    /Vietnamese.cpp
+    ${ENGINE_DIR}/ConvertTool.cpp
+    ${ENGINE_DIR}/Engine.cpp
+    ${ENGINE_DIR}/Macro.cpp
+    ${ENGINE_DIR}/MixedWords.cpp
+    ${ENGINE_DIR}/MixedModeDecider.cpp
+    ${ENGINE_DIR}/SmartSwitchKey.cpp
+    ${ENGINE_DIR}/Vietnamese.cpp
 )
 if(MSVC)
     target_compile_options(EngineCapitalTests PRIVATE /utf-8)
