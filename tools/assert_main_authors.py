@@ -2,22 +2,32 @@
 """Author guard: every commit in the given range must be authored by
 the owner and committed by the owner (or the GitHub web-flow committer
 of a squash-merge whose author is the owner). Owner identities (Cino
-ruling 2026-12-11): Cino <duongtheson@proton.me> (primary contact;
-local lands) and iamcino <iamcino@yahoo.com> (GitHub account email;
-GitHub squash-merge). Bot/agent authors stay banned.
+rulings 2026-12-11): all six of Cino's emails (see OWNER_EMAILS
+below; duongtheson@proton.me primary contact for local lands,
+iamcino <iamcino@yahoo.com> GitHub squash-merge). Bot/agent authors stay banned.
 Usage: assert_main_authors.py BASE..HEAD
 Exit 0 when the range is clean, 1 on any violation, 2 on usage/git
 errors (never 0 on error)."""
 import subprocess
 import sys
 
-# Owner identity set (Cino ruling 2026-12-11): both of Cino's emails are
-# the owner - duongtheson@proton.me (primary contact; local lands) and
-# iamcino@yahoo.com (GitHub account email; GitHub squash-merge authors
-# as "iamcino" <iamcino@yahoo.com>). Bot/agent authors stay banned.
-OWNER_IDENTITIES = {
-    ("Cino", "duongtheson@proton.me"),
-    ("Cino", "iamcino@yahoo.com"),
+# Owner identity set (Cino rulings 2026-12-11): all six of Cino's
+# emails are the owner - duongtheson@proton.me (primary contact; local
+# lands, Agent commits), iamcino@yahoo.com (GitHub account email;
+# GitHub squash-merge authors as "iamcino" <iamcino@yahoo.com>),
+# dtson.us@gmail.com, bmt.cino@gmail.com, techlab.cino@gmail.com,
+# iamcino@live.com. Name "Cino" is accepted for every email, plus
+# "iamcino" for the yahoo pair. Bot/agent authors stay banned. Agents
+# still commit only as Cino <duongtheson@proton.me> (Layer 0).
+OWNER_EMAILS = (
+    "duongtheson@proton.me",
+    "iamcino@yahoo.com",
+    "dtson.us@gmail.com",
+    "bmt.cino@gmail.com",
+    "techlab.cino@gmail.com",
+    "iamcino@live.com",
+)
+OWNER_IDENTITIES = {("Cino", email) for email in OWNER_EMAILS} | {
     ("iamcino", "iamcino@yahoo.com"),
 }
 # Committer of a GitHub web squash-merge; acceptable only because the
