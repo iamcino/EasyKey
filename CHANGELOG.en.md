@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- Sentence capitalization no longer capitalizes the first letter when you click into the middle of a sentence to insert text: a mouse click always disarms sentence capitalization because the caret may land mid-word. Capitalization after a period, question mark, exclamation mark and Enter is unchanged; switching windows with Alt-Tab still capitalizes.
+
 ## 1.3.6 - 2026-12-10
 
 ### Fixed

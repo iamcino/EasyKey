@@ -141,7 +141,6 @@ static bool _isCaps = false;
 static int _spaceCount = 0; //add: July 30th, 2019
 static bool _hasHandledMacro = false; //for macro flag August 9th, 2019
 static Byte _upperCaseStatus = 0; //for Write upper case for the first letter; 2: will upper case
-static bool _sentenceFromWindow = false; //set by vStartSentence, the click that switched windows keeps it
 static bool _isCharKeyCode;
 static vector<Uint32> _specialChar;
 static bool _hasHandleQuickConsonant;
@@ -1786,7 +1785,6 @@ bool restoreRawKeys() {
 void vStartSentence() {
     if (vKeyActiveConfig().upperCaseFirstChar) {
         _upperCaseStatus = 2;
-        _sentenceFromWindow = true;
     }
 }
 
@@ -1971,8 +1969,13 @@ void vKeyHandleEvent(const vKeyEvent& event,
             }
         }
         
-        if (vKeyActiveConfig().upperCaseFirstChar && !(event == vKeyEvent::Mouse && _sentenceFromWindow)) {
-            _sentenceFromWindow = false;
+        if (event == vKeyEvent::Mouse) {
+            //a click repositions the caret to an unknown place, maybe
+            //mid-word: it never starts a sentence, so it disarms the
+            //capitalization a foreground commit just armed. Window
+            //switches without a click (Alt-Tab) keep the armed status.
+            _upperCaseStatus = 0;
+        } else if (vKeyActiveConfig().upperCaseFirstChar) {
             if (data == KEY_DOT || (capsStatus == 1 && (data == KEY_SLASH || data == KEY_1))) //. ? !
                 _upperCaseStatus = 1;
             else if (data == KEY_ENTER) //KEY_RETURN aliases KEY_ENTER on Windows and Linux.
@@ -2242,7 +2245,6 @@ void vKeyHandleEvent(const vKeyEvent& event,
                 upperCaseFirstCharacter();
             }
             _upperCaseStatus = 0;
-            _sentenceFromWindow = false;
         }
         
         //case [ ]

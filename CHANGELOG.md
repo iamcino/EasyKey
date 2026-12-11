@@ -9,6 +9,8 @@
 
 ### Sửa lỗi
 
+- Viết hoa chữ đầu câu không còn tự viết hoa khi bấm chuột vào giữa câu để chèn chữ: cú bấm chuột luôn tắt trạng thái viết hoa đầu câu vì vị trí con trỏ có thể nằm giữa từ. Viết hoa sau dấu chấm, chấm hỏi, chấm than và phím Enter giữ nguyên; chuyển cửa sổ bằng Alt-Tab vẫn viết hoa chữ đầu.
+
 ## 1.3.6 - 2026-12-10
 
 ### Sửa lỗi

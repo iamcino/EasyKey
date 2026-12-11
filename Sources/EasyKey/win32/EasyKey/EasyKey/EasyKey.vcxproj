@@ -262,6 +262,9 @@
     <ClCompile Include="..\..\..\tests\EngineToneTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\EngineCapitalTests.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\EngineMixedTests.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
