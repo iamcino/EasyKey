@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fixture suite for tools/assert_main_authors.py (two-email ruling
-2026-12-11). Builds throwaway git repositories and runs the guard:
+"""Fixture suite for tools/assert_main_authors.py (owner identity rulings
+2026-12-11: six owner emails). Builds throwaway git repositories and runs the guard:
 owner proton range 0; GitHub squash shape (iamcino@yahoo.com author,
 GitHub web-flow committer) 0; third email 1 naming SHA; bot author 1
 naming SHA; wrong name with owner email 1; bogus range 2.
@@ -96,6 +96,18 @@ class TestAssertMainAuthors(unittest.TestCase):
         proc = guard(repo, "bogus-old..bogus-new")
         self.assertEqual(proc.returncode, 2)
 
+
+    def test_each_owner_email_exits_0(self):
+        # Six-email ruling 2026-12-11: Cino under each of his six
+        # emails (author and committer) passes the guard.
+        for email in ["duongtheson@proton.me", "iamcino@yahoo.com", "dtson.us@gmail.com",
+                     "bmt.cino@gmail.com", "techlab.cino@gmail.com",
+                     "iamcino@live.com"]:
+            with self.subTest(email=email):
+                repo = make_repo()
+                commit_as(repo, "Cino", email, "owner email leg")
+                proc = guard(repo, "%s..HEAD" % sha_of(repo, "HEAD~1"))
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

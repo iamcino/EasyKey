@@ -24,7 +24,6 @@ permissions:
 
 jobs:
   author-guard:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -33,7 +32,19 @@ jobs:
     - name: Author guard fixture tests
       run: python3 tools/test_assert_main_authors.py
     - name: Assert PR range authors
+      if: github.event_name == 'pull_request'
       run: python3 tools/assert_main_authors.py ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+    - name: Assert push range authors (mainline backstop)
+      if: github.event_name == 'push'
+      env:
+        BEFORE_SHA: ${{ github.event.before }}
+      run: |
+        if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+          RANGE="HEAD~50..HEAD"
+        else
+          RANGE="$BEFORE_SHA..$GITHUB_SHA"
+        fi
+        python3 tools/assert_main_authors.py "$RANGE"
 
   engine-tests:
     strategy:
