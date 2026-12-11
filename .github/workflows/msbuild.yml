@@ -30,6 +30,8 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
+    - name: Author guard fixture tests
+      run: python3 tools/test_assert_main_authors.py
     - name: Assert PR range authors
       run: python3 tools/assert_main_authors.py ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
 
