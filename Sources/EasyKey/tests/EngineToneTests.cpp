@@ -64,8 +64,8 @@ void testTelex() {
     vStartSentence();
     expectTyping("Telex", "xin chaof", L"Xin chào");
     vStartSentence();
-    vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0, testCfg()); //the click that switched windows
-    expectTyping("Telex", "xin chaof", L"Xin chào");
+    vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0, testCfg()); //the click that switched windows: caret may land mid-text, no capital
+    expectTyping("Telex", "xin chaof", L"xin chào");
     vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0, testCfg()); //a click in the same window
     expectTyping("Telex", "xin chaof", L"xin chào");
     testCfg().upperCaseFirstChar = 0;

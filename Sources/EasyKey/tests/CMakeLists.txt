@@ -91,6 +91,26 @@ target_compile_definitions(EngineTests PRIVATE EASYKEY_TEST)
 target_compile_definitions(EngineStateTests PRIVATE EASYKEY_TEST)
 target_compile_definitions(PacketDeliveryTests PRIVATE EASYKEY_TEST)
 
+#Auto-capitalize vs mouse caret reposition: a click always disarms sentence
+#capitalization (caret may land mid-word); Alt-Tab switch and dot/Enter keep it
+add_executable(EngineCapitalTests
+    EngineCapitalTests.cpp
+    ${ENGINE_DIR}/ConvertTool.cpp
+    ${ENGINE_DIR}/Engine.cpp
+    ${ENGINE_DIR}/Macro.cpp
+    ${ENGINE_DIR}/MixedWords.cpp
+    ${ENGINE_DIR}/MixedModeDecider.cpp
+    ${ENGINE_DIR}/SmartSwitchKey.cpp
+    ${ENGINE_DIR}/Vietnamese.cpp
+)
+if(MSVC)
+    target_compile_options(EngineCapitalTests PRIVATE /utf-8)
+    target_compile_definitions(EngineCapitalTests PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(EngineCapitalTests PRIVATE LINUX)
+endif()
+add_test(NAME EngineCapitalTests COMMAND EngineCapitalTests)
+
 enable_testing()
 add_test(NAME EngineTests COMMAND EngineTests)
 add_test(NAME EngineStateTests COMMAND EngineStateTests)
