@@ -29,6 +29,11 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
+
+    - name: Junk guard
+      run: python3 tools/junk-guard.py
+
+
     - name: Author guard fixture tests
       run: python3 tools/test_assert_main_authors.py
     - name: Assert PR range authors
@@ -55,6 +60,7 @@ jobs:
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
 
     - name: Install journey test dependencies
       run: python -m pip install -r tools/release/requirements.txt
@@ -110,6 +116,7 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+
     - name: Configure engine tests with sanitizers
       run: cmake -S Sources/EasyKey/tests -B build/tests-sanitize -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 
@@ -124,6 +131,7 @@ jobs:
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
 
     - name: Guard against committed private key material
       shell: pwsh
@@ -262,6 +270,7 @@ jobs:
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
 
     - name: Check the version
       id: version
