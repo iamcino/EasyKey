@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Sửa ba lỗi gõ: gõ tắt nay hoạt động cạnh dấu ngoặc và dấu nháy mà không nuốt ký tự vừa gõ; từ tiếng Anh có dấu nháy ở giữa như it's, don't không còn bị mở rộng gõ tắt; và khi tắt Bỏ dấu tự do, từ tiếng Anh có phím dấu ở giữa từ như reset, test, message, office được giữ nguyên thay vì biến thành tiếng Việt."
-#define WHATS_NEW_EN L"Fixes three typing issues: macros now expand next to brackets and quotes without swallowing the character you typed; English contractions with a mid-word apostrophe such as it's and don't no longer trigger macro expansion; and with Free tone mark off, English words with a mid-word tone key such as reset, test, message and office stay as typed instead of turning into Vietnamese."
+#define WHATS_NEW_VI L"Bản {version}: sửa lỗi viết hoa chữ đầu khi bấm chuột vào giữa câu để chèn chữ."
+#define WHATS_NEW_EN L"Version {version}: fixed sentence capitalization when clicking into the middle of a sentence to insert text."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
