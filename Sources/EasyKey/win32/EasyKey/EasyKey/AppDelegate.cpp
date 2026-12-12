@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Bản {version}: sửa lỗi viết hoa chữ đầu khi bấm chuột vào giữa câu để chèn chữ."
-#define WHATS_NEW_EN L"Version {version}: fixed sentence capitalization when clicking into the middle of a sentence to insert text."
+#define WHATS_NEW_VI L"Bản {version}: Cài đặt có thêm công tắc Đặt dấu tự do (Nâng cao › Gõ, tắt mặc định) - khi tắt, từ tiếng Anh có phím dấu đứng giữa từ như reset, test được giữ nguyên; khi bật, phím dấu gõ ở bất kỳ vị trí nào trong từ cũng bỏ dấu như trước đây."
+#define WHATS_NEW_EN L"Version {version}: Settings gains a Free tone placement switch (Advanced > Typing, off by default) - when off, English words with a mid-word tone key such as reset and test stay as typed; when on, a tone key typed anywhere in the word marks it as before."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)

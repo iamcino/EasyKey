@@ -6,7 +6,13 @@
 
 ### Improvements
 
+
+## 1.3.8 - 2026-12-12
+
+### Improvements
+
 - Settings gains a **Free tone placement** switch (Advanced › Typing, off by default): when on, a tone key typed anywhere in the word marks it as before; when off, English words with a mid-word tone key such as `reset` and `test` stay as typed.
+
 
 ## 1.3.7 - 2026-12-11
 
