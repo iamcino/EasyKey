@@ -6,7 +6,13 @@
 
 ### Cải tiến
 
+
+## 1.3.8 - 2026-12-12
+
+### Cải tiến
+
 - Cài đặt có thêm công tắc **Đặt dấu tự do** (Nâng cao › Gõ, tắt mặc định): khi bật, phím dấu gõ ở bất kỳ vị trí nào trong từ cũng bỏ dấu như trước đây; khi tắt, từ tiếng Anh có phím dấu đứng giữa từ như `reset`, `test` được giữ nguyên.
+
 
 ## 1.3.7 - 2026-12-11
 
