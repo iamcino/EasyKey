@@ -59,7 +59,7 @@ enum Option {
 	OPT_SMART_SWITCH, OPT_REMEMBER_CODE,
 	OPT_CLIPBOARD, OPT_FLYOUT, OPT_BEEP,
 	OPT_WARN_CONFLICT, OPT_RUN_AS_ADMIN, OPT_DESKTOP_SHORTCUT, OPT_CHECK_UPDATE,
-	OPT_AUTO_DARK
+	OPT_AUTO_DARK, OPT_FREEMARK
 };
 
 enum Action {
@@ -82,6 +82,7 @@ static const RowInfo advancedRows[] = {
 	{ K_SUBTOGGLE, OPT_TWO_MODES, _T("Chỉ dùng 2 chế độ Anh và Việt"), _T("Only 2 modes (English and Vietnamese)"), _T("Ẩn chế độ gõ Anh-Việt (hỗn hợp)"), _T("Hide the Mixed mode") },
 	{ K_SUBTOGGLE, OPT_SPELLING, _T("Gõ thông minh"), _T("Smart typing"), _T("Chỉ bỏ dấu khi đúng chính tả, gõ sai thì trả lại phím"), _T("Marks only real words, puts the keys back otherwise") },
 	{ K_SUBTOGGLE, OPT_MODERN, _T("Dấu kiểu mới: hoà, thuý"), _T("Modern marks: hoà, thuý") },
+	{ K_SUBTOGGLE, OPT_FREEMARK, _T("Đặt dấu tự do"), _T("Free tone placement") },
 	{ K_SUBTOGGLE, OPT_ESCAPE, _T("Esc trả lại phím vừa gõ: việt → vieejt"), _T("Esc puts back the keys typed: việt → vieejt") },
 	{ K_SUBTOGGLE, OPT_PASSWORD_BYPASS, _T("Tự động gõ thô trong ô mật khẩu"), _T("Auto-raw in password fields"), _T("Không đánh dấu hay bung gõ tắt trong ô mật khẩu"), _T("No Vietnamese marks or shortcut expansions in password fields") },
 	{ K_SUBTOGGLE, OPT_INPUT_HOTKEY, _T("Đổi kiểu gõ bằng phím tắt"), _T("Switch input method with keys"), _T("Telex → VNI → Simple Telex"), _T("Telex → VNI → Simple Telex") },
@@ -1206,6 +1207,7 @@ bool SettingsWindow::getOption(const int& id) const {
 	case OPT_QUICK_START: return vQuickStartConsonant != 0;
 	case OPT_QUICK_END: return vQuickEndConsonant != 0;
 	case OPT_CAPS_FIRST: return vUpperCaseFirstChar != 0;
+	case OPT_FREEMARK: return vFreeMark != 0;
 	case OPT_MACRO_ENGLISH: return vUseMacroInEnglishMode != 0;
 	case OPT_MACRO_AUTO_CAPS: return vAutoCapsMacro != 0;
 	case OPT_SMART_SWITCH: return vUseSmartSwitchKey != 0;
@@ -1277,6 +1279,7 @@ void SettingsWindow::setOption(const int& id, const bool& on) {
 	case OPT_QUICK_START: APP_SET_DATA(vQuickStartConsonant, val); break;
 	case OPT_QUICK_END: APP_SET_DATA(vQuickEndConsonant, val); break;
 	case OPT_CAPS_FIRST: APP_SET_DATA(vUpperCaseFirstChar, val); break;
+	case OPT_FREEMARK: APP_SET_DATA(vFreeMark, val); break;
 	case OPT_MACRO_ENGLISH: APP_SET_DATA(vUseMacroInEnglishMode, val); break;
 	case OPT_MACRO_AUTO_CAPS: APP_SET_DATA(vAutoCapsMacro, val); break;
 	case OPT_SMART_SWITCH: APP_SET_DATA(vUseSmartSwitchKey, val); break;
