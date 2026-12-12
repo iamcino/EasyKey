@@ -395,7 +395,7 @@ void EasyKeyInit() {
 	if (vTwoModesOnly && vMixedEnglish)
 		vMixedEnglish = 0;
 	APP_GET_DATA(vInputType, 0);
-	vFreeMark = 0;
+	APP_GET_DATA(vFreeMark, 0);
 	APP_GET_DATA(vCodeTable, 0);
 	APP_GET_DATA(vCheckSpelling, 1);
 	APP_GET_DATA(vUseModernOrthography, 0);

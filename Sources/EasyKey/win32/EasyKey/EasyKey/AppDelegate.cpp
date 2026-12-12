@@ -374,7 +374,7 @@ void AppDelegate::onDefaultConfig() {
 	APP_SET_DATA(vMixedEnglish, 0);
 	APP_SET_DATA(vTwoModesOnly, 0);
 	APP_SET_DATA(vInputType, 0);
-	vFreeMark = 0;
+	APP_SET_DATA(vFreeMark, 0);
 	APP_SET_DATA(vCodeTable, 0);
 	APP_SET_DATA(vCheckSpelling, 1);
 	APP_SET_DATA(vUseModernOrthography, 0);
