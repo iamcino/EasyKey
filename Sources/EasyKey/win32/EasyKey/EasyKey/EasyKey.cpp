@@ -417,7 +417,7 @@ void EasyKeyInit() {
 	APP_GET_DATA(vAccentDark, RGB(0xA5, 0xB4, 0xFC));
 	APP_GET_DATA(vAccentAutoDark, 1);
 	APP_GET_DATA(vRunWithWindows, 1);
-	EasyKeyHelper::registerRunOnStartup(vRunWithWindows);
+	EasyKeyHelper::registerRunOnStartup(vRunWithWindows, true);
 	APP_GET_DATA(vUseSmartSwitchKey, 1);
 	APP_GET_DATA(vUpperCaseFirstChar, 0);
 	APP_GET_DATA(vAllowConsonantZFWJ, 0);

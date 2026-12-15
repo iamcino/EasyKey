@@ -137,15 +137,37 @@ static void setRunValue(const bool& on) {
 	RegCloseKey(runKey);
 }
 
-void EasyKeyHelper::registerRunOnStartup(const int& val) {
+void EasyKeyHelper::registerRunOnStartup(const int& val, bool duringInit) {
 	//autostart is always the unelevated Run value; the elevated logon task an
 	//older version may have registered is deleted here, on the first run of
 	//this build. Admin mode still starts: the unelevated instance relaunches
 	//itself elevated after verifying its signature (Updater::launchElevatedVerified)
 	AutostartPlan plan = autostartPlan(val != 0);
 	setRunValue(plan.runValue);
-	if (plan.deleteAdminTask)
-		deleteAdminTask();
+	if (!plan.deleteAdminTask)
+		return;
+	if (duringInit) {
+		// Scheduler RPC can stall hook installation at logon. The worker owns
+		// its COM objects. Join on normal exit so cleanup is never abandoned.
+		struct StartupCleanup {
+			static DWORD WINAPI run(void*) {
+				deleteAdminTask();
+				return 0;
+			}
+			HANDLE worker = CreateThread(nullptr, 0, run, nullptr, 0, nullptr);
+			~StartupCleanup() {
+				if (worker) {
+					WaitForSingleObject(worker, INFINITE);
+					CloseHandle(worker);
+				}
+			}
+		};
+		static StartupCleanup cleanup;
+		if (cleanup.worker)
+			return;
+		// Thread creation failed. Still remove the legacy elevated task.
+	}
+	deleteAdminTask();
 }
 
 LPTSTR EasyKeyHelper::getExecutePath() {
