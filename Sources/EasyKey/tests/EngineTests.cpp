@@ -40,6 +40,8 @@ int main(int argc, char** argv) {
     testCmdLineToken();
     testDebugLogTtl();
     testDefaultGames();
+    testFreeMarkEquivalence();
+    testVniRepeatedTone();
     printf("%d/%d engine tests passed\n", total - failures, total);
     return failures == 0 ? 0 : 1;
 }
