@@ -26,12 +26,34 @@ GitHub publish flow and verifies the published GitHub release.
    python tools/release/release.py run <version>
    ```
 2. `release.py` runs `preflight`, dispatches `msbuild.yml` on GitHub, approves the `release` environment, and waits for the GitHub release to publish (`wait-github`), recording `github_exe_sha256`.
-3. `verify` confirms the GitHub `version.json` asset and release notes replay for the version.
+3. `verify` confirms the GitHub `version.json` asset, the `virustotal-<version>.json` asset (clean `malicious=0` evidence), and release notes replay for the version.
 4. `journey` runs the configured release journey (or records a skipped-pending state when prerequisites are not present).
-5. `report` writes the local release report under `tools/release/.release-report-<version>.md`.
+5. `report` writes the local release report under `tools/release/.release-report-<version>.md`. It refuses to write a report unless the saved VirusTotal evidence is clean (`malicious=0`), so a release verdict cannot read as PASS without that evidence.
 
 The GitLab mirror may follow repository mirroring policy, but the release driver does not
 play or wait on GitLab release jobs.
+
+## VirusTotal pre-publish gate
+
+A release is fail-closed on VirusTotal evidence:
+
+- Driver `preflight` reads the repository and `release` environment secret names and
+  refuses to dispatch when `VT_API_KEY` is absent (or unreadable).
+- The MSBuild `release` job runs `tools/virustotal/scan.py` after signing and before
+  `gh release create`, then `tools/virustotal/gate.py` with `--require-key`. An empty
+  `VT_API_KEY`, a skipped scan, a missing executable result, a hash mismatch, or
+  `malicious`/`suspicious` above zero stops the job before publish.
+- The clean report is attached to the release as `virustotal-<version>.json`, and the
+  driver `verify` step re-validates that asset. Missing or skipped evidence fails
+  `verify`, so no release report (and no PASS verdict) is produced.
+
+Negative check (must block before publish):
+
+```
+python tools/virustotal/gate.py vt.json --version <version> --require-key
+```
+with `VT_API_KEY` unset or empty exits non-zero; so does any report whose status is not
+`completed` or whose `malicious` count is not 0.
 
 ## Recording actions before release
 

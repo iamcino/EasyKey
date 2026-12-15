@@ -13,9 +13,15 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.virustotal.gate import validate_report
+
 RELEASE_DIR = ROOT / "tools" / "release"
 STATE_FILE = RELEASE_DIR / ".release-state.json"
 ENV_ID = 29679553574
+VT_SECRET_NAME = "VT_API_KEY"
+VT_RELEASE_ENVIRONMENT = "release"
 STEP_NAMES = [
     "preflight",
     "dispatch-github",
@@ -424,6 +430,89 @@ def validate_manifest_actions(path):
         raise StepFailure("preflight", "; ".join(problems) + "; " + remedy)
 
 
+def _secret_names(args):
+    """Return the set of secret names from `gh secret list`, or None if unreadable."""
+    rc, out, err = run_subprocess(args, timeout=30)
+    if rc != 0:
+        return None
+    try:
+        payload = json.loads(out)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, list):
+        return None
+    names = set()
+    for entry in payload:
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+            names.add(entry["name"])
+    return names
+
+
+def require_vt_secret():
+    """Fail closed unless VT_API_KEY is configured for the repo or release environment.
+
+    Secret values cannot be read back from GitHub; the release workflow's
+    pre-publish gate additionally rejects an empty value. This check stops a
+    release from ever being dispatched when the secret is absent.
+    """
+    repo_secrets = _secret_names(
+        ["gh", "secret", "list", "--repo", gh_repo(), "--json", "name"])
+    if repo_secrets is not None and VT_SECRET_NAME in repo_secrets:
+        return "repository"
+    env_secrets = _secret_names(
+        ["gh", "secret", "list", "--repo", gh_repo(), "--env",
+         VT_RELEASE_ENVIRONMENT, "--json", "name"])
+    if env_secrets is not None and VT_SECRET_NAME in env_secrets:
+        return "environment:" + VT_RELEASE_ENVIRONMENT
+    if repo_secrets is None and env_secrets is None:
+        raise StepFailure(
+            "preflight",
+            "VT gate: cannot read GitHub repository secrets; refusing to publish "
+            "without proof that VT_API_KEY is configured")
+    raise StepFailure(
+        "preflight",
+        "VT gate: VT_API_KEY secret is not configured for the repository or the "
+        f"{VT_RELEASE_ENVIRONMENT} environment; refusing to publish without VirusTotal evidence")
+
+
+def _find_asset(rel, name):
+    target = name.lower()
+    for asset in g(rel, "assets", []) or []:
+        if str(g(asset, "name", "")).lower() == target:
+            return asset
+    return None
+
+
+def fetch_vt_evidence(rel, version, expected_sha):
+    """Download and validate the release's virustotal-<version>.json asset.
+
+    Fails closed when the asset is missing, unreadable, skipped, for a different
+    executable hash, or not malicious=0: a release verdict cannot PASS without
+    clean VirusTotal evidence.
+    """
+    asset_name = f"virustotal-{version}.json"
+    asset = _find_asset(rel, asset_name)
+    if asset is None:
+        raise StepFailure(
+            "verify",
+            f"VirusTotal evidence missing: release has no {asset_name} asset; "
+            "the release verdict cannot PASS without malicious=0 evidence")
+    url = g(asset, "browser_download_url")
+    if not url:
+        raise StepFailure("verify", f"VirusTotal evidence {asset_name} has no download url")
+    try:
+        req = urllib.request.Request(url)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        raise StepFailure("verify", f"VirusTotal evidence unreadable: {exc}") from exc
+    problems = validate_report(payload, expected_sha=expected_sha, expected_version=version)
+    if problems:
+        raise StepFailure(
+            "verify", "VirusTotal evidence not clean: " + "; ".join(problems))
+    return payload
+
+
 def step_preflight(driver):
     rc, out, err = run_subprocess([sys.executable, str(ROOT / "tools" / "check-version-consistency.py")], timeout=120)
     log(out.strip())
@@ -434,6 +523,8 @@ def step_preflight(driver):
     if rc != 0:
         raise StepFailure("preflight", "notes gate failed: " + (err.strip() or out.strip()))
     validate_manifest_actions(RELEASE_DIR / "templates" / "light" / "manifest.json")
+    vt_secret_scope = require_vt_secret()
+    log(f"VT secret: configured ({vt_secret_scope})")
     run_subprocess(["git", "fetch", "origin"], timeout=120)
     rc, local_out, _ = run_subprocess(["git", "rev-parse", "master"], timeout=30)
     local_sha = local_out.strip() if rc == 0 else None
@@ -459,7 +550,8 @@ def step_preflight(driver):
         dirty.append(line)
     if dirty:
         raise StepFailure("preflight", "working tree not clean: " + "; ".join(dirty))
-    return {"master_sha": local_sha, "timestamp_urls": urls}
+    return {"master_sha": local_sha, "timestamp_urls": urls,
+            "vt_secret_scope": vt_secret_scope}
 
 
 def step_dispatch_github(driver):
@@ -629,6 +721,15 @@ def step_verify(driver):
         gh_rel = json.loads(out)
     except json.JSONDecodeError:
         raise StepFailure("verify", "invalid GitHub release JSON")
+    gh_st = find_step(driver.state, "wait-github")
+    gh_sha = g(g(gh_st, "data", {}), "github_exe_sha256")
+    if not gh_sha:
+        raise StepFailure("verify", "missing exe sha256 from wait-github")
+    vt_payload = fetch_vt_evidence(gh_rel, driver.version, gh_sha)
+    vt_entry = (vt_payload.get("results") or {}).get("EasyKey.exe") or {}
+    vt_stats = vt_entry.get("stats") or {}
+    gh_vt = "VirusTotal: {0} (malicious={1}, suspicious={2})".format(
+        vt_entry.get("link"), vt_stats.get("malicious"), vt_stats.get("suspicious"))
     gh_notes_body = g(gh_rel, "body", "") or ""
     gh_ver = None
     gh_vjson_url = None
@@ -646,11 +747,6 @@ def step_verify(driver):
             gh_ver = None
     if gh_ver != driver.version:
         raise StepFailure("verify", f"GitHub version.json mismatch: {gh_ver} != {driver.version}")
-    gh_vt = None
-    for line in gh_notes_body.splitlines():
-        if "virustotal" in line.lower():
-            gh_vt = line.strip()
-            break
 
     def replay(published_text):
         tmp = RELEASE_DIR / ".tmp-published.md"
@@ -663,12 +759,12 @@ def step_verify(driver):
     gh_ok, gh_msg = replay(gh_notes_body)
     if not gh_ok:
         raise StepFailure("verify", "GitHub notes replay failed: " + gh_msg)
-    gh_st = find_step(driver.state, "wait-github")
-    gh_sha = g(g(gh_st, "data", {}), "github_exe_sha256")
-    if not gh_sha:
-        raise StepFailure("verify", "missing exe sha256 from wait-github")
     return {"verify_version_json_github": gh_ver,
             "github_vt": gh_vt,
+            "github_vt_status": vt_entry.get("status"),
+            "github_vt_malicious": vt_stats.get("malicious"),
+            "github_vt_suspicious": vt_stats.get("suspicious"),
+            "github_vt_link": vt_entry.get("link"),
             "notes_replay_github": gh_msg,
             "github_exe_sha256": gh_sha}
 
@@ -753,8 +849,16 @@ def step_report(driver):
     lines.append("")
     vst = find_step(driver.state, "verify")
     vd = g(vst, "data", {}) if vst else {}
+    if vd.get("github_vt_malicious") != 0:
+        raise StepFailure(
+            "report",
+            "VirusTotal evidence missing or not clean; refusing to write a release "
+            "report that could read as PASS")
     lines.append("## VirusTotal")
     lines.append(f"- GitHub: {vd.get('github_vt')}")
+    lines.append(f"- GitHub status: {vd.get('github_vt_status')}, "
+                 f"malicious={vd.get('github_vt_malicious')}, "
+                 f"suspicious={vd.get('github_vt_suspicious')}")
     lines.append("")
     lines.append("## Notes replay")
     lines.append(f"- GitHub: {vd.get('notes_replay_github')}")

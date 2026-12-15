@@ -54,7 +54,7 @@ gh attestation verify EasyKey1.2.0-Windows.zip --repo iamcino/EasyKey
 
 Đổi `1.2.0` thành số phiên bản của file bạn tải. Bản GitLab chép nguyên các file từ GitHub thì lệnh vẫn đúng, vì lệnh so từng byte. Bản GitLab tự build không có chứng thực này. Khi đó dùng thumbprint và SHA-256.
 
-**Quét virus.** Sau khi quét, bản phát hành được gắn `virustotal-<phiên bản>.json`, ví dụ `virustotal-1.2.0.json`. Trong file có đường dẫn tới kết quả quét `EasyKey.exe` trên VirusTotal. Nếu lần quét không chạy, file này không có. Chữ ký và SHA-256 vẫn kiểm được.
+**Quét virus.** Sau khi quét, bản phát hành được gắn `virustotal-<phiên bản>.json`, ví dụ `virustotal-1.2.0.json`. Trong file có đường dẫn tới kết quả quét `EasyKey.exe` trên VirusTotal. Mọi bản phát hành mới bị chặn công bố nếu thiếu khóa quét hoặc kết quả quét không sạch (có mã độc); bản cũ có thể không có file này. Chữ ký và SHA-256 vẫn kiểm được.
 
 Vì chứng chỉ chưa phải chứng chỉ thương mại, Windows SmartScreen vẫn có thể báo "Unknown publisher". Xem [Cảnh báo của Windows](README.md#cảnh-báo-của-windows).
 
@@ -114,6 +114,6 @@ gh attestation verify EasyKey1.2.0-Windows.zip --repo iamcino/EasyKey
 
 Replace `1.2.0` with the version of the file you downloaded. A GitLab release that copies those GitHub files still matches, because the command compares the bytes. A release GitLab built itself has no such record. Use the thumbprint and the SHA-256 for that file.
 
-**Virus scan.** After the scan, the release gets `virustotal-<version>.json`, for example `virustotal-1.2.0.json`. The file contains a link to the VirusTotal report for `EasyKey.exe`. If that scan does not run, the file is absent. The signature and the SHA-256 can still be checked.
+**Virus scan.** After the scan, the release gets `virustotal-<version>.json`, for example `virustotal-1.2.0.json`. The file contains a link to the VirusTotal report for `EasyKey.exe`. Every new release is refused if the scan key is missing or the report is not clean (malicious detections); older releases may not have the file. The signature and the SHA-256 can still be checked.
 
 Because the certificate is not a commercial one, Windows SmartScreen may still say "Unknown publisher". See [Windows warnings](README.en.md#windows-warnings).

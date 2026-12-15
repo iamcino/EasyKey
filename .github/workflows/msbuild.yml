@@ -383,6 +383,26 @@ jobs:
           "`n`n[Nhật ký thay đổi]($repo/CHANGELOG.md) · [Changelog]($repo/CHANGELOG.en.md)`n"
         [IO.File]::WriteAllText("release-notes.md", $notes)
 
+    - name: VirusTotal pre-publish gate
+      shell: pwsh
+      # Fail closed: no release is published without a key and clean evidence.
+      env:
+        VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        RELEASE_TAG: ${{ steps.version.outputs.name }}
+      run: |
+        $version = "${{ steps.version.outputs.name }}"
+        if ([string]::IsNullOrWhiteSpace($env:VT_API_KEY)) {
+          throw "VT_API_KEY is missing or empty; refusing to publish $version without VirusTotal evidence."
+        }
+        New-Item -ItemType Directory -Force dl | Out-Null
+        Copy-Item EasyKey.exe dl\EasyKey.exe -Force
+        python tools\virustotal\scan.py
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        python tools\virustotal\gate.py vt.json --exe EasyKey.exe --version $version --require-key
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Copy-Item vt.json "virustotal-$version.json"
+        Write-Host "VirusTotal evidence: virustotal-$version.json"
+
     - name: Publish the release
       shell: pwsh
       env:
@@ -396,7 +416,8 @@ jobs:
           "EasyKey.exe.sha256",
           "SHA256SUMS.txt",
           "docs/signing/EasyKey-codesign.cer",
-          "version.json"
+          "version.json",
+          "virustotal-${{ steps.version.outputs.name }}.json"
         )
         if (Test-Path "signature.json") {
           $assets += "signature.json"

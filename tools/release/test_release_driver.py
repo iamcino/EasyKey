@@ -226,7 +226,8 @@ class TestVerify(unittest.TestCase):
         release.RELEASE_DIR = self.orig_release_dir
         self.tmpdir.cleanup()
 
-    def _setup_verify_fixtures(self, gh_sha, version_name="1.2.6", notes_rc=0):
+    def _setup_verify_fixtures(self, gh_sha, version_name="1.2.6", notes_rc=0,
+                               vt_asset=True, vt_status="completed", vt_malicious=0):
         rel_dir = Path(self.tmpdir.name) / "rel"
         rel_dir.mkdir(exist_ok=True)
         release.RELEASE_DIR = rel_dir
@@ -241,14 +242,36 @@ class TestVerify(unittest.TestCase):
             def __exit__(self, *args):
                 return False
 
+        sha = gh_sha if gh_sha is not None else "0123456789abcdef" * 4
+        vt_url = "https://example.invalid/virustotal-1.2.6.json"
         vjson = json.dumps({"latestWinVersion": {"versionName": version_name}}).encode("utf-8")
-        release.urllib.request.urlopen = lambda req, timeout=60: FakeResp(vjson)
+        vt_payload = {
+            "version": "1.2.6",
+            "results": {"EasyKey.exe": {
+                "sha256": sha,
+                "link": "https://example.invalid/vt",
+                "status": vt_status,
+                "stats": {"malicious": vt_malicious, "suspicious": 0},
+            }},
+        }
+
+        def fake_urlopen(req, timeout=60):
+            url = getattr(req, "full_url", req)
+            if url == vt_url:
+                return FakeResp(json.dumps(vt_payload).encode("utf-8"))
+            return FakeResp(vjson)
+
+        release.urllib.request.urlopen = fake_urlopen
+
+        assets = [{"name": "version.json", "browser_download_url": "https://example.invalid/version.json"}]
+        if vt_asset:
+            assets.append({"name": "virustotal-1.2.6.json", "browser_download_url": vt_url})
 
         def fake_subproc(args, timeout=120, cwd=None):
             if args[:2] == ["gh", "api"]:
                 return 0, json.dumps({
                     "body": "notes\nVirusTotal: https://fixture/vt",
-                    "assets": [{"name": "version.json", "browser_download_url": "https://example.invalid/version.json"}],
+                    "assets": assets,
                 }), ""
             if "verify_notes.py" in str(args[1]):
                 return notes_rc, "notes OK" if notes_rc == 0 else "", "notes failed" if notes_rc else ""
@@ -266,9 +289,35 @@ class TestVerify(unittest.TestCase):
         driver = self._setup_verify_fixtures(sha)
         res = release.step_verify(driver)
         self.assertEqual(res["verify_version_json_github"], "1.2.6")
-        self.assertEqual(res["github_vt"], "VirusTotal: https://fixture/vt")
+        self.assertEqual(res["github_vt"],
+                         "VirusTotal: https://example.invalid/vt (malicious=0, suspicious=0)")
+        self.assertEqual(res["github_vt_malicious"], 0)
+        self.assertEqual(res["github_vt_status"], "completed")
         self.assertEqual(res["github_exe_sha256"], sha)
         self.assertNotIn("gitlab_exe_sha256", res)
+
+    def test_verify_missing_vt_evidence_fails(self):
+        sha = "0123456789abcdef" * 4
+        driver = self._setup_verify_fixtures(sha, vt_asset=False)
+        with self.assertRaises(StepFailure) as ctx:
+            release.step_verify(driver)
+        self.assertEqual(ctx.exception.step, "verify")
+        self.assertIn("VirusTotal evidence missing", ctx.exception.message)
+
+    def test_verify_skipped_vt_evidence_fails(self):
+        sha = "0123456789abcdef" * 4
+        driver = self._setup_verify_fixtures(sha, vt_status="skipped")
+        with self.assertRaises(StepFailure) as ctx:
+            release.step_verify(driver)
+        self.assertIn("not clean", ctx.exception.message)
+        self.assertIn("completed", ctx.exception.message)
+
+    def test_verify_malicious_vt_evidence_fails(self):
+        sha = "0123456789abcdef" * 4
+        driver = self._setup_verify_fixtures(sha, vt_malicious=2)
+        with self.assertRaises(StepFailure) as ctx:
+            release.step_verify(driver)
+        self.assertIn("malicious", ctx.exception.message)
 
     def test_verify_version_json_mismatch_fails(self):
         driver = self._setup_verify_fixtures("a" * 64, version_name="0.0.0")
@@ -317,11 +366,23 @@ class TestReverify(unittest.TestCase):
                 self.assertFalse(release.reverify_approve(self.driver))
 
     def test_verify_replays_live_version_and_notes(self):
-        gh_rel = {"body": "GH notes", "assets": [{"name": "version.json", "browser_download_url": "https://fixture/gh"}]}
+        sha = "a" * 64
+        vt_url = "https://fixture/vtjson"
+        gh_rel = {"body": "GH notes", "assets": [
+            {"name": "version.json", "browser_download_url": "https://fixture/gh"},
+            {"name": "virustotal-1.2.6.json", "browser_download_url": vt_url},
+        ]}
+        vt_payload = {"version": "1.2.6", "results": {"EasyKey.exe": {
+            "sha256": sha, "link": "https://fixture/vt", "status": "completed",
+            "stats": {"malicious": 0, "suspicious": 0},
+        }}}
         import io
         for gh_ver, notes_rc, expected in [
             ('1.2.6', 0, True), ('0.0.0', 0, False), ('1.2.6', 1, False)]:
             def download(req, timeout):
+                url = getattr(req, "full_url", req)
+                if url == vt_url:
+                    return io.BytesIO(json.dumps(vt_payload).encode('utf-8'))
                 return io.BytesIO(json.dumps({"latestWinVersion": {"versionName": gh_ver}}).encode('utf-8'))
 
             def fake_run(args, timeout=120, cwd=None):
@@ -701,7 +762,10 @@ class TestReport(unittest.TestCase):
                 "github_exe_size": 123,
             }},
             {"name": "verify", "status": "done", "data": {
-                "github_vt": "VirusTotal: https://fixture/vt",
+                "github_vt": "VirusTotal: https://fixture/vt (malicious=0, suspicious=0)",
+                "github_vt_status": "completed",
+                "github_vt_malicious": 0,
+                "github_vt_suspicious": 0,
                 "notes_replay_github": "notes OK",
             }},
             {"name": "journey", "status": "done", "data": {
@@ -714,9 +778,24 @@ class TestReport(unittest.TestCase):
         self.assertIn("## Journey legs", text)
         self.assertIn("| uninstall-check | skipped: core-scope:", text)
         self.assertIn("## VirusTotal", text)
-        self.assertIn("- GitHub: VirusTotal: https://fixture/vt", text)
+        self.assertIn("- GitHub: VirusTotal: https://fixture/vt (malicious=0, suspicious=0)", text)
+        self.assertIn("malicious=0", text)
         self.assertNotIn("GitLab scan", text)
         self.assertNotIn("Exe sha256 match", text)
+
+    def test_report_refuses_pass_without_malicious_evidence(self):
+        driver = SimpleNamespace(version="1.2.7", state={"steps": [
+            {"name": "verify", "status": "done", "data": {
+                "github_vt": None,
+                "notes_replay_github": "notes OK",
+            }},
+        ]})
+        with tempfile.TemporaryDirectory() as td, patch.object(release, "RELEASE_DIR", Path(td)):
+            with self.assertRaises(StepFailure) as ctx:
+                release.step_report(driver)
+            self.assertEqual(ctx.exception.step, "report")
+            self.assertIn("VirusTotal evidence", ctx.exception.message)
+            self.assertFalse((Path(td) / ".release-report-1.2.7.md").exists())
 
 
 class TestGitlabMirrorIntegrity(unittest.TestCase):
@@ -727,6 +806,46 @@ class TestGitlabMirrorIntegrity(unittest.TestCase):
         self.assertNotIn("EASYKEY_RELEASE_FALLBACK", ci_text)
         self.assertNotIn("release-fallback", ci_text)
         self.assertNotIn("engine-tests", ci_text)
+
+
+class TestVtSecretPreflight(unittest.TestCase):
+    def test_secret_in_repository_passes(self):
+        with patch.object(release, "run_subprocess",
+                          return_value=(0, json.dumps([{"name": "VT_API_KEY"}]), "")):
+            self.assertEqual(release.require_vt_secret(), "repository")
+
+    def test_secret_in_release_environment_passes(self):
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, "[]", ""),
+            (0, json.dumps([{"name": "VT_API_KEY"}]), ""),
+        ]):
+            self.assertEqual(release.require_vt_secret(), "environment:release")
+
+    def test_absent_secret_blocks(self):
+        with patch.object(release, "run_subprocess", side_effect=[
+            (0, "[]", ""),
+            (0, "[]", ""),
+        ]):
+            with self.assertRaises(StepFailure) as ctx:
+                release.require_vt_secret()
+            self.assertEqual(ctx.exception.step, "preflight")
+            self.assertIn("VT_API_KEY", ctx.exception.message)
+            self.assertIn("refusing to publish", ctx.exception.message)
+
+    def test_unreadable_secrets_block(self):
+        with patch.object(release, "run_subprocess", return_value=(1, "", "HTTP 403")):
+            with self.assertRaises(StepFailure) as ctx:
+                release.require_vt_secret()
+            self.assertIn("cannot read", ctx.exception.message)
+
+    def test_preflight_blocks_before_git_or_dispatch(self):
+        with patch.object(release, "validate_manifest_actions"), \
+             patch.object(release, "require_vt_secret",
+                          side_effect=StepFailure("preflight", "VT gate: VT_API_KEY absent")), \
+             patch.object(release, "run_subprocess", return_value=(0, "OK", "")) as run:
+            with self.assertRaisesRegex(StepFailure, "VT_API_KEY"):
+                release.step_preflight(SimpleNamespace(version="1.2.7"))
+            self.assertEqual(run.call_count, 2)
 
 
 class TestReverifyPreflight(unittest.TestCase):
