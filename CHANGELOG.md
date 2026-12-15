@@ -7,6 +7,14 @@
 ### Cải tiến
 
 
+## 1.3.9 - 2026-12-15
+
+### Sửa lỗi
+
+- Viết hoa chữ đầu câu không còn tự bật lại sau khi phiên gõ được đặt lại giữa câu (ví dụ khi EasyKey kiểm tra ô mật khẩu hoặc lúc gõ nhanh): sau cú bấm chuột, từ tiếp theo vẫn viết thường, và chữ gõ trong lúc chờ kết quả kiểm tra ô mật khẩu không bị viết hoa.
+- **Đặt dấu tự do** giờ cho cùng kết quả dù phím dấu gõ ở vị trí nào trong từ: bật công tắc, gõ `thuwowngf`, `thuwfowng` hay `thufwowng` đều ra `thường`, và các cụm nguyên âm như `ươ`, `uy`, `oa` hay `uơ` cũng nhận đúng dấu khi phím dấu đứng trước hay sau phụ âm cuối.
+- VNI không còn mất dấu khi bấm lại cùng phím dấu sau khi đã gõ thêm chữ: gõ `tie61ng1` nay ra `tiếng`, `vie61t1` ra `việt` thay vì để lại số 1 ở cuối; bấm cùng phím dấu hai lần liền nhau vẫn bỏ dấu như trước.
+
 ## 1.3.8 - 2026-12-12
 
 ### Cải tiến

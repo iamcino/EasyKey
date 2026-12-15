@@ -21,7 +21,7 @@ msbuild Sources\EasyKey\win32\EasyKey\EasyKey.sln -p:Configuration=Release -p:Pl
 
 Fork the repository. Every push or pull request to `master` makes the MSBuild workflow run the engine tests (Windows, Linux, and an ASan/UBSan run on Linux) and build `EasyKey.exe`. Open the Actions tab, open the run, and download the artifact named `EasyKey`.
 
-A release is published when a tag matching `versionName` in `version.json` is pushed (that value is `1.3.8` in this tree), or when the workflow is run by hand on `master`: Actions › MSBuild › Run workflow. The release is signed. An ordinary build artifact is not.
+A release is published when a tag matching `versionName` in `version.json` is pushed (that value is `1.3.9` in this tree), or when the workflow is run by hand on `master`: Actions › MSBuild › Run workflow. The release is signed. An ordinary build artifact is not.
 
 **Run the engine tests**
 

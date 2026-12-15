@@ -7,6 +7,14 @@
 ### Improvements
 
 
+## 1.3.9 - 2026-12-15
+
+### Fixed
+
+- Sentence capitalization no longer comes back on when EasyKey resets the typing session mid-sentence (for example after a password-field check or while typing fast): after a mouse click the next word stays lowercase, and a letter typed while the password-field check is still running is not capitalized.
+- **Free tone placement** now gives the same result wherever the tone key is typed: with the switch on, `thuwowngf`, `thuwfowng` and `thufwowng` all type `thường`, and vowel clusters such as `ươ`, `uy`, `oa` and `uơ` take the right mark whether the tone key comes before or after the final consonant.
+- VNI no longer drops the tone when the same tone key is pressed again after more letters: `tie61ng1` now types `tiếng` and `vie61t1` types `việt` instead of leaving a digit at the end; pressing the same tone key twice in a row still undoes the mark as before.
+
 ## 1.3.8 - 2026-12-12
 
 ### Improvements

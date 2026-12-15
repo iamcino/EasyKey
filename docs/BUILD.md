@@ -21,7 +21,7 @@ msbuild Sources\EasyKey\win32\EasyKey\EasyKey.sln -p:Configuration=Release -p:Pl
 
 Fork repo. Mỗi lần push hoặc mở pull request vào nhánh `master`, workflow MSBuild chạy test engine (Windows, Linux, và một lượt ASan/UBSan trên Linux) rồi build `EasyKey.exe`. Vào tab Actions, mở lần chạy, tải artifact tên `EasyKey`.
 
-Trang phát hành được tạo khi push tag trùng `versionName` trong `version.json` (hiện là `1.3.8`), hoặc khi chạy tay workflow trên `master`: Actions › MSBuild › Run workflow. Bản phát hành được ký. Artifact của một lần build thường thì không ký.
+Trang phát hành được tạo khi push tag trùng `versionName` trong `version.json` (hiện là `1.3.9`), hoặc khi chạy tay workflow trên `master`: Actions › MSBuild › Run workflow. Bản phát hành được ký. Artifact của một lần build thường thì không ký.
 
 **Chạy test engine**
 
