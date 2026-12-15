@@ -143,3 +143,65 @@ void testTelex() {
     expectTyping("Telex doo control", "Doo ", L"D\u00f4 ");
 }
 
+void testFreeMarkEquivalence() {
+    vKeyConfig saved = testCfg();
+    testCfg().freeMark = 1;
+    testCfg().inputType = vTelex;
+    testCfg().useModernOrthography = 1;
+    vKeySetConfig(testCfg());
+    const struct { const char* keys; const wchar_t* output; } freeMarkEquiv[] = {
+        // thuong: all tone-key positions and single-w / double-w variants
+        {"thuwowngf ", L"th\u01b0\u1eddng "}, {"thuongwf ", L"th\u01b0\u1eddng "},
+        {"thuwowfng ", L"th\u01b0\u1eddng "}, {"thuwfowng ", L"th\u01b0\u1eddng "},
+        {"thufwowng ", L"th\u01b0\u1eddng "}, {"thuofngw ", L"th\u01b0\u1eddng "},
+        {"thuowngf ", L"th\u01b0\u1eddng "}, {"thuowfng ", L"th\u01b0\u1eddng "},
+        // vowel-cluster + tone combinations in freeMark mode
+        {"muwownf ", L"m\u01b0\u1eddn "}, {"mufwown ", L"m\u01b0\u1eddn "}, {"muwfown ", L"m\u01b0\u1eddn "},
+        {"luwowngf ", L"l\u01b0\u1eddng "}, {"lufwowng ", L"l\u01b0\u1eddng "}, {"luwfowng ", L"l\u01b0\u1eddng "},
+        {"nguwowif ", L"ng\u01b0\u1eddi "}, {"ngufwowi ", L"ng\u01b0\u1eddi "}, {"nguwfowi ", L"ng\u01b0\u1eddi "},
+        {"dduwowcj ", L"\u0111\u01b0\u1ee3c "}, {"ddujwowc ", L"\u0111\u01b0\u1ee3c "}, {"dduwjowc ", L"\u0111\u01b0\u1ee3c "},
+        {"huwowngs ", L"h\u01b0\u1edbng "}, {"huswowng ", L"h\u01b0\u1edbng "}, {"huwsowng ", L"h\u01b0\u1edbng "},
+        {"cuwowis ", L"c\u01b0\u1edbi "}, {"cuswowi ", L"c\u01b0\u1edbi "}, {"cuwsowi ", L"c\u01b0\u1edbi "},
+        {"tuowir ", L"t\u01b0\u1edfi "}, {"turowi ", L"t\u01b0\u1edfi "},
+        {"buwowms ", L"b\u01b0\u1edbm "}, {"buswowm ", L"b\u01b0\u1edbm "}, {"buwsowm ", L"b\u01b0\u1edbm "},
+        {"uwowngs ", L"\u01b0\u1edbng "}, {"uswowng ", L"\u01b0\u1edbng "}, {"uwsowng ", L"\u01b0\u1edbng "},
+        {"uwowis ", L"\u01b0\u1edbi "}, {"uswowi ", L"\u01b0\u1edbi "}, {"uwsowi ", L"\u01b0\u1edbi "},
+        {"toans ", L"to\u00e1n "}, {"tosan ", L"to\u00e1n "},
+        {"hoaf ", L"ho\u00e0 "}, {"hofa ", L"ho\u00e0 "},
+        {"huyeenf ", L"huy\u1ec1n "}, {"hufyeen ", L"huy\u1ec1n "}, {"huyfeen ", L"huy\u1ec1n "},
+        {"tieengs ", L"ti\u1ebfng "}, {"tiseeng ", L"ti\u1ebfng "}, {"tieseng ", L"ti\u1ebfng "},
+        {"vieetj ", L"vi\u1ec7t "}, {"vijeet ", L"vi\u1ec7t "}, {"viejet ", L"vi\u1ec7t "},
+        {"chuyeenr ", L"chuy\u1ec3n "}, {"churyeen ", L"chuy\u1ec3n "}, {"chuyreen ", L"chuy\u1ec3n "},
+        {"ngoaij ", L"ngo\u1ea1i "}, {"ngojai ", L"ngo\u1ea1i "},
+        {"khuyaf ", L"khu\u1ef3a "}, {"khufya ", L"khu\u1ef3a "},
+        {"thuys ", L"thu\u00fd "}, {"thusy ", L"thu\u00fd "},
+        {"loaij ", L"lo\u1ea1i "}, {"lojai ", L"lo\u1ea1i "},
+        {"nghieengs ", L"nghi\u1ebfng "}, {"nghieseng ", L"nghi\u1ebfng "},
+        {"khuyeens ", L"khuy\u1ebfn "}, {"khusyeen ", L"khuy\u1ebfn "}, {"khuyseen ", L"khuy\u1ebfn "},
+        {"quyeenr ", L"quy\u1ec3n "}, {"quyreen ", L"quy\u1ec3n "}, {"quyeren ", L"quy\u1ec3n "},
+        {"xuyeens ", L"xuy\u1ebfn "}, {"xusyeen ", L"xuy\u1ebfn "}, {"xuyseen ", L"xuy\u1ebfn "},
+        {"duwowngf ", L"d\u01b0\u1eddng "}, {"dufwowng ", L"d\u01b0\u1eddng "}, {"duwfowng ", L"d\u01b0\u1eddng "},
+        {"suwowngs ", L"s\u01b0\u1edbng "}, {"suswowng ", L"s\u01b0\u1edbng "}, {"suwsowng ", L"s\u01b0\u1edbng "},
+    };
+    for (auto row : freeMarkEquiv) expectTyping("139 freeMark equiv", row.keys, row.output);
+    testCfg() = saved;
+    vKeySetConfig(testCfg());
+}
+
+void testVniRepeatedTone() {
+    vKeyConfig saved = testCfg();
+    testCfg().inputType = vVNI;
+    vKeySetConfig(testCfg());
+    // VNI repeated tone key after intervening letters: keep tone, do not strip to tieng1
+    expectTyping("139 VNI tie61ng1", "tie61ng1 ", L"ti\u1ebfng ");
+    expectTyping("139 VNI tie61ng1 no-space", "tie61ng1", L"ti\u1ebfng");
+    expectTyping("139 VNI vie61t1", "vie61t1 ", L"vi\u1ebft ");
+    expectTyping("139 VNI nguo72i2", "nguo72i2 ", L"ng\u01b0\u1eddi ");
+    expectTyping("139 VNI ma1y1", "ma1y1 ", L"m\u00e1y ");
+    // Negative: consecutive double-tap in VNI still undoes to literal digit; different tone replaces
+    expectTyping("139 VNI a11 undo", "a11 ", L"a1 ");
+    expectTyping("139 VNI a12 replace", "a12 ", L"\u00e0 ");
+    testCfg() = saved;
+    vKeySetConfig(testCfg());
+}
+
