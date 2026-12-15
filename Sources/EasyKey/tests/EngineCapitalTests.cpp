@@ -213,6 +213,23 @@ int main() {
     type("xin");
     expect("j off commit+click lowercase", L"xin");
 
+    //k) Password-probe / raw-bypass session reset mid-sentence or during fast typing:
+    //startNewSession() alone (without vStartSentence) must not re-arm capitalization
+    fresh();
+    type("xin ");
+    click();
+    startNewSession();
+    type("chao");
+    expect("k click+session-reset lowercase", L"xin chao");
+
+    //k2) Fast typing while probe is pending: first key passes raw ('a'), probe settles,
+    //session resets without vStartSentence(), next key ('c') stays lowercase
+    fresh();
+    screen += L'a';
+    startNewSession();
+    type("c");
+    expect("k2 pending-raw+session-reset lowercase", L"ac");
+
     std::printf("%d/%d passed\n", total - failures, total);
     return failures ? 1 : 0;
 }

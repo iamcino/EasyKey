@@ -1114,8 +1114,16 @@ void insertMark(const Uint32& markMask, const bool& canModifyFlag) {
     
     //send data
     kk = _index - 1 - VSI;
-    //if duplicate same mark -> restore
+    //if duplicate same mark -> restore (except VNI non-consecutive repeated tone digit: keep mark, consume digit)
     if (TypingWord[VWSM] & markMask) {
+        if (vKeyActiveConfig().inputType == vVNI && canModifyFlag &&
+            _rawKeys.size() >= 2 &&
+            (_rawKeys[_rawKeys.size() - 2] & CHAR_MASK) != (_rawKeys.back() & CHAR_MASK)) {
+            hCode = vWillProcess;
+            hBPC = 0;
+            hNCC = 0;
+            return;
+        }
         
         TypingWord[VWSM] &= ~MARK_MASK;
         if (canModifyFlag)
@@ -2185,7 +2193,7 @@ void vKeyHandleEvent(const vKeyEvent& event,
             handleMainKey(data, _isCaps);
         }
 
-        if (!vKeyActiveConfig().freeMark && !IS_KEY_D(data) && !_englishRestoreLatch) {
+        if (!IS_KEY_D(data) && !_englishRestoreLatch) {
             if (hCode == vDoNothing) {
                 checkGrammar(-1);
             } else {

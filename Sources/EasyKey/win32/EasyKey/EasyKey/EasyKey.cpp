@@ -1091,7 +1091,6 @@ static void resetTypingSessionOnHookThread() {
 	_lastFlag = 0;
 	_hasJustUsedHotKey = false;
 	startNewSession();
-	vStartSentence();
 	if (IS_DOUBLE_CODE(vCodeTable)) {
 		_syncKey.clear();
 	}
@@ -2916,7 +2915,9 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 
 			//send new character
 			if (!vSendKeyStepByStep) {
-				SendNewCharString();
+				if (pData->newCharCount > 0 || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) {
+					SendNewCharString();
+				}
 			} else {
 				if (pData->newCharCount > 0 && pData->newCharCount <= MAX_BUFF) {
 					for (int i = pData->newCharCount - 1; i >= 0; i--) {
