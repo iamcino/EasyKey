@@ -88,7 +88,7 @@ Cả hai đường bỏ qua khi cửa sổ đang ở trước chạy quyền Adm
 ## 6. Các trường hợp đặc biệt
 | Trường hợp | Cách xử lý | Ở đâu |
 |---|---|---|
-| Ô có gợi ý (thanh địa chỉ) | Chrome, Edge, Brave (`chrome.exe`, `msedge.exe`, `brave.exe`): Shift+Left chọn ký tự cuối để Backspace xoá cả phần gợi ý. Ứng dụng khác: gửi một ký tự trống (U+202F) rồi xoá thêm một lần. | `keyboardHookProcess`, `_chromiumBrowser` |
+| Ô có gợi ý (thanh địa chỉ) | Chrome, Edge, Brave (`chrome.exe`, `msedge.exe`, `brave.exe`): Shift+Left chọn ký tự cuối để Backspace xoá cả phần gợi ý; khi tiêu điểm nằm trong trang web (cửa sổ `Chrome_RenderWidgetHostHWND`) chỉ gửi Backspace, vì có trang (ô chat TikTok LIVE) xoá cả vùng chọn lẫn thêm một chữ. Ứng dụng khác: gửi một ký tự trống (U+202F) rồi xoá thêm một lần. | `keyboardHookProcess`, `_chromiumBrowser`, `browserSuggestionFix` |
 | Ứng dụng quyền Admin | Windows không cho ứng dụng thường gửi phím vào. EasyKey báo một lần cho mỗi ứng dụng. **Chạy với quyền Admin** khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký, nên Windows hỏi UAC mỗi phiên. | `onElevatedWindow`, `registerRunOnStartup`, `launchElevatedVerified` |
 | Phím tắt có Alt hoặc Win | Hook nuốt phím chữ, nên ứng dụng tưởng Alt hoặc Win được bấm một mình và mở menu hoặc Start. EasyKey gửi thêm phím trống `0xE8`. | `maskMenuKey` |
 | Chế độ game | Với game trong danh sách, phím đi thẳng. Enter mở chat. Esc hoặc nút chuột chính đóng chat. Lệnh `/` giữ phím thô. Xem [Chế độ game](#chế-độ-game). | `GameModeState`, `exitGameChat` |

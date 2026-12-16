@@ -776,6 +776,18 @@ static bool isKnownWebContentWidgetClass(HWND hwnd) {
 		_tcsicmp(cls, _T("MozillaWindowClass")) == 0;
 }
 
+//the keyboard focus is in a Chromium web page (its content window), not in the
+//browser's own controls such as the address bar
+static bool focusIsChromiumWebPage() {
+	HWND focused = getFocusedControlHandle(GetForegroundWindow());
+	if (!focused || !IsWindow(focused))
+		return false;
+	TCHAR cls[64] = { 0 };
+	if (!GetClassName(focused, cls, 64))
+		return false;
+	return _tcsicmp(cls, _T("Chrome_RenderWidgetHostHWND")) == 0;
+}
+
 static bool isKnownWebBrowserContainerClass(HWND hwnd) {
 	if (!hwnd || !IsWindow(hwnd))
 		return false;
@@ -2888,20 +2900,27 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 				startNewSession();
 				return -1; //consume event
 			}
-			//fix autocomplete
+			//fix autocomplete (app-core/PacketDelivery.h, browserSuggestionFix)
 			if (vFixRecommendBrowser && pData->extCode != 4) {
-				if (vFixChromiumBrowser && 
-					std::find(_chromiumBrowser.begin(), _chromiumBrowser.end(), EasyKeyHelper::getLastAppExecuteName()) != _chromiumBrowser.end()) {
+				bool chromium = vFixChromiumBrowser &&
+					std::find(_chromiumBrowser.begin(), _chromiumBrowser.end(), EasyKeyHelper::getLastAppExecuteName()) != _chromiumBrowser.end();
+				switch (browserSuggestionFix(true, true, chromium, chromium && focusIsChromiumWebPage(),
+					pData->backspaceCount, MAX_BUFF)) {
+				case BrowserSuggestionFix::SelectLast:
 					//select the last character so the backspace takes the suggestion with it; with nothing to delete
 					//(e.g. upper case first char) selecting would eat the character before the caret.
 					//Always send the backspaces: pages that track keys themselves (typing tests) ignore the
 					//selection, so typing over it would leave the old letter there ("so6" gave "soÃ´")
-					//only when the backspaces below are really sent, or the selection would stay behind
-					if (canSelectForBackspaces(pData->backspaceCount, MAX_BUFF))
-						SendCombineKey(KEY_LEFT_SHIFT, KEY_LEFT, 0, KEYEVENTF_EXTENDEDKEY);
-				} else {
+					//only when the backspaces below are really sent, or the selection would stay behind.
+					//Web pages get plain backspaces: the TikTok LIVE chat deleted the selection and one more letter
+					SendCombineKey(KEY_LEFT_SHIFT, KEY_LEFT, 0, KEYEVENTF_EXTENDEDKEY);
+					break;
+				case BrowserSuggestionFix::EmptyChar:
 					SendEmptyCharacter();
 					pData->backspaceCount++;
+					break;
+				case BrowserSuggestionFix::None:
+					break;
 				}
 			}
 			

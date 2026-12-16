@@ -103,7 +103,7 @@ If the game runs as administrator, EasyKey shows **Admin required**. Turn on **R
 
 **Auto-raw in password fields** is on by default (Advanced › Typing). In a password field, EasyKey adds no marks and expands no shortcuts. A Windows `Edit` control with the password style is recognized at once. A web field is recognized through UI Automation or MSAA when the field reports that it is a password. EasyKey does not read the field. During the short wait for that first answer, keys stay raw.
 
-In Chrome, Edge, and Brave, EasyKey selects the last character before deleting it in the address bar and in fields that autocomplete, so letters are not doubled.
+In Chrome, Edge, and Brave, EasyKey selects the last character before deleting it in the address bar and the browser's other fields, so letters are not doubled. Inside web pages it only sends ordinary backspaces.
 
 **Send text through the clipboard** is off by default (Advanced › Typing). When it is on, each time a mark is added EasyKey puts the text on the clipboard and sends Shift+Insert. That replaces whatever you had copied. Turn it on only for an app that mangles marked text.
 

@@ -103,7 +103,7 @@ Game chạy quyền Admin thì EasyKey báo **Cần quyền Admin**. Bật **Ch�
 
 **Tự động gõ thô trong ô mật khẩu** bật mặc định (Nâng cao › Gõ). Trong ô mật khẩu, EasyKey không bỏ dấu và không bung gõ tắt. Ô `Edit` của Windows có cờ mật khẩu được nhận ra ngay. Ô web được nhận qua UI Automation hoặc MSAA nếu ô đó báo là ô mật khẩu. EasyKey không đọc chữ trong ô. Trong khoảng chờ rất ngắn của lần hỏi đầu, phím được giữ thô.
 
-Chrome, Edge và Brave: ở thanh địa chỉ và ô có gợi ý, EasyKey chọn ký tự cuối trước khi xoá, để không bị lặp chữ.
+Chrome, Edge và Brave: ở thanh địa chỉ và các ô khác của trình duyệt, EasyKey chọn ký tự cuối trước khi xoá, để không bị lặp chữ. Trong trang web, EasyKey chỉ xoá lùi như bình thường.
 
 **Gửi chữ qua Clipboard** tắt mặc định (Nâng cao › Gõ). Khi bật, mỗi lần bỏ dấu EasyKey đặt chữ vào Clipboard rồi gửi Shift+Insert. Clipboard của bạn bị thay. Chỉ bật khi ứng dụng nhận sai chữ có dấu.
 
