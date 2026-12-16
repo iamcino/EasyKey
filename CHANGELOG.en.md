@@ -6,6 +6,7 @@
 
 ### Improvements
 
+- Settings › Advanced is regrouped so options are easier to find: **Send text through the clipboard** moves to **Typing**; **Show a notice when switching** and **Beep when switching** move to **Appearance**. In **Quick typing and shortcuts**, the **Shortcuts** switch now comes before the two switches that depend on it.
 
 ## 1.3.9 - 2026-12-15
 

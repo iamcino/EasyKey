@@ -105,7 +105,7 @@ If the game runs as administrator, EasyKey shows **Admin required**. Turn on **R
 
 In Chrome, Edge, and Brave, EasyKey selects the last character before deleting it in the address bar and in fields that autocomplete, so letters are not doubled.
 
-**Send text through the clipboard** is off by default (Advanced › Apps). When it is on, each time a mark is added EasyKey puts the text on the clipboard and sends Shift+Insert. That replaces whatever you had copied. Turn it on only for an app that mangles marked text.
+**Send text through the clipboard** is off by default (Advanced › Typing). When it is on, each time a mark is added EasyKey puts the text on the clipboard and sends Shift+Insert. That replaces whatever you had copied. Turn it on only for an app that mangles marked text.
 
 Windows does not let a normal program send keys into an app that is running as administrator. EasyKey tells you once per such app, and points you at **Run as administrator**. That option is off by default. EasyKey no longer uses a Task Scheduler task: a task an older version created is deleted - Windows lets only an elevated process delete it, so the deletion completes on the first elevated run, at the latest the next logon. With **Run as administrator** on, EasyKey starts unelevated and relaunches itself as administrator after verifying its own signature, so Windows asks for UAC approval each session.
 
@@ -197,7 +197,7 @@ Adding Vietnamese under Windows Settings › Language also removes the underline
 ### Vietnamese doesn't work in one app
 
 - The app is running as administrator: turn on Advanced › System › **Run as administrator**.
-- Letters disappear or double when marks are added: try Advanced › Apps › **Send text through the clipboard**.
+- Letters disappear or double when marks are added: try Advanced › Typing › **Send text through the clipboard**.
 - In a game: turn on [game mode](#game-mode).
 - Mixed mode got one word wrong: press **Esc** right after it. To help the guesser, [report the sentence you typed](https://github.com/iamcino/EasyKey/issues).
 
