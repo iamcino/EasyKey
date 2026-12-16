@@ -19,6 +19,25 @@ Trang phát hành: [GitHub](https://github.com/iamcino/EasyKey/releases/latest) 
 
 <img src="docs/screenshots/settings-light-vi.png" width="420" alt="Cửa sổ Cài đặt của EasyKey">
 
+<details>
+<summary>Giao diện tối, Giới thiệu, Chuyển mã, Bảng gõ tắt, bảng báo chuyển Việt/Anh và icon khay</summary>
+
+<img src="docs/screenshots/settings-dark.png" width="360" alt="Cửa sổ Cài đặt, chế độ tối">
+<img src="docs/screenshots/about-vi.png" width="360" alt="Cửa sổ Giới thiệu">
+
+<img src="docs/screenshots/convert-vi.png" width="360" alt="Cửa sổ Chuyển mã">
+<img src="docs/screenshots/shortcuts-vi.png" width="420" alt="Cửa sổ Bảng gõ tắt">
+
+<img src="docs/screenshots/flyout-v.png" width="208" alt="Bảng báo tiếng Việt">
+<img src="docs/screenshots/flyout.png" width="208" alt="Bảng báo Anh-Việt">
+<img src="docs/screenshots/flyout-e.png" width="283" alt="Bảng báo tiếng Anh">
+
+<img src="docs/screenshots/tray-v.png" width="23" alt="Icon khay: tiếng Việt">
+<img src="docs/screenshots/tray-ev.png" width="23" alt="Icon khay: Anh-Việt">
+<img src="docs/screenshots/tray-e.png" width="23" alt="Icon khay: tiếng Anh">
+
+</details>
+
 </div>
 
 ---

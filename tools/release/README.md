@@ -181,7 +181,9 @@ Only explicitly transient rig failures get up to two attempts with a five-second
 cooldown. No-input-desktop and product failures never retry. A transient failure
 after product launch requires clean rig reset; unrelated processes are never killed.
 
-Real Light-theme reference PNGs and their manifest were captured from shipped
+The current reference PNGs come from shipped 1.4.0; see
+`templates/light/README.md` for how they were captured. The first
+Light-theme reference PNGs and their manifest were captured from shipped
 1.2.6 (exe SHA-256 0fe0cc863a9c5151703acaf9e8f87cd3c1445e96c7119387416663d70d257596)
 at 1280x800/96 DPI on console session 2. Label scores exceed 0.99999 with rival
 margins above 0.67; the actual Telex checkmark occupies 12.5% of its 8x8 gutter.

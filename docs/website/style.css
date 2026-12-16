@@ -406,6 +406,7 @@ kbd.k-eng { border-color: color-mix(in srgb, #28c840 55%, var(--border)); }
   display: block;
 }
 .shot-small img { object-fit: contain; background: var(--surface); }
+.shot-small { max-width: 208px; justify-self: center; } /* the capture is 175% scale */
 .shot figcaption {
   margin-top: 10px; text-align: center;
   font-size: 0.86rem; color: var(--text-muted);
