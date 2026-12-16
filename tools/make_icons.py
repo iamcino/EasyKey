@@ -1,75 +1,108 @@
-# Generates the EasyKey app and updater icons from one geometry so they match.
-# The tray icon is drawn at run time for the exact size the taskbar wants, see TrayGlyph.cpp.
-# Usage: python tools/make_icons.py <out_dir>  (needs Pillow); copy the .ico files into Sources/EasyKey/win32/EasyKey.
+# Generates the EasyKey app icon: a white V on a squircle tile in the default accent blue,
+# lit like a macOS icon (a soft sheen at the top, a thin light rim, a shadow under the V).
+# The tile is the squircle Yeager uses, so the two apps read as one family.
+# The tray icon is drawn at run time in the current accent, see TrayGlyph.cpp.
+# Usage: python tools/make_icons.py [out_dir]  (needs Pillow and numpy)
+# Writes icon.ico (copy it to Sources/EasyKey/win32/EasyKey/EasyKey), easykey.png (copy it to
+# docs/images and docs/website/assets) and preview.png, every size on a light and a dark strip.
 import sys
-from PIL import Image, ImageDraw
-OUT = sys.argv[1]
-SS = 8  # supersampling
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
-RECT = (0.06, 0.17, 0.94, 0.83)
-RADIUS = 0.17
-V = [(0.335, 0.34), (0.5, 0.665), (0.665, 0.34)]
-VW = 0.095
+OUT = sys.argv[1] if len(sys.argv) > 1 else '.'
 
-def px(v, n): return v * n
+# the default accent: lighter at the top of the tile, deeper at the bottom
+TOP, BOTTOM = (0x4A, 0x9B, 0xF5), (0x0A, 0x5C, 0xD0)
 
-def draw_v(d, n, color, w=VW):
-    pts = [(px(x, n), px(y, n)) for x, y in V]
-    d.line(pts, fill=color, width=int(px(w, n)), joint='curve')
-    r = px(w, n) / 2
-    for x, y in pts:
-        d.ellipse((x - r, y - r, x + r, y + r), fill=color)
+# the top-right corner of a squircle in a 512 box (Yeager's tile), mirrored round the tile
+QUARTER = [(346.0, 16.0), (405.2, 16.3), (424.0, 17.2), (437.5, 18.6), (448.1, 20.7), (457.0, 23.4), (464.6, 26.7),
+           (471.0, 30.7), (476.6, 35.4), (481.3, 41.0), (485.3, 47.4), (488.6, 55.0), (491.3, 63.9), (493.4, 74.5),
+           (494.8, 88.0), (495.7, 106.8), (496.0, 166.0)]
 
-def draw_e(d, n, color, w=0.085):
-    x0, x1, y0, y1 = 0.36, 0.64, 0.33, 0.67
-    W = px(w, n)
-    d.rectangle((px(x0, n), px(y0, n), px(x0, n) + W, px(y1, n)), fill=color)
-    for y in (y0, (y0 + y1) / 2 - w / 2, y1 - w):
-        xe = x1 if y != (y0 + y1) / 2 - w / 2 else x1 - 0.03
-        d.rectangle((px(x0, n), px(y, n), px(xe, n), px(y, n) + W), fill=color)
 
-def rect_box(n): return tuple(px(v, n) for v in RECT)
+def squircle(scale, inset=0.0):
+    c = 256.0
+    k = (c - 16 - inset) / (c - 16)
+    pts = []
+    for sx, sy, rev in ((1, 1, False), (1, -1, True), (-1, -1, False), (-1, 1, True)):
+        for x, y in (QUARTER[::-1] if rev else QUARTER):
+            pts.append(((c + sx * (x - c) * k) * scale, (c + sy * (y - c) * k) * scale))
+    return pts
 
-def gradient(n, top, bottom):
-    g = Image.new('RGBA', (n, n))
-    d = ImageDraw.Draw(g)
-    for y in range(n):
-        t = y / (n - 1)
-        d.line([(0, y), (n, y)], fill=tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)) + (255,))
-    return g
 
-def app(n, badge=False):
-    N = n * SS
-    mask = Image.new('L', (N, N), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(rect_box(N), radius=px(RADIUS, N), fill=255)
-    img = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-    img.paste(gradient(N, (0x3A, 0x96, 0xF3), (0x00, 0x5A, 0xBE)), (0, 0), mask)
-    d = ImageDraw.Draw(img)
-    draw_v(d, N, (255, 255, 255, 255))
-    if badge:  # updater: white circle with a down arrow at the bottom right
-        cx, cy, r = px(0.76, N), px(0.76, N), px(0.22, N)
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, 255))
-        r2 = r * 0.82
-        d.ellipse((cx - r2, cy - r2, cx + r2, cy + r2), fill=(0x10, 0x8A, 0x3E, 255))
-        a = r2 * 0.55
-        d.line([(cx, cy - a), (cx, cy + a * 0.6)], fill=(255, 255, 255, 255), width=int(r2 * 0.28))
-        d.polygon([(cx - a * 0.75, cy + a * 0.05), (cx + a * 0.75, cy + a * 0.05), (cx, cy + a)], fill=(255, 255, 255, 255))
-    return img.resize((n, n), Image.LANCZOS)
+def vertical(n, top, bottom):
+    t = np.linspace(0, 1, n)[:, None, None]
+    col = np.array(top, float) * (1 - t) + np.array(bottom, float) * t
+    return np.broadcast_to(col, (n, n, 3)) / 255.0
 
-def save_ico(path, frames):
-    frames = sorted(frames, key=lambda f: -f.size[0])
-    frames[0].save(path, format='ICO', sizes=[f.size for f in frames], append_images=frames[1:])
 
-APP = [16, 20, 24, 32, 40, 48, 64, 128, 256]
-save_ico(f'{OUT}/icon.ico', [app(n) for n in APP])
-save_ico(f'{OUT}/small.ico', [app(n, True) for n in [16, 20, 24, 32, 48]])
+def mask_of(n, draw):
+    m = Image.new('L', (n, n), 0)
+    draw(ImageDraw.Draw(m))
+    return np.asarray(m, float) / 255.0
 
-# preview sheet
-sheet = Image.new('RGBA', (900, 380), (32, 32, 32, 255))
-x = 10
-for n in [256, 64, 32, 16]:
-    sheet.paste(app(n), (x, 10), app(n)); x += n + 10
-x = 10
-for n in [128, 32, 16]:
-    u = app(n, True); sheet.paste(u, (x, 270 - (n - 32) // 2 if n < 100 else 250), u); x += n + 10
+
+def v_mask(n, small):
+    # the V in a 512 box: round caps and a round foot, heavier at small sizes
+    if small:
+        pts, w = [(136, 156), (256, 366), (376, 156)], 96
+    else:
+        pts, w = [(152, 166), (256, 352), (360, 166)], 68
+    s = n / 512.0
+
+    def draw(d):
+        p = [(x * s, y * s) for x, y in pts]
+        d.line(p, fill=255, width=int(round(w * s)), joint='curve')
+        r = w * s / 2
+        for x, y in p:
+            d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    return mask_of(n, draw)
+
+
+def app(size):
+    small = size <= 24
+    ss = max(8, 1024 // size)
+    n = size * ss
+    s = n / 512.0
+    tile = mask_of(n, lambda d: d.polygon(squircle(s), fill=255))
+    rgb = vertical(n, TOP, BOTTOM).copy()
+    if not small:
+        # sheen: a soft light from the top edge
+        yy, xx = np.mgrid[0:n, 0:n] / s
+        sheen = np.clip(1 - np.hypot(xx - 256, yy - 16) / 420, 0, 1) * 0.16
+        rgb = rgb + (1 - rgb) * sheen[..., None]
+    v = v_mask(n, small)
+    if not small:
+        # shadow under the V, kept inside the tile
+        img = Image.fromarray((v * 255).astype(np.uint8))
+        shadow = np.asarray(img.filter(ImageFilter.GaussianBlur(10 * s)), float) / 255.0
+        shadow = np.roll(shadow, int(round(8 * s)), axis=0) * 0.38
+        rgb = rgb * (1 - shadow[..., None]) + np.array((0x04, 0x22, 0x5C)) / 255.0 * shadow[..., None]
+    # the V: white at the top, a touch of blue at the foot
+    glyph = vertical(n, (255, 255, 255), (0xE4, 0xEE, 0xFF))
+    rgb = rgb * (1 - v[..., None]) + glyph * v[..., None]
+    if not small:
+        # thin light rim along the edge
+        inner = mask_of(n, lambda d: d.polygon(squircle(s, inset=3.0), fill=255))
+        rim = np.clip(tile - inner, 0, 1) * 0.22
+        rgb = rgb + (1 - rgb) * rim[..., None]
+    out = np.dstack([np.clip(rgb, 0, 1), tile]) * 255
+    im = Image.fromarray(out.round().astype(np.uint8), 'RGBA')
+    return im.resize((size, size), Image.LANCZOS)
+
+
+SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+frames = {n: app(n) for n in SIZES}
+# pass every size so Windows gets a native frame at each DPI instead of a scaled one
+frames[256].save(f'{OUT}/icon.ico', format='ICO', sizes=[(n, n) for n in SIZES],
+                 append_images=[frames[n] for n in SIZES[:-1]])
+frames[256].save(f'{OUT}/easykey.png', optimize=True)
+
+sheet = Image.new('RGBA', (760, 360), (0, 0, 0, 0))
+for row, bg in enumerate(((0xF3, 0xF3, 0xF3, 255), (0x20, 0x20, 0x20, 255))):
+    ImageDraw.Draw(sheet).rectangle((0, row * 180, 760, row * 180 + 180), fill=bg)
+    x = 16
+    for n in (128, 64, 48, 32, 24, 20, 16):
+        sheet.alpha_composite(frames[n], (x, row * 180 + 90 - n // 2))
+        x += n + 24
 sheet.save(f'{OUT}/preview.png')

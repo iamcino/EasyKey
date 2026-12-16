@@ -18,11 +18,13 @@ See LICENSE and NOTICE.
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#include <oleacc.h>
 #include <Shlobj.h>
 #include <cmath>
 #include <cwctype>
 #include "SettingsWindow.h"
 #include "../../../app-core/SettingsGroupState.h"
+#include "../../../app-core/UiTextScale.h"
 #include "GameCandidateFinder.h"
 #include <commdlg.h>
 #include "AppDelegate.h"
@@ -31,6 +33,14 @@ See LICENSE and NOTICE.
 #include "ThemeHelper.h"
 #include "../../../app-core/AppProfileState.h"
 #include "../../../app-core/DefaultGames.h"
+
+#pragma comment(lib, "oleacc.lib")
+
+//a screen reader asked for a row's default action, run it outside of the call: wParam kind, lParam id
+#define WM_SETTINGS_ACC_ACTION (WM_APP + 130)
+
+//cut the screen reader's object loose from a window that is going away (defined after SettingsAccessible)
+static void dropAccessible(SettingsAccessible*& accessible);
 
 #ifndef WM_DWMCOLORIZATIONCOLORCHANGED
 #define WM_DWMCOLORIZATIONCOLORCHANGED 0x0320
@@ -150,6 +160,18 @@ static COLORREF customDark() {
 	return vAccentAutoDark ? ThemeHelper::deriveDarkAccent((COLORREF)vAccentLight) : (COLORREF)vAccentDark;
 }
 
+//white text on the light shade and black text on the dark one must stay readable
+static wstring contrastNote(bool& good) {
+	double light = ThemeHelper::getContrast((COLORREF)vAccentLight, RGB(255, 255, 255));
+	double dark = ThemeHelper::getContrast(customDark(), RGB(0, 0, 0));
+	good = light >= 4.5 && dark >= 4.5;
+	TCHAR text[160];
+	swprintf_s(text, good ? T(_T("Tương phản: sáng %.1f:1, tối %.1f:1, dễ đọc"), _T("Contrast: light %.1f:1, dark %.1f:1, easy to read"))
+		: T(_T("Tương phản: sáng %.1f:1, tối %.1f:1, khó đọc"), _T("Contrast: light %.1f:1, dark %.1f:1, hard to read")),
+		light, dark);
+	return text;
+}
+
 static LPCTSTR codeTableName(const int& code) {
 	for (auto& table : codeTables) {
 		if (table.code == code)
@@ -197,6 +219,7 @@ void SettingsWindow::show() {
 		return;
 
 	dpi = ThemeHelper::getDpi(hWnd);
+	readTextScale();
 	applyTheme();
 	createFonts();
 	fitWindow(true);
@@ -230,6 +253,7 @@ void SettingsWindow::destroy() {
 		vSwitchKeyStatus = savedSwitchKey;
 		vInputTypeHotKey = savedInputKey;
 	}
+	dropAccessible(accessible);
 	if (hWnd) {
 		SetWindowLongPtr(hWnd, GWLP_USERDATA, 0);
 		DestroyWindow(hWnd);
@@ -238,13 +262,35 @@ void SettingsWindow::destroy() {
 }
 
 int SettingsWindow::s(const int& value) const {
-	return MulDiv(value, dpi, USER_DEFAULT_SCREEN_DPI);
+	return MulDiv(value, dpi * textScale, USER_DEFAULT_SCREEN_DPI * 100);
+}
+
+//Settings › Accessibility › Text size; true when it changed since the last read
+bool SettingsWindow::readTextScale() {
+	DWORD value = 100, size = sizeof(value);
+	if (RegGetValue(HKEY_CURRENT_USER, _T("Software\\Microsoft\\Accessibility"), _T("TextScaleFactor"),
+		RRF_RT_REG_DWORD, NULL, &value, &size) != ERROR_SUCCESS)
+		value = 100;
+	MONITORINFO mi = { sizeof(mi) };
+	GetMonitorInfo(MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST), &mi);
+	int scale = uiTextScaleFit((int)value, (int)dpi, WINDOW_WIDTH + 16, mi.rcWork.right - mi.rcWork.left);
+	if (scale == textScale)
+		return false;
+	textScale = scale;
+	return true;
+}
+
+void SettingsWindow::onTextScaleChanged() {
+	endHexEdit();
+	createFonts();
+	fitWindow(false);
+	InvalidateRect(hWnd, NULL, FALSE);
 }
 
 void SettingsWindow::applyTheme() {
 	//Windows 11 Fluent colors over Mica, see the 2026 design mockup
 	darkTheme = ThemeHelper::isAppDarkMode();
-	COLORREF solid = darkTheme ? RGB(0x20, 0x20, 0x20) : RGB(0xF3, 0xF3, 0xF3);
+	COLORREF solid = windowBackground(darkTheme);
 	translucent = ThemeHelper::applyBackdrop(hWnd, solid);
 	fillPalette(pal, darkTheme, translucent, solid);
 }
@@ -470,6 +516,15 @@ void SettingsWindow::layout() {
 	if (pressedItem >= (int)items.size())
 		pressedItem = -1;
 	scrollTo(scrollY);
+
+	//rows came or went (a group opened, a switch showed its keys): screen readers read the list again
+	size_t signature = items.size();
+	for (const Item& item : items)
+		signature = signature * 31 + (size_t)(item.kind * 1000 + item.id);
+	if (signature != accLayout && hWnd) {
+		accLayout = signature;
+		NotifyWinEvent(EVENT_OBJECT_REORDER, hWnd, OBJID_CLIENT, CHILDID_SELF);
+	}
 }
 
 static void adjustWindowRect(RECT& rc, const UINT& dpi) {
@@ -498,8 +553,11 @@ void SettingsWindow::fitWindow(const bool& center) {
 	if (center) {
 		x = mi.rcWork.left + (workWidth - width) / 2;
 		y = mi.rcWork.top + (workHeight - height) / 2;
-	} else if (y + height > mi.rcWork.bottom) {
-		y = max(mi.rcWork.top, mi.rcWork.bottom - height);
+	} else {
+		if (y + height > mi.rcWork.bottom)
+			y = max(mi.rcWork.top, mi.rcWork.bottom - height);
+		if (x + width > mi.rcWork.right) //wider after a Text size change
+			x = max(mi.rcWork.left, mi.rcWork.right - width);
 	}
 	SetWindowPos(hWnd, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 	layout();
@@ -607,22 +665,117 @@ void SettingsWindow::drawText(Gdiplus::Graphics& g, LPCTSTR text, const RECT& rc
 	textBatch.add(text, rc, font, color, hAlign, vAlign, wrap, clipOf(g));
 }
 
-void SettingsWindow::paintSwitch(Gdiplus::Graphics& g, const RECT& rc, const bool& on, const bool& hot, const bool& enabled) {
-	float height = (float)(rc.bottom - rc.top);
-	float knob = (float)s(hot && enabled ? 14 : 12);
-	float cy = rc.top + height / 2;
-	if (on) {
-		fillRound(g, rc, height / 2, !enabled ? pal.disabled : hot ? pal.accentHover : pal.accent);
-		float cx = rc.right - height / 2;
-		Gdiplus::SolidBrush knobBrush((Gdiplus::ARGB)(enabled ? pal.onAccent : pal.field));
-		g.FillEllipse(&knobBrush, cx - knob / 2, cy - knob / 2, knob, knob);
-	} else {
-		DWORD color = enabled ? pal.sub : pal.disabled;
-		fillRound(g, rc, height / 2, hot && enabled ? pal.fieldHover : 0, color);
-		float cx = rc.left + height / 2;
-		Gdiplus::SolidBrush knobBrush((Gdiplus::ARGB)color);
-		g.FillEllipse(&knobBrush, cx - knob / 2, cy - knob / 2, knob, knob);
+//16 x 16 outline icons for the groups of Nâng cao, drawn at x, y with unit pixels per point
+static void drawGroupIcon(Gdiplus::Graphics& g, const int& group, const float& x, const float& y, const float& unit, const DWORD& color) {
+	Gdiplus::Pen pen((Gdiplus::ARGB)color, unit * 1.25f);
+	pen.SetLineJoin(Gdiplus::LineJoinRound);
+	pen.SetStartCap(Gdiplus::LineCapRound);
+	pen.SetEndCap(Gdiplus::LineCapRound);
+	Gdiplus::SolidBrush brush((Gdiplus::ARGB)color);
+	auto P = [&](const float& px, const float& py) { return Gdiplus::PointF(x + px * unit, y + py * unit); };
+	auto line = [&](const float& x1, const float& y1, const float& x2, const float& y2) { g.DrawLine(&pen, P(x1, y1), P(x2, y2)); };
+	auto roundBox = [&](const float& left, const float& top, const float& w, const float& h, const float& r) {
+		Gdiplus::GraphicsPath path;
+		float d = r * 2 * unit, l = x + left * unit, t = y + top * unit, wi = w * unit, he = h * unit;
+		path.AddArc(l, t, d, d, 180, 90);
+		path.AddArc(l + wi - d, t, d, d, 270, 90);
+		path.AddArc(l + wi - d, t + he - d, d, d, 0, 90);
+		path.AddArc(l, t + he - d, d, d, 90, 90);
+		path.CloseFigure();
+		g.DrawPath(&pen, &path);
+	};
+	switch (group) {
+	case SETTINGS_GROUP_TYPING: //a keyboard
+		roundBox(1.5f, 3.5f, 13, 9, 2);
+		for (int k = 0; k < 4; k++)
+			g.FillEllipse(&brush, x + (4.3f + k * 2.5f) * unit - unit * 0.6f, y + 6.4f * unit - unit * 0.6f, unit * 1.2f, unit * 1.2f);
+		line(5.5f, 9.6f, 10.5f, 9.6f);
+		break;
+	case SETTINGS_GROUP_APPEARANCE: { //light and dark: a circle, half filled
+		float r = 6.25f * unit;
+		g.DrawEllipse(&pen, x + 8 * unit - r, y + 8 * unit - r, r * 2, r * 2);
+		g.FillPie(&brush, x + 8 * unit - r, y + 8 * unit - r, r * 2, r * 2, -90.0f, 180.0f);
+		break;
 	}
+	case SETTINGS_GROUP_ENCODING: { //code brackets
+		Gdiplus::PointF left[3] = { P(5, 4.5f), P(1.75f, 8), P(5, 11.5f) };
+		Gdiplus::PointF right[3] = { P(11, 4.5f), P(14.25f, 8), P(11, 11.5f) };
+		g.DrawLines(&pen, left, 3);
+		g.DrawLines(&pen, right, 3);
+		line(9.25f, 3.5f, 6.75f, 12.5f);
+		break;
+	}
+	case SETTINGS_GROUP_SPELLING: { //lines of text with a check mark
+		line(2, 4, 14, 4);
+		line(2, 8, 9, 8);
+		line(2, 12, 5, 12);
+		Gdiplus::PointF check[3] = { P(8, 11.5f), P(10.25f, 13.75f), P(14.25f, 9) };
+		g.DrawLines(&pen, check, 3);
+		break;
+	}
+	case SETTINGS_GROUP_QUICK_TYPING: { //a lightning bolt
+		Gdiplus::PointF bolt[6] = { P(9.5f, 1.5f), P(3.5f, 9), P(7.75f, 9), P(6.5f, 14.5f), P(12.5f, 7), P(8.25f, 7) };
+		g.DrawPolygon(&pen, bolt, 6);
+		break;
+	}
+	case SETTINGS_GROUP_APPS: //four tiles
+		roundBox(2, 2, 5, 5, 1.25f);
+		roundBox(9, 2, 5, 5, 1.25f);
+		roundBox(2, 9, 5, 5, 1.25f);
+		roundBox(9, 9, 5, 5, 1.25f);
+		break;
+	case SETTINGS_GROUP_SYSTEM: { //a gear
+		float ring = 4.5f * unit, hub = 1.75f * unit, c = 8 * unit;
+		g.DrawEllipse(&pen, x + c - ring, y + c - ring, ring * 2, ring * 2);
+		g.DrawEllipse(&pen, x + c - hub, y + c - hub, hub * 2, hub * 2);
+		Gdiplus::Pen tooth((Gdiplus::ARGB)color, unit * 2.5f); //flat ends, so the teeth read as a gear and not a sun
+		for (int t = 0; t < 8; t++) {
+			float a = t * 3.14159265f / 4;
+			g.DrawLine(&tooth, P(8 + cosf(a) * 4.4f, 8 + sinf(a) * 4.4f), P(8 + cosf(a) * 6.5f, 8 + sinf(a) * 6.5f));
+		}
+		break;
+	}
+	}
+}
+
+//the value a closed group shows beside its name
+wstring SettingsWindow::groupSummary(const int& group) const {
+	if (group == SETTINGS_GROUP_APPEARANCE) {
+		LPCTSTR modes[] = { T(_T("Theo Windows"), _T("Windows mode")), T(_T("Sáng"), _T("Light")), T(_T("Tối"), _T("Dark")) };
+		wstring text = modes[vThemeMode >= 0 && vThemeMode <= 2 ? vThemeMode : 0];
+		if (vAccentColor == CUSTOM_ACCENT)
+			text += T(_T(", màu tuỳ chỉnh"), _T(", custom accent"));
+		else if (EasyKeyHelper::isEnglishUi())
+			text += wstring(_T(", ")) + ThemeHelper::getPresetName(vAccentColor) + _T(" accent");
+		else
+			text += wstring(_T(", màu ")) + ThemeHelper::getPresetName(vAccentColor);
+		return text;
+	}
+	if (group == SETTINGS_GROUP_ENCODING)
+		return codeTableName(vCodeTable);
+	//the other groups count their switches that are on
+	int on = 0, count = 0;
+	bool inGroup = false;
+	for (const RowInfo& row : advancedRows) {
+		if (row.kind == K_GROUP)
+			inGroup = row.id == group;
+		else if (inGroup && row.kind == K_SUBTOGGLE) {
+			count++;
+			if (getOption(row.id))
+				on++;
+		}
+	}
+	if (count == 0)
+		return wstring();
+	if (count == 1)
+		return on ? T(_T("Bật"), _T("On")) : T(_T("Tắt"), _T("Off"));
+	TCHAR text[40];
+	swprintf_s(text, T(_T("Bật %d/%d"), _T("%d of %d on")), on, count);
+	return text;
+}
+
+void SettingsWindow::paintSwitch(Gdiplus::Graphics& g, const RECT& rc, const bool& on, const bool& hot, const bool& enabled) {
+	paintToggle(g, pal, rc, on, hot, enabled);
 }
 
 void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int& index) {
@@ -653,9 +806,10 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 			fillRect(g, pressed ? pal.cardPressed : pal.cardHover, hover);
 		}
 	};
-	auto divider = [&]() {
+	//hairlines between rows start where the text starts, as on a Mac
+	auto divider = [&](const int& inset = 14) {
 		if (!item.afterLabel)
-			drawLine(g, pal.divider, rc.left + 1, rc.right - 1, rc.top);
+			drawLine(g, pal.divider, rc.left + s(inset), rc.right - s(14), rc.top);
 	};
 	//keycaps with a thicker bottom edge, like the keys they stand for
 	auto drawKeys = [&](const wstring& hotKey, int x) {
@@ -742,7 +896,7 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 	case K_SEGBUTTON: {
 		bool on = item.id == vInputType;
 		if (on)
-			fillRound(g, rc, (float)s(6), pal.field, pal.stroke);
+			fillRaised(g, pal, rc, (float)s(6));
 		else if (hot)
 			fillRound(g, rc, (float)s(6), pressed ? pal.cardPressed : pal.cardHover);
 		//one font for both states so the labels do not shift when the choice changes
@@ -750,11 +904,21 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		break;
 	}
 	case K_GROUP: {
+		//a regular label under the bold Nâng cao, with a small icon so the groups are quick to tell apart
 		bool open = (openGroups & (1 << item.id)) != 0;
-		divider();
+		divider(42);
 		rowHover();
-		drawText(g, item.label, makeRect(rc.left + s(14), rc.top, item.textRight - rc.left - s(14), rc.bottom - rc.top),
-			fontTitle, pal.text, 0, 1);
+		drawGroupIcon(g, item.id, (float)(rc.left + s(14)), cy - s(16) / 2.0f, s(16) / 16.0f, pal.text);
+		int labelLeft = rc.left + s(42);
+		drawText(g, item.label, makeRect(labelLeft, rc.top, item.textRight - labelLeft, rc.bottom - rc.top),
+			fontBody, pal.text, 0, 1);
+		if (!open) {
+			//what the closed group is set to, so it need not be opened just to check
+			wstring summary = groupSummary(item.id);
+			int left = labelLeft + textWidth(fontBody, item.label) + s(12);
+			if (!summary.empty() && textWidth(fontCaption, summary.c_str()) <= item.textRight - left)
+				drawText(g, summary.c_str(), makeRect(left, rc.top, item.textRight - left, rc.bottom - rc.top), fontCaption, pal.sub, 2, 1);
+		}
 		drawChevron(g, pal.sub, (ctl.left + ctl.right) / 2.0f, (float)centerY(ctl), (float)s(10), open);
 		break;
 	}
@@ -803,14 +967,14 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 	case K_THEME: {
 		bool on = item.id == (item.kind == K_UILANG ? vUiLanguage : vThemeMode);
 		if (on)
-			fillRound(g, rc, (float)s(6), pal.field, pal.stroke);
+			fillRaised(g, pal, rc, (float)s(6));
 		else if (hot)
 			fillRound(g, rc, (float)s(6), pal.cardHover);
 		drawText(g, item.label, rc, fontCaption, on || hot ? pal.text : pal.sub, 1, 1);
 		break;
 	}
 	case K_SUBLABEL: {
-		drawLine(g, pal.divider, rc.left + 1, rc.right - 1, rc.top);
+		drawLine(g, pal.divider, rc.left + s(14), rc.right - s(14), rc.top);
 		RECT label = { rc.left + s(14), rc.top, rc.right - s(14), rc.bottom };
 		if (item.id == 1) {
 			//a quiet caption sitting low, close to the buttons it names
@@ -866,15 +1030,9 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		break;
 	}
 	case K_NOTE: {
-		//white text on the light shade and black text on the dark one must stay readable
-		double light = ThemeHelper::getContrast((COLORREF)vAccentLight, RGB(255, 255, 255));
-		double dark = ThemeHelper::getContrast(customDark(), RGB(0, 0, 0));
-		bool good = light >= 4.5 && dark >= 4.5;
-		TCHAR text[160];
-		swprintf_s(text, good ? T(_T("Tương phản: sáng %.1f:1, tối %.1f:1, dễ đọc"), _T("Contrast: light %.1f:1, dark %.1f:1, easy to read"))
-			: T(_T("Tương phản: sáng %.1f:1, tối %.1f:1, khó đọc"), _T("Contrast: light %.1f:1, dark %.1f:1, hard to read")),
-			light, dark);
-		drawText(g, text, makeRect(rc.left + s(14), rc.top, rc.right - rc.left - s(28), rc.bottom - rc.top), fontCaption, good ? pal.good : pal.warning, 0, 1);
+		bool good = false;
+		wstring text = contrastNote(good);
+		drawText(g, text.c_str(), makeRect(rc.left + s(14), rc.top, rc.right - rc.left - s(28), rc.bottom - rc.top), fontCaption, good ? pal.good : pal.warning, 0, 1);
 		break;
 	}
 	case K_LINK:
@@ -892,7 +1050,8 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		} else {
 			fillRound(g, rc, (float)s(10), pressed ? pal.cardPressed : hot ? pal.cardHover : pal.card, pal.stroke);
 		}
-		drawLabel(fontBody, rc.left + s(14), pal.text, pal.sub);
+		//bold like the Kiểu gõ heading: it is the parent of the group rows below it
+		drawLabel(fontStrong, rc.left + s(14), pal.text, pal.sub);
 		drawChevron(g, pal.text, (ctl.left + ctl.right) / 2.0f, (float)centerY(ctl), (float)s(10), expanded);
 		break;
 	case K_VERSION: {
@@ -912,7 +1071,7 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		InflateRect(&inner, -1, -1); //centre the 2px pen on the ring
 		bool large = item.kind == K_LANG || item.kind == K_EXPANDER;
 		addRoundRect(path, inner, (float)s(large ? 12 : 8));
-		Gdiplus::Pen pen((Gdiplus::ARGB)pal.text, 2);
+		Gdiplus::Pen pen((Gdiplus::ARGB)pal.accent, 2); //an accent halo, as on a Mac
 		g.DrawPath(&pen, &path);
 	}
 }
@@ -1075,6 +1234,7 @@ void SettingsWindow::moveFocus(const int& direction) {
 	focusPart = stops[next].second;
 	focusVisible = true;
 	ensureVisible(focusItem);
+	accNotify(EVENT_OBJECT_FOCUS, focusItem);
 	InvalidateRect(hWnd, NULL, FALSE);
 }
 
@@ -1136,6 +1296,11 @@ void SettingsWindow::activate(const int& index, const int& part) {
 		InvalidateRect(hWnd, NULL, FALSE);
 		break;
 	}
+	}
+	//tell screen readers the row's state or value changed; a dialog may have closed the window
+	if (hWnd) {
+		accNotifyItem(EVENT_OBJECT_STATECHANGE, item.kind, item.id);
+		accNotifyItem(EVENT_OBJECT_VALUECHANGE, item.kind, item.id);
 	}
 }
 
@@ -1665,6 +1830,466 @@ bool SettingsWindow::onCaptureKey(const UINT& uMsg, const WPARAM& vk) {
 	return true;
 }
 
+/*-------------------------------- screen readers --------------------------------*/
+
+//every row is painted, so Windows sees one blank window: this tells Narrator and other screen
+//readers (through Microsoft Active Accessibility) what each row is, what it is set to and how to use it
+class SettingsAccessible : public IAccessible {
+private:
+	LONG refs = 1;
+	SettingsWindow* owner;
+
+	//the rows a reader sees, in order; child id n is the n-th of them
+	vector<int> children() const {
+		vector<int> list;
+		for (int i = 0; i < (int)owner->items.size(); i++) {
+			if (owner->isAccExposed(i))
+				list.push_back(i);
+		}
+		return list;
+	}
+	//the row a VARIANT names: -1 the window itself, false when it names nothing
+	bool resolve(const VARIANT& child, int& item) const {
+		if (!owner || child.vt != VT_I4)
+			return false;
+		if (child.lVal == CHILDID_SELF) {
+			item = -1;
+			return true;
+		}
+		vector<int> list = children();
+		if (child.lVal < 1 || child.lVal > (long)list.size())
+			return false;
+		item = list[child.lVal - 1];
+		return true;
+	}
+	static HRESULT text(BSTR* out, const wstring& value) {
+		if (!out)
+			return E_POINTER;
+		*out = value.empty() ? NULL : SysAllocString(value.c_str());
+		return value.empty() ? S_FALSE : (*out ? S_OK : E_OUTOFMEMORY);
+	}
+	static void setChild(VARIANT* out, const long& id) {
+		VariantInit(out);
+		out->vt = VT_I4;
+		out->lVal = id;
+	}
+
+	//what a choice belongs to, read after its name
+	static LPCTSTR choiceGroup(const int& kind) {
+		switch (kind) {
+		case K_LANG: return T(_T("Chế độ gõ"), _T("Typing mode"));
+		case K_SEGBUTTON: return T(_T("Kiểu gõ"), _T("Input method"));
+		case K_UILANG: return T(_T("Ngôn ngữ giao diện"), _T("Display language"));
+		case K_THEME: return T(_T("Chế độ màu"), _T("Color mode"));
+		case K_SWATCH: return T(_T("Màu nhấn"), _T("Accent color"));
+		}
+		return NULL;
+	}
+	bool isChosen(const SettingsWindow::Item& item) const {
+		switch (item.kind) {
+		case K_LANG: return TYPING_MODE == item.id;
+		case K_SEGBUTTON: return item.id == vInputType;
+		case K_UILANG: return item.id == vUiLanguage;
+		case K_THEME: return item.id == vThemeMode;
+		case K_SWATCH: return item.id == vAccentColor;
+		}
+		return false;
+	}
+	bool isOpen(const SettingsWindow::Item& item) const {
+		if (item.kind == K_EXPANDER)
+			return owner->expanded;
+		return (owner->openGroups & (1 << item.id)) != 0;
+	}
+	wstring nameOf(const SettingsWindow::Item& item) const {
+		if (item.kind == K_NOTE) {
+			bool good = false;
+			return contrastNote(good);
+		}
+		if (item.kind == K_VERSION)
+			return _T("EasyKey ") + EasyKeyHelper::getVersionString();
+		return item.label ? item.label : _T("");
+	}
+	wstring valueOf(const SettingsWindow::Item& item) const {
+		switch (item.kind) {
+		case K_GROUP:
+			return isOpen(item) ? wstring() : owner->groupSummary(item.id);
+		case K_SUBCOMBO:
+			return codeTableName(vCodeTable);
+		case K_HOTKEY: {
+			wstring keys = EasyKeyHelper::getHotKeyString(item.id == 1 ? vInputTypeHotKey : vSwitchKeyStatus);
+			return keys.empty() ? T(_T("Chưa đặt phím"), _T("No key set")) : keys;
+		}
+		case K_HEXFIELD:
+			return _T("#") + (owner->hexEditing == item.id ? owner->hexBuffer : hexString(item.id == 0 ? (COLORREF)vAccentLight : customDark()));
+		}
+		return wstring();
+	}
+	long roleOf(const SettingsWindow::Item& item) const {
+		switch (item.kind) {
+		case K_LANG: case K_SEGBUTTON: case K_UILANG: case K_THEME: case K_SWATCH:
+			return ROLE_SYSTEM_RADIOBUTTON;
+		case K_SUBTOGGLE:
+			return ROLE_SYSTEM_CHECKBUTTON;
+		case K_SUBCOMBO:
+			return ROLE_SYSTEM_COMBOBOX;
+		case K_HEXFIELD:
+			return ROLE_SYSTEM_TEXT;
+		case K_LINK:
+			return ROLE_SYSTEM_LINK;
+		case K_EXPANDER: case K_GROUP: case K_SUBBUTTON: case K_HOTKEY:
+			return ROLE_SYSTEM_PUSHBUTTON;
+		}
+		return ROLE_SYSTEM_STATICTEXT;
+	}
+	bool acts(const SettingsWindow::Item& item) const {
+		return roleOf(item) != ROLE_SYSTEM_STATICTEXT;
+	}
+public:
+	SettingsAccessible(SettingsWindow* owner) : owner(owner) {}
+	//the window is going away: every later call fails instead of reading freed memory
+	void disconnect() {
+		owner = NULL;
+		CoDisconnectObject((IUnknown*)(IAccessible*)this, 0);
+	}
+
+	//IUnknown
+	STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
+		if (!out)
+			return E_POINTER;
+		if (riid == IID_IUnknown || riid == IID_IDispatch || riid == IID_IAccessible) {
+			*out = (IAccessible*)this;
+			AddRef();
+			return S_OK;
+		}
+		*out = NULL;
+		return E_NOINTERFACE;
+	}
+	STDMETHODIMP_(ULONG) AddRef() override {
+		return InterlockedIncrement(&refs);
+	}
+	STDMETHODIMP_(ULONG) Release() override {
+		LONG left = InterlockedDecrement(&refs);
+		if (left == 0)
+			delete this;
+		return left;
+	}
+
+	//IDispatch, not used by readers
+	STDMETHODIMP GetTypeInfoCount(UINT* count) override {
+		if (count)
+			*count = 0;
+		return S_OK;
+	}
+	STDMETHODIMP GetTypeInfo(UINT, LCID, ITypeInfo**) override { return E_NOTIMPL; }
+	STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR*, UINT, LCID, DISPID*) override { return E_NOTIMPL; }
+	STDMETHODIMP Invoke(DISPID, REFIID, LCID, WORD, DISPPARAMS*, VARIANT*, EXCEPINFO*, UINT*) override { return E_NOTIMPL; }
+
+	//IAccessible
+	STDMETHODIMP get_accParent(IDispatch** parent) override {
+		if (!parent)
+			return E_POINTER;
+		*parent = NULL;
+		if (!owner)
+			return RPC_E_DISCONNECTED;
+		return AccessibleObjectFromWindow(owner->hWnd, (DWORD)OBJID_WINDOW, IID_IDispatch, (void**)parent);
+	}
+	STDMETHODIMP get_accChildCount(long* count) override {
+		if (!count)
+			return E_POINTER;
+		*count = owner ? (long)children().size() : 0;
+		return owner ? S_OK : RPC_E_DISCONNECTED;
+	}
+	STDMETHODIMP get_accChild(VARIANT child, IDispatch** out) override {
+		if (!out)
+			return E_POINTER;
+		*out = NULL;
+		int item;
+		if (!resolve(child, item) || item < 0)
+			return E_INVALIDARG;
+		return S_FALSE; //rows are simple elements of this object
+	}
+	STDMETHODIMP get_accName(VARIANT child, BSTR* name) override {
+		int item;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		return text(name, item < 0 ? T(_T("Cài đặt EasyKey"), _T("EasyKey settings")) : nameOf(owner->items[item]));
+	}
+	STDMETHODIMP get_accValue(VARIANT child, BSTR* value) override {
+		int item;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		return text(value, item < 0 ? wstring() : valueOf(owner->items[item]));
+	}
+	STDMETHODIMP get_accDescription(VARIANT child, BSTR* description) override {
+		int item;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		if (item < 0)
+			return text(description, wstring());
+		const SettingsWindow::Item& it = owner->items[item];
+		LPCTSTR group = choiceGroup(it.kind);
+		return text(description, group ? group : it.hint ? it.hint : _T(""));
+	}
+	STDMETHODIMP get_accRole(VARIANT child, VARIANT* role) override {
+		int item;
+		if (!role)
+			return E_POINTER;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		setChild(role, item < 0 ? ROLE_SYSTEM_CLIENT : roleOf(owner->items[item]));
+		return S_OK;
+	}
+	STDMETHODIMP get_accState(VARIANT child, VARIANT* state) override {
+		int item;
+		if (!state)
+			return E_POINTER;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		bool focused = GetFocus() == owner->hWnd;
+		long flags = STATE_SYSTEM_FOCUSABLE;
+		if (item < 0) {
+			if (focused && owner->focusItem < 0)
+				flags |= STATE_SYSTEM_FOCUSED;
+			setChild(state, flags);
+			return S_OK;
+		}
+		const SettingsWindow::Item& it = owner->items[item];
+		flags = 0;
+		if (acts(it))
+			flags |= STATE_SYSTEM_FOCUSABLE;
+		else
+			flags |= STATE_SYSTEM_READONLY;
+		if (focused && owner->focusItem == item)
+			flags |= STATE_SYSTEM_FOCUSED;
+		if (isChosen(it))
+			flags |= STATE_SYSTEM_CHECKED;
+		if (it.kind == K_SUBTOGGLE) {
+			if (owner->getOption(it.id))
+				flags |= STATE_SYSTEM_CHECKED;
+			if (!owner->isOptionEnabled(it.id))
+				flags |= STATE_SYSTEM_UNAVAILABLE;
+		}
+		if (it.kind == K_HEXFIELD && !owner->isInteractive(item, 0))
+			flags |= STATE_SYSTEM_UNAVAILABLE;
+		if (it.kind == K_EXPANDER || it.kind == K_GROUP)
+			flags |= isOpen(it) ? STATE_SYSTEM_EXPANDED : STATE_SYSTEM_COLLAPSED;
+		if (it.kind == K_SUBCOMBO)
+			flags |= STATE_SYSTEM_COLLAPSED | STATE_SYSTEM_HASPOPUP;
+		if (it.kind == K_LINK)
+			flags |= STATE_SYSTEM_LINKED;
+		RECT view = owner->toView(it.rc), client, overlap;
+		GetClientRect(owner->hWnd, &client);
+		if (!IntersectRect(&overlap, &view, &client))
+			flags |= STATE_SYSTEM_OFFSCREEN;
+		setChild(state, flags);
+		return S_OK;
+	}
+	STDMETHODIMP get_accHelp(VARIANT, BSTR* help) override {
+		if (help)
+			*help = NULL;
+		return S_FALSE;
+	}
+	STDMETHODIMP get_accHelpTopic(BSTR* file, VARIANT, long* topic) override {
+		if (file)
+			*file = NULL;
+		if (topic)
+			*topic = 0;
+		return S_FALSE;
+	}
+	STDMETHODIMP get_accKeyboardShortcut(VARIANT, BSTR* shortcut) override {
+		if (shortcut)
+			*shortcut = NULL;
+		return S_FALSE;
+	}
+	STDMETHODIMP get_accFocus(VARIANT* focus) override {
+		if (!focus)
+			return E_POINTER;
+		VariantInit(focus);
+		if (!owner)
+			return RPC_E_DISCONNECTED;
+		if (GetFocus() != owner->hWnd)
+			return S_FALSE;
+		setChild(focus, owner->accChildId(owner->focusItem));
+		return S_OK;
+	}
+	STDMETHODIMP get_accSelection(VARIANT* selection) override {
+		if (selection)
+			VariantInit(selection);
+		return S_FALSE;
+	}
+	STDMETHODIMP get_accDefaultAction(VARIANT child, BSTR* action) override {
+		int item;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		if (item < 0 || !acts(owner->items[item]))
+			return text(action, wstring());
+		const SettingsWindow::Item& it = owner->items[item];
+		switch (it.kind) {
+		case K_SUBTOGGLE:
+			return text(action, owner->getOption(it.id) ? T(_T("Tắt"), _T("Turn off")) : T(_T("Bật"), _T("Turn on")));
+		case K_EXPANDER:
+		case K_GROUP:
+			return text(action, isOpen(it) ? T(_T("Thu gọn"), _T("Collapse")) : T(_T("Mở rộng"), _T("Expand")));
+		case K_HOTKEY:
+			return text(action, T(_T("Đổi phím"), _T("Change keys")));
+		case K_HEXFIELD:
+			return text(action, T(_T("Sửa"), _T("Edit")));
+		case K_SUBCOMBO:
+		case K_LINK:
+			return text(action, T(_T("Mở"), _T("Open")));
+		}
+		if (roleOf(it) == ROLE_SYSTEM_RADIOBUTTON)
+			return text(action, T(_T("Chọn"), _T("Select")));
+		return text(action, T(_T("Bấm"), _T("Press")));
+	}
+	STDMETHODIMP accSelect(long flags, VARIANT child) override {
+		int item;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		if (!(flags & SELFLAG_TAKEFOCUS))
+			return E_NOTIMPL;
+		SetFocus(owner->hWnd);
+		if (item >= 0 && owner->isInteractive(item, owner->items[item].kind == K_HOTKEY ? 1 : 0)) {
+			owner->focusItem = item;
+			owner->focusPart = owner->items[item].kind == K_HOTKEY ? 1 : 0;
+			owner->focusVisible = true;
+			owner->ensureVisible(item);
+			owner->accNotify(EVENT_OBJECT_FOCUS, item);
+			InvalidateRect(owner->hWnd, NULL, FALSE);
+		}
+		return S_OK;
+	}
+	STDMETHODIMP accLocation(long* left, long* top, long* width, long* height, VARIANT child) override {
+		int item;
+		if (!left || !top || !width || !height)
+			return E_POINTER;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		RECT rc;
+		if (item < 0)
+			GetClientRect(owner->hWnd, &rc);
+		else
+			rc = owner->toView(owner->items[item].rc);
+		POINT corners[2] = { { rc.left, rc.top }, { rc.right, rc.bottom } };
+		MapWindowPoints(owner->hWnd, NULL, corners, 2);
+		*left = corners[0].x;
+		*top = corners[0].y;
+		*width = corners[1].x - corners[0].x;
+		*height = corners[1].y - corners[0].y;
+		return S_OK;
+	}
+	STDMETHODIMP accNavigate(long direction, VARIANT start, VARIANT* end) override {
+		int item;
+		if (!end)
+			return E_POINTER;
+		VariantInit(end);
+		if (!resolve(start, item))
+			return E_INVALIDARG;
+		long count = (long)children().size();
+		long id = item < 0 ? CHILDID_SELF : owner->accChildId(item);
+		long next = 0;
+		switch (direction) {
+		case NAVDIR_FIRSTCHILD:
+			next = item < 0 && count > 0 ? 1 : 0;
+			break;
+		case NAVDIR_LASTCHILD:
+			next = item < 0 && count > 0 ? count : 0;
+			break;
+		case NAVDIR_NEXT:
+		case NAVDIR_DOWN:
+			next = item >= 0 && id < count ? id + 1 : 0;
+			break;
+		case NAVDIR_PREVIOUS:
+		case NAVDIR_UP:
+			next = item >= 0 && id > 1 ? id - 1 : 0;
+			break;
+		default:
+			return E_NOTIMPL;
+		}
+		if (!next)
+			return S_FALSE;
+		setChild(end, next);
+		return S_OK;
+	}
+	STDMETHODIMP accHitTest(long x, long y, VARIANT* hit) override {
+		if (!hit)
+			return E_POINTER;
+		VariantInit(hit);
+		if (!owner)
+			return RPC_E_DISCONNECTED;
+		POINT pt = { x, y };
+		ScreenToClient(owner->hWnd, &pt);
+		RECT client;
+		GetClientRect(owner->hWnd, &client);
+		if (!PtInRect(&client, pt))
+			return S_FALSE;
+		vector<int> list = children();
+		//the last match wins: a choice sits on top of the row that holds it
+		long found = CHILDID_SELF;
+		for (int n = 0; n < (int)list.size(); n++) {
+			RECT rc = owner->toView(owner->items[list[n]].rc);
+			if (PtInRect(&rc, pt))
+				found = n + 1;
+		}
+		setChild(hit, found);
+		return S_OK;
+	}
+	STDMETHODIMP accDoDefaultAction(VARIANT child) override {
+		int item;
+		if (!resolve(child, item))
+			return E_INVALIDARG;
+		if (item < 0 || !acts(owner->items[item]))
+			return DISP_E_MEMBERNOTFOUND;
+		//a dialog may open (Remove, Reset), so the action runs after this call returns
+		PostMessage(owner->hWnd, WM_SETTINGS_ACC_ACTION, (WPARAM)owner->items[item].kind, (LPARAM)owner->items[item].id);
+		return S_OK;
+	}
+	STDMETHODIMP put_accName(VARIANT, BSTR) override { return E_NOTIMPL; }
+	STDMETHODIMP put_accValue(VARIANT, BSTR) override { return E_NOTIMPL; }
+};
+
+static void dropAccessible(SettingsAccessible*& accessible) {
+	if (!accessible)
+		return;
+	accessible->disconnect();
+	accessible->Release();
+	accessible = NULL;
+}
+
+//the segmented tracks only frame the choices on them, which readers see one by one
+bool SettingsWindow::isAccExposed(const int& item) const {
+	if (item < 0 || item >= (int)items.size())
+		return false;
+	int kind = items[item].kind;
+	return kind != K_SEGMENT && kind != K_SUBSEG;
+}
+
+long SettingsWindow::accChildId(const int& item) const {
+	if (!isAccExposed(item))
+		return CHILDID_SELF;
+	long id = 0;
+	for (int i = 0; i <= item; i++) {
+		if (isAccExposed(i))
+			id++;
+	}
+	return id;
+}
+
+void SettingsWindow::accNotify(const DWORD& event, const int& item) {
+	if (hWnd)
+		NotifyWinEvent(event, hWnd, OBJID_CLIENT, accChildId(item));
+}
+
+//after an action the rows may have been laid out again: find the row by what it is
+void SettingsWindow::accNotifyItem(const DWORD& event, const int& kind, const int& id) {
+	for (int i = 0; i < (int)items.size(); i++) {
+		if (items[i].kind == kind && items[i].id == id) {
+			accNotify(event, i);
+			return;
+		}
+	}
+}
+
 /*-------------------------------- messages --------------------------------*/
 
 LRESULT CALLBACK SettingsWindow::windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
@@ -1706,6 +2331,7 @@ LRESULT SettingsWindow::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 	}
 	case WM_DPICHANGED: {
 		dpi = HIWORD(wParam);
+		readTextScale();
 		createFonts();
 		layout();
 		RECT* suggested = (RECT*)lParam;
@@ -1717,10 +2343,18 @@ LRESULT SettingsWindow::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 	}
 	case WM_SETTINGCHANGE:
 	case WM_THEMECHANGED:
+	case WM_SYSCOLORCHANGE:
 		if (ThemeHelper::isThemeChangedMessage(uMsg, lParam)) {
 			applyTheme();
 			InvalidateRect(hWnd, NULL, FALSE);
 		}
+		if (uMsg == WM_SETTINGCHANGE && readTextScale())
+			onTextScaleChanged();
+		break;
+	case WM_ACTIVATE:
+		//Windows sends no message of its own when Text size changes, so look again on the way back
+		if (LOWORD(wParam) != WA_INACTIVE && readTextScale())
+			onTextScaleChanged();
 		break;
 	case WM_DWMCOLORIZATIONCOLORCHANGED:
 		applyTheme(); //the accent color changed
@@ -1816,6 +2450,7 @@ LRESULT SettingsWindow::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 		if (hitTest(pt, item, part) && item == pressed && part == pressedOn) {
 			focusItem = item;
 			focusPart = part;
+			accNotify(EVENT_OBJECT_FOCUS, item);
 			activate(item, part);
 		}
 		InvalidateRect(hWnd, NULL, FALSE);
@@ -1881,7 +2516,36 @@ LRESULT SettingsWindow::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 		}
 		break;
 	case WM_SETFOCUS:
+		accNotify(EVENT_OBJECT_FOCUS, focusItem);
 		InvalidateRect(hWnd, NULL, FALSE);
+		return 0;
+	case WM_GETOBJECT: {
+		if ((DWORD)lParam == (DWORD)OBJID_CLIENT) {
+			//the reader's calls arrive through COM; this thread may never have needed it before
+			static HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+			(void)com;
+			if (!accessible)
+				accessible = new SettingsAccessible(this);
+			return LresultFromObject(IID_IAccessible, wParam, (IAccessible*)accessible);
+		}
+		break;
+	}
+	case WM_SETTINGS_ACC_ACTION:
+		//a reader's default action: focus the row and use it like Space would
+		for (int i = 0; i < (int)items.size(); i++) {
+			if (items[i].kind == (int)wParam && items[i].id == (int)lParam) {
+				int part = items[i].kind == K_HOTKEY ? 1 : 0;
+				if (!isInteractive(i, part))
+					break;
+				focusItem = i;
+				focusPart = part;
+				focusVisible = true;
+				ensureVisible(i);
+				accNotify(EVENT_OBJECT_FOCUS, i);
+				activate(i, part);
+				break;
+			}
+		}
 		return 0;
 	case WM_KILLFOCUS:
 		endCapture(false, 0);

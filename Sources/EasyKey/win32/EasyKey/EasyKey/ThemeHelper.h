@@ -23,6 +23,8 @@ the MIT license, see LICENSES/MIT.txt.
 class ThemeHelper {
 public:
 	static bool isAppDarkMode();
+	//a Windows contrast theme is on: windows then paint with its system colors only
+	static bool isHighContrast();
 	static bool isTaskbarDarkMode();
 	static bool isThemeChangedMessage(const UINT& uMsg, const LPARAM& lParam);
 

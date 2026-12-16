@@ -166,12 +166,16 @@ static void setEditSurface(const HWND& edit, const bool& translucent);
 
 void FluentWindow::applyTheme() {
 	dark = ThemeHelper::isAppDarkMode();
-	COLORREF solid = dark ? RGB(0x20, 0x20, 0x20) : RGB(0xF3, 0xF3, 0xF3);
+	COLORREF solid = windowBackground(dark);
 	translucent = ThemeHelper::applyBackdrop(hWnd, solid);
 	fillPalette(pal, dark, translucent, solid);
 	//edit controls need a solid background, the field around them is painted the same
 	editBack = dark ? RGB(0x2D, 0x2D, 0x2D) : RGB(0xFF, 0xFF, 0xFF);
 	editText = dark ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x1B, 0x1B, 0x1B);
+	if (ThemeHelper::isHighContrast()) {
+		editBack = GetSysColor(COLOR_WINDOW);
+		editText = GetSysColor(COLOR_WINDOWTEXT);
+	}
 	if (editBrush)
 		DeleteObject(editBrush);
 	editBrush = CreateSolidBrush(editBack);
@@ -507,21 +511,7 @@ void FluentWindow::drawText(Gdiplus::Graphics& g, const wstring& text, const REC
 }
 
 void FluentWindow::paintSwitch(Gdiplus::Graphics& g, const RECT& rc, const bool& on, const bool& isHot, const bool& enabled) {
-	float height = (float)(rc.bottom - rc.top);
-	float knob = (float)s(isHot && enabled ? 14 : 12);
-	float cy = rc.top + height / 2;
-	if (on) {
-		fillRound(g, rc, height / 2, !enabled ? pal.disabled : isHot ? pal.accentHover : pal.accent);
-		float cx = rc.right - height / 2;
-		Gdiplus::SolidBrush knobBrush((Gdiplus::ARGB)(enabled ? pal.onAccent : pal.field));
-		g.FillEllipse(&knobBrush, cx - knob / 2, cy - knob / 2, knob, knob);
-	} else {
-		DWORD color = enabled ? pal.sub : pal.disabled;
-		fillRound(g, rc, height / 2, isHot && enabled ? pal.fieldHover : 0, color);
-		float cx = rc.left + height / 2;
-		Gdiplus::SolidBrush knobBrush((Gdiplus::ARGB)color);
-		g.FillEllipse(&knobBrush, cx - knob / 2, cy - knob / 2, knob, knob);
-	}
+	paintToggle(g, pal, rc, on, isHot, enabled);
 }
 
 //keycaps with a thicker bottom edge, like the keys they stand for
@@ -583,7 +573,7 @@ void FluentWindow::paint(HDC hdc) {
 			InflateRect(&inner, -1, -1);
 			Gdiplus::GraphicsPath path;
 			addRoundRect(path, inner, (float)s(8));
-			Gdiplus::Pen pen((Gdiplus::ARGB)pal.text, 2);
+			Gdiplus::Pen pen((Gdiplus::ARGB)pal.accent, 2); //an accent halo, as on a Mac
 			g.DrawPath(&pen, &path);
 		}
 	}
@@ -617,7 +607,7 @@ void FluentWindow::paintControl(Gdiplus::Graphics& g, const Control& c, const in
 	};
 	auto rowBackground = [&](const bool& hover) {
 		if (c.divider)
-			drawLine(g, pal.divider, rc.left + 1, rc.right - 1, rc.top);
+			drawLine(g, pal.divider, rc.left + s(14), rc.right - s(14), rc.top);
 		if (hover && c.enabled) {
 			RECT area = { rc.left + 1, rc.top + 1, rc.right - 1, rc.bottom };
 			fillRect(g, isPressed ? pal.cardPressed : pal.cardHover, area);
@@ -989,6 +979,7 @@ LRESULT FluentWindow::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 	}
 	case WM_SETTINGCHANGE:
 	case WM_THEMECHANGED:
+	case WM_SYSCOLORCHANGE:
 		if (ThemeHelper::isThemeChangedMessage(uMsg, lParam))
 			applyTheme();
 		break;

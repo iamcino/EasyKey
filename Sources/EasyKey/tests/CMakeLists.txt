@@ -187,6 +187,16 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME SettingsGroupStateTests COMMAND SettingsGroupStateTests)
 
+#the Windows Text size the Settings window follows: fallback to 100, never wider than the screen
+add_executable(UiTextScaleTests UiTextScaleTests.cpp)
+target_include_directories(UiTextScaleTests PRIVATE ${APP_CORE_DIR})
+if(MSVC)
+    target_compile_options(UiTextScaleTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(UiTextScaleTests PRIVATE LINUX)
+endif()
+add_test(NAME UiTextScaleTests COMMAND UiTextScaleTests)
+
 #Chromium address bar, EV mode: the mixed-mode context from words typed before a
 #Ctrl/Alt chord (Ctrl+T, Ctrl+W, Alt+D) must not steer the first word after it
 add_executable(MixedContextTests

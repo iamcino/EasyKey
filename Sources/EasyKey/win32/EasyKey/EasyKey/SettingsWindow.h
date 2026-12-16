@@ -20,6 +20,7 @@ See LICENSE and NOTICE.
 #include "FluentText.h"
 
 namespace Gdiplus { class Graphics; }
+class SettingsAccessible;
 
 /*
  * The settings window. It paints its own Windows 11 style controls with GDI+
@@ -28,6 +29,7 @@ namespace Gdiplus { class Graphics; }
  * immediately, so there are no OK or Cancel buttons.
  */
 class SettingsWindow {
+	friend class SettingsAccessible; //what Narrator and other screen readers read, see SettingsWindow.cpp
 private:
 	struct Item {
 		int kind;
@@ -45,6 +47,7 @@ private:
 	HINSTANCE hInstance;
 	HWND hWnd = NULL;
 	UINT dpi = USER_DEFAULT_SCREEN_DPI;
+	int textScale = 100; //Windows Text size in percent, the whole window grows with it
 	FluentPalette pal;
 	bool translucent = false;
 	bool darkTheme = false; //set with the palette in applyTheme
@@ -69,11 +72,16 @@ private:
 	int savedSwitchKey = 0, savedInputKey = 0, captureModifiers = 0;
 	int hexEditing = -1; //custom accent field being typed in: 0 light, 1 dark
 	wstring hexBuffer;
+
+	SettingsAccessible* accessible = NULL;
+	size_t accLayout = 0; //the rows screen readers last saw, to tell them when rows come and go
 private:
 	static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 	LRESULT handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 	int s(const int& value) const;
+	bool readTextScale();
+	void onTextScaleChanged();
 	void applyTheme();
 	void createFonts();
 	void freeFonts();
@@ -93,6 +101,7 @@ private:
 	void paintSwitch(Gdiplus::Graphics& g, const RECT& rc, const bool& on, const bool& hot, const bool& enabled);
 	void drawText(Gdiplus::Graphics& g, LPCTSTR text, const RECT& rc, FluentFont* font, const DWORD& color, const int& hAlign, const int& vAlign, const bool& wrap = false);
 	RECT toView(const RECT& rc) const;
+	wstring groupSummary(const int& group) const;
 
 	bool hitTest(const POINT& pt, int& item, int& part) const;
 	bool isInteractive(const int& item, const int& part) const;
@@ -100,6 +109,11 @@ private:
 	void moveFocus(const int& direction);
 	void activate(const int& item, const int& part);
 	void doAction(const int& action);
+
+	bool isAccExposed(const int& item) const;
+	long accChildId(const int& item) const;
+	void accNotify(const DWORD& event, const int& item);
+	void accNotifyItem(const DWORD& event, const int& kind, const int& id);
 
 	bool getOption(const int& id) const;
 	bool isOptionEnabled(const int& id) const;

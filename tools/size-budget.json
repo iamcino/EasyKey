@@ -1,5 +1,5 @@
 {
-  "pre_sign_bytes": 750000,
+  "pre_sign_bytes": 2500000,
   "post_sign_bytes": 756488,
   "cl_version": "19.52.37029",
   "link_version": "14.52.37029.0",
