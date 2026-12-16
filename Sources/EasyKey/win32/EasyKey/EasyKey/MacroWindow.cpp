@@ -24,6 +24,7 @@ See LICENSE and NOTICE.
 #include "AppDelegate.h"
 #include "MessageWindow.h"
 #include "ThemeHelper.h"
+#include "../../../app-core/MacroFilter.h"
 
 #define WINDOW_WIDTH 600
 #define WINDOW_HEIGHT 540
@@ -66,37 +67,11 @@ void MacroWindow::load() {
 	filter();
 }
 
-//đ is a letter of its own to Windows, not d with a mark, so fold it before a search that ignores marks
-static wstring foldD(wstring text) {
-	for (auto& ch : text) {
-		if (ch == L'đ')
-			ch = L'd';
-		else if (ch == L'Đ')
-			ch = L'D';
-	}
-	return text;
-}
-
-//term inside text, whatever the case and the tone marks: "viet" finds "Việt"
-static bool looselyContains(const wstring& text, const wstring& term) {
-	if (term.empty())
-		return true;
-	if (text.empty())
-		return false;
-	wstring haystack = foldD(text), needle = foldD(term);
-	return FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | LINGUISTIC_IGNORECASE | LINGUISTIC_IGNOREDIACRITIC,
-		haystack.c_str(), (int)haystack.size(), needle.c_str(), (int)needle.size(), NULL, NULL, NULL, 0) >= 0;
-}
-
-//the rows the search box finds, in list order; all of them when it is empty
+//the rows the search box finds (shortcut or text, any case), in list order; all of them when it is empty
 void MacroWindow::filter() {
 	size_t start = searchTerm.find_first_not_of(L" \t"), end = searchTerm.find_last_not_of(L" \t");
 	wstring term = start == wstring::npos ? wstring() : searchTerm.substr(start, end - start + 1);
-	shown.clear();
-	for (int i = 0; i < (int)rows.size(); i++) {
-		if (looselyContains(rows[i].first, term) || looselyContains(rows[i].second, term))
-			shown.push_back(i);
-	}
+	shown = macroFilterVisible(rows, term);
 	if (hoverRow >= (int)shown.size())
 		hoverRow = -1;
 }

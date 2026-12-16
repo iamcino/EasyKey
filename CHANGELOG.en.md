@@ -19,16 +19,22 @@
 - Screen readers (Narrator, NVDA) can read the Settings window: each row's name, role (button, switch, choice), on/off or open/closed state, value and hint, and they can press a row with the reader's own command.
 - With a Windows contrast theme on, EasyKey's windows use that theme's own colors, switches and color code fields included.
 - Settings follows Windows **Text size** (Settings › Accessibility › Text size): text and rows grow with it, and the window widens without going past the screen.
+- The shortcut list gains a search box: type to filter the list at once by shortcut or text, and clear it to see the full list again.
 - EasyKey's other windows now match Settings: the same type sizes, margins, rounded cards, buttons and row lines that start where the text starts, and a title bar with only the close button. Text fields have a hairline edge and an accent halo while you type, as on a Mac.
 - **About** is laid out the macOS way: the icon, name and version centred, the links in one card, and **Check for updates** below. Notices and questions show the EasyKey icon on top, centred text and buttons that share the width.
-- The **Shortcut list** gains a search field: type part of a shortcut or its text to filter the list, ignoring case and tone marks (`viet` finds `Việt`, `dt` finds `đt`); press Enter to pick the first match. The chosen row is filled with the accent color.
+- **Shortcut list**: the search field sits on its own above the list, the count reads `3 of 12 shortcuts` while filtering, and Enter in the search field picks the first match. The chosen row is filled with the accent color.
 - The notice shown when switching between Vietnamese and English is now a rounded card in the colors of Settings, with a rounded square letter badge like the typing mode buttons.
 - The Shortcut list, Convert text, About, notices and the switch notice also follow Windows **Text size**, and screen readers can read the name, role and state of the buttons, switches, drop-downs and text fields in those windows.
+
+### Changed
+
+- The mixed typing mode label is spelled **Anh-Việt** with its diacritic everywhere it appears: the home page, the contributor docs and the release tool docs.
 
 ### Fixed
 
 - Typing in web pages in Chrome, Edge, Brave and other Chromium-based browsers (such as Helium) no longer loses letters in fields like the TikTok LIVE chat (`Tiếng Việt là` used to come out as `iếngiệt à`): inside web pages EasyKey now sends ordinary backspaces; the address bar still selects the last character before deleting, as before.
 - Shortcut list: pressing Enter to confirm an IME composition (Japanese, Chinese, Korean or the Windows Vietnamese keyboard) now only commits the text and no longer adds or saves the shortcut; Esc at that point cancels the composition instead of closing the window. Holding Enter adds or saves once.
+- Right after Windows sign-in, Codex (and other heavy Electron or Chromium apps) no longer types plain letters with the Vietnamese/English switch key doing nothing until the tray icon is clicked. The password-field check got stuck "waiting" while the app was still starting, and EasyKey passed every key straight through meanwhile. A wait now ends on its own after half a second. With the key log on, the log also notes when keys start and stop passing through for a password field (no keys are written).
 
 ## 1.3.9 - 2026-12-15
 

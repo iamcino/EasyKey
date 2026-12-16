@@ -19,16 +19,22 @@
 - Trình đọc màn hình (Narrator, NVDA) đọc được cửa sổ Cài đặt: tên, vai trò (nút, công tắc, lựa chọn), trạng thái bật tắt hay đóng mở, giá trị và gợi ý của từng dòng, và có thể bấm dòng đó bằng lệnh của trình đọc.
 - Khi bật chủ đề Tương phản cao của Windows, các cửa sổ EasyKey dùng đúng màu của chủ đề đó, kể cả công tắc và ô nhập mã màu.
 - Cửa sổ Cài đặt theo **Cỡ chữ** trong Windows (Cài đặt › Trợ năng › Cỡ chữ): chữ và các dòng to lên theo, cửa sổ rộng ra nhưng không vượt quá màn hình.
+- Bảng gõ tắt có thêm ô tìm kiếm: gõ chữ để lọc ngay các từ gõ tắt theo tên hoặc nội dung khớp, xóa chữ để xem lại toàn bộ danh sách.
 - Các cửa sổ khác của EasyKey nay cùng kiểu với cửa sổ Cài đặt: cùng cỡ chữ, lề, thẻ bo góc, nút và đường kẻ thụt vào ngang chữ; thanh tiêu đề chỉ còn nút đóng. Ô nhập chữ có viền mảnh và quầng màu nhấn khi đang gõ, như trên Mac.
 - **Giới thiệu** được sắp lại kiểu macOS: biểu tượng, tên và phiên bản nằm giữa, các liên kết trong một thẻ, nút **Kiểm tra cập nhật** bên dưới. Hộp thông báo và hộp hỏi có biểu tượng EasyKey ở trên, chữ canh giữa, các nút chia đều bề ngang.
-- **Bảng gõ tắt** có ô tìm kiếm: gõ một phần từ gõ tắt hoặc nội dung để lọc danh sách, không phân biệt hoa thường và dấu (gõ `viet` tìm được `Việt`, `dt` tìm được `đt`); bấm Enter để chọn kết quả đầu tiên. Dòng đang chọn tô kín màu nhấn.
+- **Bảng gõ tắt**: ô tìm kiếm nằm riêng phía trên danh sách, số từ hiện dạng `3/12 từ` khi đang lọc, bấm Enter trong ô tìm để chọn kết quả đầu tiên. Dòng đang chọn tô kín màu nhấn.
 - Bảng báo khi chuyển Việt/Anh nay là thẻ bo góc cùng màu với cửa sổ Cài đặt, ô chữ cái vuông bo góc như các nút chọn chế độ gõ.
 - Các cửa sổ Gõ tắt, Chuyển mã, Giới thiệu, hộp thông báo và bảng báo chuyển Việt/Anh cũng theo **Cỡ chữ** của Windows; trình đọc màn hình đọc được tên, vai trò và trạng thái của các nút, công tắc, ô chọn và ô nhập trong các cửa sổ đó.
+
+### Đổi mới
+
+- Nhãn chế độ gõ hỗn hợp viết đúng chính tả **Anh-Việt** với dấu ở mọi nơi hiện chữ: trang chủ, tài liệu cho người đóng góp và tài liệu công cụ phát hành.
 
 ### Sửa lỗi
 
 - Gõ trong trang web trên Chrome, Edge, Brave và các trình duyệt dựng trên Chromium (như Helium) không còn mất chữ ở những ô như ô chat TikTok LIVE (trước đây gõ `Tiếng Việt là` ra `iếngiệt à`): trong trang web, EasyKey chỉ xóa lùi như bình thường; thanh địa chỉ vẫn chọn ký tự cuối trước khi xóa như trước.
 - Danh sách gõ tắt: bấm Enter để chốt chữ đang soạn của bộ gõ IME (tiếng Nhật, tiếng Trung, tiếng Hàn hoặc bàn phím tiếng Việt của Windows) chỉ chốt chữ, không còn thêm hay lưu gõ tắt; bấm Esc lúc đó chỉ hủy phần đang soạn, không đóng cửa sổ. Giữ phím Enter chỉ thêm hoặc lưu một lần.
+- Ngay sau khi đăng nhập Windows, mở Codex (và các ứng dụng Electron hay Chromium nặng khác) không còn gõ ra chữ không dấu mà phím chuyển Việt/Anh cũng không ăn cho tới khi bấm vào biểu tượng khay. Nguyên nhân là phần dò ô mật khẩu bị kẹt ở trạng thái "đang chờ" khi ứng dụng còn đang khởi động, trong lúc đó EasyKey để mọi phím đi thẳng. Nay trạng thái chờ tự hết sau nửa giây. Khi bật nhật ký phím, nhật ký ghi thêm lúc phím bắt đầu và thôi đi thẳng vì ô mật khẩu (không ghi phím).
 
 ## 1.3.9 - 2026-12-15
 

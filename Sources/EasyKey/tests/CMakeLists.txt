@@ -134,6 +134,15 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME EditEnterTests COMMAND EditEnterTests)
 
+# Shortcut list search box: the query keeps rows whose shortcut or text contains it
+add_executable(MacroFilterTests MacroFilterTests.cpp)
+if(MSVC)
+    target_compile_options(MacroFilterTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(MacroFilterTests PRIVATE LINUX)
+endif()
+add_test(NAME MacroFilterTests COMMAND MacroFilterTests)
+
 add_executable(CandidateScoreTests CandidateScoreTests.cpp)
 target_include_directories(CandidateScoreTests PRIVATE ${APP_CORE_DIR})
 add_test(NAME CandidateScoreTests COMMAND CandidateScoreTests)
@@ -292,6 +301,19 @@ elseif(UNIX AND NOT APPLE)
     target_compile_definitions(Residual1TimeoutFlushTests PRIVATE LINUX)
 endif()
 add_test(NAME Residual1TimeoutFlushTests COMMAND Residual1TimeoutFlushTests)
+
+#Codex after sign-in: a password probe the worker never begins still ends
+#at the stall bound (app-core/PasswordState)
+add_executable(PendingStallTests
+    PendingStallTests.cpp
+    ${APP_CORE_DIR}/PasswordState.cpp
+)
+if(MSVC)
+    target_compile_options(PendingStallTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(PendingStallTests PRIVATE LINUX)
+endif()
+add_test(NAME PendingStallTests COMMAND PendingStallTests)
 
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
