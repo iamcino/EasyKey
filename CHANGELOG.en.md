@@ -13,6 +13,11 @@
 - The Settings title bar shows only the close button, without the greyed-out maximize button that could not be used.
 - The bottom of Settings gains a **Convert text** link next to **About**, so the converter opens without going through the tray menu.
 - New logo: a white V on a macOS-style rounded square tile, with a blue gradient, a light rim and a soft shadow. The tray icon uses the same rounded square and still follows the Windows accent color.
+- Settings and EasyKey's other windows take a macOS look in both light and dark mode: white cards on a light grey window (graphite cards on a near-black window in dark mode), thin row lines that start where the text starts, Mac-style switches with a white knob on a soft shadow, a raised pill for the chosen option, and an accent-colored keyboard focus ring.
+- The **Advanced** row is bold, and each group under it has its own small icon so they are quick to tell apart. A closed group shows its value next to its name, such as **3 of 5 on**, **Unicode** or **Windows mode, Indigo accent**, so you need not open it to check.
+- Screen readers (Narrator, NVDA) can read the Settings window: each row's name, role (button, switch, choice), on/off or open/closed state, value and hint, and they can press a row with the reader's own command.
+- With a Windows contrast theme on, EasyKey's windows use that theme's own colors, switches and color code fields included.
+- Settings follows Windows **Text size** (Settings › Accessibility › Text size): text and rows grow with it, and the window widens without going past the screen.
 
 ## 1.3.9 - 2026-12-15
 

@@ -13,6 +13,11 @@
 - Thanh tiêu đề của cửa sổ Cài đặt chỉ còn nút đóng, không còn nút phóng to bị mờ không bấm được.
 - Cuối cửa sổ Cài đặt có thêm liên kết **Chuyển mã**, cạnh **Giới thiệu**, để mở công cụ chuyển mã mà không cần vào menu khay.
 - Logo mới: chữ V trắng trên khối vuông bo tròn kiểu macOS, nền xanh chuyển sắc, có viền sáng và bóng nhẹ. Icon trên khay hệ thống cũng là khối vuông bo tròn cùng kiểu, nền theo màu nhấn của Windows.
+- Cài đặt và các cửa sổ khác của EasyKey có giao diện kiểu macOS ở cả chế độ sáng và tối: thẻ trắng trên nền xám nhạt (tối là thẻ xám than trên nền gần đen), đường kẻ mảnh giữa các dòng thụt vào ngang chữ, công tắc kiểu Mac có núm tròn trắng đổ bóng, ô lựa chọn đang chọn nổi lên, và viền khi dùng bàn phím theo màu nhấn.
+- Dòng **Nâng cao** in đậm; mỗi nhóm bên dưới có biểu tượng nhỏ riêng để dễ phân biệt. Nhóm đang đóng hiện luôn giá trị của nó cạnh tên, ví dụ **Bật 3/5**, **Unicode** hay **Theo Windows, màu Chàm**, nên không cần mở ra mới biết.
+- Trình đọc màn hình (Narrator, NVDA) đọc được cửa sổ Cài đặt: tên, vai trò (nút, công tắc, lựa chọn), trạng thái bật tắt hay đóng mở, giá trị và gợi ý của từng dòng, và có thể bấm dòng đó bằng lệnh của trình đọc.
+- Khi bật chủ đề Tương phản cao của Windows, các cửa sổ EasyKey dùng đúng màu của chủ đề đó, kể cả công tắc và ô nhập mã màu.
+- Cửa sổ Cài đặt theo **Cỡ chữ** trong Windows (Cài đặt › Trợ năng › Cỡ chữ): chữ và các dòng to lên theo, cửa sổ rộng ra nhưng không vượt quá màn hình.
 
 ## 1.3.9 - 2026-12-15
 
