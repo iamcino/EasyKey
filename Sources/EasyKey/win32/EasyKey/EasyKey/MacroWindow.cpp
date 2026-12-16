@@ -22,13 +22,14 @@ See LICENSE and NOTICE.
 #include "MacroWindow.h"
 #include "AppDelegate.h"
 #include "MessageWindow.h"
+#include "../../../app-core/MacroFilter.h"
 
 #define WINDOW_WIDTH 600
 #define WINDOW_HEIGHT 540
 #define NAME_WIDTH 150
 
 enum {
-	ID_NAME = 1, ID_CONTENT, ID_ADD, ID_DELETE, ID_LIST, ID_AUTO_CAPS, ID_IMPORT, ID_EXPORT
+	ID_NAME = 1, ID_CONTENT, ID_ADD, ID_DELETE, ID_LIST, ID_AUTO_CAPS, ID_IMPORT, ID_EXPORT, ID_SEARCH
 };
 
 MacroWindow::MacroWindow(const HINSTANCE& hInstance) : FluentWindow(hInstance) {
@@ -59,7 +60,13 @@ void MacroWindow::load() {
 	rows.clear();
 	for (size_t i = names.size(); i-- > 0;)
 		rows.push_back(make_pair(utf8ToWideString(names[i]), utf8ToWideString(contents[i])));
-	if (selected >= (int)rows.size())
+	refreshVisible();
+}
+
+//the rows the search box keeps, in list order; an empty query keeps them all
+void MacroWindow::refreshVisible() {
+	visible = macroFilterVisible(rows, getEditText(ID_SEARCH));
+	if (selected >= (int)visible.size())
 		selected = -1;
 }
 
@@ -110,10 +117,13 @@ void MacroWindow::layout() {
 	addCard(makeRect(left, y, right - left, max(s(80), cardBottom - y)));
 	int headH = s(32);
 	addText(TR("Từ gõ tắt", "Shortcut"), makeRect(left + s(14), y, nameW - s(14), headH), fontStrong);
-	addText(TR("Nội dung", "Text"), makeRect(left + nameW + s(8), y, s(200), headH), fontStrong);
+	addText(TR("Nội dung", "Text"), makeRect(left + nameW + s(8), y, s(120), headH), fontStrong);
 	TCHAR count[64];
-	wsprintf(count, TR("%d từ", "%d shortcuts"), (int)rows.size());
-	addText(count, makeRect(left, y, right - left - s(14), headH), fontCaption, pal.sub, 2);
+	wsprintf(count, TR("%d từ", "%d shortcuts"), (int)visible.size());
+	addText(count, makeRect(left, y, s(120), headH), fontCaption, pal.sub, 2);
+	int searchW = s(180);
+	addEdit(ID_SEARCH, makeRect(right - searchW, y + s(2), searchW, headH - s(4)),
+		TR("Tìm từ gõ tắt hoặc nội dung…", "Search shortcuts or text…"));
 	y += headH;
 	addDivider(left + 1, right - 1, y);
 	listArea = makeRect(left + 1, y + 1, right - left - 2, max(s(40), cardBottom - y - s(2)));
@@ -137,7 +147,7 @@ void MacroWindow::layout() {
 /*-------------------------------- list --------------------------------*/
 
 int MacroWindow::maxScroll() const {
-	return max(0, (int)rows.size() * rowHeight() - (int)(listArea.bottom - listArea.top));
+	return max(0, (int)visible.size() * rowHeight() - (int)(listArea.bottom - listArea.top));
 }
 
 void MacroWindow::scrollTo(const int& y) {
@@ -147,7 +157,7 @@ void MacroWindow::scrollTo(const int& y) {
 
 bool MacroWindow::getThumb(RECT& track, RECT& thumb) const {
 	int view = listArea.bottom - listArea.top;
-	int total = (int)rows.size() * rowHeight();
+	int total = (int)visible.size() * rowHeight();
 	if (total <= view || view <= 0)
 		return false;
 	track = makeRect(listArea.right - s(10), listArea.top + s(4), s(8), view - s(8));
@@ -162,15 +172,15 @@ int MacroWindow::rowAt(const POINT& pt) const {
 	if (!PtInRect(&listArea, pt))
 		return -1;
 	int row = (pt.y - listArea.top + scroll) / rowHeight();
-	return row < (int)rows.size() ? row : -1;
+	return row < (int)visible.size() ? row : -1;
 }
 
 void MacroWindow::select(const int& row) {
-	if (row < 0 || row >= (int)rows.size())
+	if (row < 0 || row >= (int)visible.size())
 		return;
 	selected = row;
-	setEditText(ID_NAME, rows[row].first);
-	setEditText(ID_CONTENT, rows[row].second);
+	setEditText(ID_NAME, rows[visible[row]].first);
+	setEditText(ID_CONTENT, rows[visible[row]].second);
 	//keep it in view
 	int top = row * rowHeight(), view = listArea.bottom - listArea.top;
 	if (top < scroll)
@@ -185,15 +195,18 @@ void MacroWindow::paintCustom(Gdiplus::Graphics& g, const Control& c) {
 	g.GetClip(&oldClip);
 	g.SetClip(Gdiplus::Rect(c.rc.left, c.rc.top, c.rc.right - c.rc.left, c.rc.bottom - c.rc.top));
 	int rowH = rowHeight();
-	if (rows.empty()) {
+	if (visible.empty()) {
 		RECT empty = c.rc;
 		InflateRect(&empty, -s(24), 0);
-		drawText(g, TR("Chưa có từ gõ tắt nào. Nhập từ gõ tắt và nội dung ở trên rồi bấm Thêm.",
-			"No shortcuts yet. Type a shortcut and its text above, then press Add."), empty, fontBody, pal.sub, 1, 1, true);
+		drawText(g, rows.empty()
+			? TR("Chưa có từ gõ tắt nào. Nhập từ gõ tắt và nội dung ở trên rồi bấm Thêm.",
+				"No shortcuts yet. Type a shortcut and its text above, then press Add.")
+			: TR("Không tìm thấy từ gõ tắt nào khớp với tìm kiếm.",
+				"No shortcut matches the search."), empty, fontBody, pal.sub, 1, 1, true);
 	}
 	int first = scroll / rowH;
 	int nameRight = c.rc.left - 1 + s(NAME_WIDTH);
-	for (int i = first; i < (int)rows.size(); i++) {
+	for (int i = first; i < (int)visible.size(); i++) {
 		int top = c.rc.top + i * rowH - scroll;
 		if (top >= c.rc.bottom)
 			break;
@@ -209,8 +222,8 @@ void MacroWindow::paintCustom(Gdiplus::Graphics& g, const Control& c) {
 			InflateRect(&fill, -s(4), -s(2));
 			fillRound(g, fill, (float)s(4), pal.cardHover);
 		}
-		drawText(g, rows[i].first, makeRect(row.left + s(13), top, nameRight - row.left - s(13), rowH), fontBody, pal.text, 0, 1);
-		drawText(g, rows[i].second, makeRect(nameRight + s(8), top, row.right - nameRight - s(28), rowH), fontBody, pal.sub, 0, 1);
+		drawText(g, rows[visible[i]].first, makeRect(row.left + s(13), top, nameRight - row.left - s(13), rowH), fontBody, pal.text, 0, 1);
+		drawText(g, rows[visible[i]].second, makeRect(nameRight + s(8), top, row.right - nameRight - s(28), rowH), fontBody, pal.sub, 0, 1);
 	}
 	RECT track, thumb;
 	if (getThumb(track, thumb))
@@ -268,19 +281,19 @@ bool MacroWindow::onCustomKey(const Control& /*c*/, const WPARAM& key) {
 		select(selected < 0 ? 0 : max(0, selected - 1));
 		return true;
 	case VK_DOWN:
-		select(selected < 0 ? 0 : min((int)rows.size() - 1, selected + 1));
+		select(selected < 0 ? 0 : min((int)visible.size() - 1, selected + 1));
 		return true;
 	case VK_PRIOR:
 		select(max(0, selected - page));
 		return true;
 	case VK_NEXT:
-		select(min((int)rows.size() - 1, selected + page));
+		select(min((int)visible.size() - 1, selected + page));
 		return true;
 	case VK_HOME:
 		select(0);
 		return true;
 	case VK_END:
-		select((int)rows.size() - 1);
+		select((int)visible.size() - 1);
 		return true;
 	case VK_DELETE:
 		deleteShortcut();
@@ -298,11 +311,19 @@ bool MacroWindow::onWheel(const POINT& pt, const int& delta) {
 
 /*-------------------------------- actions --------------------------------*/
 
-void MacroWindow::onEditChange(const int& /*id*/) {
-	relayout(); //Add or Save, and whether Delete applies
+void MacroWindow::onEditChange(const int& id) {
+	if (id == ID_SEARCH) {
+		refreshVisible();
+		selected = -1;
+		hoverRow = -1;
+		scrollTo(0);
+	}
+	relayout(); //Add or Save, and whether Delete applies; the search box filters live
 }
 
 void MacroWindow::onEditEnter(const int& id) {
+	if (id == ID_SEARCH)
+		return; //the search box only filters; Enter there adds nothing
 	if (id == ID_NAME && getEditText(ID_CONTENT).empty())
 		focusEdit(ID_CONTENT);
 	else

@@ -134,6 +134,15 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME EditEnterTests COMMAND EditEnterTests)
 
+# Shortcut list search box: the query keeps rows whose shortcut or text contains it
+add_executable(MacroFilterTests MacroFilterTests.cpp)
+if(MSVC)
+    target_compile_options(MacroFilterTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(MacroFilterTests PRIVATE LINUX)
+endif()
+add_test(NAME MacroFilterTests COMMAND MacroFilterTests)
+
 add_executable(CandidateScoreTests CandidateScoreTests.cpp)
 target_include_directories(CandidateScoreTests PRIVATE ${APP_CORE_DIR})
 add_test(NAME CandidateScoreTests COMMAND CandidateScoreTests)
