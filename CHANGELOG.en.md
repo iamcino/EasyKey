@@ -19,6 +19,11 @@
 - Screen readers (Narrator, NVDA) can read the Settings window: each row's name, role (button, switch, choice), on/off or open/closed state, value and hint, and they can press a row with the reader's own command.
 - With a Windows contrast theme on, EasyKey's windows use that theme's own colors, switches and color code fields included.
 - Settings follows Windows **Text size** (Settings › Accessibility › Text size): text and rows grow with it, and the window widens without going past the screen.
+- The shortcut list gains a search box: type to filter the list at once by shortcut or text, and clear it to see the full list again.
+
+### Changed
+
+- The mixed typing mode label is spelled **Anh-Việt** with its diacritic everywhere it appears: the home page, the contributor docs and the release tool docs.
 
 ### Fixed
 
