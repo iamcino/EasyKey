@@ -393,12 +393,13 @@ static int trayIconSize() {
 }
 
 //the tray glyph drawn for this exact size, a tile shading from tileTopColor at its top to tileColor at its
-//bottom, with the letter in its own color; the caller destroys it
+//bottom, with the letter in its own color; in mixed mode the English half of the tile takes englishColor and
+//its E englishLetterColor. The caller destroys it
 static HICON createTrayIcon(const int& size, const int& letters, const COLORREF& tileTopColor, const COLORREF& tileColor,
-							const COLORREF& letterColor) {
-	vector<BYTE> tile, letter;
+							const COLORREF& letterColor, const COLORREF& englishColor, const COLORREF& englishLetterColor) {
+	vector<BYTE> tile, letter, english, englishLetter;
 	int tileTop, tileBottom;
-	drawTrayGlyph(size, letters, tile, letter, tileTop, tileBottom);
+	drawTrayGlyph(size, letters, tile, letter, english, englishLetter, tileTop, tileBottom);
 	BITMAPINFO bmi = {};
 	bmi.bmiHeader.biSize = sizeof(bmi.bmiHeader);
 	bmi.bmiHeader.biWidth = size;
@@ -408,16 +409,27 @@ static HICON createTrayIcon(const int& size, const int& letters, const COLORREF&
 	bmi.bmiHeader.biCompression = BI_RGB;
 	vector<DWORD> pixels(size * size);
 	for (int i = 0; i < size * size; i++) {
-		//icons take straight, not premultiplied, alpha
+		//icons take straight, not premultiplied, alpha: each part colors its share of what the tile covers
+		int t = tile[i];
+		if (t == 0) {
+			pixels[i] = 0;
+			continue;
+		}
 		int g = tileBottom > tileTop + 1 ? (i / size - tileTop) * 255 / (tileBottom - tileTop - 1) : 255;
 		g = g < 0 ? 0 : g > 255 ? 255 : g;
-		auto shade = [&](const int& top, const int& bottom) { return (top * (255 - g) + bottom * g + 127) / 255; };
-		int k = letter[i];
-		auto mix = [&](const int& from, const int& to) { return (DWORD)((from * (255 - k) + to * k + 127) / 255); };
-		pixels[i] = ((DWORD)tile[i] << 24) |
-			(mix(shade(GetRValue(tileTopColor), GetRValue(tileColor)), GetRValue(letterColor)) << 16) |
-			(mix(shade(GetGValue(tileTopColor), GetGValue(tileColor)), GetGValue(letterColor)) << 8) |
-			mix(shade(GetBValue(tileTopColor), GetBValue(tileColor)), GetBValue(letterColor));
+		int l = letter[i], en = english[i], el = englishLetter[i];
+		int plain = t - l - en - el;
+		if (plain < 0)
+			plain = 0;
+		int total = plain + l + en + el;
+		auto channel = [&](const int& top, const int& bottom, const int& onLetter, const int& onEnglish, const int& onEnglishLetter) {
+			int shade = (top * (255 - g) + bottom * g + 127) / 255;
+			return (DWORD)((shade * plain + onLetter * l + onEnglish * en + onEnglishLetter * el + total / 2) / total);
+		};
+		pixels[i] = ((DWORD)t << 24) |
+			(channel(GetRValue(tileTopColor), GetRValue(tileColor), GetRValue(letterColor), GetRValue(englishColor), GetRValue(englishLetterColor)) << 16) |
+			(channel(GetGValue(tileTopColor), GetGValue(tileColor), GetGValue(letterColor), GetGValue(englishColor), GetGValue(englishLetterColor)) << 8) |
+			channel(GetBValue(tileTopColor), GetBValue(tileColor), GetBValue(letterColor), GetBValue(englishColor), GetBValue(englishLetterColor));
 	}
 	HDC dc = GetDC(NULL);
 	ICONINFO info = {};
@@ -632,7 +644,7 @@ static HBITMAP updateArrowBitmap() {
 static void loadTrayIcon() {
 	static HICON glyph = NULL, badged = NULL;
 	//a solid tile drawn for the size the taskbar wants, so no scaling blurs it:
-	//V (EV when mixed) on the key cap of the app icon in the accent color in Vietnamese mode, E in white on a dark taskbar and in black on a light one
+	//V (when mixed, a tile cut on its diagonal into E and V) on the key cap of the app icon in the accent color in Vietnamese mode, E in white on a dark taskbar and in black on a light one
 	bool darkTaskbar = ThemeHelper::isTaskbarDarkMode();
 	COLORREF tileTopColor, tileColor, letterColor;
 	if (vLanguage) {
@@ -650,8 +662,13 @@ static void loadTrayIcon() {
 		letterColor = darkTaskbar ? RGB(0x1C, 0x1C, 0x1C) : RGB(0xFF, 0xFF, 0xFF);
 		lstrcpyn(nid.szTip, TR("EasyKey: đang gõ tiếng Anh", "EasyKey: typing English"), 128);
 	}
+	//mixed mode: the English half of the tile in the English colors, its E in the accent, the light shade
+	//of it where that half is dark
+	COLORREF englishColor = darkTaskbar ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x1C, 0x1C, 0x1C);
+	COLORREF englishLetterColor = darkTaskbar ? ThemeHelper::getAccentColor(false, false) : ThemeHelper::getAccentColor(true, false);
 	HICON previous = glyph, previousBadged = badged;
-	glyph = createTrayIcon(trayIconSize(), TYPING_MODE == 2 ? TRAY_GLYPH_EV : vLanguage ? TRAY_GLYPH_V : TRAY_GLYPH_E, tileTopColor, tileColor, letterColor);
+	glyph = createTrayIcon(trayIconSize(), TYPING_MODE == 2 ? TRAY_GLYPH_EV : vLanguage ? TRAY_GLYPH_V : TRAY_GLYPH_E, tileTopColor, tileColor, letterColor,
+		englishColor, englishLetterColor);
 	nid.hIcon = glyph;
 	//the key log is open: a red recording dot, which outranks the update
 	//arrow. The dot mirrors the real file state, so it goes out with the

@@ -45,11 +45,41 @@ static bool insideE(const float& x, const float& y, const int& left, const int& 
 		(x >= left && x < middleRight && y >= middle && y < middle + stroke);
 }
 
+//mixed mode: where E sits on the English half, left, top, cap height, width and stroke, all whole pixels.
+//The sizes the taskbar uses most are set by hand; the rest are worked out from the tile
+struct MixedE { int left, top, height, width, stroke; };
+
+static MixedE mixedE(const int& size, const int& inset, const int& side) {
+	switch (size) {
+	case 16: return { 3, 3, 5, 4, 1 };
+	case 20: return { 4, 3, 7, 4, 1 };
+	case 24: return { 4, 3, 10, 5, 2 };
+	}
+	MixedE e;
+	e.stroke = (int)floorf(side * 0.075f + 0.5f);
+	if (e.stroke < 1)
+		e.stroke = 1;
+	e.left = e.top = inset + (int)floorf(side * 0.11f + 0.5f);
+	e.height = (int)floorf(side * 0.43f + 0.5f);
+	if ((e.height - e.stroke) % 2)
+		e.height++;
+	e.width = (int)floorf(e.height * 0.58f + 0.5f);
+	//the whole E stays on its side of the diagonal, a pixel clear of it
+	while (e.left + e.top + e.width + e.height > size - 1 && e.height > 3 * e.stroke + 2) {
+		e.height -= 2;
+		e.width = (int)floorf(e.height * 0.58f + 0.5f);
+	}
+	return e;
+}
+
 void drawTrayGlyph(const int& size, const int& letters,
 				   std::vector<unsigned char>& tile, std::vector<unsigned char>& letter,
+				   std::vector<unsigned char>& english, std::vector<unsigned char>& englishLetter,
 				   int& tileTop, int& tileBottom) {
 	tile.assign(size * size, 0);
 	letter.assign(size * size, 0);
+	english.assign(size * size, 0);
+	englishLetter.assign(size * size, 0);
 	tileTop = tileBottom = 0;
 	if (size <= 0)
 		return;
@@ -61,39 +91,47 @@ void drawTrayGlyph(const int& size, const int& letters,
 	int capHeight = side;
 	tileTop = inset;
 	tileBottom = inset + side;
-	bool two = letters == TRAY_GLYPH_EV;
+	bool mixed = letters == TRAY_GLYPH_EV;
 
-	//E: three bars and two gaps of about one stroke each, and its middle bar has to land on whole pixels too.
-	//Next to V it is narrower, so both fit the cap with room around them
-	int height = (int)floorf(capHeight * (two ? 0.42f : 0.5f) + 0.5f);
-	int stroke = (int)floorf(height / 5.0f + 0.5f);
-	if (stroke < 1)
-		stroke = 1;
-	else if (stroke < 2 && height >= 7)
-		stroke = 2;
-	if ((height - stroke) % 2)
-		height++;
-	int top = tileTop + (capHeight - height) / 2;
-	int eWidth = (int)floorf(height * (two ? 0.56f : 0.7f) + 0.5f);
-
-	//V: two strokes with round ends meeting at the foot, like the app icon
-	float vHeight = two ? (float)height : capHeight * 0.54f;
-	float vStroke = two ? height * 0.24f : capHeight * 0.15f;
-	if (vStroke < 1.6f)
-		vStroke = 1.6f;
-	float vWidth = two ? vHeight * 0.72f : vHeight; //alone, the V is as wide as it is tall
-	float vTop = two ? (float)top : tileTop + (capHeight - vHeight) / 2.0f;
-
-	//alone each letter sits in the middle of the cap; EV is centered as a pair, a stroke apart
-	int eLeft;
-	float vCenter;
-	if (two) {
-		float gap = stroke * 0.6f > 1 ? stroke * 0.6f : 1;
-		float pair = eWidth + gap + vWidth;
-		eLeft = (int)floorf(inset + (side - pair) / 2.0f + 0.5f);
-		vCenter = eLeft + eWidth + gap + vWidth / 2;
+	int height, stroke, top, eWidth, eLeft;
+	float vHeight, vStroke, vWidth, vTop, vCenter;
+	if (mixed) {
+		//the tile is cut on the diagonal through its middle: English above it, E in the accent color,
+		//Vietnamese below it, V in white. The two letters are the same height and mirror each other's place
+		MixedE e = mixedE(size, inset, side);
+		eLeft = e.left;
+		top = e.top;
+		height = e.height;
+		eWidth = e.width;
+		stroke = e.stroke;
+		vHeight = (float)height;
+		vStroke = side * 0.105f < 1.6f ? 1.6f : side * 0.105f;
+		vWidth = size - e.left - e.top - height + vStroke * 0.25f - 0.1f;
+		if (vWidth > vHeight)
+			vWidth = vHeight;
+		vTop = (float)(size - e.top - height);
+		vCenter = size - e.left - vWidth / 2;
 	} else {
+		//E: three bars and two gaps of about one stroke each, and its middle bar has to land on whole pixels too
+		height = (int)floorf(capHeight * 0.5f + 0.5f);
+		stroke = (int)floorf(height / 5.0f + 0.5f);
+		if (stroke < 1)
+			stroke = 1;
+		else if (stroke < 2 && height >= 7)
+			stroke = 2;
+		if ((height - stroke) % 2)
+			height++;
+		top = tileTop + (capHeight - height) / 2;
+		eWidth = (int)floorf(height * 0.7f + 0.5f);
 		eLeft = inset + (side - eWidth + 1) / 2; //half a pixel right: the stem makes E heavy on the left
+
+		//V: two strokes with round ends meeting at the foot, like the app icon, as wide as it is tall
+		vHeight = capHeight * 0.54f;
+		vStroke = capHeight * 0.15f;
+		if (vStroke < 1.6f)
+			vStroke = 1.6f;
+		vWidth = vHeight;
+		vTop = tileTop + (capHeight - vHeight) / 2.0f;
 		vCenter = inset + side / 2.0f;
 	}
 	Point vLeft = { vCenter - vWidth / 2 + vStroke / 2, vTop + vStroke / 2 };
@@ -104,20 +142,31 @@ void drawTrayGlyph(const int& size, const int& letters,
 
 	for (int py = 0; py < size; py++) {
 		for (int px = 0; px < size; px++) {
-			int inTile = 0, inLetter = 0;
+			int inTile = 0, inLetter = 0, inEnglish = 0, inEnglishLetter = 0;
 			for (int sy = 0; sy < SAMPLES; sy++) {
 				for (int sx = 0; sx < SAMPLES; sx++) {
 					float x = px + (sx + 0.5f) / SAMPLES, y = py + (sy + 0.5f) / SAMPLES;
 					if (!insideSquircle(x, y, (float)inset, (float)tileTop, (float)side))
 						continue;
 					inTile++;
-					bool in = (drawV && (distanceToSegment2(x, y, vLeft, vFoot) <= reach || distanceToSegment2(x, y, vRight, vFoot) <= reach)) ||
-						(drawE && insideE(x, y, eLeft, top, height, eWidth, stroke));
-					inLetter += in ? 1 : 0;
+					bool onV = drawV && (distanceToSegment2(x, y, vLeft, vFoot) <= reach || distanceToSegment2(x, y, vRight, vFoot) <= reach);
+					bool onE = drawE && insideE(x, y, eLeft, top, height, eWidth, stroke);
+					if (mixed && x + y < size) { //the English half
+						if (onE)
+							inEnglishLetter++;
+						else
+							inEnglish++;
+					} else if (mixed) {
+						inLetter += onV ? 1 : 0;
+					} else {
+						inLetter += onV || onE ? 1 : 0;
+					}
 				}
 			}
 			tile[py * size + px] = (unsigned char)(inTile * 255 / (SAMPLES * SAMPLES));
 			letter[py * size + px] = (unsigned char)(inLetter * 255 / (SAMPLES * SAMPLES));
+			english[py * size + px] = (unsigned char)(inEnglish * 255 / (SAMPLES * SAMPLES));
+			englishLetter[py * size + px] = (unsigned char)(inEnglishLetter * 255 / (SAMPLES * SAMPLES));
 		}
 	}
 }
