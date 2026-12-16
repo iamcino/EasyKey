@@ -169,7 +169,9 @@ To check now: tray menu › **Check for updates…**. If you already have the la
 ## FAQ
 
 **Which Windows do I need?**
-Windows 11, 64-bit.
+Windows 11, 64-bit. This is the supported and recommended version.
+
+EasyKey also runs on Windows 10 64-bit (version 22H2), but Windows 10 is not officially supported, because Microsoft has ended support for it. Typing works the same; the windows have no Mica background and no Windows 11 rounded corners.
 
 **Do I have to uninstall UniKey or EVKey?**
 No. Turn them off while you use EasyKey. See the warning above.
@@ -184,7 +186,7 @@ The typing engine comes from OpenKey. The interface, Mixed, game mode, and the u
 Every release is published in both places, with the same signed files. The update check tries GitHub first, then GitLab. Source: [GitHub](https://github.com/iamcino/EasyKey) and [GitLab](https://gitlab.com/cino-group/easykey).
 
 **Is there a macOS, Linux, 32-bit, or ARM build?**
-No. Windows 11 x64 only.
+No. Windows x64 only.
 
 **How do I reset settings?**
 Advanced › System › **Reset all settings**. The dialog says **Your shortcut list is kept.**
