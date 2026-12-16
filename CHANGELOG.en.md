@@ -20,6 +20,11 @@
 - With a Windows contrast theme on, EasyKey's windows use that theme's own colors, switches and color code fields included.
 - Settings follows Windows **Text size** (Settings › Accessibility › Text size): text and rows grow with it, and the window widens without going past the screen.
 - The shortcut list gains a search box: type to filter the list at once by shortcut or text, and clear it to see the full list again.
+- EasyKey's other windows now match Settings: the same type sizes, margins, rounded cards, buttons and row lines that start where the text starts, and a title bar with only the close button. Text fields have a hairline edge and an accent halo while you type, as on a Mac.
+- **About** is laid out the macOS way: the icon, name and version centred, the links in one card, and **Check for updates** below. Notices and questions show the EasyKey icon on top, centred text and buttons that share the width.
+- **Shortcut list**: the search field sits on its own above the list, the count reads `3 of 12 shortcuts` while filtering, and Enter in the search field picks the first match. The chosen row is filled with the accent color.
+- The notice shown when switching between Vietnamese and English is now a rounded card in the colors of Settings, with a rounded square letter badge like the typing mode buttons.
+- The Shortcut list, Convert text, About, notices and the switch notice also follow Windows **Text size**, and screen readers can read the name, role and state of the buttons, switches, drop-downs and text fields in those windows.
 
 ### Changed
 

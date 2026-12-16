@@ -15,6 +15,7 @@ the MIT license, see LICENSES/MIT.txt.
 #include "FluentText.h"
 
 namespace Gdiplus { class Graphics; }
+class FluentAccessible;
 
 /*
  * Base of the small windows EasyKey paints itself, in the style of the
@@ -25,6 +26,7 @@ namespace Gdiplus { class Graphics; }
  * and answers the on...() calls.
  */
 class FluentWindow {
+	friend class FluentAccessible; //what Narrator and other screen readers read, see FluentWindow.cpp
 protected:
 	enum Kind {
 		F_TEXT,   //plain text, wraps when wrap is set
@@ -56,6 +58,7 @@ protected:
 		int hotKey = 0;          //F_HOTKEY keys, vSwitchKeyStatus format
 		int mark = MARK_NONE;    //F_LINK: a site logo before the text
 		DWORD markColor = 0;     //its color, 0 for the text's
+		wstring accName;         //what a screen reader calls it, when its text does not say
 	};
 
 	HINSTANCE hInstance;
@@ -84,7 +87,13 @@ private:
 	bool trackingMouse = false, customDrag = false;
 	bool placed = false;
 	bool holdingRawWatch = false;
+	int textScale = 100;             //Settings › Accessibility › Text size, percent
+	FluentAccessible* accessible = NULL;
 	void noteTypingFocus(bool active);
+	bool readTextScale();
+	void onTextScaleChanged();
+	bool isAccExposed(const int& index) const;
+	long accChildId(const int& index) const;
 private:
 	static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 	static LRESULT CALLBACK editProc(HWND hEdit, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data);
@@ -131,7 +140,8 @@ protected:
 	int addSwitchRow(const int& id, const wstring& label, const wstring& hint, const RECT& rc, const bool& on, const bool& divider);
 	int addComboRow(const int& id, const wstring& label, const wstring& value, const RECT& rc, const int& fieldWidth, const bool& divider);
 	int addHotKeyRow(const int& id, const wstring& label, const int& hotKey, const RECT& rc, const bool& divider);
-	int addEdit(const int& id, const RECT& rc, const wstring& placeholder);
+	//accName names the field for screen readers when the placeholder does not say what it is for
+	int addEdit(const int& id, const RECT& rc, const wstring& placeholder, const wstring& accName = wstring());
 	//a button wide enough for its text
 	int buttonWidth(const wstring& text) const;
 
@@ -139,6 +149,9 @@ protected:
 	wstring getEditText(const int& id) const;
 	void setEditText(const int& id, const wstring& text);
 	void focusEdit(const int& id);
+
+	//tell screen readers that a control changed (EVENT_OBJECT_VALUECHANGE, ...), found by what it is
+	void accNotify(const DWORD& event, const int& kind, const int& id);
 
 	//a menu under anchor (client coordinates); returns the chosen index or -1
 	int showMenu(const RECT& anchor, const vector<wstring>& items, const int& checked);
@@ -161,6 +174,9 @@ protected:
 	virtual bool onCustomMouse(const Control& /*c*/, const UINT& /*uMsg*/, const POINT& /*pt*/) { return false; }
 	virtual bool onCustomKey(const Control& /*c*/, const WPARAM& /*key*/) { return false; }
 	virtual bool onWheel(const POINT& /*pt*/, const int& /*delta*/) { return false; }
+	//what screen readers hear for an F_CUSTOM control: its role (ROLE_SYSTEM_...), name and value
+	virtual long customRole(const Control& /*c*/) const { return 0; }
+	virtual wstring customValue(const Control& /*c*/) const { return wstring(); }
 	//true for a window whose edits must take Vietnamese. While it is in front
 	//the raw-keyboard watchdog is removed so the low-level hook runs here.
 	virtual bool suspendRawWatchWhileActive() const { return false; }

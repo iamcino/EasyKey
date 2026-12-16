@@ -11,7 +11,7 @@ the MIT license, see LICENSES/MIT.txt.
 -----------------------------------------------------------*/
 #include "MessageWindow.h"
 
-#define WINDOW_WIDTH 420
+#define WINDOW_WIDTH 340
 #define ID_BUTTON 100
 #define ID_LINK 1
 #define ID_CHECK 2
@@ -71,46 +71,56 @@ wstring MessageWindow::title() const {
 	return L"EasyKey";
 }
 
+//an alert like the ones on a Mac: the app icon, the heading and the text centred above
+//the answers, which share the width; more than two, or long ones, stack with the main one on top
 void MessageWindow::layout() {
 	int layoutWidth = clientWidth();
-	int pad = s(24);
+	int pad = s(20);
 	int inner = layoutWidth - pad * 2;
-	int y = s(22);
+	int y = s(20);
+	int icon = s(56);
+	addBadge(makeRect((layoutWidth - icon) / 2, y, icon, icon));
+	y += icon + s(12);
 	if (!options->heading.empty()) {
 		int h = textHeight(fontTitle, options->heading, inner);
-		addText(options->heading, makeRect(pad, y, inner, h), fontTitle, 0, 0, true);
-		y += h + s(8);
+		addText(options->heading, makeRect(pad, y, inner, h), fontTitle, 0, 1, true);
+		y += h + s(6);
 	}
 	if (!options->text.empty()) {
-		int h = textHeight(fontBody, options->text, inner);
-		addText(options->text, makeRect(pad, y, inner, h), fontBody, pal.sub, 0, true);
-		y += h + s(10);
+		int h = textHeight(fontSmall, options->text, inner);
+		addText(options->text, makeRect(pad, y, inner, h), fontSmall, 0, 1, true);
+		y += h + s(6);
 	}
 	if (!options->link.empty()) {
-		addLink(ID_LINK, options->link, pad, y, s(24));
-		y += s(28);
+		int w = linkWidth(options->link);
+		addLink(ID_LINK, options->link, (layoutWidth - w) / 2, y, s(24));
+		y += s(26);
 	}
 	if (!options->check.empty()) {
-		addSwitchRow(ID_CHECK, options->check, L"", makeRect(pad - s(14), y, inner + s(28), s(40)), options->checked, false);
-		y += s(40);
+		y += s(4);
+		addSwitchRow(ID_CHECK, options->check, L"", makeRect(pad - s(14), y, inner + s(28), s(38)), options->checked, false);
+		y += s(38);
 	}
 
-	//buttons of one width at the bottom right, the main one first
 	y += s(14);
-	int buttonW = 0;
-	for (auto& text : options->buttons)
-		buttonW = max(buttonW, buttonWidth(text));
 	int gap = s(8), count = (int)options->buttons.size();
-	int x = layoutWidth - pad - count * buttonW - (count - 1) * gap;
+	int buttonH = s(30);
+	int widest = 0;
+	for (auto& text : options->buttons)
+		widest = max(widest, textWidth(fontSmall, text) + s(24));
+	bool sideBySide = count <= 2 && widest * count + gap * (count - 1) <= inner;
+	int buttonW = sideBySide ? (inner - gap * (count - 1)) / max(1, count) : inner;
 	int first = -1;
 	for (int i = 0; i < count; i++) {
-		int index = addButton(ID_BUTTON + i, options->buttons[i], makeRect(x, y, buttonW, s(32)), i == 0);
+		RECT rc = sideBySide ? makeRect(pad + i * (buttonW + gap), y, buttonW, buttonH) : makeRect(pad, y, inner, buttonH);
+		int index = addButton(ID_BUTTON + i, options->buttons[i], rc, i == 0);
 		if (i == 0)
 			first = index;
-		x += buttonW + gap;
+		if (!sideBySide)
+			y += buttonH + gap;
 	}
-	y += s(32) + s(22);
-	contentHeight = y;
+	y += sideBySide ? buttonH : -gap;
+	contentHeight = y + s(18);
 	//Enter answers with the main button
 	if (focus < 0)
 		focus = first;

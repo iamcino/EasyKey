@@ -26,6 +26,7 @@ struct FluentPalette {
 	DWORD text, sub, disabled, accent, accentHover, onAccent;
 	DWORD field, fieldHover, link, linkHover, good, warning;
 	DWORD toggleOff, knob; //a switch that is off, and the round knob of every switch
+	DWORD input, inputStroke; //a text field: sunk a step below the card, with a hairline edge
 };
 
 //the window color behind the cards when Mica is off
@@ -47,6 +48,8 @@ void drawLine(Gdiplus::Graphics& g, const DWORD& color, const int& left, const i
 void fillRaised(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius);
 //an on/off switch like the one on a Mac: a filled track and a white knob with a soft shadow
 void paintToggle(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const bool& on, const bool& hot, const bool& enabled);
+//a text field like the ones on a Mac: a rounded field with a hairline edge, and an accent halo around it while it has the keyboard
+void paintTextField(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius, const bool& focused, const bool& hot);
 void drawChevron(Gdiplus::Graphics& g, const DWORD& color, const float& cx, const float& cy, const float& size, const bool& up);
 
 //small site logos for links

@@ -16,8 +16,9 @@ See LICENSE and NOTICE.
 -----------------------------------------------------------*/
 #include "AboutWindow.h"
 #include "Updater.h"
+#include "ThemeHelper.h"
 
-#define WINDOW_WIDTH 400
+#define WINDOW_WIDTH 380
 
 enum {
 	ID_HOME = 1, ID_GITLAB, ID_RELEASES, ID_RELEASES_GITLAB, ID_OPENKEY, ID_UPDATE
@@ -34,23 +35,26 @@ wstring AboutWindow::title() const {
 	return TR("Giới thiệu EasyKey", "About EasyKey");
 }
 
+//like About This Mac: the icon, the name and the version centred at the top, the links in one
+//card of rows like the settings window's, the update check and the copyright below
 void AboutWindow::layout() {
 	int layoutWidth = clientWidth();
-	int pad = s(24);
+	int side = s(14);
 	int y = s(24);
 
-	//the V badge, the name and the version
-	int badge = s(56);
-	addBadge(makeRect(pad, y, badge, badge));
-	int x = pad + badge + s(16);
-	int textW = layoutWidth - pad - x;
-	addText(L"EasyKey", makeRect(x, y - s(4), textW, s(38)), fontDisplay);
-	addText(TR("Bộ gõ tiếng Việt cho Windows 11", "Vietnamese keyboard for Windows 11"), makeRect(x, y + s(34), textW, s(20)), fontBody, pal.sub);
-	addText(TR("Phiên bản ", "Version ") + EasyKeyHelper::getVersionString(), makeRect(x, y + s(54), textW, s(18)), fontCaption, pal.sub);
-	y += s(84);
+	int icon = s(72);
+	addBadge(makeRect((layoutWidth - icon) / 2, y, icon, icon));
+	y += icon + s(12);
+	addText(L"EasyKey", makeRect(side, y, layoutWidth - side * 2, s(26)), fontDisplay, 0, 1);
+	y += s(28);
+	addText(TR("Bộ gõ tiếng Việt cho Windows 11", "Vietnamese keyboard for Windows 11"), makeRect(side, y, layoutWidth - side * 2, s(18)), fontSmall, pal.sub, 1);
+	y += s(18);
+	addText(TR("Phiên bản ", "Version ") + EasyKeyHelper::getVersionString(), makeRect(side, y, layoutWidth - side * 2, s(18)), fontCaption, pal.sub, 1);
+	y += s(18) + s(20);
 
-	//links, one row each, with a small logo for GitHub and GitLab; the Releases row has one link per site
-	const DWORD gitlabOrange = 0xFFFC6D26;
+	//links, one row each, with a small logo for GitHub and GitLab; the Releases row has one link per site.
+	//GitLab's orange gives way to the contrast theme's link color
+	const DWORD gitlabOrange = ThemeHelper::isHighContrast() ? 0 : 0xFFFC6D26;
 	struct { int id; LPCTSTR label; LPCTSTR link; int mark; } rows[] = {
 		{ ID_HOME, TR("Trang chủ", "Home page"), _T("github.com/iamcino/EasyKey"), MARK_GITHUB },
 		{ ID_GITLAB, L"GitLab", _T("gitlab.com/cino-group/easykey"), MARK_GITLAB },
@@ -58,35 +62,38 @@ void AboutWindow::layout() {
 		{ ID_OPENKEY, TR("Dựa trên", "Based on"), TR("OpenKey của Mai Vũ Tuyên (GPLv3)", "OpenKey by Mai Vũ Tuyên (GPLv3)"), MARK_NONE },
 	};
 	const int rowCount = sizeof(rows) / sizeof(rows[0]);
-	int rowH = s(44), left = pad, right = layoutWidth - pad;
+	int rowH = s(38), left = side, right = layoutWidth - side;
 	addCard(makeRect(left, y, right - left, rowH * rowCount));
 	for (int i = 0; i < rowCount; i++) {
 		if (i > 0)
-			addDivider(left + 1, right - 1, y);
-		addText(rows[i].label, makeRect(left + s(14), y, s(120), rowH), fontBody);
+			addDivider(left + s(14), right - s(14), y);
+		addText(rows[i].label, makeRect(left + s(14), y, s(110), rowH), fontBody);
 		int linkRight = right - s(14);
+		int linkTop = y + (rowH - s(22)) / 2;
 		if (rows[i].id == ID_RELEASES) {
 			int gitlabW = linkWidth(L"GitLab", MARK_GITLAB);
-			addLink(ID_RELEASES_GITLAB, L"GitLab", linkRight - gitlabW, y + s(10), rowH - s(20), MARK_GITLAB, gitlabOrange);
-			linkRight -= gitlabW + s(20);
+			addLink(ID_RELEASES_GITLAB, L"GitLab", linkRight - gitlabW, linkTop, s(22), MARK_GITLAB, gitlabOrange);
+			linkRight -= gitlabW + s(16);
 		}
 		int linkW = linkWidth(rows[i].link, rows[i].mark);
-		addLink(rows[i].id, rows[i].link, linkRight - linkW, y + s(10), rowH - s(20), rows[i].mark,
+		addLink(rows[i].id, rows[i].link, linkRight - linkW, linkTop, s(22), rows[i].mark,
 			rows[i].mark == MARK_GITLAB ? gitlabOrange : rows[i].mark == MARK_GITHUB ? pal.text : 0);
 		y += rowH;
 	}
-	y += s(16);
+	y += s(18);
 
 	wstring update = TR("Kiểm tra cập nhật", "Check for updates");
-	addButton(ID_UPDATE, update, makeRect(pad, y, buttonWidth(update), s(32)), true);
-	addText(L"© 2026 Cino", makeRect(pad, y, layoutWidth - pad * 2, s(32)), fontCaption, pal.sub, 2);
-	y += s(32);
+	int updateW = buttonWidth(update);
+	addButton(ID_UPDATE, update, makeRect((layoutWidth - updateW) / 2, y, updateW, s(30)), true);
+	y += s(30);
 	if (!updateStatus.empty()) {
 		//the manual check's result, kept while About stays open
-		addText(updateStatus, makeRect(pad, y + s(6), layoutWidth - pad * 2, s(18)), fontCaption, pal.sub);
+		addText(updateStatus, makeRect(side, y + s(6), layoutWidth - side * 2, s(18)), fontCaption, pal.sub, 1);
 		y += s(24);
 	}
-	y += s(22);
+	y += s(14);
+	addText(L"© 2026 Cino", makeRect(side, y, layoutWidth - side * 2, s(16)), fontCaption, pal.sub, 1);
+	y += s(16) + s(18);
 	contentHeight = y;
 }
 

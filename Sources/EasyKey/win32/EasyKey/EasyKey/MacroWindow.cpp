@@ -19,9 +19,11 @@ See LICENSE and NOTICE.
 #include <objidl.h>
 #include <gdiplus.h>
 #include <commdlg.h>
+#include <oleacc.h>
 #include "MacroWindow.h"
 #include "AppDelegate.h"
 #include "MessageWindow.h"
+#include "ThemeHelper.h"
 #include "../../../app-core/MacroFilter.h"
 
 #define WINDOW_WIDTH 600
@@ -60,14 +62,27 @@ void MacroWindow::load() {
 	rows.clear();
 	for (size_t i = names.size(); i-- > 0;)
 		rows.push_back(make_pair(utf8ToWideString(names[i]), utf8ToWideString(contents[i])));
-	refreshVisible();
+	if (selected >= (int)rows.size())
+		selected = -1;
+	filter();
 }
 
-//the rows the search box keeps, in list order; an empty query keeps them all
-void MacroWindow::refreshVisible() {
-	visible = macroFilterVisible(rows, getEditText(ID_SEARCH));
-	if (selected >= (int)visible.size())
-		selected = -1;
+//the rows the search box finds (shortcut or text, any case), in list order; all of them when it is empty
+void MacroWindow::filter() {
+	size_t start = searchTerm.find_first_not_of(L" \t"), end = searchTerm.find_last_not_of(L" \t");
+	wstring term = start == wstring::npos ? wstring() : searchTerm.substr(start, end - start + 1);
+	shown = macroFilterVisible(rows, term);
+	if (hoverRow >= (int)shown.size())
+		hoverRow = -1;
+}
+
+//where a row stands in the list, -1 when the search hides it
+int MacroWindow::placeOf(const int& row) const {
+	for (int i = 0; i < (int)shown.size(); i++) {
+		if (shown[i] == row)
+			return i;
+	}
+	return -1;
 }
 
 void MacroWindow::save() {
@@ -80,7 +95,7 @@ void MacroWindow::save() {
 /*-------------------------------- layout --------------------------------*/
 
 int MacroWindow::rowHeight() const {
-	return s(36);
+	return s(34);
 }
 
 void MacroWindow::layout() {
@@ -88,7 +103,7 @@ void MacroWindow::layout() {
 	int layoutWidth = clientWidth(), height = clientHeight();
 	if (height <= 0)
 		height = contentHeight;
-	int left = s(16), right = layoutWidth - s(16);
+	int left = s(14), right = layoutWidth - s(14); //the margins of the settings window
 
 	//fields for a shortcut and its text, with the buttons after them
 	wstring name = getEditText(ID_NAME);
@@ -101,36 +116,43 @@ void MacroWindow::layout() {
 	int nameW = s(NAME_WIDTH);
 	int contentLeft = left + nameW + s(8);
 	int contentRight = right - buttonW - deleteW - s(16);
-	addText(TR("Từ gõ tắt", "Shortcut"), makeRect(left + s(2), y, nameW, s(18)), fontCaption, pal.sub);
-	addText(TR("Nội dung", "Text"), makeRect(contentLeft + s(2), y, contentRight - contentLeft, s(18)), fontCaption, pal.sub);
-	y += s(22);
-	addEdit(ID_NAME, makeRect(left, y, nameW, s(34)), TR("vd: vn", "e.g. vn"));
-	addEdit(ID_CONTENT, makeRect(contentLeft, y, contentRight - contentLeft, s(34)), TR("vd: Việt Nam", "e.g. Việt Nam"));
+	addText(TR("Từ gõ tắt", "Shortcut"), makeRect(left + s(2), y, nameW, s(16)), fontCaption, pal.sub);
+	addText(TR("Nội dung", "Text"), makeRect(contentLeft + s(2), y, contentRight - contentLeft, s(16)), fontCaption, pal.sub);
+	y += s(20);
+	addEdit(ID_NAME, makeRect(left, y, nameW, s(30)), TR("vd: vn", "e.g. vn"), TR("Từ gõ tắt", "Shortcut"));
+	addEdit(ID_CONTENT, makeRect(contentLeft, y, contentRight - contentLeft, s(30)), TR("vd: Việt Nam", "e.g. Việt Nam"), TR("Nội dung", "Text"));
 	bool ready = !name.empty() && !getEditText(ID_CONTENT).empty();
-	addButton(ID_ADD, addText_, makeRect(contentRight + s(8), y + s(1), buttonW, s(32)), true, ready);
-	addButton(ID_DELETE, deleteText, makeRect(right - deleteW, y + s(1), deleteW, s(32)), false, exists);
-	y += s(34) + s(14);
+	addButton(ID_ADD, addText_, makeRect(contentRight + s(8), y, buttonW, s(30)), true, ready);
+	addButton(ID_DELETE, deleteText, makeRect(right - deleteW, y, deleteW, s(30)), false, exists);
+	y += s(30) + s(18);
 
-	//the list in a card: a heading row, then the shortcuts
-	int footerH = s(56);
+	//a search field over the list, how many it holds on the right
+	int searchW = min(s(260), right - left - s(110));
+	addEdit(ID_SEARCH, makeRect(left, y, searchW, s(30)), TR("Tìm từ gõ tắt hoặc nội dung", "Search shortcuts or text"),
+		TR("Tìm trong bảng gõ tắt", "Search the shortcut list"));
+	TCHAR count[64];
+	if (shown.size() == rows.size())
+		wsprintf(count, TR("%d từ", "%d shortcuts"), (int)rows.size());
+	else
+		wsprintf(count, TR("%d/%d từ", "%d of %d shortcuts"), (int)shown.size(), (int)rows.size());
+	addText(count, makeRect(left + searchW, y, right - left - searchW - s(2), s(30)), fontCaption, pal.sub, 2);
+	y += s(30) + s(10);
+
+	//the list in a card: a quiet heading row, then the shortcuts
+	int footerH = s(54);
 	int cardBottom = height - footerH;
 	addCard(makeRect(left, y, right - left, max(s(80), cardBottom - y)));
-	int headH = s(32);
-	addText(TR("Từ gõ tắt", "Shortcut"), makeRect(left + s(14), y, nameW - s(14), headH), fontStrong);
-	addText(TR("Nội dung", "Text"), makeRect(left + nameW + s(8), y, s(120), headH), fontStrong);
-	TCHAR count[64];
-	wsprintf(count, TR("%d từ", "%d shortcuts"), (int)visible.size());
-	addText(count, makeRect(left, y, s(120), headH), fontCaption, pal.sub, 2);
-	int searchW = s(180);
-	addEdit(ID_SEARCH, makeRect(right - searchW, y + s(2), searchW, headH - s(4)),
-		TR("Tìm từ gõ tắt hoặc nội dung…", "Search shortcuts or text…"));
+	int headH = s(28);
+	addText(TR("Từ gõ tắt", "Shortcut"), makeRect(left + s(14), y, nameW - s(14), headH), fontCaption, pal.sub);
+	addText(TR("Nội dung", "Text"), makeRect(left + nameW + s(8), y, s(200), headH), fontCaption, pal.sub);
 	y += headH;
-	addDivider(left + 1, right - 1, y);
+	addDivider(left + s(14), right - s(14), y);
 	listArea = makeRect(left + 1, y + 1, right - left - 2, max(s(40), cardBottom - y - s(2)));
 	Control list;
 	list.kind = F_CUSTOM;
 	list.id = ID_LIST;
 	list.rc = listArea;
+	list.accName = TR("Danh sách gõ tắt", "Shortcuts");
 	add(list);
 	scrollTo(scroll);
 
@@ -138,16 +160,16 @@ void MacroWindow::layout() {
 	int footerY = height - footerH + s(12);
 	wstring importText = TR("Nạp từ file…", "Import…"), exportText = TR("Xuất ra file…", "Export…");
 	int importW = buttonWidth(importText), exportW = buttonWidth(exportText);
-	addButton(ID_EXPORT, exportText, makeRect(right - exportW, footerY, exportW, s(32)));
-	addButton(ID_IMPORT, importText, makeRect(right - exportW - s(8) - importW, footerY, importW, s(32)));
+	addButton(ID_EXPORT, exportText, makeRect(right - exportW, footerY, exportW, s(30)));
+	addButton(ID_IMPORT, importText, makeRect(right - exportW - s(8) - importW, footerY, importW, s(30)));
 	addSwitchRow(ID_AUTO_CAPS, TR("Tự viết hoa theo từ gõ tắt", "Match the capitalization"), L"",
-		makeRect(left - s(14), footerY - s(4), max(s(200), right - exportW - importW - s(24) - left + s(14)), s(40)), vAutoCapsMacro != 0, false);
+		makeRect(left - s(14), footerY - s(4), max(s(200), right - exportW - importW - s(24) - left + s(14)), s(38)), vAutoCapsMacro != 0, false);
 }
 
 /*-------------------------------- list --------------------------------*/
 
 int MacroWindow::maxScroll() const {
-	return max(0, (int)visible.size() * rowHeight() - (int)(listArea.bottom - listArea.top));
+	return max(0, (int)shown.size() * rowHeight() - (int)(listArea.bottom - listArea.top));
 }
 
 void MacroWindow::scrollTo(const int& y) {
@@ -157,7 +179,7 @@ void MacroWindow::scrollTo(const int& y) {
 
 bool MacroWindow::getThumb(RECT& track, RECT& thumb) const {
 	int view = listArea.bottom - listArea.top;
-	int total = (int)visible.size() * rowHeight();
+	int total = (int)shown.size() * rowHeight();
 	if (total <= view || view <= 0)
 		return false;
 	track = makeRect(listArea.right - s(10), listArea.top + s(4), s(8), view - s(8));
@@ -171,23 +193,41 @@ bool MacroWindow::getThumb(RECT& track, RECT& thumb) const {
 int MacroWindow::rowAt(const POINT& pt) const {
 	if (!PtInRect(&listArea, pt))
 		return -1;
-	int row = (pt.y - listArea.top + scroll) / rowHeight();
-	return row < (int)visible.size() ? row : -1;
+	int place = (pt.y - listArea.top + scroll) / rowHeight();
+	return place < (int)shown.size() ? place : -1;
 }
 
-void MacroWindow::select(const int& row) {
-	if (row < 0 || row >= (int)visible.size())
+//place is where the row stands in the list as the search shows it
+void MacroWindow::select(const int& place) {
+	if (place < 0 || place >= (int)shown.size())
 		return;
+	int row = shown[place];
 	selected = row;
-	setEditText(ID_NAME, rows[visible[row]].first);
-	setEditText(ID_CONTENT, rows[visible[row]].second);
+	setEditText(ID_NAME, rows[row].first);
+	setEditText(ID_CONTENT, rows[row].second);
 	//keep it in view
-	int top = row * rowHeight(), view = listArea.bottom - listArea.top;
+	int top = place * rowHeight(), view = listArea.bottom - listArea.top;
 	if (top < scroll)
 		scrollTo(top);
 	else if (top + rowHeight() > scroll + view)
 		scrollTo(top + rowHeight() - view);
 	relayout();
+	accNotify(EVENT_OBJECT_VALUECHANGE, F_CUSTOM, ID_LIST);
+}
+
+long MacroWindow::customRole(const Control& c) const {
+	return c.id == ID_LIST ? ROLE_SYSTEM_LIST : 0;
+}
+
+//the chosen shortcut and its text, or how many there are when none is chosen
+wstring MacroWindow::customValue(const Control& c) const {
+	if (c.id != ID_LIST)
+		return wstring();
+	if (selected >= 0 && selected < (int)rows.size())
+		return rows[selected].first + L": " + rows[selected].second;
+	TCHAR count[64];
+	wsprintf(count, TR("%d từ", "%d shortcuts"), (int)shown.size());
+	return count;
 }
 
 void MacroWindow::paintCustom(Gdiplus::Graphics& g, const Control& c) {
@@ -195,35 +235,35 @@ void MacroWindow::paintCustom(Gdiplus::Graphics& g, const Control& c) {
 	g.GetClip(&oldClip);
 	g.SetClip(Gdiplus::Rect(c.rc.left, c.rc.top, c.rc.right - c.rc.left, c.rc.bottom - c.rc.top));
 	int rowH = rowHeight();
-	if (visible.empty()) {
+	if (shown.empty()) {
 		RECT empty = c.rc;
 		InflateRect(&empty, -s(24), 0);
-		drawText(g, rows.empty()
-			? TR("Chưa có từ gõ tắt nào. Nhập từ gõ tắt và nội dung ở trên rồi bấm Thêm.",
-				"No shortcuts yet. Type a shortcut and its text above, then press Add.")
-			: TR("Không tìm thấy từ gõ tắt nào khớp với tìm kiếm.",
-				"No shortcut matches the search."), empty, fontBody, pal.sub, 1, 1, true);
+		wstring note = rows.empty() ?
+			TR("Chưa có từ gõ tắt nào. Nhập từ gõ tắt và nội dung ở trên rồi bấm Thêm.",
+				"No shortcuts yet. Type a shortcut and its text above, then press Add.") :
+			TR("Không có từ gõ tắt nào khớp với ô tìm kiếm.", "No shortcut matches the search.");
+		drawText(g, note, empty, fontBody, pal.sub, 1, 1, true);
 	}
 	int first = scroll / rowH;
 	int nameRight = c.rc.left - 1 + s(NAME_WIDTH);
-	for (int i = first; i < (int)visible.size(); i++) {
-		int top = c.rc.top + i * rowH - scroll;
+	for (int place = first; place < (int)shown.size(); place++) {
+		int i = shown[place];
+		int top = c.rc.top + place * rowH - scroll;
 		if (top >= c.rc.bottom)
 			break;
 		RECT row = makeRect(c.rc.left, top, c.rc.right - c.rc.left, rowH);
-		if (i == selected) {
-			RECT fill = row;
-			InflateRect(&fill, -s(4), -s(2));
-			fillRound(g, fill, (float)s(4), fade(pal.accent, 18));
-			RECT bar = makeRect(fill.left, centerY(fill) - s(8), s(3), s(16));
-			fillRound(g, bar, (float)s(1), pal.accent);
-		} else if (i == hoverRow) {
-			RECT fill = row;
-			InflateRect(&fill, -s(4), -s(2));
-			fillRound(g, fill, (float)s(4), pal.cardHover);
-		}
-		drawText(g, rows[visible[i]].first, makeRect(row.left + s(13), top, nameRight - row.left - s(13), rowH), fontBody, pal.text, 0, 1);
-		drawText(g, rows[visible[i]].second, makeRect(nameRight + s(8), top, row.right - nameRight - s(28), rowH), fontBody, pal.sub, 0, 1);
+		RECT fill = row;
+		InflateRect(&fill, -s(6), -s(2));
+		bool chosen = i == selected;
+		//the chosen row filled with the accent, as in a list on a Mac
+		if (chosen)
+			fillRound(g, fill, (float)s(6), pal.accent);
+		else if (place == hoverRow)
+			fillRound(g, fill, (float)s(6), pal.cardHover);
+		DWORD nameColor = chosen ? pal.onAccent : pal.text;
+		DWORD textColor = chosen ? (ThemeHelper::isHighContrast() ? pal.onAccent : fade(pal.onAccent, 80)) : pal.sub;
+		drawText(g, rows[i].first, makeRect(row.left + s(13), top, nameRight - row.left - s(13), rowH), fontBody, nameColor, 0, 1);
+		drawText(g, rows[i].second, makeRect(nameRight + s(8), top, row.right - nameRight - s(28), rowH), fontBody, textColor, 0, 1);
 	}
 	RECT track, thumb;
 	if (getThumb(track, thumb))
@@ -276,24 +316,25 @@ bool MacroWindow::onCustomMouse(const Control& /*c*/, const UINT& uMsg, const PO
 
 bool MacroWindow::onCustomKey(const Control& /*c*/, const WPARAM& key) {
 	int page = max(1, (int)(listArea.bottom - listArea.top) / rowHeight() - 1);
+	int place = placeOf(selected), last = (int)shown.size() - 1;
 	switch (key) {
 	case VK_UP:
-		select(selected < 0 ? 0 : max(0, selected - 1));
+		select(place < 0 ? 0 : max(0, place - 1));
 		return true;
 	case VK_DOWN:
-		select(selected < 0 ? 0 : min((int)visible.size() - 1, selected + 1));
+		select(place < 0 ? 0 : min(last, place + 1));
 		return true;
 	case VK_PRIOR:
-		select(max(0, selected - page));
+		select(max(0, place - page));
 		return true;
 	case VK_NEXT:
-		select(min((int)visible.size() - 1, selected + page));
+		select(min(last, max(0, place) + page));
 		return true;
 	case VK_HOME:
 		select(0);
 		return true;
 	case VK_END:
-		select((int)visible.size() - 1);
+		select(last);
 		return true;
 	case VK_DELETE:
 		deleteShortcut();
@@ -313,17 +354,22 @@ bool MacroWindow::onWheel(const POINT& pt, const int& delta) {
 
 void MacroWindow::onEditChange(const int& id) {
 	if (id == ID_SEARCH) {
-		refreshVisible();
-		selected = -1;
-		hoverRow = -1;
-		scrollTo(0);
+		searchTerm = getEditText(ID_SEARCH);
+		filter();
+		scroll = 0;
 	}
-	relayout(); //Add or Save, and whether Delete applies; the search box filters live
+	relayout(); //Add or Save, and whether Delete applies
 }
 
 void MacroWindow::onEditEnter(const int& id) {
-	if (id == ID_SEARCH)
-		return; //the search box only filters; Enter there adds nothing
+	if (id == ID_SEARCH) {
+		//Enter in the search field picks the first shortcut it finds
+		if (shown.empty())
+			MessageBeep(MB_OK);
+		else
+			select(0);
+		return;
+	}
 	if (id == ID_NAME && getEditText(ID_CONTENT).empty())
 		focusEdit(ID_CONTENT);
 	else

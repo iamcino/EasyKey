@@ -20,6 +20,11 @@
 - Khi bật chủ đề Tương phản cao của Windows, các cửa sổ EasyKey dùng đúng màu của chủ đề đó, kể cả công tắc và ô nhập mã màu.
 - Cửa sổ Cài đặt theo **Cỡ chữ** trong Windows (Cài đặt › Trợ năng › Cỡ chữ): chữ và các dòng to lên theo, cửa sổ rộng ra nhưng không vượt quá màn hình.
 - Bảng gõ tắt có thêm ô tìm kiếm: gõ chữ để lọc ngay các từ gõ tắt theo tên hoặc nội dung khớp, xóa chữ để xem lại toàn bộ danh sách.
+- Các cửa sổ khác của EasyKey nay cùng kiểu với cửa sổ Cài đặt: cùng cỡ chữ, lề, thẻ bo góc, nút và đường kẻ thụt vào ngang chữ; thanh tiêu đề chỉ còn nút đóng. Ô nhập chữ có viền mảnh và quầng màu nhấn khi đang gõ, như trên Mac.
+- **Giới thiệu** được sắp lại kiểu macOS: biểu tượng, tên và phiên bản nằm giữa, các liên kết trong một thẻ, nút **Kiểm tra cập nhật** bên dưới. Hộp thông báo và hộp hỏi có biểu tượng EasyKey ở trên, chữ canh giữa, các nút chia đều bề ngang.
+- **Bảng gõ tắt**: ô tìm kiếm nằm riêng phía trên danh sách, số từ hiện dạng `3/12 từ` khi đang lọc, bấm Enter trong ô tìm để chọn kết quả đầu tiên. Dòng đang chọn tô kín màu nhấn.
+- Bảng báo khi chuyển Việt/Anh nay là thẻ bo góc cùng màu với cửa sổ Cài đặt, ô chữ cái vuông bo góc như các nút chọn chế độ gõ.
+- Các cửa sổ Gõ tắt, Chuyển mã, Giới thiệu, hộp thông báo và bảng báo chuyển Việt/Anh cũng theo **Cỡ chữ** của Windows; trình đọc màn hình đọc được tên, vai trò và trạng thái của các nút, công tắc, ô chọn và ô nhập trong các cửa sổ đó.
 
 ### Đổi mới
 
