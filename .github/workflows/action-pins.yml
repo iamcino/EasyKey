@@ -2,12 +2,12 @@ name: Refresh action pins
 
 on:
   workflow_dispatch:
-  # Enable together with publication after Cino designates a workflow-write credential.
-  # schedule:
-  #   - cron: '23 1 * * 1'
+  schedule:
+    - cron: '23 1 * * 1'
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 concurrency:
   group: action-pins
@@ -23,7 +23,8 @@ jobs:
           ref: master
           persist-credentials: false
       - run: python3 tools/test_action_pins.py
-      - name: Preview grouped updates
-        # After designation, bind CINO_TOKEN here and append --publish.
+      - name: Publish grouped updates
         # Never dispatch MSBuild manually - that is the release path.
-        run: python3 tools/action_pins.py
+        env:
+          CINO_TOKEN: ${{ secrets.ACTIONS_BUMP_TOKEN }}
+        run: python3 tools/action_pins.py --publish
