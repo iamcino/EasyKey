@@ -135,4 +135,3 @@ class ReleaseTests(unittest.TestCase):
         guard = (workflows / "author-guard.yml").read_text()
         self.assertNotIn("paths-ignore", guard)
         self.assertIn("assert_main_authors.py", guard)
-
