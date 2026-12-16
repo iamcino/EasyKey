@@ -16,13 +16,13 @@ the MIT license, see LICENSES/MIT.txt.
 
 struct Point { float x, y; };
 
-static bool insideRoundRect(const float& x, const float& y, const float& left, const float& top,
-							const float& right, const float& bottom, const float& radius) {
-	if (x < left || x > right || y < top || y > bottom)
+//the squircle of the app icon (a superellipse, |x|^5 + |y|^5 <= 1), so its corners bend smoothly into the sides
+static bool insideSquircle(const float& x, const float& y, const float& left, const float& top, const float& side) {
+	float half = side / 2;
+	float dx = fabsf(x - left - half) / half, dy = fabsf(y - top - half) / half;
+	if (dx > 1 || dy > 1)
 		return false;
-	float cx = x < left + radius ? left + radius : x > right - radius ? right - radius : x;
-	float cy = y < top + radius ? top + radius : y > bottom - radius ? bottom - radius : y;
-	return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= radius * radius;
+	return dx * dx * dx * dx * dx + dy * dy * dy * dy * dy <= 1;
 }
 
 //distance from (x, y) to the segment a-b, squared
@@ -54,21 +54,18 @@ void drawTrayGlyph(const int& size, const int& letters,
 	if (size <= 0)
 		return;
 
-	//the key cap of the app icon: wider than tall, so the tray and the taskbar show the same thing.
-	//It fills the width at 16 and 20 px, where every pixel counts, and keeps a thin margin above that
+	//the squircle tile of the app icon. It fills the icon at 16 and 20 px, where every pixel counts,
+	//and keeps a thin margin above that
 	int inset = size < 20 ? 0 : (size + 8) / 24;
 	int side = size - 2 * inset;
-	int capHeight = (int)floorf(side * 0.78f + 0.5f);
-	if ((size - capHeight) % 2)
-		capHeight++;
-	tileTop = (size - capHeight) / 2;
-	tileBottom = tileTop + capHeight;
-	float radius = capHeight * 0.3f;
+	int capHeight = side;
+	tileTop = inset;
+	tileBottom = inset + side;
 	bool two = letters == TRAY_GLYPH_EV;
 
 	//E: three bars and two gaps of about one stroke each, and its middle bar has to land on whole pixels too.
 	//Next to V it is narrower, so both fit the cap with room around them
-	int height = (int)floorf(capHeight * (two ? 0.5f : 0.6f) + 0.5f);
+	int height = (int)floorf(capHeight * (two ? 0.42f : 0.5f) + 0.5f);
 	int stroke = (int)floorf(height / 5.0f + 0.5f);
 	if (stroke < 1)
 		stroke = 1;
@@ -80,8 +77,8 @@ void drawTrayGlyph(const int& size, const int& letters,
 	int eWidth = (int)floorf(height * (two ? 0.56f : 0.7f) + 0.5f);
 
 	//V: two strokes with round ends meeting at the foot, like the app icon
-	float vHeight = two ? (float)height : capHeight * 0.64f;
-	float vStroke = two ? height * 0.24f : capHeight * 0.17f;
+	float vHeight = two ? (float)height : capHeight * 0.54f;
+	float vStroke = two ? height * 0.24f : capHeight * 0.15f;
 	if (vStroke < 1.6f)
 		vStroke = 1.6f;
 	float vWidth = two ? vHeight * 0.72f : vHeight; //alone, the V is as wide as it is tall
@@ -111,7 +108,7 @@ void drawTrayGlyph(const int& size, const int& letters,
 			for (int sy = 0; sy < SAMPLES; sy++) {
 				for (int sx = 0; sx < SAMPLES; sx++) {
 					float x = px + (sx + 0.5f) / SAMPLES, y = py + (sy + 0.5f) / SAMPLES;
-					if (!insideRoundRect(x, y, (float)inset, (float)tileTop, (float)(inset + side), (float)tileBottom, radius))
+					if (!insideSquircle(x, y, (float)inset, (float)tileTop, (float)side))
 						continue;
 					inTile++;
 					bool in = (drawV && (distanceToSegment2(x, y, vLeft, vFoot) <= reach || distanceToSegment2(x, y, vRight, vFoot) <= reach)) ||

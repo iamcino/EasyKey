@@ -14,7 +14,7 @@ the MIT license, see LICENSES/MIT.txt.
 
 /*
  * The tray icon, drawn for the exact pixel size the taskbar asks for instead of
- * scaled from a fixed set of sizes: the rounded key cap of the app icon with V or E on it.
+ * scaled from a fixed set of sizes: the squircle tile of the app icon with V or E on it.
  * The bars and stem of E sit on whole pixels at every size, so the letter stays sharp.
  * Plain C++ with no Windows calls, so it can be checked anywhere.
  */

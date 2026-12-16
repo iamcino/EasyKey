@@ -12,6 +12,7 @@
 - Ô chọn **Màu nhấn** nay hiện một màu, là màu đang dùng cho chế độ sáng hoặc tối hiện tại, thay vì nửa sáng nửa tối. **Tuỳ chỉnh** vẫn cho đặt riêng màu cho từng chế độ.
 - Thanh tiêu đề của cửa sổ Cài đặt chỉ còn nút đóng, không còn nút phóng to bị mờ không bấm được.
 - Cuối cửa sổ Cài đặt có thêm liên kết **Chuyển mã**, cạnh **Giới thiệu**, để mở công cụ chuyển mã mà không cần vào menu khay.
+- Logo mới: chữ V trắng trên khối vuông bo tròn kiểu macOS, nền xanh chuyển sắc, có viền sáng và bóng nhẹ. Icon trên khay hệ thống cũng là khối vuông bo tròn cùng kiểu, nền theo màu nhấn của Windows.
 
 ## 1.3.9 - 2026-12-15
 

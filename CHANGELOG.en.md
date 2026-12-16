@@ -12,6 +12,7 @@
 - **Accent color** swatches now show one color, the shade used by the current light or dark mode, instead of half light and half dark. **Custom** still lets you set each mode's color.
 - The Settings title bar shows only the close button, without the greyed-out maximize button that could not be used.
 - The bottom of Settings gains a **Convert text** link next to **About**, so the converter opens without going through the tray menu.
+- New logo: a white V on a macOS-style rounded square tile, with a blue gradient, a light rim and a soft shadow. The tray icon uses the same rounded square and still follows the Windows accent color.
 
 ## 1.3.9 - 2026-12-15
 
