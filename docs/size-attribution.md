@@ -211,7 +211,7 @@ Windows baseline: 17/17 CTest targets passed, including linked Engine.cpp target
 
 ## Pre-sign size budget and ratchet
 
-`tools/size-budget.json` records the unsigned PKG-01 local build: 717,312 pre-sign bytes. This is the artifact before the CI signing step. `post_sign_bytes` is 723,800, measured from the existing 1.2.6 download at C:/projects/easykey-aaa/dl126/EasyKey.exe (SHA256 `0fe0cc863a9c5151703acaf9e8f87cd3c1445e96c7119387416663d70d257596`, certificate table 7,000 bytes). It is a separate released artifact, not a signed copy of this local build, and is informational only. No new signing operation was performed.
+`tools/size-budget.json` holds `pre_sign_bytes`, the budget for the unsigned exe before the CI signing step (2,500,000 bytes since #226). `measured_at`, `cl_version`, `link_version` and `exe_sha256_pre_sign` identify the 2026-12-07 pre-sign measurement behind the earlier budget. `post_sign_bytes` is 809,816, the size of the signed `EasyKey.exe` published with release 1.4.0 (SHA256 in `post_sign_sha256`, read from the GitHub release on 2026-12-16). It is informational only and goes stale with each release. The PKG-01 history (717,312 pre-sign bytes, 723,800 from the 1.2.6 download) is in git history.
 
 The gate enforces pre_sign_bytes only. The budget moves down on accepted shrinks. Raising it requires explicit owner approval plus a toolchain change. Do not auto-rebaseline from a larger exe. Compiler/linker versions and pre-sign hash identify the measurement.
 

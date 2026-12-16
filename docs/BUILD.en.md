@@ -6,7 +6,7 @@ You can build EasyKey yourself instead of downloading a release. How the program
 
 **Build on your PC**
 
-1. Install Visual Studio with the **Desktop development with C++** workload and the **v145** toolset. `EasyKey.vcxproj` sets `PlatformToolset` to `v145` and `LanguageStandard` to `stdcpp23`. Visual Studio 2022 only has the v143 toolset, so it cannot build this tree. The GitLab runner comment in `.gitlab-ci.yml` names Visual Studio 2026 Build Tools (MSVC 14.52).
+1. Install Visual Studio with the **Desktop development with C++** workload and the **v145** toolset. `EasyKey.vcxproj` sets `PlatformToolset` to `v145` and `LanguageStandard` to `stdcpp23`. Visual Studio 2022 only has the v143 toolset, so it cannot build this tree. Visual Studio 2026 includes that toolset.
 2. Get the source: `git clone https://github.com/iamcino/EasyKey.git`, or Code › Download ZIP on GitHub.
 3. Open `Sources/EasyKey/win32/EasyKey/EasyKey.sln`. Choose the `Release` configuration and the `x64` platform, then Build › Build Solution.
 4. The exe is at `Sources/EasyKey/win32/EasyKey/x64/Release/EasyKey.exe`.
@@ -21,7 +21,7 @@ msbuild Sources\EasyKey\win32\EasyKey\EasyKey.sln -p:Configuration=Release -p:Pl
 
 Fork the repository. Every push or pull request to `master` makes the MSBuild workflow run the engine tests (Windows, Linux, and an ASan/UBSan run on Linux) and build `EasyKey.exe`. Open the Actions tab, open the run, and download the artifact named `EasyKey`.
 
-A release is published when a tag matching `versionName` in `version.json` is pushed (that value is `1.4.0` in this tree), or when the workflow is run by hand on `master`: Actions › MSBuild › Run workflow. The release is signed. An ordinary build artifact is not.
+Pushing a tag does not publish a release. A release is published only when the workflow is run by hand on `master`: Actions › MSBuild › Run workflow. That run creates the tag from `versionName` in `version.json` (`1.4.0` in this tree) and publishes the release. The release is signed. An ordinary build artifact is not.
 
 **Run the engine tests**
 
