@@ -23,6 +23,7 @@
 ### Sửa lỗi
 
 - Gõ trong trang web trên Chrome, Edge, Brave và các trình duyệt dựng trên Chromium (như Helium) không còn mất chữ ở những ô như ô chat TikTok LIVE (trước đây gõ `Tiếng Việt là` ra `iếngiệt à`): trong trang web, EasyKey chỉ xóa lùi như bình thường; thanh địa chỉ vẫn chọn ký tự cuối trước khi xóa như trước.
+- Danh sách gõ tắt: bấm Enter để chốt chữ đang soạn của bộ gõ IME (tiếng Nhật, tiếng Trung, tiếng Hàn hoặc bàn phím tiếng Việt của Windows) chỉ chốt chữ, không còn thêm hay lưu gõ tắt; bấm Esc lúc đó chỉ hủy phần đang soạn, không đóng cửa sổ. Giữ phím Enter chỉ thêm hoặc lưu một lần.
 
 ## 1.3.9 - 2026-12-15
 

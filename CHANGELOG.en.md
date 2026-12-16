@@ -23,6 +23,7 @@
 ### Fixed
 
 - Typing in web pages in Chrome, Edge, Brave and other Chromium-based browsers (such as Helium) no longer loses letters in fields like the TikTok LIVE chat (`Tiếng Việt là` used to come out as `iếngiệt à`): inside web pages EasyKey now sends ordinary backspaces; the address bar still selects the last character before deleting, as before.
+- Shortcut list: pressing Enter to confirm an IME composition (Japanese, Chinese, Korean or the Windows Vietnamese keyboard) now only commits the text and no longer adds or saves the shortcut; Esc at that point cancels the composition instead of closing the window. Holding Enter adds or saves once.
 
 ## 1.3.9 - 2026-12-15
 

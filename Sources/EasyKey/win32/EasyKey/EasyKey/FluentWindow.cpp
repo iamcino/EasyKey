@@ -14,14 +14,17 @@ the MIT license, see LICENSES/MIT.txt.
 #include <objidl.h>
 #include <gdiplus.h>
 #include <commctrl.h>
+#include <imm.h>
 #include <cmath>
 #include "FluentWindow.h"
 #include "AppDelegate.h"
 #include "EasyKeyHelper.h"
 #include "ThemeHelper.h"
 #include "../../../app-core/OwnWindowInput.h"
+#include "../../../app-core/EditEnter.h"
 
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "imm32.lib")
 
 #ifndef WM_DWMCOLORIZATIONCOLORCHANGED
 #define WM_DWMCOLORIZATIONCOLORCHANGED 0x0320
@@ -904,6 +907,16 @@ LRESULT CALLBACK FluentWindow::windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
 	return DefWindowProc(hWnd, uMsg, wParam, lParam);
 }
 
+//the edit's IME holds text it has not committed yet (a candidate being chosen)
+static bool editIsComposing(HWND hEdit) {
+	HIMC himc = ImmGetContext(hEdit);
+	if (!himc)
+		return false;
+	LONG bytes = ImmGetCompositionStringW(himc, GCS_COMPSTR, NULL, 0);
+	ImmReleaseContext(hEdit, himc);
+	return bytes > 0;
+}
+
 LRESULT CALLBACK FluentWindow::editProc(HWND hEdit, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data) {
 	FluentWindow* window = (FluentWindow*)data;
 	switch (uMsg) {
@@ -913,10 +926,22 @@ LRESULT CALLBACK FluentWindow::editProc(HWND hEdit, UINT uMsg, WPARAM wParam, LP
 			return 0;
 		}
 		if (wParam == VK_RETURN) {
-			window->onEditEnter((int)id);
-			return 0;
+			//Enter that confirms an IME composition only commits the text, and a held Enter
+			//adds or saves once (issue #196, app-core/EditEnter.h)
+			switch (editEnterAction((lParam & (1 << 30)) != 0, editIsComposing(hEdit))) {
+			case EditEnterAction::ToIme:
+				break;
+			case EditEnterAction::Ignore:
+				return 0;
+			case EditEnterAction::Activate:
+				window->onEditEnter((int)id);
+				return 0;
+			}
+			break;
 		}
 		if (wParam == VK_ESCAPE) {
+			if (editIsComposing(hEdit))
+				break; //Esc cancels the composition, not the window
 			window->close();
 			return 0;
 		}
