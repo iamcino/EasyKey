@@ -732,18 +732,17 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		drawText(g, item.label, makeRect(rc.left + s(2), rc.top, rc.right - rc.left, rc.bottom - rc.top), fontStrong, pal.text, 0, 2);
 		break;
 	case K_SEGMENT:
-		fillRound(g, rc, (float)s(8), pal.card, pal.stroke);
+		//same track and raised pill as the choices in Giao diện, so every segmented control reads alike
+		fillRound(g, rc, (float)s(8), pal.track, pal.stroke);
 		break;
 	case K_SEGBUTTON: {
 		bool on = item.id == vInputType;
-		if (on) {
-			fillRound(g, rc, (float)s(6), pal.field);
-			RECT bar = { rc.left + s(12), rc.bottom - s(2), rc.right - s(12), rc.bottom };
-			fillRound(g, bar, (float)s(1), pal.accent);
-		} else if (hot) {
+		if (on)
+			fillRound(g, rc, (float)s(6), pal.field, pal.stroke);
+		else if (hot)
 			fillRound(g, rc, (float)s(6), pressed ? pal.cardPressed : pal.cardHover);
-		}
-		drawText(g, item.label, rc, on ? fontStrong : fontSmall, on || hot ? pal.text : pal.sub, 1, 1);
+		//one font for both states so the labels do not shift when the choice changes
+		drawText(g, item.label, rc, fontSmall, on || hot ? pal.text : pal.sub, 1, 1);
 		break;
 	}
 	case K_GROUP: {
