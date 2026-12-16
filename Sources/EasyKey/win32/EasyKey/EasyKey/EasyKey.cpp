@@ -122,6 +122,11 @@ static std::atomic<uint64_t> _resolvedNotPasswordGen{ ~0ull };
 //unarmed until the worker begins the attempt for _pendingDeadlineGen
 static std::atomic<uint64_t> _pendingDeadlineTick{ kPasswordPendingDeadlineUnarmed };
 static std::atomic<uint64_t> _pendingDeadlineGen{ kPasswordPendingNoGeneration };
+//stall bound for the generation in _pendingStallGen, armed when the probe is
+//scheduled: a pending state ends there even if the worker, still inside a
+//cross-process call for an older generation, never begins this one
+static std::atomic<uint64_t> _pendingStallTick{ kPasswordPendingDeadlineUnarmed };
+static std::atomic<uint64_t> _pendingStallGen{ kPasswordPendingNoGeneration };
 static std::atomic<bool> _passwordStateDirty{ false };
 static HANDLE _probeThread = NULL;
 static HANDLE _probeWakeEvent = NULL;
@@ -1125,6 +1130,16 @@ static bool isPasswordRawActiveOnHookThread(uint64_t nowTick) {
 		bool keysHeldForProbe = !s_heldKeys.empty() && s_heldKeys.heldWhilePending();
 		PasswordTransition transition = passwordAfterPendingTimeoutForAttempt(
 			state, nowTick, deadline, deadlineGen, probeGen, keysHeldForProbe);
+		if (!transition.changesWord) {
+			//the worker may be stuck in an older generation's call and never
+			//begin this one: without this, every key (the switch key too)
+			//passed raw until it came back, e.g. in Codex right after sign-in
+			uint64_t stallGen = _pendingStallGen.load(std::memory_order_acquire);
+			uint64_t stallTick = _pendingStallTick.load(std::memory_order_acquire);
+			transition = passwordAfterPendingStall(state, nowTick, stallTick, stallGen, probeGen, keysHeldForProbe);
+			if (transition.changesWord && vDebugKeyLog)
+				writeDebugLine("password probe stalled, pending cleared");
+		}
 		if (transition.changesWord) {
 			uint32_t expected = word;
 			uint32_t normalWord = makePasswordStateWord(transition.nextState, transition.nextSource);
@@ -1345,7 +1360,11 @@ static bool schedulePasswordProbeIfNeeded(const PasswordFocusKey& key, bool forc
 	//generation it already loaded does not match this one.
 	_pendingDeadlineGen.store(kPasswordPendingNoGeneration, std::memory_order_release);
 	_pendingDeadlineTick.store(schedule.deadline, std::memory_order_release);
-	_probeGen.fetch_add(1, std::memory_order_acq_rel);
+	//the stall bound starts now, tick first, then the generation it belongs to
+	_pendingStallGen.store(kPasswordPendingNoGeneration, std::memory_order_release);
+	_pendingStallTick.store(passwordStallDeadlineOnSchedule(nowTick, preDelayMs), std::memory_order_release);
+	uint64_t scheduledGen = _probeGen.fetch_add(1, std::memory_order_acq_rel) + 1;
+	_pendingStallGen.store(scheduledGen, std::memory_order_release);
 
 	uint32_t pendingWord = makePasswordStateWord(PW_PENDING, PW_SRC_NONE);
 	uint32_t prevWord = _passwordStateWord.exchange(pendingWord, std::memory_order_acq_rel);
@@ -2628,6 +2647,19 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		}
 	}
 
+	//the key log stops at this return, so say once when keys start and stop
+	//passing raw for a password field (no key is written here)
+	static int s_loggedPasswordRaw = -1;
+	if (vDebugKeyLog && s_loggedPasswordRaw != (passwordRaw ? 1 : 0)) {
+		s_loggedPasswordRaw = passwordRaw ? 1 : 0;
+		int pwState = getPasswordState(_passwordStateWord.load(std::memory_order_acquire));
+		char line[96];
+		if (passwordRaw)
+			sprintf_s(line, "keys pass raw: password state=%d", pwState);
+		else
+			sprintf_s(line, "keys back to the engine (password state=%d)", pwState);
+		writeDebugLine(line);
+	}
 	if (passwordRaw) {
 		if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
 			_inputBypassedEngine = true;

@@ -42,8 +42,9 @@
 //attempt, before the hook thread falls back to normal. Scheduling a probe
 //does not start this clock: the deadline stays kPasswordPendingDeadlineUnarmed
 //and the generation it belongs to stays kPasswordPendingNoGeneration until
-//the worker begins the attempt. Until then the pending state does not time
-//out. Held keys still leave raw at the hold queue's 250 ms cap if the worker
+//the worker begins the attempt. Until then only the stall bound below
+//(kPasswordPendingStallMs from scheduling) times the pending state out.
+//Held keys still leave raw at the hold queue's 250 ms cap if the worker
 //never starts the generation. Keys held when this timeout fires are exempt
 //from that cap until the answer, or until 250 ms after the timeout.
 constexpr uint64_t kPasswordPendingTimeoutMs = 60;
@@ -55,6 +56,16 @@ constexpr uint64_t kPasswordTypingSuppressMs = 150;
 constexpr uint64_t kPasswordPendingDeadlineUnarmed = ~uint64_t{0};
 //no attempt has been started for the current generation
 constexpr uint64_t kPasswordPendingNoGeneration = ~uint64_t{0};
+//how long a probe may stay pending after it was scheduled (plus its
+//debounce), whether or not the worker has begun it. The worker can sit in a
+//cross-process UIA/MSAA call for an older generation for seconds, for
+//example while a heavy Chromium or Electron app builds its accessibility
+//tree right after Windows sign-in. Every new focus event in that app then
+//went PENDING with an unarmed deadline and never timed out, so all keys,
+//the switch key included, passed raw until the worker came back. Past this
+//bound the hook falls back to normal, the same fail-open the 60 ms attempt
+//timeout already applies to a probe that started
+constexpr uint64_t kPasswordPendingStallMs = 500;
 
 //state values (the engine's enum PasswordState) and source values (the Win32
 //layer's enum PasswordStateSource), named here so this unit needs neither
@@ -121,6 +132,19 @@ PasswordSchedule passwordOnProbeScheduled(int currentState, bool force, uint64_t
 //the worker began the UIA/MSAA attempt for the current generation: the
 //pending state expires at this tick
 uint64_t passwordPendingDeadlineOnAttemptStart(uint64_t now);
+
+//a probe was scheduled at `now` with a debounce of preDelayMs: the pending
+//state of that generation expires at this tick even if the worker never
+//begins its attempt (kPasswordPendingStallMs)
+uint64_t passwordStallDeadlineOnSchedule(uint64_t now, uint64_t preDelayMs);
+
+//the hook thread checks a pending probe against the stall bound armed when
+//it was scheduled. Same outcome as passwordAfterPendingTimeout, and only for
+//the generation the bound was armed for; a bound for another generation, or
+//none, changes nothing
+PasswordTransition passwordAfterPendingStall(int currentState, uint64_t now, uint64_t stallDeadline,
+                                             uint64_t stallGeneration, uint64_t probeGeneration,
+                                             bool keysHeldForProbe = false);
 
 //the UIA source was disabled in settings: pending states and UIA/MSAA-sourced
 //password states reset to normal; a Win32-sourced password state survives

@@ -74,6 +74,19 @@ uint64_t passwordPendingDeadlineOnAttemptStart(uint64_t now) {
     return now + kPasswordPendingTimeoutMs;
 }
 
+uint64_t passwordStallDeadlineOnSchedule(uint64_t now, uint64_t preDelayMs) {
+    return now + preDelayMs + kPasswordPendingStallMs;
+}
+
+PasswordTransition passwordAfterPendingStall(int currentState, uint64_t now, uint64_t stallDeadline,
+                                             uint64_t stallGeneration, uint64_t probeGeneration,
+                                             bool keysHeldForProbe) {
+    if (stallGeneration == kPasswordPendingNoGeneration || stallGeneration != probeGeneration ||
+        stallDeadline == kPasswordPendingDeadlineUnarmed)
+        return PasswordTransition{};
+    return passwordAfterPendingTimeout(currentState, now, stallDeadline, keysHeldForProbe);
+}
+
 bool passwordResetWhenUiaDisabled(int state, int source) {
     return state == kStatePending || (state == kStatePassword && source != kSourceWin32);
 }
