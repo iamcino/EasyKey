@@ -20,6 +20,10 @@
 - With a Windows contrast theme on, EasyKey's windows use that theme's own colors, switches and color code fields included.
 - Settings follows Windows **Text size** (Settings › Accessibility › Text size): text and rows grow with it, and the window widens without going past the screen.
 
+### Fixed
+
+- Typing in web pages in Chrome, Edge, Brave and other Chromium-based browsers (such as Helium) no longer loses letters in fields like the TikTok LIVE chat (`Tiếng Việt là` used to come out as `iếngiệt à`): inside web pages EasyKey now sends ordinary backspaces; the address bar still selects the last character before deleting, as before.
+
 ## 1.3.9 - 2026-12-15
 
 ### Fixed

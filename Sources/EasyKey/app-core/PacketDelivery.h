@@ -46,6 +46,38 @@ inline bool packetHonorable(int backspaceCount, int newCharCount, int maxBuff) {
            newCharCount >= 0 && newCharCount <= maxBuff;
 }
 
+//how a packet guards against a browser's suggestion before its backspaces.
+//Chromium browsers (Chrome, Edge, Brave and forks that run as chrome.exe,
+//such as Helium) select the last character with Shift+Left; other apps get
+//an empty character (U+202F) and one more backspace.
+//
+//Inside a web page Chromium sends nothing extra: some page editors (the
+//TikTok LIVE chat, issue 134) delete the selection and then one more
+//character on that Backspace, so every packet ate the letter before the word
+//("Tiếng Việt là" came out "iếngiệt à"). Pages handle plain backspaces;
+//the suggestion the fix is for is the address bar's. When EasyKey cannot
+//tell that focus is in a page, Chromium keeps the selection as before.
+enum class BrowserSuggestionFix {
+    None,        //send the packet's backspaces only
+    SelectLast,  //Shift+Left first; the backspaces consume the selection
+    EmptyChar    //send U+202F, then one more backspace than the packet's
+};
+
+// fixOn: the browser fixes are on (vFixBrowserOff is 0).
+// packetGuarded: the packet takes the fix (its extCode is not 4).
+// chromiumBrowser: the front app is a Chromium browser (_chromiumBrowser).
+// focusInWebPage: the focused window is Chromium's web content window.
+inline BrowserSuggestionFix browserSuggestionFix(bool fixOn, bool packetGuarded, bool chromiumBrowser,
+                                                 bool focusInWebPage, int backspaceCount, int maxBackspaces) {
+    if (!fixOn || !packetGuarded)
+        return BrowserSuggestionFix::None;
+    if (!chromiumBrowser)
+        return BrowserSuggestionFix::EmptyChar;
+    if (focusInWebPage || !canSelectForBackspaces(backspaceCount, maxBackspaces))
+        return BrowserSuggestionFix::None;
+    return BrowserSuggestionFix::SelectLast;
+}
+
 //the key retyped after a restore packet takes the case the engine used for
 //the word: Shift XOR CapsLock. OR would retype it uppercase under
 //Shift+CapsLock, where the keyboard and the engine both say lowercase.

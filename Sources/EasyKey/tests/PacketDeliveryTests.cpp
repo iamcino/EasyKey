@@ -157,6 +157,26 @@ int main() {
     check(canSelectForBackspaces(MAX_BUFF, MAX_BUFF), "full-window backspaces sent: selection allowed");
     check(!canSelectForBackspaces(255, MAX_BUFF), "backspaces not sent: no selection left behind");
 
+    //browser suggestion fix (issue 134): Chromium selects the last character
+    //only outside web pages; pages get plain backspaces
+    check(browserSuggestionFix(true, true, true, false, 1, MAX_BUFF) == BrowserSuggestionFix::SelectLast,
+          "Chromium address bar: select the last character");
+    check(browserSuggestionFix(true, true, true, true, 1, MAX_BUFF) == BrowserSuggestionFix::None,
+          "Chromium web page: plain backspaces, no selection");
+    check(browserSuggestionFix(true, true, true, false, 0, MAX_BUFF) == BrowserSuggestionFix::None,
+          "Chromium, nothing to delete: no selection");
+    check(browserSuggestionFix(true, true, true, false, 255, MAX_BUFF) == BrowserSuggestionFix::None,
+          "Chromium, backspaces not sent: no selection");
+    check(browserSuggestionFix(true, true, false, false, 1, MAX_BUFF) == BrowserSuggestionFix::EmptyChar &&
+          browserSuggestionFix(true, true, false, true, 0, MAX_BUFF) == BrowserSuggestionFix::EmptyChar,
+          "other apps keep the empty character");
+    check(browserSuggestionFix(false, true, true, false, 1, MAX_BUFF) == BrowserSuggestionFix::None &&
+          browserSuggestionFix(false, true, false, false, 1, MAX_BUFF) == BrowserSuggestionFix::None,
+          "fixes off: nothing extra");
+    check(browserSuggestionFix(true, false, true, false, 1, MAX_BUFF) == BrowserSuggestionFix::None &&
+          browserSuggestionFix(true, false, false, false, 1, MAX_BUFF) == BrowserSuggestionFix::None,
+          "unguarded packet: nothing extra");
+
     //a packet is honored whole or dropped whole, never half (A3-1): the
     //engine's full window is MAX_BUFF, and a count past it cannot be honored
     check(packetHonorable(0, 0, MAX_BUFF) && packetHonorable(MAX_BUFF, MAX_BUFF, MAX_BUFF), "counts inside the window are honored");

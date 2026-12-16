@@ -20,6 +20,10 @@
 - Khi bật chủ đề Tương phản cao của Windows, các cửa sổ EasyKey dùng đúng màu của chủ đề đó, kể cả công tắc và ô nhập mã màu.
 - Cửa sổ Cài đặt theo **Cỡ chữ** trong Windows (Cài đặt › Trợ năng › Cỡ chữ): chữ và các dòng to lên theo, cửa sổ rộng ra nhưng không vượt quá màn hình.
 
+### Sửa lỗi
+
+- Gõ trong trang web trên Chrome, Edge, Brave và các trình duyệt dựng trên Chromium (như Helium) không còn mất chữ ở những ô như ô chat TikTok LIVE (trước đây gõ `Tiếng Việt là` ra `iếngiệt à`): trong trang web, EasyKey chỉ xóa lùi như bình thường; thanh địa chỉ vẫn chọn ký tự cuối trước khi xóa như trước.
+
 ## 1.3.9 - 2026-12-15
 
 ### Sửa lỗi
