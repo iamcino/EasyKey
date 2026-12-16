@@ -242,10 +242,10 @@ int SettingsWindow::s(const int& value) const {
 
 void SettingsWindow::applyTheme() {
 	//Windows 11 Fluent colors over Mica, see the 2026 design mockup
-	bool dark = ThemeHelper::isAppDarkMode();
-	COLORREF solid = dark ? RGB(0x20, 0x20, 0x20) : RGB(0xF3, 0xF3, 0xF3);
+	darkTheme = ThemeHelper::isAppDarkMode();
+	COLORREF solid = darkTheme ? RGB(0x20, 0x20, 0x20) : RGB(0xF3, 0xF3, 0xF3);
 	translucent = ThemeHelper::applyBackdrop(hWnd, solid);
-	fillPalette(pal, dark, translucent, solid);
+	fillPalette(pal, darkTheme, translucent, solid);
 }
 
 void SettingsWindow::createFonts() {
@@ -396,7 +396,7 @@ void SettingsWindow::layout() {
 				addChoices(1, K_THEME, T(_T("Chế độ màu"), _T("Color mode")), modes);
 
 				//accent: label row, then the swatches, five to a row
-				add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Trái: chế độ sáng · Phải: tối"), _T("Left: light mode · Right: dark")), s(36));
+				add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Tự đổi sắc độ theo chế độ sáng, tối"), _T("Shade follows light or dark mode")), s(36));
 				int cell = (right - left - s(20)) / 5;
 				for (int n = 0; n <= CUSTOM_ACCENT; n++) {
 					LPCTSTR name = n == CUSTOM_ACCENT ? T(_T("Tuỳ chỉnh"), _T("Custom")) : ThemeHelper::getPresetName(n);
@@ -820,20 +820,15 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 	}
 	case K_SWATCH: {
 		bool on = item.id == vAccentColor;
-		COLORREF light, dark;
-		if (item.id == CUSTOM_ACCENT) {
-			light = (COLORREF)vAccentLight;
-			dark = customDark();
-		} else {
-			light = ThemeHelper::getPresetAccent(item.id, false);
-			dark = ThemeHelper::getPresetAccent(item.id, true);
-		}
+		//one color per swatch: the shade this theme uses; the other shade follows by itself
+		COLORREF color;
+		if (item.id == CUSTOM_ACCENT)
+			color = darkTheme ? customDark() : (COLORREF)vAccentLight;
+		else
+			color = ThemeHelper::getPresetAccent(item.id, darkTheme);
 		float size = (float)s(28), cx = (rc.left + rc.right) / 2.0f, top = (float)(rc.top + s(5));
-		//left half the light theme shade, right half the dark one
-		Gdiplus::RectF circle(cx - size / 2, top, size, size);
-		Gdiplus::SolidBrush lightBrush((Gdiplus::ARGB)argb(255, light)), darkBrush((Gdiplus::ARGB)argb(255, dark));
-		g.FillPie(&lightBrush, circle, 90, 180);
-		g.FillPie(&darkBrush, circle, 270, 180);
+		Gdiplus::SolidBrush brush((Gdiplus::ARGB)argb(255, color));
+		g.FillEllipse(&brush, cx - size / 2, top, size, size);
 		if (on || hot) {
 			Gdiplus::Pen ring((Gdiplus::ARGB)(on ? pal.text : pal.sub), (float)s(2));
 			float r = size / 2 + s(4);

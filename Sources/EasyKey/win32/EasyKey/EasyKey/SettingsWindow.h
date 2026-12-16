@@ -47,6 +47,7 @@ private:
 	UINT dpi = USER_DEFAULT_SCREEN_DPI;
 	FluentPalette pal;
 	bool translucent = false;
+	bool darkTheme = false; //set with the palette in applyTheme
 	FluentFont *fontBody = NULL, *fontCaption = NULL, *fontSmall = NULL, *fontStrong = NULL, *fontTitle = NULL, *fontBadge = NULL, *fontBadgeEV = NULL;
 	FluentTextBatch textBatch;
 
