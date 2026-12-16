@@ -22,19 +22,22 @@ Releases: [GitHub](https://github.com/iamcino/EasyKey/releases/latest) · [GitLa
 <details>
 <summary>Dark theme, About, Convert text, Shortcut list, the mode pop-up and the tray icons</summary>
 
-<img src="docs/screenshots/settings-dark.png" width="360" alt="EasyKey Settings window, dark theme">
-<img src="docs/screenshots/about.png" width="360" alt="About window">
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/screenshots/settings-dark.png" width="360" alt="Settings, dark theme"><br><sub><b>Settings, dark theme</b></sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/about.png" width="360" alt="About"><br><sub><b>About</b></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/screenshots/convert.png" width="360" alt="Convert text"><br><sub><b>Convert text</b></sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/shortcuts.png" width="360" alt="Shortcut list"><br><sub><b>Shortcut list</b></sub></td>
+</tr>
+</table>
 
-<img src="docs/screenshots/convert.png" width="360" alt="Convert text window">
-<img src="docs/screenshots/shortcuts.png" width="420" alt="Shortcut list window">
-
-<img src="docs/screenshots/flyout-v.png" width="208" alt="Vietnamese pop-up">
-<img src="docs/screenshots/flyout.png" width="208" alt="Mixed pop-up">
-<img src="docs/screenshots/flyout-e.png" width="283" alt="English pop-up">
-
-<img src="docs/screenshots/tray-v.png" width="23" alt="Tray icon: Vietnamese">
-<img src="docs/screenshots/tray-ev.png" width="23" alt="Tray icon: Mixed">
-<img src="docs/screenshots/tray-e.png" width="23" alt="Tray icon: English">
+<table>
+<tr><th></th><th>Vietnamese</th><th>Mixed</th><th>English</th></tr>
+<tr><th>Pop-up</th><td align="center"><img src="docs/screenshots/flyout-v.png" width="190" alt="Pop-up: Vietnamese"></td><td align="center"><img src="docs/screenshots/flyout.png" width="190" alt="Pop-up: Mixed"></td><td align="center"><img src="docs/screenshots/flyout-e.png" width="259" alt="Pop-up: English"></td></tr>
+<tr><th>Tray icon</th><td align="center"><img src="docs/screenshots/tray-v.png" width="32" alt="Tray icon: Vietnamese"></td><td align="center"><img src="docs/screenshots/tray-ev.png" width="32" alt="Tray icon: Mixed"></td><td align="center"><img src="docs/screenshots/tray-e.png" width="32" alt="Tray icon: English"></td></tr>
+</table>
 
 </details>
 
