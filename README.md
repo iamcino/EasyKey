@@ -169,7 +169,9 @@ Muốn kiểm tra ngay: menu khay › **Kiểm tra cập nhật…**. Đang là 
 ## Câu hỏi thường gặp
 
 **Cần Windows nào?**
-Windows 11, 64-bit.
+Windows 11, 64-bit. Đây là bản được hỗ trợ chính thức và nên dùng.
+
+Windows 10 64-bit (bản 22H2) vẫn chạy được EasyKey nhưng không được hỗ trợ chính thức, vì Microsoft đã ngừng hỗ trợ Windows 10. Việc gõ chữ như nhau; khác ở chỗ cửa sổ không có nền Mica và không bo góc như trên Windows 11.
 
 **Có cần gỡ UniKey hay EVKey không?**
 Không. Tắt chúng khi dùng EasyKey. Xem mục cảnh báo ở trên.
@@ -184,7 +186,7 @@ Phần engine gõ kế thừa OpenKey. Giao diện, chế độ Anh-Việt, ch�
 Mỗi bản phát hành được đăng ở cả hai nơi, cùng các file đã ký. Kiểm tra bản mới thử GitHub trước, rồi GitLab. Mã nguồn: [GitHub](https://github.com/iamcino/EasyKey) và [GitLab](https://gitlab.com/cino-group/easykey).
 
 **Có bản cho macOS, Linux, x86 hay ARM không?**
-Không. Chỉ Windows 11 x64.
+Không. Chỉ có bản Windows x64.
 
 **Đưa cài đặt về mặc định thế nào?**
 Nâng cao › Hệ thống › **Đưa mọi cài đặt về mặc định**. Hộp thoại ghi **Bảng gõ tắt vẫn được giữ nguyên.**

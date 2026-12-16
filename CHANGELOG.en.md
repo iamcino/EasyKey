@@ -2,6 +2,12 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## Unreleased
+
+### Changed
+
+- The docs now say EasyKey runs on Windows 10 64-bit (version 22H2) but Windows 10 is not officially supported; Windows 11 x64 remains the recommended version. On Windows 10 the windows have no Mica background and no Windows 11 rounded corners.
+
 ## 1.4.0 - 2026-12-16
 
 ### Improvements

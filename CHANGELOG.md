@@ -2,6 +2,12 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## Chưa phát hành
+
+### Đổi mới
+
+- Tài liệu nay ghi rõ EasyKey chạy được trên Windows 10 64-bit (bản 22H2) nhưng không được hỗ trợ chính thức; Windows 11 x64 vẫn là bản nên dùng. Trên Windows 10, cửa sổ không có nền Mica và không bo góc như trên Windows 11.
+
 ## 1.4.0 - 2026-12-16
 
 ### Cải tiến
