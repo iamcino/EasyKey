@@ -19,6 +19,25 @@ Releases: [GitHub](https://github.com/iamcino/EasyKey/releases/latest) · [GitLa
 
 <img src="docs/screenshots/settings-light.png" width="420" alt="EasyKey Settings window">
 
+<details>
+<summary>Dark theme, About, Convert text, Shortcut list, the mode pop-up and the tray icons</summary>
+
+<img src="docs/screenshots/settings-dark.png" width="360" alt="EasyKey Settings window, dark theme">
+<img src="docs/screenshots/about.png" width="360" alt="About window">
+
+<img src="docs/screenshots/convert.png" width="360" alt="Convert text window">
+<img src="docs/screenshots/shortcuts.png" width="420" alt="Shortcut list window">
+
+<img src="docs/screenshots/flyout-v.png" width="208" alt="Vietnamese pop-up">
+<img src="docs/screenshots/flyout.png" width="208" alt="Mixed pop-up">
+<img src="docs/screenshots/flyout-e.png" width="283" alt="English pop-up">
+
+<img src="docs/screenshots/tray-v.png" width="23" alt="Tray icon: Vietnamese">
+<img src="docs/screenshots/tray-ev.png" width="23" alt="Tray icon: Mixed">
+<img src="docs/screenshots/tray-e.png" width="23" alt="Tray icon: English">
+
+</details>
+
 </div>
 
 ---

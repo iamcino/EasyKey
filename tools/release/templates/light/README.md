@@ -1,17 +1,26 @@
 # Light tray reference templates
 
-Real reference crops captured from shipped EasyKey 1.2.6 on Active console
-session 2 at 1280x800 / 96 DPI, Light theme. Each PNG is 100x16 pixels:
+Real reference crops captured from shipped EasyKey 1.4.0 at 96 DPI, Light
+theme, English UI. Each tray PNG is 100x16 pixels:
 
 - `tray-vietnamese.png`: top-level Vietnamese row.
 - `tray-mixed.png`: top-level Mixed/Anh-Việt row.
 - `tray-telex.png`: Telex row in the Input method submenu.
 
 `manifest.json` binds each PNG to its SHA-256, absolute label ROI, separate
-checkmark ROI and rival templates. `source_version` is `1.2.6` and
+checkmark ROI and rival templates. `source_version` is `1.4.0` and
 `source_exe_sha256` is
-`0fe0cc863a9c5151703acaf9e8f87cd3c1445e96c7119387416663d70d257596`.
-`capture_evidence` binds the original top-level and submenu frames by hash.
+`30fe6036886e880118b9d4b801e80a18c1e77fd6e51429f2b93f8561220103b5`.
+`capture_evidence` binds the original top-level and submenu frames by hash; the
+frames, and the two Settings frames behind `advanced-row.png` and
+`remove-button.png`, are in `source-1.4.0/`.
+
+These were not taken on the fixed rig: EasyKey ran at 96 DPI through the
+DPIUNAWARE compatibility layer on a 168 DPI desktop and each window was captured
+with PrintWindow (`capture_method` in the manifest). The submenu ROIs are worked
+out for a 1280 px wide screen. Confirm them on the rig before relying on a
+journey verdict.
+
 `capture_state` records English with Telex input: Vietnamese and Mixed unchecked,
 Telex checked. English is the Vietnamese unchecked state, not a separate row.
 

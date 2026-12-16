@@ -5,8 +5,8 @@
   96
  ],
  "theme": "Light",
- "source_version": "1.3.0",
- "source_exe_sha256": "001799252db20ffed776af53eb066e3a053651cfd935a7d8910483ada29dc005",
+ "source_version": "1.4.0",
+ "source_exe_sha256": "30fe6036886e880118b9d4b801e80a18c1e77fd6e51429f2b93f8561220103b5",
  "spec_mapping": {
   "tray-vi-telex": {
    "template": "tray-telex.png",
@@ -25,17 +25,17 @@
   "tray-vietnamese.png": {
    "roi": [
     1004,
-    413,
+    404,
     110,
     20
    ],
    "checkmark_roi": [
     981,
-    415,
+    406,
     14,
     14
    ],
-   "sha256": "9e97a36ab63eaeeafae8923db77297d2bed4cf04bfc11b6d523244d43354115c",
+   "sha256": "27a3cc95351af64c053d565f48a2976fa25840f434b1468f15ff71b1e116588b",
    "rivals": [
     "tray-mixed.png",
     "tray-telex.png"
@@ -44,17 +44,17 @@
   "tray-mixed.png": {
    "roi": [
     1004,
-    435,
+    426,
     110,
     20
    ],
    "checkmark_roi": [
     981,
-    437,
+    428,
     14,
     14
    ],
-   "sha256": "e921157349ceb0438dba150295ff039a0026665d6022ba97002cb8ea296c46a8",
+   "sha256": "7e377b067760ca71ba03a905fed2d066e48d989db9ac77f73eb20519deac58f9",
    "rivals": [
     "tray-vietnamese.png",
     "tray-telex.png"
@@ -63,17 +63,17 @@
   "tray-telex.png": {
    "roi": [
     844,
-    485,
+    479,
     110,
     20
    ],
    "checkmark_roi": [
     821,
-    488,
+    482,
     14,
     14
    ],
-   "sha256": "4b1152e9a93d284008eebcc47972c7f220c80c7cf3f86148d55475e80cf405f0",
+   "sha256": "83be61c2f745b51ac5dae7e2836f3fb58d2199c7761ba5c27411860862287676",
    "rivals": [
     "tray-vietnamese.png",
     "tray-mixed.png"
@@ -193,17 +193,17 @@
  },
  "remove_button": {
   "file": "remove-button.png",
-  "sha256": "7c752eedbc2ad86de0a33a82c3782da06b9f2015cb4b8da372328043587659ce",
-  "source": "cropped from shipped 1.3.2 Settings screenshot .journey-1.3.2-1-5/action-uninstall-settings.png"
+  "sha256": "83ff6ec730b5b508d6afc4059f387b4676364a0aab5d4c9429202762e0e3d4b3",
+  "source": "cropped at (331,544) from source-1.4.0/settings-system.png, shipped 1.4.0 (light theme, en)"
  },
  "capture_evidence": {
   "top-level": {
-   "file": "capture-light-easykey-top.png",
-   "sha256": "e0513b8cdfb2503ec4bd2c9199d575d49caa350676d18a0beb0cba9ecfe59243"
+   "file": "source-1.4.0/tray-menu.png",
+   "sha256": "f16a69a1bfefb25dd92030a82e263cd0e4b744e964cdb5938ea7347a429511e9"
   },
   "input-method-submenu": {
-   "file": "capture-light-submenu.png",
-   "sha256": "c787562d6c8ce0487fe64a0f52cb674b2cb83bda23a7bccbdb4794ea7fd8f0e5"
+   "file": "source-1.4.0/input-method-submenu.png",
+   "sha256": "98b52359fe25063a366735c91d81aa951ec32d565b49ab74a1898d5750efefff"
   }
  },
  "capture_state": {
@@ -213,7 +213,8 @@
  "actions_status": "recorded-on-1.2.6-rig-uninstall-confirmation-assertion-added-remove-measured-not-clicked",
  "advanced_row": {
   "file": "advanced-row.png",
-  "sha256": "cf1a43e0705ed7c05504e7f779e8e844d64de2f0d9162c0b0b9dab66defff5e3",
-  "source": "re-cropped from the 1.2.7 reference build compact capture at the true Advanced row (client center 219,181) at the restore CP2 rig proof (2026-12-10, light theme, en); matches the 1.2.7 and restored builds at 1.0000. The first re-crop (53b84276) sat on the Input-method label band at y~103 and self-matched there - wrong element, caught at CP2 run-12 diagnosis."
- }
+  "sha256": "8e8f07ad9c417cf81888a557b0757f3f85ffeeaf2817b0553e7b8b54190500a8",
+  "source": "cropped at (17,191) from source-1.4.0/settings-compact.png, shipped 1.4.0 (light theme, en); scores 1.0000 on the compact window and 0.9813 with Advanced open, where the 1.2.7 crop scored 0.8362 and 0.8141"
+ },
+ "capture_method": "PrintWindow of each window, EasyKey run at 96 DPI (DPIUNAWARE compatibility layer) on a 168 DPI desktop, not a full frame of the 1280x800 rig. The top-level menu opened at 970,400. The submenu opened to the right at 1203,475; its ROIs assume the left-opening position 813,475 of a 1280 px wide screen."
 }
