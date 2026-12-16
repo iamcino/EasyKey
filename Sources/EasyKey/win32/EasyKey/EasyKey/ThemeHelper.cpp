@@ -53,7 +53,7 @@ static DWORD getPersonalizeValue(LPCTSTR name, const DWORD& defaultValue) {
 	return value;
 }
 
-static bool isHighContrast() {
+bool ThemeHelper::isHighContrast() {
 	HIGHCONTRAST hc = { sizeof(hc) };
 	return SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
 }
@@ -72,7 +72,7 @@ bool ThemeHelper::isTaskbarDarkMode() {
 }
 
 bool ThemeHelper::isThemeChangedMessage(const UINT& uMsg, const LPARAM& lParam) {
-	if (uMsg == WM_THEMECHANGED)
+	if (uMsg == WM_THEMECHANGED || uMsg == WM_SYSCOLORCHANGE)
 		return true;
 	return uMsg == WM_SETTINGCHANGE && lParam != 0 && CompareStringOrdinal((LPCTSTR)lParam, -1, L"ImmersiveColorSet", -1, TRUE) == CSTR_EQUAL;
 }

@@ -16,6 +16,10 @@ the MIT license, see LICENSES/MIT.txt.
 #include "FluentUi.h"
 #include "ThemeHelper.h"
 
+COLORREF windowBackground(const bool& dark) {
+	return dark ? RGB(0x1E, 0x1E, 0x1E) : RGB(0xF2, 0xF2, 0xF2);
+}
+
 void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, const COLORREF& solid) {
 	pal.bg = translucent ? 0 : argb(255, solid);
 	pal.accent = argb(255, ThemeHelper::getAccentColor(dark, false));
@@ -23,35 +27,55 @@ void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, 
 	pal.link = pal.accent;
 	pal.linkHover = pal.accentHover;
 	if (dark) {
-		pal.card = 0x0EFFFFFF;
-		pal.cardHover = 0x17FFFFFF;
-		pal.cardPressed = 0x08FFFFFF;
-		pal.stroke = 0x17FFFFFF;
-		pal.divider = 0x12FFFFFF;
-		pal.track = 0x40000000;
-		pal.text = 0xFFFFFFFF;
-		pal.sub = 0xFFC8C8C8;
-		pal.disabled = 0xFF787878;
+		//graphite: solid cards a step lighter than the window, quiet hairlines
+		pal.card = 0xFF2C2C2E;
+		pal.cardHover = 0xFF323234;
+		pal.cardPressed = 0xFF28282A;
+		pal.stroke = 0x1AFFFFFF;
+		pal.divider = 0x1FFFFFFF;
+		pal.track = 0x1AFFFFFF;
+		pal.text = 0xFFF5F5F7;
+		pal.sub = 0xFF98989D;
+		pal.disabled = 0xFF636366;
 		pal.onAccent = 0xFF000000;
-		pal.field = 0x14FFFFFF;
-		pal.fieldHover = 0x1FFFFFFF;
+		pal.field = 0xFF636366; //raised controls: buttons and the chosen segment
+		pal.fieldHover = 0xFF6E6E73;
+		pal.toggleOff = 0xFF48484A;
+		pal.knob = 0xFFF2F2F2;
 		pal.good = 0xFF6CCB5F;
 		pal.warning = 0xFFFCE100;
 	} else {
-		pal.card = 0xB8FFFFFF;
-		pal.cardHover = 0x80FFFFFF;
-		pal.cardPressed = 0x4DFFFFFF;
-		pal.stroke = 0x14000000;
-		pal.divider = 0x0F000000;
-		pal.track = 0x0A000000;
-		pal.text = 0xFF1B1B1B;
-		pal.sub = 0xFF595959;
-		pal.disabled = 0xFFA0A0A0;
+		//white cards on a light grey window
+		pal.card = 0xFFFFFFFF;
+		pal.cardHover = 0xFFF7F7F7;
+		pal.cardPressed = 0xFFEDEDED;
+		pal.stroke = 0x1A000000;
+		pal.divider = 0x1A000000;
+		pal.track = 0x14000000;
+		pal.text = 0xFF1D1D1F;
+		pal.sub = 0xFF6E6E73;
+		pal.disabled = 0xFFAEAEB2;
 		pal.onAccent = 0xFFFFFFFF;
-		pal.field = 0xE6FFFFFF;
-		pal.fieldHover = 0xB3F9F9F9;
+		pal.field = 0xFFFFFFFF;
+		pal.fieldHover = 0xFFF5F5F5;
+		pal.toggleOff = 0xFFE3E3E5;
+		pal.knob = 0xFFFFFFFF;
 		pal.good = 0xFF0F7B0F;
 		pal.warning = 0xFF9D5D00;
+	}
+	if (ThemeHelper::isHighContrast()) {
+		//a contrast theme: only its own colors, solid, so text and outlines keep the contrast it promises
+		DWORD window = argb(255, GetSysColor(COLOR_WINDOW)), text = argb(255, GetSysColor(COLOR_WINDOWTEXT));
+		pal.bg = pal.card = pal.cardHover = pal.cardPressed = pal.track = window;
+		pal.field = pal.fieldHover = window;
+		pal.text = pal.sub = pal.stroke = pal.divider = text;
+		pal.good = pal.warning = text;
+		pal.disabled = argb(255, GetSysColor(COLOR_GRAYTEXT));
+		pal.accent = pal.accentHover = argb(255, GetSysColor(COLOR_HIGHLIGHT));
+		pal.onAccent = argb(255, GetSysColor(COLOR_HIGHLIGHTTEXT));
+		pal.link = pal.linkHover = argb(255, GetSysColor(COLOR_HOTLIGHT));
+		pal.toggleOff = window;
+		pal.knob = text;
 	}
 }
 
@@ -108,6 +132,41 @@ void fillRect(Gdiplus::Graphics& g, const DWORD& color, const RECT& rc) {
 void drawLine(Gdiplus::Graphics& g, const DWORD& color, const int& left, const int& right, const int& y) {
 	RECT line = { left, y, right, y + 1 };
 	fillRect(g, color, line);
+}
+
+void fillRaised(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius) {
+	if (!ThemeHelper::isHighContrast()) {
+		RECT shadow = rc;
+		OffsetRect(&shadow, 0, 1);
+		fillRound(g, shadow, radius, 0x1F000000);
+	}
+	fillRound(g, rc, radius, pal.field, pal.stroke);
+}
+
+void paintToggle(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const bool& on, const bool& hot, const bool& enabled) {
+	float height = (float)(rc.bottom - rc.top);
+	float cy = rc.top + height / 2;
+	if (ThemeHelper::isHighContrast()) {
+		//contrast themes: outlines and the theme's own colors, a solid knob
+		float knob = height * 0.6f;
+		float cx = on ? rc.right - height / 2 : rc.left + height / 2;
+		fillRound(g, rc, height / 2, on ? (enabled ? pal.accent : pal.disabled) : pal.toggleOff, on ? 0 : (enabled ? pal.text : pal.disabled));
+		Gdiplus::SolidBrush brush((Gdiplus::ARGB)(on ? pal.onAccent : enabled ? pal.text : pal.disabled));
+		g.FillEllipse(&brush, cx - knob / 2, cy - knob / 2, knob, knob);
+		return;
+	}
+	DWORD track = on ? (hot && enabled ? pal.accentHover : pal.accent) : pal.toggleOff;
+	if (!enabled)
+		track = fade(track, 45);
+	fillRound(g, rc, height / 2, track);
+	//the knob almost fills the track and sits on a soft shadow, as on a Mac
+	float inset = max(2.0f, height / 10);
+	float knob = height - inset * 2;
+	float cx = on ? rc.right - inset - knob / 2 : rc.left + inset + knob / 2;
+	Gdiplus::SolidBrush shadow((Gdiplus::ARGB)(enabled ? 0x2E000000 : 0x14000000));
+	g.FillEllipse(&shadow, cx - knob / 2 - 0.5f, cy - knob / 2 + 0.5f, knob + 1, knob + 1);
+	Gdiplus::SolidBrush brush((Gdiplus::ARGB)(enabled ? pal.knob : fade(pal.knob, 70)));
+	g.FillEllipse(&brush, cx - knob / 2, cy - knob / 2, knob, knob);
 }
 
 void drawChevron(Gdiplus::Graphics& g, const DWORD& color, const float& cx, const float& cy, const float& size, const bool& up) {

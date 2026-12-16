@@ -19,13 +19,17 @@ namespace Gdiplus { class Graphics; class GraphicsPath; }
  * the settings window and the windows built on FluentWindow.
  */
 
-//Windows 11 Fluent colors, ARGB
+//ARGB colors in the macOS System Settings style: opaque grouped cards on a grey window,
+//graphite in the dark theme, the user's accent for what is on or chosen
 struct FluentPalette {
 	DWORD bg, card, cardHover, cardPressed, stroke, divider, track;
 	DWORD text, sub, disabled, accent, accentHover, onAccent;
 	DWORD field, fieldHover, link, linkHover, good, warning;
+	DWORD toggleOff, knob; //a switch that is off, and the round knob of every switch
 };
 
+//the window color behind the cards when Mica is off
+COLORREF windowBackground(const bool& dark);
 //colors for the light or dark theme; bg is transparent over Mica, solid otherwise
 void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, const COLORREF& solid);
 
@@ -39,6 +43,10 @@ void fillRound(Gdiplus::Graphics& g, const RECT& rc, const float& radius, const 
 			   const bool& roundTop = true, const bool& roundBottom = true);
 void fillRect(Gdiplus::Graphics& g, const DWORD& color, const RECT& rc);
 void drawLine(Gdiplus::Graphics& g, const DWORD& color, const int& left, const int& right, const int& y);
+//the chosen segment of a segmented control: a raised pill with a soft shadow below it
+void fillRaised(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius);
+//an on/off switch like the one on a Mac: a filled track and a white knob with a soft shadow
+void paintToggle(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const bool& on, const bool& hot, const bool& enabled);
 void drawChevron(Gdiplus::Graphics& g, const DWORD& color, const float& cx, const float& cy, const float& size, const bool& up);
 
 //small site logos for links
