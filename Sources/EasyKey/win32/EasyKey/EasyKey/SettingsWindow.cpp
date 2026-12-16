@@ -37,7 +37,8 @@ See LICENSE and NOTICE.
 #endif
 
 #define SETTINGS_CLASS _T("EasyKeySettingsWindow")
-#define WINDOW_STYLE (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME)
+//no minimize box: with one, Windows also draws a greyed maximize button the fixed width can never use
+#define WINDOW_STYLE (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME)
 #define WINDOW_WIDTH 440 //client width in DIPs
 #define MIN_WINDOW_HEIGHT 210
 #define MAX_FIT_HEIGHT 640 //opening Nâng cao grows the window up to this, then it scrolls
