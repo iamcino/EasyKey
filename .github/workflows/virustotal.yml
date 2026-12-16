@@ -18,7 +18,7 @@ permissions:
 jobs:
   scan:
     #a pull request build never publishes a release, so it has nothing to scan
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_dispatch')
     runs-on: ubuntu-latest
     env:
       VT_API_KEY: ${{ secrets.VT_API_KEY }}
@@ -63,6 +63,10 @@ jobs:
           fi
           if [ -z "$TAG" ] && [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             TAG=$(gh release view --json tagName --jq .tagName 2>/dev/null || echo "")
+          fi
+          if [ -n "$TAG" ] && ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG has no published release yet; skipping scan."
+            TAG=""
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
