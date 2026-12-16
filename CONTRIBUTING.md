@@ -15,6 +15,11 @@ Mở [issue](https://github.com/iamcino/EasyKey/issues) và ghi:
 
 Lỗi bảo mật báo theo [SECURITY.md](SECURITY.md). Không mở issue công khai.
 
+## Xử lý issue
+
+- Issue không có hoạt động (bình luận hoặc nhãn) trong 14 ngày sẽ được đánh dấu **Stale** và tự đóng lại sau 7 ngày nữa nếu vẫn không có hoạt động. Bất kỳ bình luận hoặc nhãn nào cũng đặt lại đồng hồ 14 ngày. Issue gắn nhãn `pinned` hoặc `security` không bao giờ bị đóng tự động.
+- Khi bản sửa của một issue phát hành trong phiên bản mới, người xử lý bình luận vào issue đó để người báo lỗi kiểm tra lại trên bản mới, và dẫn link bản phát hành. Bình luận này cũng đặt lại đồng hồ stale.
+
 ## Phát triển
 
 1. Cài Visual Studio với workload **Desktop development with C++** và toolset **v145**. Visual Studio 2022 không build được cây mã này. Các bước nằm ở [docs/BUILD.md](docs/BUILD.md).
@@ -61,6 +66,11 @@ Open an [issue](https://github.com/iamcino/EasyKey/issues) and include:
 - for wrong text, a key log as described in [Wrong text](README.en.md#wrong-text)
 
 Security problems go through [SECURITY.md](SECURITY.md). Do not open a public issue.
+
+### Issue triage
+
+- An issue with no activity (comment or label) for 14 days is marked **Stale** and closes automatically 7 days later if there is still no activity. Any comment or label restarts the 14-day clock. Issues labelled `pinned` or `security` never close automatically.
+- When an issue's fix ships in a new release, the maintainer comments on the issue asking the reporter to verify it on the new release, with a link to the release. That comment also restarts the stale clock.
 
 ### Development
 
