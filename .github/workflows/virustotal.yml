@@ -64,6 +64,10 @@ jobs:
           if [ -z "$TAG" ] && [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             TAG=$(gh release view --json tagName --jq .tagName 2>/dev/null || echo "")
           fi
+          if [ -n "$TAG" ] && ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG has no published release yet; skipping scan."
+            TAG=""
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
           if [ -z "$TAG" ]; then
