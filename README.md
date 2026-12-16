@@ -22,19 +22,22 @@ Trang phát hành: [GitHub](https://github.com/iamcino/EasyKey/releases/latest) 
 <details>
 <summary>Giao diện tối, Giới thiệu, Chuyển mã, Bảng gõ tắt, bảng báo chuyển Việt/Anh và icon khay</summary>
 
-<img src="docs/screenshots/settings-dark.png" width="360" alt="Cửa sổ Cài đặt, chế độ tối">
-<img src="docs/screenshots/about-vi.png" width="360" alt="Cửa sổ Giới thiệu">
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/screenshots/settings-dark-vi.png" width="360" alt="Cài đặt, giao diện tối"><br><sub><b>Cài đặt, giao diện tối</b></sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/about-vi.png" width="360" alt="Giới thiệu"><br><sub><b>Giới thiệu</b></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/screenshots/convert-vi.png" width="360" alt="Chuyển mã"><br><sub><b>Chuyển mã</b></sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/shortcuts-vi.png" width="360" alt="Bảng gõ tắt"><br><sub><b>Bảng gõ tắt</b></sub></td>
+</tr>
+</table>
 
-<img src="docs/screenshots/convert-vi.png" width="360" alt="Cửa sổ Chuyển mã">
-<img src="docs/screenshots/shortcuts-vi.png" width="420" alt="Cửa sổ Bảng gõ tắt">
-
-<img src="docs/screenshots/flyout-v.png" width="208" alt="Bảng báo tiếng Việt">
-<img src="docs/screenshots/flyout.png" width="208" alt="Bảng báo Anh-Việt">
-<img src="docs/screenshots/flyout-e.png" width="283" alt="Bảng báo tiếng Anh">
-
-<img src="docs/screenshots/tray-v.png" width="23" alt="Icon khay: tiếng Việt">
-<img src="docs/screenshots/tray-ev.png" width="23" alt="Icon khay: Anh-Việt">
-<img src="docs/screenshots/tray-e.png" width="23" alt="Icon khay: tiếng Anh">
+<table>
+<tr><th></th><th>Tiếng Việt</th><th>Anh-Việt</th><th>Tiếng Anh</th></tr>
+<tr><th>Bảng báo</th><td align="center"><img src="docs/screenshots/flyout-v.png" width="190" alt="Bảng báo: Tiếng Việt"></td><td align="center"><img src="docs/screenshots/flyout.png" width="190" alt="Bảng báo: Anh-Việt"></td><td align="center"><img src="docs/screenshots/flyout-e.png" width="259" alt="Bảng báo: Tiếng Anh"></td></tr>
+<tr><th>Icon khay</th><td align="center"><img src="docs/screenshots/tray-v.png" width="32" alt="Icon khay: Tiếng Việt"></td><td align="center"><img src="docs/screenshots/tray-ev.png" width="32" alt="Icon khay: Anh-Việt"></td><td align="center"><img src="docs/screenshots/tray-e.png" width="32" alt="Icon khay: Tiếng Anh"></td></tr>
+</table>
 
 </details>
 
