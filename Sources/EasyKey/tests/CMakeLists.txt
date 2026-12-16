@@ -302,6 +302,19 @@ elseif(UNIX AND NOT APPLE)
 endif()
 add_test(NAME Residual1TimeoutFlushTests COMMAND Residual1TimeoutFlushTests)
 
+#Codex after sign-in: a password probe the worker never begins still ends
+#at the stall bound (app-core/PasswordState)
+add_executable(PendingStallTests
+    PendingStallTests.cpp
+    ${APP_CORE_DIR}/PasswordState.cpp
+)
+if(MSVC)
+    target_compile_options(PendingStallTests PRIVATE /utf-8)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(PendingStallTests PRIVATE LINUX)
+endif()
+add_test(NAME PendingStallTests COMMAND PendingStallTests)
+
 #Windows-only: deleting EasyKey.old.exe after an update (locked, read-only, directory),
 #and the updater's Authenticode check against the pinned EasyKey certificate
 if(WIN32)

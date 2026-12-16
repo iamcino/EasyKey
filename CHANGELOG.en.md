@@ -29,6 +29,7 @@
 
 - Typing in web pages in Chrome, Edge, Brave and other Chromium-based browsers (such as Helium) no longer loses letters in fields like the TikTok LIVE chat (`Tiếng Việt là` used to come out as `iếngiệt à`): inside web pages EasyKey now sends ordinary backspaces; the address bar still selects the last character before deleting, as before.
 - Shortcut list: pressing Enter to confirm an IME composition (Japanese, Chinese, Korean or the Windows Vietnamese keyboard) now only commits the text and no longer adds or saves the shortcut; Esc at that point cancels the composition instead of closing the window. Holding Enter adds or saves once.
+- Right after Windows sign-in, Codex (and other heavy Electron or Chromium apps) no longer types plain letters with the Vietnamese/English switch key doing nothing until the tray icon is clicked. The password-field check got stuck "waiting" while the app was still starting, and EasyKey passed every key straight through meanwhile. A wait now ends on its own after half a second. With the key log on, the log also notes when keys start and stop passing through for a password field (no keys are written).
 
 ## 1.3.9 - 2026-12-15
 
