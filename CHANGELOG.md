@@ -7,6 +7,7 @@
 ### Cải tiến
 
 - Sắp lại các nhóm trong Cài đặt › Nâng cao cho dễ tìm: **Gửi chữ qua Clipboard** chuyển sang nhóm **Gõ**; **Hiện thông báo khi chuyển Việt/Anh** và **Kêu bíp khi chuyển Việt/Anh** chuyển sang nhóm **Giao diện**. Trong nhóm **Gõ nhanh và gõ tắt**, công tắc **Gõ tắt** đứng trước hai công tắc phụ thuộc vào nó.
+- Trong nhóm **Hệ thống**, hai nút **Đưa mọi cài đặt về mặc định** và **Gỡ EasyKey khỏi Windows** nằm riêng dưới dòng **Đặt lại và gỡ**; nút **Gỡ** có màu cảnh báo. Hộp hỏi khi gỡ được viết lại thành hai câu ngắn.
 
 ## 1.3.9 - 2026-12-15
 

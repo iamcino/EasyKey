@@ -76,7 +76,8 @@ struct RowInfo {
 	LPCTSTR hintVi, hintEn;
 };
 
-//K_SUBLABEL marks where the appearance rows (language, accent swatches, custom color) go
+//K_SUBLABEL 0 marks where the appearance rows (language, accent swatches, custom color) go,
+//K_SUBLABEL 1 is a small caption that sets the reset and remove buttons apart
 static const RowInfo advancedRows[] = {
 	{ K_GROUP, 1, _T("Gõ"), _T("Typing") },
 	{ K_SUBTOGGLE, OPT_TWO_MODES, _T("Chỉ dùng 2 chế độ Anh và Việt"), _T("Only 2 modes (English and Vietnamese)"), _T("Ẩn chế độ gõ Anh-Việt (hỗn hợp)"), _T("Hide the Mixed mode") },
@@ -115,8 +116,9 @@ static const RowInfo advancedRows[] = {
 	{ K_SUBTOGGLE, OPT_RUN_AS_ADMIN, _T("Chạy với quyền Admin"), _T("Run as administrator"), _T("Để gõ được trong ứng dụng chạy quyền Admin"), _T("To type in apps that run as administrator") },
 	{ K_SUBTOGGLE, OPT_DESKTOP_SHORTCUT, _T("Lối tắt trên màn hình nền"), _T("Desktop shortcut") },
 	{ K_SUBTOGGLE, OPT_CHECK_UPDATE, _T("Tự kiểm tra bản mới"), _T("Check for updates automatically") },
+	{ K_SUBLABEL, 1, _T("Đặt lại và gỡ"), _T("Reset and remove") },
 	{ K_SUBBUTTON, ACT_DEFAULT_CONFIG, _T("Đưa mọi cài đặt về mặc định"), _T("Reset all settings") },
-	{ K_SUBBUTTON, ACT_UNINSTALL, _T("Gỡ EasyKey khỏi Windows"), _T("Remove EasyKey from Windows"), _T("Xoá chạy cùng Windows, lối tắt và cài đặt"), _T("Removes startup, shortcut and settings") },
+	{ K_SUBBUTTON, ACT_UNINSTALL, _T("Gỡ EasyKey khỏi Windows"), _T("Remove EasyKey from Windows"), _T("Xoá cài đặt, bảng gõ tắt và lối tắt"), _T("Deletes settings, shortcut list and desktop shortcut") },
 };
 
 //code tables in the order they are offered, CP 1258 only for people who already use it
@@ -363,6 +365,12 @@ void SettingsWindow::layout() {
 			}
 			if (!groupOpen)
 				continue;
+			if (row.kind == K_SUBLABEL && row.id == 1) {
+				//caption above the reset and remove buttons, no line between it and them
+				add(K_SUBLABEL, 1, T(row.vi, row.en), NULL, s(34));
+				afterLabel = true;
+				continue;
+			}
 			if (row.kind == K_SUBLABEL) {
 				//display language and color mode: three choices each in a small segmented control
 				auto addChoices = [&](const int& id, const int& kind, LPCTSTR label, LPCTSTR* names) {
@@ -778,7 +786,9 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 			text = T(_T("Mở"), _T("Open"));
 		else if (item.id == ACT_GAME_APPS)
 			text = T(_T("Chọn game"), _T("Games"));
-		drawText(g, text, ctl, fontSmall, active ? pal.text : pal.disabled, 1, 1);
+		//removing EasyKey is the one step that cannot be taken back, so its button text warns
+		DWORD buttonColor = !active ? pal.disabled : item.id == ACT_UNINSTALL ? pal.warning : pal.text;
+		drawText(g, text, ctl, fontSmall, buttonColor, 1, 1);
 		break;
 	}
 	case K_SUBSEG:
@@ -799,6 +809,12 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 	case K_SUBLABEL: {
 		drawLine(g, pal.divider, rc.left + 1, rc.right - 1, rc.top);
 		RECT label = { rc.left + s(14), rc.top, rc.right - s(14), rc.bottom };
+		if (item.id == 1) {
+			//a quiet caption sitting low, close to the buttons it names
+			label.top += s(10);
+			drawText(g, item.label, label, fontCaption, pal.sub, 0, 1);
+			break;
+		}
 		drawText(g, item.label, label, fontBody, pal.text, 0, 1);
 		drawText(g, item.hint, label, fontCaption, pal.sub, 2, 1);
 		break;
@@ -1179,8 +1195,8 @@ void SettingsWindow::doAction(const int& action) {
 		break;
 	case ACT_UNINSTALL:
 		if (MessageWindow::ask(hWnd, T(_T("Gỡ EasyKey khỏi Windows?"), _T("Remove EasyKey from Windows?")),
-			T(_T("EasyKey sẽ thoát, không còn chạy cùng Windows, lối tắt trên Desktop và mọi cài đặt, bảng gõ tắt sẽ bị xoá."),
-				_T("EasyKey quits and no longer starts with Windows. Its desktop shortcut, settings and shortcut list are deleted.")),
+			T(_T("EasyKey sẽ thoát và không chạy cùng Windows nữa. Cài đặt, bảng gõ tắt và lối tắt trên màn hình nền sẽ bị xoá."),
+				_T("EasyKey quits and stops starting with Windows. Its settings, shortcut list and desktop shortcut are deleted.")),
 			T(_T("Gỡ EasyKey"), _T("Remove")), T(_T("Huỷ"), _T("Cancel")))) {
 			AppDelegate::getInstance()->onUninstall();
 		}
