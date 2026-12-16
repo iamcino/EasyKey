@@ -54,7 +54,7 @@ Ba mục gõ nhanh cũng tắt mặc định, cùng nhóm đó:
 
 Bảng mã mặc định là **Unicode**. Các bảng còn lại nằm ở Nâng cao › **Bảng mã** › **Bảng mã khi gõ**: **Unicode tổ hợp**, **TCVN3 (ABC)**, **VNI Windows**, **CP 1258**. Dòng giải thích trong Cài đặt: "Bảng mã cũ chỉ dùng cho font cũ". **Nhớ bảng mã theo từng ứng dụng** bật mặc định.
 
-Menu khay › **Công cụ chuyển mã…** mở cửa sổ **Chuyển mã**. EasyKey chuyển chữ đang nằm trong Clipboard. Mặc định là từ **TCVN3 (ABC)** sang **Unicode**, kiểu chữ **Giữ nguyên**. Có thể đặt **Phím tắt** trong cửa sổ đó. Chưa đặt phím thì dòng hiện **Chưa đặt phím**.
+Menu khay › **Công cụ chuyển mã…**, hoặc liên kết **Chuyển mã** ở cuối cửa sổ Cài đặt, mở cửa sổ **Chuyển mã**. EasyKey chuyển chữ đang nằm trong Clipboard. Mặc định là từ **TCVN3 (ABC)** sang **Unicode**, kiểu chữ **Giữ nguyên**. Có thể đặt **Phím tắt** trong cửa sổ đó. Chưa đặt phím thì dòng hiện **Chưa đặt phím**.
 
 ## Chế độ Anh-Việt
 

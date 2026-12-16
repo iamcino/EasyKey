@@ -11,6 +11,7 @@
 - Thanh chọn **Kiểu gõ** dùng cùng kiểu với các lựa chọn trong **Giao diện**: kiểu gõ đang dùng nổi lên thành một ô sáng, chữ không còn đổi độ đậm khi chọn.
 - Ô chọn **Màu nhấn** nay hiện một màu, là màu đang dùng cho chế độ sáng hoặc tối hiện tại, thay vì nửa sáng nửa tối. **Tuỳ chỉnh** vẫn cho đặt riêng màu cho từng chế độ.
 - Thanh tiêu đề của cửa sổ Cài đặt chỉ còn nút đóng, không còn nút phóng to bị mờ không bấm được.
+- Cuối cửa sổ Cài đặt có thêm liên kết **Chuyển mã**, cạnh **Giới thiệu**, để mở công cụ chuyển mã mà không cần vào menu khay.
 
 ## 1.3.9 - 2026-12-15
 

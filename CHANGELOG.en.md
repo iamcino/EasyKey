@@ -11,6 +11,7 @@
 - The **Input method** bar now looks like the choices in **Appearance**: the current method is a raised pill, and the labels no longer change weight when you pick one.
 - **Accent color** swatches now show one color, the shade used by the current light or dark mode, instead of half light and half dark. **Custom** still lets you set each mode's color.
 - The Settings title bar shows only the close button, without the greyed-out maximize button that could not be used.
+- The bottom of Settings gains a **Convert text** link next to **About**, so the converter opens without going through the tray menu.
 
 ## 1.3.9 - 2026-12-15
 

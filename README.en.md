@@ -54,7 +54,7 @@ Three quick-typing options are also off by default, in that same group:
 
 The default character encoding is **Unicode**. The others are under Advanced › **Character encoding** › **Typing encoding**: **Unicode combining**, **TCVN3 (ABC)**, **VNI Windows**, **CP 1258**. The row says "Legacy ones are for old fonts". **Remember the encoding per app** is on by default.
 
-Tray menu › **Convert text…** opens the **Convert text** window. EasyKey converts whatever is on the clipboard. The default direction is **TCVN3 (ABC)** to **Unicode**, with letter case **Keep as is**. You can set **Keys** in that window. Until you do, the row shows **No key set**.
+Tray menu › **Convert text…**, or the **Convert text** link at the bottom of Settings, opens the **Convert text** window. EasyKey converts whatever is on the clipboard. The default direction is **TCVN3 (ABC)** to **Unicode**, with letter case **Keep as is**. You can set **Keys** in that window. Until you do, the row shows **No key set**.
 
 ## Mixed English and Vietnamese
 

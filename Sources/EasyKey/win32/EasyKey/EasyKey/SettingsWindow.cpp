@@ -65,7 +65,7 @@ enum Option {
 
 enum Action {
 	ACT_EXPAND = 100, ACT_CAPTURE, ACT_ABOUT, ACT_DEFAULT_CONFIG,
-	ACT_SPELLING_GUIDE, ACT_UNINSTALL, ACT_MACRO_TABLE, ACT_CAPTURE_INPUT, ACT_UPDATE, ACT_GAME_APPS
+	ACT_SPELLING_GUIDE, ACT_UNINSTALL, ACT_MACRO_TABLE, ACT_CAPTURE_INPUT, ACT_UPDATE, ACT_GAME_APPS, ACT_CONVERT
 };
 
 #define CUSTOM_ACCENT (ThemeHelper::ACCENT_PRESETS + 1)
@@ -444,9 +444,12 @@ void SettingsWindow::layout() {
 	}
 	y += s(8);
 
-	//footer; the shortcut list and the converter open from the tray menu
+	//footer: About and the converter, which otherwise only opens from the tray menu
 	LPCTSTR about = T(_T("Giới thiệu"), _T("About"));
-	push(K_LINK, ACT_ABOUT, about, NULL, makeRect(left + s(2), y, textWidth(fontSmall, about), s(24)));
+	int aboutWidth = textWidth(fontSmall, about);
+	push(K_LINK, ACT_ABOUT, about, NULL, makeRect(left + s(2), y, aboutWidth, s(24)));
+	LPCTSTR convert = T(_T("Chuyển mã"), _T("Convert text"));
+	push(K_LINK, ACT_CONVERT, convert, NULL, makeRect(left + s(2) + aboutWidth + s(18), y, textWidth(fontSmall, convert), s(24)));
 	if (!Updater::availableVersion().empty()) {
 		//a background check found a newer version: offer it where the version number sits
 		static wstring update;
@@ -1165,6 +1168,9 @@ void SettingsWindow::doAction(const int& action) {
 	}
 	case ACT_ABOUT:
 		AppDelegate::getInstance()->onEasyKeyAbout();
+		break;
+	case ACT_CONVERT:
+		AppDelegate::getInstance()->onConvertTool();
 		break;
 	case ACT_UPDATE:
 		Updater::checkAndOffer(hWnd, false);
