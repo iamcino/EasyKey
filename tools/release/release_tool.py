@@ -96,6 +96,14 @@ def release(io, execute, resume):
     print("quota (fresh bump): PR and master each Author guard + MSBuild, "
           "two skipped VT references, one manual MSBuild incl. signing and inline VT gate, "
           "post-publish VirusTotal reference, GitLab branch/mirror pipelines. Dry-run costs zero.")
+    recovered_merge = False
+    if state.get("merging") and "merge" not in done:
+        pr = gh("pulls/"+str(state["pr"]))
+        require(pr["head"]["sha"] == io.sha and pr["base"]["ref"] == "master", "PR drift")
+        if pr["merged"]:
+            state["target"] = pr["merge_commit_sha"]
+            done.append("merge")
+            recovered_merge = True
     snap = io.snapshot(state)
     require(snap["version"] == io.version, "version mismatch")
     target = state.get("target", io.sha)
@@ -109,7 +117,9 @@ def release(io, execute, resume):
         require(len(rows) == 1 and rows[0]["name"] == "MSBuild", "ambiguous dispatch")
         state["run"] = rows[0]["id"]
     for r in snap["runs"]:
-        if r["id"] != state.get("run"):
+        if r["id"] == state.get("run"):
+            print(r["html_url"], r["status"])
+        else:
             raise ValueError(f"duplicate {r['html_url']} {r['status']} (waiting = check environment approval)")
     for index, host in enumerate(("GitHub", "GitLab")):
         expected_tag = target if "tag" in done else None
@@ -124,12 +134,15 @@ def release(io, execute, resume):
         require(actual == state.get(key), host + " release conflict")
     if not execute:
         return
+    io.execution_preflight(state)
 
     def save():
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(state, indent=2))
         tmp.replace(path)
 
+    if recovered_merge:
+        save()
     if not resume:
         with path.open("x") as f:
             json.dump(state, f)
@@ -296,6 +309,10 @@ class Candidate(Hosts):
                     r["name"] == "VirusTotal reference" and r["status"] != "completed"):
                 yield r
 
+    def require_idle(self, sha):
+        for r in self.runs(sha):
+            raise ValueError(f"duplicate {r['html_url']} {r['status']}")
+
     def snapshot(self, state):
         require(not run("git", "status", "--porcelain", "--untracked-files=no"), "dirty checkout")
         python("check-version-consistency")
@@ -313,6 +330,15 @@ class Candidate(Hosts):
                               for i, r in enumerate(releases)],
                     tags=[r.get(self.tag+"^{}", r.get(self.tag)) for r in remote],
                     runs=list(self.runs(target)))
+
+    def execution_preflight(self, state):
+        if "dispatch" not in state["done"] and not state.get("dispatching"):
+            driver.require_vt_secret()
+            require(os.getenv("GITLAB_TOKEN"), "set GITLAB_TOKEN before release execution")
+            project = gl("")
+            access = project["permissions"]
+            level = max((value or {}).get("access_level", 0) for value in access.values())
+            require(level >= 30, "GitLab project write access required")
 
     def order(self, action, identity, state, save):
         record = f"Cino {action} {self.version} {identity}"
@@ -354,6 +380,8 @@ class Candidate(Hosts):
                 if not pr["merged"]:
                     require(refs(GH)["refs/heads/master"] == s["base"], "base changed")
                     self.green(self.sha, "pull_request")
+                    s["merging"] = True
+                    save()
                     result = gh(path+"/merge", "-X", "PUT", "-f", "merge_method=squash", "-f", "sha="+self.sha)
                     require(result["merged"], "merge declined")
                     s["target"] = result["sha"]
@@ -375,7 +403,7 @@ class Candidate(Hosts):
                 self.check_tips(target)
                 s["tagging"] = True
                 save()
-            require(not list(self.runs(target)), "release already running")
+            self.require_idle(target)
             for url in (GH, GL):
                 mapping = refs(url)
                 require(mapping["refs/heads/master"] == target, "master drift")
@@ -387,7 +415,7 @@ class Candidate(Hosts):
             if s.get("run"):
                 return
             if not s.get("dispatching"):
-                require(not list(self.runs(target)), "duplicate run")
+                self.require_idle(target)
                 s["dispatching"] = True
                 save()
                 gh("actions/workflows/msbuild.yml/dispatches", "-f", "ref=master")

@@ -95,6 +95,36 @@ class ReleaseTests(unittest.TestCase):
                 api.assert_not_called()
                 self.assertEqual(state["run"], 7)
 
+    def test_resume_lost_merge_response(self):
+        with patch.object(t, "run", return_value="a"), patch.object(t, "gh") as api:
+            candidate = t.Candidate("1.5.0")
+            candidate.state_path = self.path
+            state = dict(version="1.5.0", sha="a", base="base", pr=9,
+                         done=["pr", "ci"], merging=True)
+            self.path.write_text(t.json.dumps(state))
+            api.return_value = dict(head=dict(sha="a"), base=dict(ref="master"),
+                                    merged=True, merge_commit_sha="merged")
+            candidate.snapshot = Mock(return_value={**self.base, "masters": ["merged", "base"]})
+            candidate.execution_preflight = Mock()
+            candidate.perform = Mock(side_effect=ValueError("stop"))
+            with self.assertRaisesRegex(ValueError, "stop"):
+                t.release(candidate, True, True)
+            self.assertEqual(candidate.perform.call_args.args[0], "sync")
+            api.assert_called_once_with("pulls/9")
+
+    def test_missing_after_mirror_command(self):
+        with patch.object(t, "run", return_value="a"), patch.object(t, "gl", return_value=None), \
+                patch.object(t, "python") as mirror, patch.dict(t.os.environ, GITLAB_TOKEN="fixture"):
+            candidate = t.Candidate("1.5.0")
+            state = {}
+            with self.assertRaisesRegex(ValueError, "GitLab"):
+                candidate.perform("mirror", state, Mock())
+            mirror.assert_called_once()
+            self.assertIn("-FromGitHub", mirror.call_args.args)
+            with self.assertRaisesRegex(ValueError, "GitLab"):
+                candidate.perform("mirror", state, Mock())
+            mirror.assert_called_once()
+
     def test_missing_mirror(self):
         with self.assertRaisesRegex(ValueError, "GitLab"):
             t.verify_mirror(None, "a", "1.5.0")

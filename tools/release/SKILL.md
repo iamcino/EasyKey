@@ -17,7 +17,8 @@ CINO_ORDER_MERGE (Cino merge VERSION HEAD), CINO_ORDER_RELEASE
 (Cino release VERSION MERGED_SHA) and CINO_ORDER_APPROVE
 (Cino approve VERSION RUN_ID) as needed. Never infer consent from a wait.
 Use --execute --resume after a stop. An uncertain dispatch is read back,
-never retriggered. A failed mirror with partial uploads needs reconciliation
+never retriggered. A lost squash response can look like master drift.
+Recover only from the recorded PR with matching head, base and merged SHA. A failed mirror with partial uploads needs reconciliation
 by the coordinator before continuing.
 
 - Duplicate builds consume quota when approval is pending. Inspect the
