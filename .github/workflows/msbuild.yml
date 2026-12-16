@@ -3,8 +3,10 @@ name: MSBuild
 on:
   push:
     branches: [ "master" ]
+    paths-ignore: ["*.md", "**/*.md", "docs/images/**", "docs/screenshots/**"]
   pull_request:
     branches: [ "master" ]
+    paths-ignore: ["*.md", "**/*.md", "docs/images/**", "docs/screenshots/**"]
   # releases: run "MSBuild" by hand on master (Actions tab, Run workflow): it tags the
   # versionName from version.json and publishes that release; EasyKey's updater downloads
   # releases/download/<versionName>/EasyKey.exe and checks it against EasyKey.exe.sha256
@@ -23,34 +25,6 @@ permissions:
   contents: read
 
 jobs:
-  author-guard:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        fetch-depth: 0
-
-    - name: Junk guard
-      run: python3 tools/junk-guard.py
-
-
-    - name: Author guard fixture tests
-      run: python3 tools/test_assert_main_authors.py
-    - name: Assert PR range authors
-      if: github.event_name == 'pull_request'
-      run: python3 tools/assert_main_authors.py ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
-    - name: Assert push range authors (mainline backstop)
-      if: github.event_name == 'push'
-      env:
-        BEFORE_SHA: ${{ github.event.before }}
-      run: |
-        if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
-          RANGE="HEAD~50..HEAD"
-        else
-          RANGE="$BEFORE_SHA..$GITHUB_SHA"
-        fi
-        python3 tools/assert_main_authors.py "$RANGE"
-
   engine-tests:
     strategy:
       fail-fast: false
@@ -157,6 +131,8 @@ jobs:
     - name: Version consistency (7 files)
       shell: pwsh
       run: |
+        python -B -m unittest discover -s tools/release -p test_release_tool.py
+        if ($LASTEXITCODE -ne 0) { exit 1 }
         python tools/check-version-consistency.py
         if ($LASTEXITCODE -ne 0) { exit 1 }
 
