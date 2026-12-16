@@ -54,7 +54,7 @@ Ba mục gõ nhanh cũng tắt mặc định, cùng nhóm đó:
 
 Bảng mã mặc định là **Unicode**. Các bảng còn lại nằm ở Nâng cao › **Bảng mã** › **Bảng mã khi gõ**: **Unicode tổ hợp**, **TCVN3 (ABC)**, **VNI Windows**, **CP 1258**. Dòng giải thích trong Cài đặt: "Bảng mã cũ chỉ dùng cho font cũ". **Nhớ bảng mã theo từng ứng dụng** bật mặc định.
 
-Menu khay › **Công cụ chuyển mã…** mở cửa sổ **Chuyển mã**. EasyKey chuyển chữ đang nằm trong Clipboard. Mặc định là từ **TCVN3 (ABC)** sang **Unicode**, kiểu chữ **Giữ nguyên**. Có thể đặt **Phím tắt** trong cửa sổ đó. Chưa đặt phím thì dòng hiện **Chưa đặt phím**.
+Menu khay › **Công cụ chuyển mã…**, hoặc liên kết **Chuyển mã** ở cuối cửa sổ Cài đặt, mở cửa sổ **Chuyển mã**. EasyKey chuyển chữ đang nằm trong Clipboard. Mặc định là từ **TCVN3 (ABC)** sang **Unicode**, kiểu chữ **Giữ nguyên**. Có thể đặt **Phím tắt** trong cửa sổ đó. Chưa đặt phím thì dòng hiện **Chưa đặt phím**.
 
 ## Chế độ Anh-Việt
 
@@ -105,7 +105,7 @@ Game chạy quyền Admin thì EasyKey báo **Cần quyền Admin**. Bật **Ch�
 
 Chrome, Edge và Brave: ở thanh địa chỉ và ô có gợi ý, EasyKey chọn ký tự cuối trước khi xoá, để không bị lặp chữ.
 
-**Gửi chữ qua Clipboard** tắt mặc định (Nâng cao › Ứng dụng). Khi bật, mỗi lần bỏ dấu EasyKey đặt chữ vào Clipboard rồi gửi Shift+Insert. Clipboard của bạn bị thay. Chỉ bật khi ứng dụng nhận sai chữ có dấu.
+**Gửi chữ qua Clipboard** tắt mặc định (Nâng cao › Gõ). Khi bật, mỗi lần bỏ dấu EasyKey đặt chữ vào Clipboard rồi gửi Shift+Insert. Clipboard của bạn bị thay. Chỉ bật khi ứng dụng nhận sai chữ có dấu.
 
 Ứng dụng đang chạy quyền Admin thì cửa sổ thường không gửi phím vào được. EasyKey nhắc một lần cho mỗi ứng dụng: bật **Chạy với quyền Admin**. Tuỳ chọn này tắt mặc định. EasyKey không còn dùng tác vụ Task Scheduler: tác vụ `EasyKey` mà bản cũ tạo sẽ bị xoá - Windows chỉ cho tiến trình nâng quyền xoá tác vụ đó, nên việc xoá hoàn tất ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp. Khi bật **Chạy với quyền Admin**, EasyKey khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký của chính nó, nên Windows hỏi UAC mỗi phiên.
 
@@ -197,7 +197,7 @@ Thêm tiếng Việt trong Cài đặt Windows › Ngôn ngữ cũng hết gạc
 ### Không gõ được tiếng Việt trong một ứng dụng
 
 - Ứng dụng chạy quyền Admin: bật Nâng cao › Hệ thống › **Chạy với quyền Admin**.
-- Mất chữ hoặc thừa chữ khi bỏ dấu: thử Nâng cao › Ứng dụng › **Gửi chữ qua Clipboard**.
+- Mất chữ hoặc thừa chữ khi bỏ dấu: thử Nâng cao › Gõ › **Gửi chữ qua Clipboard**.
 - Trong game: bật [chế độ game](#chế-độ-game).
 - Anh-Việt đoán sai một từ: bấm **Esc** ngay sau từ đó. Muốn EasyKey đoán đúng hơn thì [báo câu bạn đã gõ](https://github.com/iamcino/EasyKey/issues).
 

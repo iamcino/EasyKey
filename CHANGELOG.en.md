@@ -6,6 +6,12 @@
 
 ### Improvements
 
+- Settings › Advanced is regrouped so options are easier to find: **Send text through the clipboard** moves to **Typing**; **Show a notice when switching** and **Beep when switching** move to **Appearance**. In **Quick typing and shortcuts**, the **Shortcuts** switch now comes before the two switches that depend on it.
+- In **System**, **Reset all settings** and **Remove EasyKey from Windows** now sit apart under a **Reset and remove** caption, and the **Remove** button uses the warning color. The removal dialog is rewritten as two short sentences.
+- The **Input method** bar now looks like the choices in **Appearance**: the current method is a raised pill, and the labels no longer change weight when you pick one.
+- **Accent color** swatches now show one color, the shade used by the current light or dark mode, instead of half light and half dark. **Custom** still lets you set each mode's color.
+- The Settings title bar shows only the close button, without the greyed-out maximize button that could not be used.
+- The bottom of Settings gains a **Convert text** link next to **About**, so the converter opens without going through the tray menu.
 
 ## 1.3.9 - 2026-12-15
 

@@ -37,7 +37,8 @@ See LICENSE and NOTICE.
 #endif
 
 #define SETTINGS_CLASS _T("EasyKeySettingsWindow")
-#define WINDOW_STYLE (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME)
+//no minimize box: with one, Windows also draws a greyed maximize button the fixed width can never use
+#define WINDOW_STYLE (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME)
 #define WINDOW_WIDTH 440 //client width in DIPs
 #define MIN_WINDOW_HEIGHT 210
 #define MAX_FIT_HEIGHT 640 //opening Nâng cao grows the window up to this, then it scrolls
@@ -64,7 +65,7 @@ enum Option {
 
 enum Action {
 	ACT_EXPAND = 100, ACT_CAPTURE, ACT_ABOUT, ACT_DEFAULT_CONFIG,
-	ACT_SPELLING_GUIDE, ACT_UNINSTALL, ACT_MACRO_TABLE, ACT_CAPTURE_INPUT, ACT_UPDATE, ACT_GAME_APPS
+	ACT_SPELLING_GUIDE, ACT_UNINSTALL, ACT_MACRO_TABLE, ACT_CAPTURE_INPUT, ACT_UPDATE, ACT_GAME_APPS, ACT_CONVERT
 };
 
 #define CUSTOM_ACCENT (ThemeHelper::ACCENT_PRESETS + 1)
@@ -76,7 +77,8 @@ struct RowInfo {
 	LPCTSTR hintVi, hintEn;
 };
 
-//K_SUBLABEL marks where the appearance rows (language, accent swatches, custom color) go
+//K_SUBLABEL 0 marks where the appearance rows (language, accent swatches, custom color) go,
+//K_SUBLABEL 1 is a small caption that sets the reset and remove buttons apart
 static const RowInfo advancedRows[] = {
 	{ K_GROUP, 1, _T("Gõ"), _T("Typing") },
 	{ K_SUBTOGGLE, OPT_TWO_MODES, _T("Chỉ dùng 2 chế độ Anh và Việt"), _T("Only 2 modes (English and Vietnamese)"), _T("Ẩn chế độ gõ Anh-Việt (hỗn hợp)"), _T("Hide the Mixed mode") },
@@ -85,9 +87,12 @@ static const RowInfo advancedRows[] = {
 	{ K_SUBTOGGLE, OPT_FREEMARK, _T("Đặt dấu tự do"), _T("Free tone placement") },
 	{ K_SUBTOGGLE, OPT_ESCAPE, _T("Esc trả lại phím vừa gõ: việt → vieejt"), _T("Esc puts back the keys typed: việt → vieejt") },
 	{ K_SUBTOGGLE, OPT_PASSWORD_BYPASS, _T("Tự động gõ thô trong ô mật khẩu"), _T("Auto-raw in password fields"), _T("Không đánh dấu hay bung gõ tắt trong ô mật khẩu"), _T("No Vietnamese marks or shortcut expansions in password fields") },
+	{ K_SUBTOGGLE, OPT_CLIPBOARD, _T("Gửi chữ qua Clipboard"), _T("Send text through the clipboard") },
 	{ K_SUBTOGGLE, OPT_INPUT_HOTKEY, _T("Đổi kiểu gõ bằng phím tắt"), _T("Switch input method with keys"), _T("Telex → VNI → Simple Telex"), _T("Telex → VNI → Simple Telex") },
 	{ K_GROUP, 2, _T("Giao diện"), _T("Appearance") },
 	{ K_SUBLABEL, 0, NULL, NULL },
+	{ K_SUBTOGGLE, OPT_FLYOUT, _T("Hiện thông báo khi chuyển Việt/Anh"), _T("Show a notice when switching") },
+	{ K_SUBTOGGLE, OPT_BEEP, _T("Kêu bíp khi chuyển Việt/Anh"), _T("Beep when switching") },
 	{ K_GROUP, 3, _T("Bảng mã"), _T("Character encoding") },
 	{ K_SUBCOMBO, OPT_CODE_TABLE, _T("Bảng mã khi gõ"), _T("Typing encoding"), _T("Bảng mã cũ chỉ dùng cho font cũ"), _T("Legacy ones are for old fonts") },
 	{ K_SUBTOGGLE, OPT_REMEMBER_CODE, _T("Nhớ bảng mã theo từng ứng dụng"), _T("Remember the encoding per app") },
@@ -99,24 +104,22 @@ static const RowInfo advancedRows[] = {
 	{ K_SUBTOGGLE, OPT_QUICK_START, _T("Phụ âm đầu: f → ph, j → gi, w → qu"), _T("First consonants: f → ph, j → gi, w → qu") },
 	{ K_SUBTOGGLE, OPT_QUICK_END, _T("Phụ âm cuối: g → ng, h → nh, k → ch"), _T("Last consonants: g → ng, h → nh, k → ch") },
 	{ K_SUBTOGGLE, OPT_CAPS_FIRST, _T("Viết hoa chữ cái đầu câu"), _T("Capitalize the first letter of sentences") },
+	{ K_SUBTOGGLE, OPT_MACRO, _T("Gõ tắt: ko → không"), _T("Shortcuts: ko → không") },
 	{ K_SUBTOGGLE, OPT_MACRO_ENGLISH, _T("Gõ tắt cả khi đang gõ tiếng Anh"), _T("Also use shortcuts in English mode") },
 	{ K_SUBTOGGLE, OPT_MACRO_AUTO_CAPS, _T("Tự viết hoa theo từ gõ tắt"), _T("Match the capitalization of shortcuts") },
-	{ K_SUBTOGGLE, OPT_MACRO, _T("Gõ tắt: ko → không"), _T("Shortcuts: ko → không") },
 	{ K_SUBBUTTON, ACT_MACRO_TABLE, _T("Bảng gõ tắt"), _T("Shortcut list") },
 	{ K_GROUP, 6, _T("Ứng dụng"), _T("Apps") },
 	{ K_SUBTOGGLE, OPT_SMART_SWITCH, _T("Nhớ chế độ Việt/Anh theo từng ứng dụng"), _T("Remember Vietnamese/English per app") },
 	{ K_SUBBUTTON, ACT_GAME_APPS, _T("Chế độ game"), _T("Game mode"), _T("Trong game Enter gõ tiếng Việt; phím giả lập bị bỏ thì chat bằng tiếng Anh"), _T("Enter types Vietnamese in game; chat in English if simulated keys are dropped") },
-	{ K_SUBTOGGLE, OPT_CLIPBOARD, _T("Gửi chữ qua Clipboard"), _T("Send text through the clipboard") },
-	{ K_SUBTOGGLE, OPT_FLYOUT, _T("Hiện thông báo khi chuyển Việt/Anh"), _T("Show a notice when switching") },
-	{ K_SUBTOGGLE, OPT_BEEP, _T("Kêu bíp khi chuyển Việt/Anh"), _T("Beep when switching") },
 	{ K_GROUP, 7, _T("Hệ thống"), _T("System") },
 	{ K_SUBTOGGLE, OPT_RUN_WITH_WINDOWS, _T("Chạy cùng Windows"), _T("Start with Windows") },
 	{ K_SUBTOGGLE, OPT_WARN_CONFLICT, _T("Cảnh báo khi bộ gõ khác đang chạy"), _T("Warn when another Vietnamese keyboard runs") },
 	{ K_SUBTOGGLE, OPT_RUN_AS_ADMIN, _T("Chạy với quyền Admin"), _T("Run as administrator"), _T("Để gõ được trong ứng dụng chạy quyền Admin"), _T("To type in apps that run as administrator") },
 	{ K_SUBTOGGLE, OPT_DESKTOP_SHORTCUT, _T("Lối tắt trên màn hình nền"), _T("Desktop shortcut") },
 	{ K_SUBTOGGLE, OPT_CHECK_UPDATE, _T("Tự kiểm tra bản mới"), _T("Check for updates automatically") },
+	{ K_SUBLABEL, 1, _T("Đặt lại và gỡ"), _T("Reset and remove") },
 	{ K_SUBBUTTON, ACT_DEFAULT_CONFIG, _T("Đưa mọi cài đặt về mặc định"), _T("Reset all settings") },
-	{ K_SUBBUTTON, ACT_UNINSTALL, _T("Gỡ EasyKey khỏi Windows"), _T("Remove EasyKey from Windows"), _T("Xoá chạy cùng Windows, lối tắt và cài đặt"), _T("Removes startup, shortcut and settings") },
+	{ K_SUBBUTTON, ACT_UNINSTALL, _T("Gỡ EasyKey khỏi Windows"), _T("Remove EasyKey from Windows"), _T("Xoá cài đặt, bảng gõ tắt và lối tắt"), _T("Deletes settings, shortcut list and desktop shortcut") },
 };
 
 //code tables in the order they are offered, CP 1258 only for people who already use it
@@ -240,10 +243,10 @@ int SettingsWindow::s(const int& value) const {
 
 void SettingsWindow::applyTheme() {
 	//Windows 11 Fluent colors over Mica, see the 2026 design mockup
-	bool dark = ThemeHelper::isAppDarkMode();
-	COLORREF solid = dark ? RGB(0x20, 0x20, 0x20) : RGB(0xF3, 0xF3, 0xF3);
+	darkTheme = ThemeHelper::isAppDarkMode();
+	COLORREF solid = darkTheme ? RGB(0x20, 0x20, 0x20) : RGB(0xF3, 0xF3, 0xF3);
 	translucent = ThemeHelper::applyBackdrop(hWnd, solid);
-	fillPalette(pal, dark, translucent, solid);
+	fillPalette(pal, darkTheme, translucent, solid);
 }
 
 void SettingsWindow::createFonts() {
@@ -363,6 +366,12 @@ void SettingsWindow::layout() {
 			}
 			if (!groupOpen)
 				continue;
+			if (row.kind == K_SUBLABEL && row.id == 1) {
+				//caption above the reset and remove buttons, no line between it and them
+				add(K_SUBLABEL, 1, T(row.vi, row.en), NULL, s(34));
+				afterLabel = true;
+				continue;
+			}
 			if (row.kind == K_SUBLABEL) {
 				//display language and color mode: three choices each in a small segmented control
 				auto addChoices = [&](const int& id, const int& kind, LPCTSTR label, LPCTSTR* names) {
@@ -388,7 +397,7 @@ void SettingsWindow::layout() {
 				addChoices(1, K_THEME, T(_T("Chế độ màu"), _T("Color mode")), modes);
 
 				//accent: label row, then the swatches, five to a row
-				add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Trái: chế độ sáng · Phải: tối"), _T("Left: light mode · Right: dark")), s(36));
+				add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Tự đổi sắc độ theo chế độ sáng, tối"), _T("Shade follows light or dark mode")), s(36));
 				int cell = (right - left - s(20)) / 5;
 				for (int n = 0; n <= CUSTOM_ACCENT; n++) {
 					LPCTSTR name = n == CUSTOM_ACCENT ? T(_T("Tuỳ chỉnh"), _T("Custom")) : ThemeHelper::getPresetName(n);
@@ -435,9 +444,12 @@ void SettingsWindow::layout() {
 	}
 	y += s(8);
 
-	//footer; the shortcut list and the converter open from the tray menu
+	//footer: About and the converter, which otherwise only opens from the tray menu
 	LPCTSTR about = T(_T("Giới thiệu"), _T("About"));
-	push(K_LINK, ACT_ABOUT, about, NULL, makeRect(left + s(2), y, textWidth(fontSmall, about), s(24)));
+	int aboutWidth = textWidth(fontSmall, about);
+	push(K_LINK, ACT_ABOUT, about, NULL, makeRect(left + s(2), y, aboutWidth, s(24)));
+	LPCTSTR convert = T(_T("Chuyển mã"), _T("Convert text"));
+	push(K_LINK, ACT_CONVERT, convert, NULL, makeRect(left + s(2) + aboutWidth + s(18), y, textWidth(fontSmall, convert), s(24)));
 	if (!Updater::availableVersion().empty()) {
 		//a background check found a newer version: offer it where the version number sits
 		static wstring update;
@@ -724,18 +736,17 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		drawText(g, item.label, makeRect(rc.left + s(2), rc.top, rc.right - rc.left, rc.bottom - rc.top), fontStrong, pal.text, 0, 2);
 		break;
 	case K_SEGMENT:
-		fillRound(g, rc, (float)s(8), pal.card, pal.stroke);
+		//same track and raised pill as the choices in Giao diện, so every segmented control reads alike
+		fillRound(g, rc, (float)s(8), pal.track, pal.stroke);
 		break;
 	case K_SEGBUTTON: {
 		bool on = item.id == vInputType;
-		if (on) {
-			fillRound(g, rc, (float)s(6), pal.field);
-			RECT bar = { rc.left + s(12), rc.bottom - s(2), rc.right - s(12), rc.bottom };
-			fillRound(g, bar, (float)s(1), pal.accent);
-		} else if (hot) {
+		if (on)
+			fillRound(g, rc, (float)s(6), pal.field, pal.stroke);
+		else if (hot)
 			fillRound(g, rc, (float)s(6), pressed ? pal.cardPressed : pal.cardHover);
-		}
-		drawText(g, item.label, rc, on ? fontStrong : fontSmall, on || hot ? pal.text : pal.sub, 1, 1);
+		//one font for both states so the labels do not shift when the choice changes
+		drawText(g, item.label, rc, fontSmall, on || hot ? pal.text : pal.sub, 1, 1);
 		break;
 	}
 	case K_GROUP: {
@@ -778,7 +789,9 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 			text = T(_T("Mở"), _T("Open"));
 		else if (item.id == ACT_GAME_APPS)
 			text = T(_T("Chọn game"), _T("Games"));
-		drawText(g, text, ctl, fontSmall, active ? pal.text : pal.disabled, 1, 1);
+		//removing EasyKey is the one step that cannot be taken back, so its button text warns
+		DWORD buttonColor = !active ? pal.disabled : item.id == ACT_UNINSTALL ? pal.warning : pal.text;
+		drawText(g, text, ctl, fontSmall, buttonColor, 1, 1);
 		break;
 	}
 	case K_SUBSEG:
@@ -799,26 +812,27 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 	case K_SUBLABEL: {
 		drawLine(g, pal.divider, rc.left + 1, rc.right - 1, rc.top);
 		RECT label = { rc.left + s(14), rc.top, rc.right - s(14), rc.bottom };
+		if (item.id == 1) {
+			//a quiet caption sitting low, close to the buttons it names
+			label.top += s(10);
+			drawText(g, item.label, label, fontCaption, pal.sub, 0, 1);
+			break;
+		}
 		drawText(g, item.label, label, fontBody, pal.text, 0, 1);
 		drawText(g, item.hint, label, fontCaption, pal.sub, 2, 1);
 		break;
 	}
 	case K_SWATCH: {
 		bool on = item.id == vAccentColor;
-		COLORREF light, dark;
-		if (item.id == CUSTOM_ACCENT) {
-			light = (COLORREF)vAccentLight;
-			dark = customDark();
-		} else {
-			light = ThemeHelper::getPresetAccent(item.id, false);
-			dark = ThemeHelper::getPresetAccent(item.id, true);
-		}
+		//one color per swatch: the shade this theme uses; the other shade follows by itself
+		COLORREF color;
+		if (item.id == CUSTOM_ACCENT)
+			color = darkTheme ? customDark() : (COLORREF)vAccentLight;
+		else
+			color = ThemeHelper::getPresetAccent(item.id, darkTheme);
 		float size = (float)s(28), cx = (rc.left + rc.right) / 2.0f, top = (float)(rc.top + s(5));
-		//left half the light theme shade, right half the dark one
-		Gdiplus::RectF circle(cx - size / 2, top, size, size);
-		Gdiplus::SolidBrush lightBrush((Gdiplus::ARGB)argb(255, light)), darkBrush((Gdiplus::ARGB)argb(255, dark));
-		g.FillPie(&lightBrush, circle, 90, 180);
-		g.FillPie(&darkBrush, circle, 270, 180);
+		Gdiplus::SolidBrush brush((Gdiplus::ARGB)argb(255, color));
+		g.FillEllipse(&brush, cx - size / 2, top, size, size);
 		if (on || hot) {
 			Gdiplus::Pen ring((Gdiplus::ARGB)(on ? pal.text : pal.sub), (float)s(2));
 			float r = size / 2 + s(4);
@@ -1155,6 +1169,9 @@ void SettingsWindow::doAction(const int& action) {
 	case ACT_ABOUT:
 		AppDelegate::getInstance()->onEasyKeyAbout();
 		break;
+	case ACT_CONVERT:
+		AppDelegate::getInstance()->onConvertTool();
+		break;
 	case ACT_UPDATE:
 		Updater::checkAndOffer(hWnd, false);
 		break;
@@ -1179,8 +1196,8 @@ void SettingsWindow::doAction(const int& action) {
 		break;
 	case ACT_UNINSTALL:
 		if (MessageWindow::ask(hWnd, T(_T("Gỡ EasyKey khỏi Windows?"), _T("Remove EasyKey from Windows?")),
-			T(_T("EasyKey sẽ thoát, không còn chạy cùng Windows, lối tắt trên Desktop và mọi cài đặt, bảng gõ tắt sẽ bị xoá."),
-				_T("EasyKey quits and no longer starts with Windows. Its desktop shortcut, settings and shortcut list are deleted.")),
+			T(_T("EasyKey sẽ thoát và không chạy cùng Windows nữa. Cài đặt, bảng gõ tắt và lối tắt trên màn hình nền sẽ bị xoá."),
+				_T("EasyKey quits and stops starting with Windows. Its settings, shortcut list and desktop shortcut are deleted.")),
 			T(_T("Gỡ EasyKey"), _T("Remove")), T(_T("Huỷ"), _T("Cancel")))) {
 			AppDelegate::getInstance()->onUninstall();
 		}
