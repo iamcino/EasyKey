@@ -36,6 +36,7 @@ inline std::wstring macroFilterFold(const std::wstring &text) {
     if (!folded.empty())
         CharLowerBuffW(&folded[0], (DWORD)folded.size());
 #else
+#include <cwctype>
     for (wchar_t &c : folded)
         c = (wchar_t)std::towlower(c);
 #endif
