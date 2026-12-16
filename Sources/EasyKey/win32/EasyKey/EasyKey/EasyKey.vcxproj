@@ -123,6 +123,7 @@
     <ClInclude Include="..\..\..\app-core\ImeGate.h" />
     <ClInclude Include="..\..\..\app-core\OwnWindowInput.h" />
     <ClInclude Include="..\..\..\app-core\EditEnter.h" />
+    <ClInclude Include="..\..\..\app-core\MacroFilter.h" />
     <ClInclude Include="..\..\..\engine\ConvertTool.h" />
     <ClInclude Include="..\..\..\engine\DataType.h" />
     <ClInclude Include="..\..\..\engine\Engine.h" />

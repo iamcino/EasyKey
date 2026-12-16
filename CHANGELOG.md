@@ -19,6 +19,11 @@
 - Trình đọc màn hình (Narrator, NVDA) đọc được cửa sổ Cài đặt: tên, vai trò (nút, công tắc, lựa chọn), trạng thái bật tắt hay đóng mở, giá trị và gợi ý của từng dòng, và có thể bấm dòng đó bằng lệnh của trình đọc.
 - Khi bật chủ đề Tương phản cao của Windows, các cửa sổ EasyKey dùng đúng màu của chủ đề đó, kể cả công tắc và ô nhập mã màu.
 - Cửa sổ Cài đặt theo **Cỡ chữ** trong Windows (Cài đặt › Trợ năng › Cỡ chữ): chữ và các dòng to lên theo, cửa sổ rộng ra nhưng không vượt quá màn hình.
+- Bảng gõ tắt có thêm ô tìm kiếm: gõ chữ để lọc ngay các từ gõ tắt theo tên hoặc nội dung khớp, xóa chữ để xem lại toàn bộ danh sách.
+
+### Đổi mới
+
+- Nhãn chế độ gõ hỗn hợp viết đúng chính tả **Anh-Việt** với dấu ở mọi nơi hiện chữ: trang chủ, tài liệu cho người đóng góp và tài liệu công cụ phát hành.
 
 ### Sửa lỗi
 

@@ -131,7 +131,7 @@ already in the captured Vietnamese/Telex state, so the old Settings toggles
 (which flipped two-modes-only on 1.3.0 and hid the Mixed row) are gone.
 
 Capture tray-vietnamese.png (top-level Vietnamese), tray-mixed.png (top-level
-Mixed/Anh-Viet), and tray-telex.png (Telex in the Input method submenu) from
+Mixed/Anh-Việt), and tray-telex.png (Telex in the Input method submenu) from
 shipped 1.2.6 in templates/light. Never synthesize reference images. Record
 source_version, source_exe_sha256 and geometry [1280,800,96] in manifest.json.
 The templates object maps each shipped-row PNG name to

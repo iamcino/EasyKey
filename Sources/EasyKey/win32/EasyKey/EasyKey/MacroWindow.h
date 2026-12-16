@@ -21,7 +21,8 @@ See LICENSE and NOTICE.
 class MacroWindow : public FluentWindow {
 private:
 	vector<pair<wstring, wstring>> rows; //newest first
-	int selected = -1, hoverRow = -1;
+	vector<int> visible;                 //indexes into rows the search query keeps
+	int selected = -1, hoverRow = -1;    //positions in visible, -1 for none
 	int scroll = 0;                      //pixels
 	bool draggingThumb = false;
 	int dragStartY = 0, dragStartScroll = 0;
@@ -29,6 +30,7 @@ private:
 private:
 	void load();
 	void save();
+	void refreshVisible();
 	int rowHeight() const;
 	int maxScroll() const;
 	void scrollTo(const int& y);
