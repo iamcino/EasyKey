@@ -4,7 +4,7 @@ Real reference crops captured from shipped EasyKey 1.2.6 on Active console
 session 2 at 1280x800 / 96 DPI, Light theme. Each PNG is 100x16 pixels:
 
 - `tray-vietnamese.png`: top-level Vietnamese row.
-- `tray-mixed.png`: top-level Mixed/Anh-Viet row.
+- `tray-mixed.png`: top-level Mixed/Anh-Việt row.
 - `tray-telex.png`: Telex row in the Input method submenu.
 
 `manifest.json` binds each PNG to its SHA-256, absolute label ROI, separate

@@ -9,7 +9,7 @@ Báo lỗi, góp ý và pull request đều được nhận.
 Mở [issue](https://github.com/iamcino/EasyKey/issues) và ghi:
 
 - phiên bản EasyKey (Cài đặt › **Giới thiệu**, dòng **Phiên bản**) và bản Windows (`winver`)
-- chế độ (**Tiếng Việt**, **Anh–Việt** hoặc **Tiếng Anh**), có bật **Chế độ game** không, **Kiểu gõ**, **Bảng mã**, và ứng dụng hoặc game đang gõ
+- chế độ (**Tiếng Việt**, **Anh-Việt** hoặc **Tiếng Anh**), có bật **Chế độ game** không, **Kiểu gõ**, **Bảng mã**, và ứng dụng hoặc game đang gõ
 - phím đã gõ, kết quả mong đợi và kết quả thực tế
 - với lỗi gõ ra chữ sai, nhật ký phím theo mục [Gõ ra chữ sai](README.md#gõ-ra-chữ-sai)
 

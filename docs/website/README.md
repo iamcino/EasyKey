@@ -45,7 +45,7 @@ python3 -m http.server 8090
 3. **Dải số liệu**: < 1 MB · 0 telemetry · 3 kiểu gõ · 3 chế độ.
 4. **Tính năng**: 8 thẻ, bám sát bảng "Vì sao chọn EasyKey" trong README.
 5. **Bắt đầu trong một phút**: 3 bước + 3 demo gõ chữ động
-   (Anh–Việt, Esc hoàn tác, gõ tắt).
+   (Anh-Việt, Esc hoàn tác, gõ tắt).
 6. **Ảnh chụp màn hình** thật (sáng/tối/flyout).
 7. **Riêng tư**: cam kết không keylogger + terminal minh hoạ.
 8. **FAQ** (accordion, đóng mục khác khi mở) + **CTA band** + footer.
