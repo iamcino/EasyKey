@@ -1,0 +1,29 @@
+name: Refresh action pins
+
+on:
+  workflow_dispatch:
+  # Enable together with publication after Cino designates a workflow-write credential.
+  # schedule:
+  #   - cron: '23 1 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-pins
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'iamcino/EasyKey' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: master
+          persist-credentials: false
+      - run: python3 tools/test_action_pins.py
+      - name: Preview grouped updates
+        # After designation, bind CINO_TOKEN here and append --publish.
+        # Never dispatch MSBuild manually - that is the release path.
+        run: python3 tools/action_pins.py

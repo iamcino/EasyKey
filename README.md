@@ -10,6 +10,7 @@ Bộ gõ tiếng Việt cho Windows 11. Một file `EasyKey.exe`, không có tr�
 
 [![GitHub](https://img.shields.io/github/v/release/iamcino/EasyKey?label=GitHub&logo=github&color=0a7aff)](https://github.com/iamcino/EasyKey/releases/latest)
 [![GitLab](https://img.shields.io/gitlab/v/release/cino-group/easykey?label=GitLab&logo=gitlab&color=fc6d26)](https://gitlab.com/cino-group/easykey/-/releases)
+[![MSBuild](https://github.com/iamcino/EasyKey/actions/workflows/msbuild.yml/badge.svg?branch=master)](https://github.com/iamcino/EasyKey/actions/workflows/msbuild.yml)
 ![Nền tảng](https://img.shields.io/badge/n%E1%BB%81n%20t%E1%BA%A3ng-Windows%2011%20x64-0a7aff)
 [![Giấy phép: GPL v3](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-GPL%20v3-green)](LICENSE)
 
