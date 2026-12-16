@@ -15,6 +15,7 @@ the MIT license, see LICENSES/MIT.txt.
 #include <gdiplus.h>
 #include <commctrl.h>
 #include <imm.h>
+#include <oleacc.h>
 #include <cmath>
 #include "FluentWindow.h"
 #include "AppDelegate.h"
@@ -22,15 +23,23 @@ the MIT license, see LICENSES/MIT.txt.
 #include "ThemeHelper.h"
 #include "../../../app-core/OwnWindowInput.h"
 #include "../../../app-core/EditEnter.h"
+#include "../../../app-core/UiTextScale.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "imm32.lib")
+#pragma comment(lib, "oleacc.lib")
 
 #ifndef WM_DWMCOLORIZATIONCOLORCHANGED
 #define WM_DWMCOLORIZATIONCOLORCHANGED 0x0320
 #endif
 
 #define FLUENT_CLASS _T("EasyKeyFluentWindow")
+#define WM_FLUENT_ACC_ACTION (WM_APP + 131) //a screen reader's default action, run after its call returns
+
+//cut the screen reader's object loose from a window that is going away (defined after FluentAccessible)
+static void dropAccessible(FluentAccessible*& accessible);
+//give an edit control the name a screen reader reads for it (defined after FluentAccessible)
+static void nameEdit(const HWND& edit, const wstring& name);
 
 typedef BOOL(WINAPI *AdjustWindowRectExForDpiFunc)(LPRECT, DWORD, BOOL, DWORD, UINT);
 
@@ -76,13 +85,15 @@ void FluentWindow::create(const wstring& title, const int& widthDips, const HWND
 		windowClass = RegisterClassEx(&wc);
 	}
 	width = widthDips;
-	DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+	//the title bar of the settings window: only Close, a frame to resize when the window can grow
+	DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 	if (resizable)
-		style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
+		style |= WS_THICKFRAME;
 	CreateWindowEx(0, FLUENT_CLASS, title.c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT, 200, 200, owner, NULL, hInstance, this);
 	if (!hWnd)
 		return;
 	dpi = ThemeHelper::getDpi(hWnd);
+	readTextScale();
 	applyTheme();
 	createFonts();
 	relayout();
@@ -123,6 +134,7 @@ void FluentWindow::noteTypingFocus(bool active) {
 
 void FluentWindow::destroy() {
 	noteTypingFocus(false);
+	dropAccessible(accessible);
 	if (!hWnd)
 		return;
 	for (auto& edit : edits)
@@ -148,8 +160,35 @@ void FluentWindow::fillData() {
 	relayout();
 }
 
+//sizes follow the monitor's scale and Text size, like the settings window
 int FluentWindow::s(const int& value) const {
-	return MulDiv(value, dpi, USER_DEFAULT_SCREEN_DPI);
+	return MulDiv(value, dpi * textScale, USER_DEFAULT_SCREEN_DPI * 100);
+}
+
+//Settings › Accessibility › Text size; true when it changed since the last read
+bool FluentWindow::readTextScale() {
+	DWORD value = 100, size = sizeof(value);
+	if (RegGetValue(HKEY_CURRENT_USER, _T("Software\\Microsoft\\Accessibility"), _T("TextScaleFactor"),
+		RRF_RT_REG_DWORD, NULL, &value, &size) != ERROR_SUCCESS)
+		value = 100;
+	MONITORINFO mi = { sizeof(mi) };
+	GetMonitorInfo(MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST), &mi);
+	int scale = uiTextScaleFit((int)value, (int)dpi, width + 16, mi.rcWork.right - mi.rcWork.left);
+	if (scale == textScale)
+		return false;
+	textScale = scale;
+	return true;
+}
+
+void FluentWindow::onTextScaleChanged() {
+	endCapture();
+	createFonts();
+	relayout();
+	if (!resizable) {
+		fit();
+		relayout();
+	}
+	InvalidateRect(hWnd, NULL, FALSE);
 }
 
 int FluentWindow::clientWidth() const {
@@ -173,8 +212,8 @@ void FluentWindow::applyTheme() {
 	translucent = ThemeHelper::applyBackdrop(hWnd, solid);
 	fillPalette(pal, dark, translucent, solid);
 	//edit controls need a solid background, the field around them is painted the same
-	editBack = dark ? RGB(0x2D, 0x2D, 0x2D) : RGB(0xFF, 0xFF, 0xFF);
-	editText = dark ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x1B, 0x1B, 0x1B);
+	editBack = RGB((pal.input >> 16) & 0xFF, (pal.input >> 8) & 0xFF, pal.input & 0xFF);
+	editText = RGB((pal.text >> 16) & 0xFF, (pal.text >> 8) & 0xFF, pal.text & 0xFF);
 	if (ThemeHelper::isHighContrast()) {
 		editBack = GetSysColor(COLOR_WINDOW);
 		editText = GetSysColor(COLOR_WINDOWTEXT);
@@ -191,15 +230,16 @@ void FluentWindow::applyTheme() {
 
 void FluentWindow::createFonts() {
 	freeFonts();
-	fontBody = createFluentFont(false, (float)s(14));
+	//the type sizes of the settings window, so a row reads the same wherever it is
+	fontBody = createFluentFont(false, (float)s(13));
 	fontCaption = createFluentFont(false, (float)s(12));
-	fontSmall = createFluentFont(false, (float)s(13));
+	fontSmall = createFluentFont(false, (float)s(12));
 	fontStrong = createFluentFont(true, (float)s(13));
-	fontTitle = createFluentFont(true, (float)s(15));
-	fontDisplay = createFluentFont(true, (float)s(28));
+	fontTitle = createFluentFont(true, (float)s(14));
+	fontDisplay = createFluentFont(true, (float)s(20));
 	fontBadge = createFluentFont(false, (float)s(22), true);
 
-	editFont = CreateFont(-s(14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+	editFont = CreateFont(-s(13), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
 		CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, ThemeHelper::getFontFace());
 	for (auto& edit : edits)
 		SendMessage(edit.second, WM_SETFONT, (WPARAM)editFont, TRUE);
@@ -272,6 +312,8 @@ void FluentWindow::relayout() {
 		pressed = -1;
 	if (focus >= (int)controls.size())
 		focus = -1;
+	if (accessible)
+		NotifyWinEvent(EVENT_OBJECT_REORDER, hWnd, OBJID_CLIENT, CHILDID_SELF);
 	InvalidateRect(hWnd, NULL, FALSE);
 }
 
@@ -316,7 +358,7 @@ int FluentWindow::addDivider(const int& left, const int& right, const int& y) {
 }
 
 int FluentWindow::buttonWidth(const wstring& text) const {
-	return max(s(96), textWidth(fontSmall, text) + s(32));
+	return max(s(88), textWidth(fontSmall, text) + s(32));
 }
 
 int FluentWindow::addButton(const int& id, const wstring& text, const RECT& rc, const bool& accent, const bool& enabled) {
@@ -404,11 +446,13 @@ static void setEditSurface(const HWND& edit, const bool& translucent) {
 	}
 }
 
-int FluentWindow::addEdit(const int& id, const RECT& rc, const wstring& placeholder) {
+int FluentWindow::addEdit(const int& id, const RECT& rc, const wstring& placeholder, const wstring& accName) {
 	Control c;
 	c.kind = F_EDIT;
 	c.id = id;
 	c.rc = rc;
+	c.hint = placeholder;
+	c.accName = accName.empty() ? placeholder : accName;
 	int index = add(c);
 
 	HWND edit = getEdit(id);
@@ -420,6 +464,7 @@ int FluentWindow::addEdit(const int& id, const RECT& rc, const wstring& placehol
 		SendMessage(edit, WM_SETFONT, (WPARAM)editFont, FALSE);
 		SendMessage(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
 		edits.push_back(make_pair(id, edit));
+		nameEdit(edit, c.accName);
 	}
 	SendMessage(edit, EM_SETCUEBANNER, TRUE, (LPARAM)placeholder.c_str());
 	//one line of text, centred in the field
@@ -430,7 +475,7 @@ int FluentWindow::addEdit(const int& id, const RECT& rc, const wstring& placehol
 	SelectObject(hdc, old);
 	ReleaseDC(edit, hdc);
 	int lineHeight = tm.tmHeight + s(2);
-	MoveWindow(edit, rc.left + s(11), centerY(rc) - lineHeight / 2, rc.right - rc.left - s(22), lineHeight, TRUE);
+	MoveWindow(edit, rc.left + s(9), centerY(rc) - lineHeight / 2, rc.right - rc.left - s(18), lineHeight, TRUE);
 	return index;
 }
 
@@ -465,6 +510,12 @@ void FluentWindow::focusEdit(const int& id) {
 		SetFocus(edit);
 		SendMessage(edit, EM_SETSEL, 0, -1);
 	}
+}
+
+void FluentWindow::accNotify(const DWORD& event, const int& kind, const int& id) {
+	int index = indexOf(kind, id);
+	if (hWnd && accessible && index >= 0 && isAccExposed(index))
+		NotifyWinEvent(event, hWnd, OBJID_CLIENT, accChildId(index));
 }
 
 int FluentWindow::indexOf(const int& kind, const int& id) const {
@@ -575,7 +626,9 @@ void FluentWindow::paint(HDC hdc) {
 			RECT inner = ring;
 			InflateRect(&inner, -1, -1);
 			Gdiplus::GraphicsPath path;
-			addRoundRect(path, inner, (float)s(8));
+			//rows of a card are square inside it; buttons and fields keep their own corners
+			bool row = c.kind == F_SWITCH || c.kind == F_COMBO || c.kind == F_CUSTOM;
+			addRoundRect(path, inner, (float)s(row ? 10 : 8));
 			Gdiplus::Pen pen((Gdiplus::ARGB)pal.accent, 2); //an accent halo, as on a Mac
 			g.DrawPath(&pen, &path);
 		}
@@ -622,7 +675,7 @@ void FluentWindow::paintControl(Gdiplus::Graphics& g, const Control& c, const in
 		drawText(g, c.text, rc, c.font ? c.font : fontBody, textColor, c.align, c.wrap ? 0 : 1, c.wrap);
 		break;
 	case F_CARD:
-		fillRound(g, rc, (float)s(8), pal.card, pal.stroke);
+		fillRound(g, rc, (float)s(10), pal.card, pal.stroke);
 		break;
 	case F_DIVIDER:
 		drawLine(g, pal.divider, rc.left, rc.right, rc.top);
@@ -701,10 +754,7 @@ void FluentWindow::paintControl(Gdiplus::Graphics& g, const Control& c, const in
 	case F_EDIT: {
 		HWND edit = getEdit(c.id);
 		bool focused = edit && GetFocus() == edit;
-		fillRound(g, rc, (float)s(6), argb(255, editBack), pal.stroke);
-		//Fluent text boxes: a quiet line at the bottom, the accent while typing
-		RECT line = { rc.left + s(6), rc.bottom - (focused ? s(2) : 1), rc.right - s(6), rc.bottom };
-		fillRect(g, focused ? pal.accent : fade(pal.sub, 70), line);
+		paintTextField(g, pal, rc, (float)s(6), focused, isHot);
 		break;
 	}
 	case F_CUSTOM:
@@ -784,10 +834,13 @@ void FluentWindow::setFocusTo(const int& index) {
 		return;
 	focus = index;
 	focusVisible = true;
-	if (controls[index].kind == F_EDIT)
-		focusEdit(controls[index].id);
-	else
+	if (controls[index].kind == F_EDIT) {
+		focusEdit(controls[index].id); //the edit tells readers itself
+	} else {
 		SetFocus(hWnd);
+		if (accessible && isAccExposed(index))
+			NotifyWinEvent(EVENT_OBJECT_FOCUS, hWnd, OBJID_CLIENT, accChildId(index));
+	}
 	InvalidateRect(hWnd, NULL, FALSE);
 }
 
@@ -830,8 +883,13 @@ void FluentWindow::activate(const int& index) {
 		onActivate(c.id);
 		break;
 	}
-	if (hWnd)
-		InvalidateRect(hWnd, NULL, FALSE);
+	if (!hWnd)
+		return;
+	if (c.kind == F_SWITCH)
+		accNotify(EVENT_OBJECT_STATECHANGE, c.kind, c.id);
+	else if (c.kind == F_COMBO)
+		accNotify(EVENT_OBJECT_VALUECHANGE, c.kind, c.id);
+	InvalidateRect(hWnd, NULL, FALSE);
 }
 
 void FluentWindow::startCapture(const int& id) {
@@ -850,6 +908,7 @@ void FluentWindow::endCapture() {
 	capturing = -1;
 	onCaptureChange(id, false);
 	relayout();
+	accNotify(EVENT_OBJECT_VALUECHANGE, F_HOTKEY, id);
 }
 
 void FluentWindow::onCaptureKey(const UINT& uMsg, const WPARAM& vk) {
@@ -891,6 +950,437 @@ void FluentWindow::onCaptureKey(const UINT& uMsg, const WPARAM& vk) {
 			InvalidateRect(hWnd, NULL, FALSE);
 		}
 	}
+}
+
+/*-------------------------------- screen readers --------------------------------*/
+
+//the controls are painted, so Windows sees one blank window: this tells Narrator and other screen
+//readers (through Microsoft Active Accessibility) what each one is, what it is set to and how to use
+//it, like SettingsAccessible does for the settings window. Text fields are real edit controls and
+//answer for themselves; they are listed here so a reader finds them in order
+class FluentAccessible : public IAccessible {
+private:
+	LONG refs = 1;
+	FluentWindow* owner;
+	typedef FluentWindow::Control Control;
+
+	//the control a VARIANT names: -1 the window itself, false when it names nothing
+	bool resolve(const VARIANT& child, int& index) const {
+		if (!owner || child.vt != VT_I4)
+			return false;
+		if (child.lVal == CHILDID_SELF) {
+			index = -1;
+			return true;
+		}
+		int id = 0;
+		for (int i = 0; i < (int)owner->controls.size(); i++) {
+			if (owner->isAccExposed(i) && ++id == child.lVal) {
+				index = i;
+				return true;
+			}
+		}
+		return false;
+	}
+	long count() const {
+		long n = 0;
+		for (int i = 0; i < (int)owner->controls.size(); i++)
+			n += owner->isAccExposed(i) ? 1 : 0;
+		return n;
+	}
+	static HRESULT text(BSTR* out, const wstring& value) {
+		if (!out)
+			return E_POINTER;
+		*out = value.empty() ? NULL : SysAllocString(value.c_str());
+		return value.empty() ? S_FALSE : (*out ? S_OK : E_OUTOFMEMORY);
+	}
+	static void setChild(VARIANT* out, const long& id) {
+		VariantInit(out);
+		out->vt = VT_I4;
+		out->lVal = id;
+	}
+	long roleOf(const Control& c) const {
+		switch (c.kind) {
+		case FluentWindow::F_BUTTON:
+		case FluentWindow::F_ACCENT:
+		case FluentWindow::F_HOTKEY:
+			return ROLE_SYSTEM_PUSHBUTTON;
+		case FluentWindow::F_LINK:
+			return ROLE_SYSTEM_LINK;
+		case FluentWindow::F_SWITCH:
+			return ROLE_SYSTEM_CHECKBUTTON;
+		case FluentWindow::F_COMBO:
+			return ROLE_SYSTEM_COMBOBOX;
+		case FluentWindow::F_EDIT:
+			return ROLE_SYSTEM_TEXT;
+		case FluentWindow::F_CUSTOM: {
+			long role = owner->customRole(c);
+			return role ? role : ROLE_SYSTEM_STATICTEXT;
+		}
+		}
+		return ROLE_SYSTEM_STATICTEXT;
+	}
+	wstring nameOf(const Control& c) const {
+		return c.accName.empty() ? c.text : c.accName;
+	}
+	wstring valueOf(const Control& c) const {
+		switch (c.kind) {
+		case FluentWindow::F_COMBO:
+			return c.value;
+		case FluentWindow::F_HOTKEY: {
+			wstring keys = EasyKeyHelper::getHotKeyString(c.hotKey);
+			return keys.empty() ? wstring(TR("Chưa đặt phím", "No key set")) : keys;
+		}
+		case FluentWindow::F_EDIT:
+			return owner->getEditText(c.id);
+		case FluentWindow::F_CUSTOM:
+			return owner->customValue(c);
+		}
+		return wstring();
+	}
+	bool acts(const Control& c) const {
+		return c.kind != FluentWindow::F_TEXT && (c.kind != FluentWindow::F_CUSTOM || owner->customRole(c) != 0);
+	}
+public:
+	FluentAccessible(FluentWindow* owner) : owner(owner) {}
+	//the window is going away: every later call fails instead of reading freed memory
+	void disconnect() {
+		owner = NULL;
+		CoDisconnectObject((IUnknown*)(IAccessible*)this, 0);
+	}
+
+	//IUnknown
+	STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
+		if (!out)
+			return E_POINTER;
+		if (riid == IID_IUnknown || riid == IID_IDispatch || riid == IID_IAccessible) {
+			*out = (IAccessible*)this;
+			AddRef();
+			return S_OK;
+		}
+		*out = NULL;
+		return E_NOINTERFACE;
+	}
+	STDMETHODIMP_(ULONG) AddRef() override {
+		return InterlockedIncrement(&refs);
+	}
+	STDMETHODIMP_(ULONG) Release() override {
+		LONG left = InterlockedDecrement(&refs);
+		if (left == 0)
+			delete this;
+		return left;
+	}
+
+	//IDispatch, not used by readers
+	STDMETHODIMP GetTypeInfoCount(UINT* n) override {
+		if (n)
+			*n = 0;
+		return S_OK;
+	}
+	STDMETHODIMP GetTypeInfo(UINT, LCID, ITypeInfo**) override { return E_NOTIMPL; }
+	STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR*, UINT, LCID, DISPID*) override { return E_NOTIMPL; }
+	STDMETHODIMP Invoke(DISPID, REFIID, LCID, WORD, DISPPARAMS*, VARIANT*, EXCEPINFO*, UINT*) override { return E_NOTIMPL; }
+
+	//IAccessible
+	STDMETHODIMP get_accParent(IDispatch** parent) override {
+		if (!parent)
+			return E_POINTER;
+		*parent = NULL;
+		if (!owner)
+			return RPC_E_DISCONNECTED;
+		return AccessibleObjectFromWindow(owner->hWnd, (DWORD)OBJID_WINDOW, IID_IDispatch, (void**)parent);
+	}
+	STDMETHODIMP get_accChildCount(long* n) override {
+		if (!n)
+			return E_POINTER;
+		*n = owner ? count() : 0;
+		return owner ? S_OK : RPC_E_DISCONNECTED;
+	}
+	STDMETHODIMP get_accChild(VARIANT child, IDispatch** out) override {
+		if (!out)
+			return E_POINTER;
+		*out = NULL;
+		int index;
+		if (!resolve(child, index) || index < 0)
+			return E_INVALIDARG;
+		const Control& c = owner->controls[index];
+		HWND edit = c.kind == FluentWindow::F_EDIT ? owner->getEdit(c.id) : NULL;
+		if (edit) //a real edit control: the reader talks to it directly
+			return AccessibleObjectFromWindow(edit, (DWORD)OBJID_CLIENT, IID_IDispatch, (void**)out);
+		return S_FALSE; //the rest are simple elements of this object
+	}
+	STDMETHODIMP get_accName(VARIANT child, BSTR* name) override {
+		int index;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		return text(name, index < 0 ? owner->title() : nameOf(owner->controls[index]));
+	}
+	STDMETHODIMP get_accValue(VARIANT child, BSTR* value) override {
+		int index;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		return text(value, index < 0 ? wstring() : valueOf(owner->controls[index]));
+	}
+	STDMETHODIMP get_accDescription(VARIANT child, BSTR* description) override {
+		int index;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		if (index < 0)
+			return text(description, wstring());
+		const Control& c = owner->controls[index];
+		return text(description, c.kind == FluentWindow::F_EDIT ? wstring() : c.hint);
+	}
+	STDMETHODIMP get_accRole(VARIANT child, VARIANT* role) override {
+		int index;
+		if (!role)
+			return E_POINTER;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		setChild(role, index < 0 ? ROLE_SYSTEM_CLIENT : roleOf(owner->controls[index]));
+		return S_OK;
+	}
+	STDMETHODIMP get_accState(VARIANT child, VARIANT* state) override {
+		int index;
+		if (!state)
+			return E_POINTER;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		bool focused = GetFocus() == owner->hWnd;
+		if (index < 0) {
+			setChild(state, STATE_SYSTEM_FOCUSABLE | (focused && owner->focus < 0 ? STATE_SYSTEM_FOCUSED : 0));
+			return S_OK;
+		}
+		const Control& c = owner->controls[index];
+		long flags = acts(c) ? STATE_SYSTEM_FOCUSABLE : STATE_SYSTEM_READONLY;
+		if (focused && owner->focus == index)
+			flags |= STATE_SYSTEM_FOCUSED;
+		if (!c.enabled)
+			flags |= STATE_SYSTEM_UNAVAILABLE;
+		if (c.kind == FluentWindow::F_SWITCH && c.on)
+			flags |= STATE_SYSTEM_CHECKED;
+		if (c.kind == FluentWindow::F_COMBO)
+			flags |= STATE_SYSTEM_COLLAPSED | STATE_SYSTEM_HASPOPUP;
+		if (c.kind == FluentWindow::F_LINK)
+			flags |= STATE_SYSTEM_LINKED;
+		if (c.kind == FluentWindow::F_HOTKEY && owner->capturing == c.id)
+			flags |= STATE_SYSTEM_PRESSED;
+		RECT client, overlap;
+		GetClientRect(owner->hWnd, &client);
+		if (!IntersectRect(&overlap, &c.rc, &client))
+			flags |= STATE_SYSTEM_OFFSCREEN;
+		setChild(state, flags);
+		return S_OK;
+	}
+	STDMETHODIMP get_accHelp(VARIANT, BSTR* help) override {
+		if (help)
+			*help = NULL;
+		return S_FALSE;
+	}
+	STDMETHODIMP get_accHelpTopic(BSTR* file, VARIANT, long* topic) override {
+		if (file)
+			*file = NULL;
+		if (topic)
+			*topic = 0;
+		return S_FALSE;
+	}
+	STDMETHODIMP get_accKeyboardShortcut(VARIANT, BSTR* shortcut) override {
+		if (shortcut)
+			*shortcut = NULL;
+		return S_FALSE;
+	}
+	STDMETHODIMP get_accFocus(VARIANT* focus) override {
+		if (!focus)
+			return E_POINTER;
+		VariantInit(focus);
+		if (!owner)
+			return RPC_E_DISCONNECTED;
+		if (GetFocus() != owner->hWnd)
+			return S_FALSE; //nothing here, or an edit control, which answers for itself
+		setChild(focus, owner->focus >= 0 ? owner->accChildId(owner->focus) : CHILDID_SELF);
+		return S_OK;
+	}
+	STDMETHODIMP get_accSelection(VARIANT* selection) override {
+		if (selection)
+			VariantInit(selection);
+		return S_FALSE;
+	}
+	STDMETHODIMP get_accDefaultAction(VARIANT child, BSTR* action) override {
+		int index;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		if (index < 0 || !acts(owner->controls[index]))
+			return text(action, wstring());
+		const Control& c = owner->controls[index];
+		switch (c.kind) {
+		case FluentWindow::F_SWITCH:
+			return text(action, c.on ? TR("Tắt", "Turn off") : TR("Bật", "Turn on"));
+		case FluentWindow::F_HOTKEY:
+			return text(action, TR("Đổi phím", "Change keys"));
+		case FluentWindow::F_EDIT:
+			return text(action, TR("Sửa", "Edit"));
+		case FluentWindow::F_COMBO:
+		case FluentWindow::F_LINK:
+			return text(action, TR("Mở", "Open"));
+		case FluentWindow::F_CUSTOM:
+			return text(action, TR("Chọn", "Select"));
+		}
+		return text(action, TR("Bấm", "Press"));
+	}
+	STDMETHODIMP accSelect(long flags, VARIANT child) override {
+		int index;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		if (!(flags & SELFLAG_TAKEFOCUS))
+			return E_NOTIMPL;
+		if (index >= 0 && owner->isFocusable(owner->controls[index]))
+			owner->setFocusTo(index);
+		else
+			SetFocus(owner->hWnd);
+		return S_OK;
+	}
+	STDMETHODIMP accLocation(long* left, long* top, long* width, long* height, VARIANT child) override {
+		int index;
+		if (!left || !top || !width || !height)
+			return E_POINTER;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		RECT rc;
+		if (index < 0)
+			GetClientRect(owner->hWnd, &rc);
+		else
+			rc = owner->controls[index].rc;
+		POINT corners[2] = { { rc.left, rc.top }, { rc.right, rc.bottom } };
+		MapWindowPoints(owner->hWnd, NULL, corners, 2);
+		*left = corners[0].x;
+		*top = corners[0].y;
+		*width = corners[1].x - corners[0].x;
+		*height = corners[1].y - corners[0].y;
+		return S_OK;
+	}
+	STDMETHODIMP accNavigate(long direction, VARIANT start, VARIANT* end) override {
+		int index;
+		if (!end)
+			return E_POINTER;
+		VariantInit(end);
+		if (!resolve(start, index))
+			return E_INVALIDARG;
+		long n = count();
+		long id = index < 0 ? CHILDID_SELF : owner->accChildId(index);
+		long next = 0;
+		switch (direction) {
+		case NAVDIR_FIRSTCHILD:
+			next = index < 0 && n > 0 ? 1 : 0;
+			break;
+		case NAVDIR_LASTCHILD:
+			next = index < 0 && n > 0 ? n : 0;
+			break;
+		case NAVDIR_NEXT:
+		case NAVDIR_DOWN:
+			next = index >= 0 && id < n ? id + 1 : 0;
+			break;
+		case NAVDIR_PREVIOUS:
+		case NAVDIR_UP:
+			next = index >= 0 && id > 1 ? id - 1 : 0;
+			break;
+		default:
+			return E_NOTIMPL;
+		}
+		if (!next)
+			return S_FALSE;
+		setChild(end, next);
+		return S_OK;
+	}
+	STDMETHODIMP accHitTest(long x, long y, VARIANT* hit) override {
+		if (!hit)
+			return E_POINTER;
+		VariantInit(hit);
+		if (!owner)
+			return RPC_E_DISCONNECTED;
+		POINT pt = { x, y };
+		ScreenToClient(owner->hWnd, &pt);
+		RECT client;
+		GetClientRect(owner->hWnd, &client);
+		if (!PtInRect(&client, pt))
+			return S_FALSE;
+		//the last match wins: a control sits on top of the card that holds it
+		long found = CHILDID_SELF, id = 0;
+		for (int i = 0; i < (int)owner->controls.size(); i++) {
+			if (!owner->isAccExposed(i))
+				continue;
+			id++;
+			if (PtInRect(&owner->controls[i].rc, pt))
+				found = id;
+		}
+		setChild(hit, found);
+		return S_OK;
+	}
+	STDMETHODIMP accDoDefaultAction(VARIANT child) override {
+		int index;
+		if (!resolve(child, index))
+			return E_INVALIDARG;
+		if (index < 0 || !acts(owner->controls[index]))
+			return DISP_E_MEMBERNOTFOUND;
+		//a dialog may open or the window may close, so the action runs after this call returns
+		const Control& c = owner->controls[index];
+		PostMessage(owner->hWnd, WM_FLUENT_ACC_ACTION, (WPARAM)c.kind, (LPARAM)c.id);
+		return S_OK;
+	}
+	STDMETHODIMP put_accName(VARIANT, BSTR) override { return E_NOTIMPL; }
+	STDMETHODIMP put_accValue(VARIANT, BSTR) override { return E_NOTIMPL; }
+};
+
+static FluentAccessible* newAccessible(FluentWindow* window) {
+	return new FluentAccessible(window);
+}
+
+static void dropAccessible(FluentAccessible*& accessible) {
+	if (!accessible)
+		return;
+	accessible->disconnect();
+	accessible->Release();
+	accessible = NULL;
+}
+
+//PROPID_ACC_NAME and the property service, spelled out so no extra GUID library is needed
+static const GUID propAccName = { 0x608d3df8, 0x8128, 0x4aa7, { 0xa4, 0x28, 0xf5, 0x5e, 0x49, 0x26, 0x72, 0x91 } };
+static const GUID clsidAccPropServices = { 0xb5f8350b, 0x0548, 0x48b1, { 0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7 } };
+static const GUID iidAccPropServices = { 0x6e26e776, 0x04f0, 0x495d, { 0x80, 0xe4, 0x33, 0x30, 0x35, 0x2e, 0x31, 0x69 } };
+
+//an edit control with no label beside it has no name for a reader; give it one
+static void nameEdit(const HWND& edit, const wstring& name) {
+	if (!edit || name.empty())
+		return;
+	static HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+	(void)com;
+	IAccPropServices* services = NULL;
+	if (FAILED(CoCreateInstance(clsidAccPropServices, NULL, CLSCTX_INPROC_SERVER, iidAccPropServices, (void**)&services)) || !services)
+		return;
+	services->SetHwndPropStr(edit, (DWORD)OBJID_CLIENT, CHILDID_SELF, propAccName, name.c_str());
+	services->Release();
+}
+
+//what a reader sees: everything but the cards, lines and the icon, which only frame the rest
+bool FluentWindow::isAccExposed(const int& index) const {
+	if (index < 0 || index >= (int)controls.size())
+		return false;
+	const Control& c = controls[index];
+	switch (c.kind) {
+	case F_CARD:
+	case F_DIVIDER:
+	case F_BADGE:
+		return false;
+	case F_TEXT:
+		return !c.text.empty();
+	}
+	return true;
+}
+
+long FluentWindow::accChildId(const int& index) const {
+	if (!isAccExposed(index))
+		return CHILDID_SELF;
+	long id = 0;
+	for (int i = 0; i <= index; i++)
+		id += isAccExposed(i) ? 1 : 0;
+	return id;
 }
 
 /*-------------------------------- messages --------------------------------*/
@@ -991,6 +1481,7 @@ LRESULT FluentWindow::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 		break;
 	case WM_DPICHANGED: {
 		dpi = HIWORD(wParam);
+		readTextScale();
 		createFonts();
 		RECT* suggested = (RECT*)lParam;
 		SetWindowPos(hWnd, NULL, suggested->left, suggested->top,
@@ -1007,6 +1498,8 @@ LRESULT FluentWindow::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 	case WM_SYSCOLORCHANGE:
 		if (ThemeHelper::isThemeChangedMessage(uMsg, lParam))
 			applyTheme();
+		if (uMsg == WM_SETTINGCHANGE && readTextScale())
+			onTextScaleChanged();
 		break;
 	case WM_DWMCOLORIZATIONCOLORCHANGED:
 		applyTheme(); //the accent color changed
@@ -1157,13 +1650,39 @@ LRESULT FluentWindow::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) {
 		break;
 	case WM_ACTIVATE:
 		noteTypingFocus(LOWORD(wParam) != WA_INACTIVE);
+		//Windows sends no message of its own when Text size changes, so look again on the way back
+		if (LOWORD(wParam) != WA_INACTIVE && readTextScale())
+			onTextScaleChanged();
 		break;
 	case WM_SETFOCUS:
 	case WM_KILLFOCUS:
 		if (uMsg == WM_KILLFOCUS)
 			endCapture();
+		else if (accessible)
+			NotifyWinEvent(EVENT_OBJECT_FOCUS, hWnd, OBJID_CLIENT, focus >= 0 && isAccExposed(focus) ? accChildId(focus) : CHILDID_SELF);
 		InvalidateRect(hWnd, NULL, FALSE);
 		return 0;
+	case WM_GETOBJECT:
+		if ((DWORD)lParam == (DWORD)OBJID_CLIENT) {
+			//the reader's calls arrive through COM; this thread may never have needed it before
+			static HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+			(void)com;
+			if (!accessible)
+				accessible = newAccessible(this);
+			return LresultFromObject(IID_IAccessible, wParam, (IAccessible*)accessible);
+		}
+		break;
+	case WM_FLUENT_ACC_ACTION: {
+		//a reader's default action: focus the control and use it like Space would
+		int index = indexOf((int)wParam, (int)lParam);
+		if (index >= 0 && isFocusable(controls[index])) {
+			bool edit = controls[index].kind == F_EDIT;
+			setFocusTo(index);
+			if (!edit)
+				activate(index);
+		}
+		return 0;
+	}
 	case WM_CLOSE:
 		endCapture();
 		//may delete this window, do not touch members afterwards

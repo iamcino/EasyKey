@@ -1010,11 +1010,8 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		bool editing = hexEditing == item.id;
 		bool active = isInteractive(index, 0);
 		drawText(g, item.label, makeRect(rc.left, rc.top, rc.right - rc.left, s(18)), fontCaption, pal.sub, 0, 1);
-		fillRound(g, ctl, (float)s(6), editing ? pal.field : hot ? pal.fieldHover : pal.field, pal.stroke);
-		if (editing) {
-			RECT underline = { ctl.left + s(2), ctl.bottom - s(2), ctl.right - s(2), ctl.bottom };
-			fillRect(g, pal.accent, underline);
-		}
+		//a text field like the ones in the other EasyKey windows, with the accent halo while typing
+		paintTextField(g, pal, ctl, (float)s(6), editing, hot && active);
 		COLORREF color = item.id == 0 ? (COLORREF)vAccentLight : customDark();
 		RECT chip = makeRect(ctl.left + s(8), centerY(ctl) - s(7), s(14), s(14));
 		fillRound(g, chip, (float)s(3), argb(255, color));

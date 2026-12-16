@@ -17,7 +17,7 @@ See LICENSE and NOTICE.
 #include "ConvertToolWindow.h"
 #include "AppDelegate.h"
 
-#define WINDOW_WIDTH 440
+#define WINDOW_WIDTH 420
 
 enum {
 	ID_FROM = 1, ID_TO, ID_SWAP, ID_CASE, ID_REMOVE_MARK, ID_HOTKEY, ID_NOTIFY, ID_CONVERT, ID_CLOSE
@@ -60,18 +60,19 @@ wstring ConvertToolWindow::title() const {
 
 void ConvertToolWindow::layout() {
 	int layoutWidth = clientWidth();
-	int left = s(16), right = layoutWidth - s(16);
-	int rowH = s(48), fieldW = s(170);
-	int y = s(14);
+	//the margins, row heights and section headings of the settings window
+	int left = s(14), right = layoutWidth - s(14);
+	int rowH = s(38), hintRowH = s(50), fieldW = s(170);
+	int y = s(16);
 	auto section = [&](const wstring& text) {
-		addText(text, makeRect(left + s(2), y, right - left, s(20)), fontStrong);
-		y += s(26);
+		addText(text, makeRect(left + s(2), y, right - left, s(16)), fontStrong);
+		y += s(16) + s(6);
 	};
 
 	//code tables, with a link to swap them on the heading line
 	section(TR("Bảng mã", "Character encoding"));
 	wstring swap = TR("⇅ Đảo chiều", "⇅ Swap");
-	addLink(ID_SWAP, swap, right - s(2) - textWidth(fontSmall, swap), y - s(26), s(20));
+	addLink(ID_SWAP, swap, right - s(2) - textWidth(fontSmall, swap), y - s(22) - s(2), s(20));
 	addCard(makeRect(left, y, right - left, rowH * 2));
 	addComboRow(ID_FROM, TR("Từ bảng mã", "From"), codeName(convertToolFromCode), makeRect(left, y, right - left, rowH), fieldW, false);
 	y += rowH;
@@ -79,12 +80,12 @@ void ConvertToolWindow::layout() {
 	y += rowH + s(16);
 
 	section(TR("Chữ", "Text"));
-	addCard(makeRect(left, y, right - left, rowH * 2));
+	addCard(makeRect(left, y, right - left, rowH + hintRowH));
 	addComboRow(ID_CASE, TR("Kiểu chữ", "Letter case"), letterCases()[letterCase()], makeRect(left, y, right - left, rowH), fieldW, false);
 	y += rowH;
 	addSwitchRow(ID_REMOVE_MARK, TR("Bỏ dấu", "Remove tone marks"), TR("Tiếng Việt → Tieng Viet", "Tiếng Việt → Tieng Viet"),
-		makeRect(left, y, right - left, rowH), convertToolRemoveMark != 0, true);
-	y += rowH + s(16);
+		makeRect(left, y, right - left, hintRowH), convertToolRemoveMark != 0, true);
+	y += hintRowH + s(16);
 
 	section(TR("Chuyển nhanh", "Quick convert"));
 	addCard(makeRect(left, y, right - left, rowH * 2));
@@ -101,16 +102,17 @@ void ConvertToolWindow::layout() {
 	y += noteH + s(16);
 
 	if (!convertStatus.empty()) {
-		addText(convertStatus, makeRect(left + s(2), y, right - left - s(4), s(18)), fontCaption, pal.sub);
+		//the result of a conversion, green like a finished step in Settings
+		addText(convertStatus, makeRect(left + s(2), y, right - left - s(4), s(18)), fontCaption, pal.good);
 		y += s(18) + s(10);
 	}
 
-	//main button on the right, like Windows dialogs
+	//the main button first and Close last, at the bottom right like Windows dialogs
 	wstring convert = TR("Chuyển mã", "Convert"), closeText = TR("Đóng", "Close");
 	int buttonW = max(buttonWidth(convert), buttonWidth(closeText));
-	addButton(ID_CLOSE, closeText, makeRect(right - buttonW, y, buttonW, s(32)));
-	addButton(ID_CONVERT, convert, makeRect(right - buttonW * 2 - s(8), y, buttonW, s(32)), true);
-	y += s(32) + s(18);
+	addButton(ID_CLOSE, closeText, makeRect(right - buttonW, y, buttonW, s(30)));
+	addButton(ID_CONVERT, convert, makeRect(right - buttonW * 2 - s(8), y, buttonW, s(30)), true);
+	y += s(30) + s(16);
 	contentHeight = y;
 }
 

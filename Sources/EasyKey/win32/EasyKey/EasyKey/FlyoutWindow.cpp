@@ -17,7 +17,9 @@ the MIT license, see LICENSES/MIT.txt.
 #include <shellapi.h>
 #include "FlyoutWindow.h"
 #include "FluentText.h"
+#include "FluentUi.h"
 #include "ThemeHelper.h"
+#include "../../../app-core/UiTextScale.h"
 
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
@@ -114,13 +116,29 @@ static D2D1_COLOR_F colorOf(const DWORD& argb) {
 	return D2D1::ColorF(((argb >> 16) & 0xFF) / 255.0f, ((argb >> 8) & 0xFF) / 255.0f, (argb & 0xFF) / 255.0f, (argb >> 24) / 255.0f);
 }
 
-static void fillPill(ID2D1RenderTarget* target, const D2D1_RECT_F& rect, const DWORD& argb) {
+static void fillRounded(ID2D1RenderTarget* target, const D2D1_RECT_F& rect, const float& radius, const DWORD& argb) {
 	ID2D1SolidColorBrush* brush = NULL;
-	if (FAILED(target->CreateSolidColorBrush(colorOf(argb), &brush)))
+	if (!(argb >> 24) || FAILED(target->CreateSolidColorBrush(colorOf(argb), &brush)))
 		return;
-	float radius = (rect.bottom - rect.top) / 2;
 	target->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush);
 	brush->Release();
+}
+
+static void strokeRounded(ID2D1RenderTarget* target, const D2D1_RECT_F& rect, const float& radius, const DWORD& argb, const float& width) {
+	ID2D1SolidColorBrush* brush = NULL;
+	if (!(argb >> 24) || FAILED(target->CreateSolidColorBrush(colorOf(argb), &brush)))
+		return;
+	target->DrawRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush, width);
+	brush->Release();
+}
+
+//Settings › Accessibility › Text size, percent
+static int textScale() {
+	DWORD value = 100, size = sizeof(value);
+	if (RegGetValue(HKEY_CURRENT_USER, _T("Software\\Microsoft\\Accessibility"), _T("TextScaleFactor"),
+		RRF_RT_REG_DWORD, NULL, &value, &size) != ERROR_SUCCESS)
+		value = 100;
+	return uiTextScaleSanitize((int)value);
 }
 
 static void drawLayout(ID2D1RenderTarget* target, IDWriteTextLayout* layout, const float& x, const float& y, const DWORD& argb) {
@@ -193,15 +211,18 @@ void FlyoutWindow::showNow(const bool& message) {
 }
 
 void FlyoutWindow::render(const UINT& dpi, const RECT& workArea, const bool& message) {
-	auto s = [&](const float& value) { return value * dpi / USER_DEFAULT_SCREEN_DPI; };
+	//sizes follow the monitor's scale and Text size, like the windows
+	float scale = (float)dpi * textScale() / (USER_DEFAULT_SCREEN_DPI * 100.0f);
+	auto s = [&](const float& value) { return value * scale; };
 	bool dark = ThemeHelper::isAppDarkMode();
+	bool contrast = ThemeHelper::isHighContrast();
 	bool vietnamese = vLanguage != 0;
-	DWORD text = dark ? 0xFFFFFFFF : 0xFF1B1B1B;
-	DWORD sub = dark ? 0xFFC8C8C8 : 0xFF595959;
-	DWORD fill = dark ? 0xF52C2C2C : 0xF7F9F9F9;
-	DWORD frame = dark ? 0x1AFFFFFF : 0x1A000000;
-	COLORREF accent = ThemeHelper::getAccentColor(dark, false);
-	DWORD accentColor = 0xFF000000 | ((DWORD)GetRValue(accent) << 16) | ((DWORD)GetGValue(accent) << 8) | GetBValue(accent);
+	//the colors of the settings window's cards: a card that floats, a hint see-through outside a contrast theme
+	FluentPalette pal;
+	fillPalette(pal, dark, false, windowBackground(dark));
+	DWORD text = pal.text, sub = pal.sub;
+	DWORD fill = contrast ? pal.card : (pal.card & 0xFFFFFF) | (dark ? 0xF5000000 : 0xF7000000);
+	DWORD frame = pal.stroke;
 
 	wstring title = !vietnamese ? TR("Tiếng Anh", "English") : (!vTwoModesOnly && vMixedEnglish) ? TR("Anh-Việt", "Mixed") : TR("Tiếng Việt", "Vietnamese");
 	wstring detail;
@@ -228,8 +249,9 @@ void FlyoutWindow::render(const UINT& dpi, const RECT& workArea, const bool& mes
 	//which breaks them up when the screen is scaled above 100%
 	float margin = s(SHADOW);
 	float pillHeight = s(64);
+	float radius = s(14); //a card, like the ones in the settings window
 	float titleHeight = pillHeight / 2 + s(1);
-	IDWriteTextFormat* titleFormat = textFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, s(16));
+	IDWriteTextFormat* titleFormat = textFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, s(15));
 	IDWriteTextFormat* detailFormat = textFormat(DWRITE_FONT_WEIGHT_NORMAL, s(12));
 	bool twoLetters = !vTwoModesOnly && vietnamese && vMixedEnglish && !(message && messageWarning);
 	wstring badgeText = message && messageWarning ? _T("!") : !vietnamese ? _T("E") : twoLetters ? _T("EV") : _T("V");
@@ -287,22 +309,24 @@ void FlyoutWindow::render(const UINT& dpi, const RECT& workArea, const bool& mes
 			target->BeginDraw();
 			target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 			target->Clear(D2D1::ColorF(0, 0));
-			//soft shadow from a few widening pills, a little lower than the pill
-			int steps = 8;
+			//soft shadow from a few widening cards, a little lower than the card; none in a contrast theme
+			int steps = contrast ? 0 : 8;
 			for (int i = steps; i >= 1; i--) {
 				float grow = margin * i / steps;
-				fillPill(target, D2D1::RectF(margin - grow, margin - grow + s(4), margin + pillWidth + grow, margin + s(4) + pillHeight + grow), (dark ? 14 : 8) << 24);
+				fillRounded(target, D2D1::RectF(margin - grow, margin - grow + s(4), margin + pillWidth + grow, margin + s(4) + pillHeight + grow),
+					radius + grow, (dark ? 14 : 8) << 24);
 			}
 			D2D1_RECT_F pill = D2D1::RectF(margin + 0.5f, margin + 0.5f, margin + pillWidth - 0.5f, margin + pillHeight - 0.5f);
-			fillPill(target, pill, fill);
-			ID2D1SolidColorBrush* brush = NULL;
-			if (SUCCEEDED(target->CreateSolidColorBrush(colorOf(frame), &brush))) {
-				target->DrawRoundedRectangle(D2D1::RoundedRect(pill, (pillHeight - 1) / 2, (pillHeight - 1) / 2), brush);
-				brush->Release();
-			}
-			if (SUCCEEDED(target->CreateSolidColorBrush(colorOf(filled ? accentColor : (dark ? 0x14FFFFFF : 0x0D000000)), &brush))) {
-				target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(badgeX + s(20), badgeY + s(20)), s(20), s(20)), brush);
-				brush->Release();
+			fillRounded(target, pill, radius, fill);
+			strokeRounded(target, pill, radius - 0.5f, frame, contrast ? 2.0f : 1.0f);
+			//the badge of the language buttons in Settings: the accent when Vietnamese is on, a key cap otherwise
+			D2D1_RECT_F badge = D2D1::RectF(badgeX, badgeY, badgeX + s(40), badgeY + s(40));
+			if (filled) {
+				fillRounded(target, badge, s(11), pal.accent);
+			} else {
+				fillRounded(target, badge, s(11), pal.field);
+				D2D1_RECT_F edge = D2D1::RectF(badge.left + 0.5f, badge.top + 0.5f, badge.right - 0.5f, badge.bottom - 0.5f);
+				strokeRounded(target, edge, s(11) - 0.5f, pal.stroke, 1.0f);
 			}
 
 			//the window is see-through, ClearType needs an opaque background
@@ -319,7 +343,7 @@ void FlyoutWindow::render(const UINT& dpi, const RECT& workArea, const bool& mes
 				//EV: the upright E reads heavier than the slanted V, so the pair looks centered a bit to the right
 				if (twoLetters)
 					dx += s(1);
-				drawLayout(target, badgeLayout, badgeX + dx, badgeY + dy, filled ? (dark ? 0xFF000000 : 0xFFFFFFFF) : text);
+				drawLayout(target, badgeLayout, badgeX + dx, badgeY + dy, filled ? pal.onAccent : text);
 			}
 			float textX = badgeX + s(40) + s(14);
 			float middle = margin + pillHeight / 2;

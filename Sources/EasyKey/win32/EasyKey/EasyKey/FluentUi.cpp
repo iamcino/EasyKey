@@ -44,6 +44,8 @@ void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, 
 		pal.knob = 0xFFF2F2F2;
 		pal.good = 0xFF6CCB5F;
 		pal.warning = 0xFFFCE100;
+		pal.input = 0xFF1C1C1E;
+		pal.inputStroke = 0x26FFFFFF;
 	} else {
 		//white cards on a light grey window
 		pal.card = 0xFFFFFFFF;
@@ -62,6 +64,8 @@ void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, 
 		pal.knob = 0xFFFFFFFF;
 		pal.good = 0xFF0F7B0F;
 		pal.warning = 0xFF9D5D00;
+		pal.input = 0xFFFFFFFF;
+		pal.inputStroke = 0x2E000000;
 	}
 	if (ThemeHelper::isHighContrast()) {
 		//a contrast theme: only its own colors, solid, so text and outlines keep the contrast it promises
@@ -76,6 +80,8 @@ void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, 
 		pal.link = pal.linkHover = argb(255, GetSysColor(COLOR_HOTLIGHT));
 		pal.toggleOff = window;
 		pal.knob = text;
+		pal.input = window;
+		pal.inputStroke = text;
 	}
 }
 
@@ -167,6 +173,34 @@ void paintToggle(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc,
 	g.FillEllipse(&shadow, cx - knob / 2 - 0.5f, cy - knob / 2 + 0.5f, knob + 1, knob + 1);
 	Gdiplus::SolidBrush brush((Gdiplus::ARGB)(enabled ? pal.knob : fade(pal.knob, 70)));
 	g.FillEllipse(&brush, cx - knob / 2, cy - knob / 2, knob, knob);
+}
+
+void paintTextField(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius, const bool& focused, const bool& hot) {
+	if (ThemeHelper::isHighContrast()) {
+		//contrast themes: the theme's window color, a solid outline, two pixels of highlight while focused
+		fillRound(g, rc, radius, pal.input, focused ? 0 : pal.inputStroke);
+		if (focused) {
+			RECT inner = rc;
+			InflateRect(&inner, -1, -1);
+			Gdiplus::GraphicsPath path;
+			addRoundRect(path, inner, radius);
+			Gdiplus::Pen pen((Gdiplus::ARGB)pal.accent, 2);
+			g.DrawPath(&pen, &path);
+		}
+		return;
+	}
+	if (focused) {
+		//a soft accent halo just outside the field, as a Mac draws around the field taking the keyboard
+		RECT halo = rc;
+		InflateRect(&halo, 3, 3);
+		RECT inner = halo;
+		InflateRect(&inner, -1, -1);
+		Gdiplus::GraphicsPath path;
+		addRoundRect(path, inner, radius + 3);
+		Gdiplus::Pen pen((Gdiplus::ARGB)fade(pal.accent, 55), 3);
+		g.DrawPath(&pen, &path);
+	}
+	fillRound(g, rc, radius, pal.input, focused ? pal.accent : hot ? fade(pal.inputStroke | 0xFF000000, 45) : pal.inputStroke);
 }
 
 void drawChevron(Gdiplus::Graphics& g, const DWORD& color, const float& cx, const float& cy, const float& size, const bool& up) {

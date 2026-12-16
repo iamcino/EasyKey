@@ -19,6 +19,11 @@
 - Trình đọc màn hình (Narrator, NVDA) đọc được cửa sổ Cài đặt: tên, vai trò (nút, công tắc, lựa chọn), trạng thái bật tắt hay đóng mở, giá trị và gợi ý của từng dòng, và có thể bấm dòng đó bằng lệnh của trình đọc.
 - Khi bật chủ đề Tương phản cao của Windows, các cửa sổ EasyKey dùng đúng màu của chủ đề đó, kể cả công tắc và ô nhập mã màu.
 - Cửa sổ Cài đặt theo **Cỡ chữ** trong Windows (Cài đặt › Trợ năng › Cỡ chữ): chữ và các dòng to lên theo, cửa sổ rộng ra nhưng không vượt quá màn hình.
+- Các cửa sổ khác của EasyKey nay cùng kiểu với cửa sổ Cài đặt: cùng cỡ chữ, lề, thẻ bo góc, nút và đường kẻ thụt vào ngang chữ; thanh tiêu đề chỉ còn nút đóng. Ô nhập chữ có viền mảnh và quầng màu nhấn khi đang gõ, như trên Mac.
+- **Giới thiệu** được sắp lại kiểu macOS: biểu tượng, tên và phiên bản nằm giữa, các liên kết trong một thẻ, nút **Kiểm tra cập nhật** bên dưới. Hộp thông báo và hộp hỏi có biểu tượng EasyKey ở trên, chữ canh giữa, các nút chia đều bề ngang.
+- **Bảng gõ tắt** có ô tìm kiếm: gõ một phần từ gõ tắt hoặc nội dung để lọc danh sách, không phân biệt hoa thường và dấu (gõ `viet` tìm được `Việt`, `dt` tìm được `đt`); bấm Enter để chọn kết quả đầu tiên. Dòng đang chọn tô kín màu nhấn.
+- Bảng báo khi chuyển Việt/Anh nay là thẻ bo góc cùng màu với cửa sổ Cài đặt, ô chữ cái vuông bo góc như các nút chọn chế độ gõ.
+- Các cửa sổ Gõ tắt, Chuyển mã, Giới thiệu, hộp thông báo và bảng báo chuyển Việt/Anh cũng theo **Cỡ chữ** của Windows; trình đọc màn hình đọc được tên, vai trò và trạng thái của các nút, công tắc, ô chọn và ô nhập trong các cửa sổ đó.
 
 ### Sửa lỗi
 
