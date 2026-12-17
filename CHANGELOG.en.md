@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Typing in web pages in Chromium browsers no longer loses letters in fields like the TikTok LIVE chat, for real this time: the 1.4.0 fix checked the focus window class, which Chromium reports as the top-level window for the page and the address bar alike, so it never took effect. EasyKey now reads where focus sits from the accessibility tree; inside web pages it sends ordinary backspaces, and the address bar still selects the last character before deleting.
+
 ### Changed
 
 - The docs now say EasyKey runs on Windows 10 64-bit (version 22H2) but Windows 10 is not officially supported; Windows 11 x64 remains the recommended version. On Windows 10 the windows have no Mica background and no Windows 11 rounded corners.

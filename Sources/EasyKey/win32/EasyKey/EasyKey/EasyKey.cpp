@@ -746,6 +746,18 @@ static std::atomic<uintptr_t> _probeTargetHwnd{ 0 };
 static std::atomic<LONG> _probeTargetObjectId{ 0 };
 static std::atomic<LONG> _probeTargetChildId{ 0 };
 static std::atomic<DWORD> _probePreDelayMs{ 0 };
+//where focus sits inside Chromium (app-core/PacketDelivery.h, ChromiumFocus),
+//read by the probe worker from the UIA focused element and cached for the
+//hook, which must never make a cross-process UIA call. The verdict is only
+//for the window it was probed in; a new focus clears it back to Unknown,
+//which sends plain backspaces rather than selecting into a page (issue 134)
+static std::atomic<uintptr_t> _chromiumFocusHwnd{ 0 };
+static std::atomic<int> _chromiumFocusVerdict{ (int)ChromiumFocus::Unknown };
+
+static void clearChromiumFocusVerdict() {
+	_chromiumFocusVerdict.store((int)ChromiumFocus::Unknown, std::memory_order_release);
+	_chromiumFocusHwnd.store(0, std::memory_order_release);
+}
 
 static void recordNavigationSignal(uint64_t nowTick) {
 	_hadNavigationSignal = true;
@@ -781,16 +793,17 @@ static bool isKnownWebContentWidgetClass(HWND hwnd) {
 		_tcsicmp(cls, _T("MozillaWindowClass")) == 0;
 }
 
-//the keyboard focus is in a Chromium web page (its content window), not in the
-//browser's own controls such as the address bar
-static bool focusIsChromiumWebPage() {
-	HWND focused = getFocusedControlHandle(GetForegroundWindow());
-	if (!focused || !IsWindow(focused))
-		return false;
-	TCHAR cls[64] = { 0 };
-	if (!GetClassName(focused, cls, 64))
-		return false;
-	return _tcsicmp(cls, _T("Chrome_RenderWidgetHostHWND")) == 0;
+//where focus sits inside Chromium, from the probe worker's cached UIA
+//verdict. The focus window cannot answer this: GUITHREADINFO reports the
+//top-level Chrome_WidgetWin_1 for the page and the address bar alike, and
+//Chrome_RenderWidgetHostHWND never takes keyboard focus, so the class check
+//that shipped in 1.4.0 (PR 228) never saw a page and Shift+Left kept eating
+//letters in the TikTok LIVE chat (issue 134)
+static ChromiumFocus chromiumFocusVerdict() {
+	HWND foreground = GetForegroundWindow();
+	if (!foreground || (uintptr_t)foreground != _chromiumFocusHwnd.load(std::memory_order_acquire))
+		return ChromiumFocus::Unknown;
+	return (ChromiumFocus)_chromiumFocusVerdict.load(std::memory_order_acquire);
 }
 
 static bool isKnownWebBrowserContainerClass(HWND hwnd) {
@@ -884,6 +897,54 @@ static HRESULT queryUIAIsPassword(IUIAutomation* pUIA, IUIAutomationCacheRequest
 		pEl->Release();
 	}
 	return hr;
+}
+
+//read where Chromium focus sits from the UIA focused element: a Document
+//ancestor is the page, the omnibox class or a toolbar ancestor is the
+//browser's own controls (probe evidence in issue 134). Worker thread only
+static ChromiumFocus queryUIAChromiumFocus(IUIAutomation* pUIA) {
+	if (!pUIA)
+		return ChromiumFocus::Unknown;
+	IUIAutomationElement* pEl = NULL;
+	if (FAILED(pUIA->GetFocusedElement(&pEl)) || !pEl)
+		return ChromiumFocus::Unknown;
+	bool documentAncestor = false;
+	bool omniboxClass = false;
+	bool toolbarAncestor = false;
+	IUIAutomationTreeWalker* pWalker = NULL;
+	pUIA->get_ControlViewWalker(&pWalker);
+	IUIAutomationElement* pCur = pEl;
+	for (int depth = 0; pCur && depth < 12; depth++) {
+		CONTROLTYPEID controlType = 0;
+		if (SUCCEEDED(pCur->get_CurrentControlType(&controlType))) {
+			if (controlType == UIA_DocumentControlTypeId)
+				documentAncestor = true;
+			if (controlType == UIA_ToolBarControlTypeId)
+				toolbarAncestor = true;
+		}
+		BSTR className = NULL;
+		if (SUCCEEDED(pCur->get_CurrentClassName(&className)) && className) {
+			if (wcscmp(className, L"OmniboxViewViews") == 0)
+				omniboxClass = true;
+			if (wcscmp(className, L"ToolbarView") == 0 || wcscmp(className, L"LocationBarView") == 0)
+				toolbarAncestor = true;
+			SysFreeString(className);
+		}
+		if (!pWalker)
+			break;
+		IUIAutomationElement* pParent = NULL;
+		if (FAILED(pWalker->GetParentElement(pCur, &pParent)))
+			pParent = NULL;
+		if (pCur != pEl)
+			pCur->Release();
+		pCur = pParent;
+	}
+	if (pCur && pCur != pEl)
+		pCur->Release();
+	pEl->Release();
+	if (pWalker)
+		pWalker->Release();
+	return classifyChromiumFocus(documentAncestor, omniboxClass, toolbarAncestor);
 }
 
 static HRESULT queryMSAAProtected(HWND hwnd, LONG idObject, LONG idChild, bool* outIsPass) {
@@ -1045,6 +1106,13 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 			}
 		}
 
+		if (gen == _probeGen.load(std::memory_order_acquire)) {
+			ChromiumFocus focus = queryUIAChromiumFocus(pUIA);
+			if (gen == _probeGen.load(std::memory_order_acquire)) {
+				_chromiumFocusVerdict.store((int)focus, std::memory_order_release);
+				_chromiumFocusHwnd.store((uintptr_t)targetHwnd, std::memory_order_release);
+			}
+		}
 		applyPasswordProbeResultFromWorker(gen, isPass, passSource);
 	}
 
@@ -1351,6 +1419,7 @@ static bool schedulePasswordProbeIfNeeded(const PasswordFocusKey& key, bool forc
 	}
 
 	_lastProbeTick = nowTick;
+	clearChromiumFocusVerdict();
 	_probeTargetHwnd.store((uintptr_t)key.hwnd, std::memory_order_release);
 	_probeTargetObjectId.store(key.idObject, std::memory_order_release);
 	_probeTargetChildId.store(key.idChild, std::memory_order_release);
@@ -1416,6 +1485,7 @@ void invalidatePasswordFieldCache() {
 	_lastProbeTick = 0;
 	_webInputContext = false;
 	clearNavigationSignal();
+	clearChromiumFocusVerdict();
 	_probePreDelayMs.store(0, std::memory_order_release);
 	_probeGen.fetch_add(1, std::memory_order_acq_rel);
 	uint32_t normalWord = makePasswordStateWord(PW_NORMAL, PW_SRC_NONE);
@@ -2936,7 +3006,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 			if (vFixRecommendBrowser && pData->extCode != 4) {
 				bool chromium = vFixChromiumBrowser &&
 					std::find(_chromiumBrowser.begin(), _chromiumBrowser.end(), EasyKeyHelper::getLastAppExecuteName()) != _chromiumBrowser.end();
-				switch (browserSuggestionFix(true, true, chromium, chromium && focusIsChromiumWebPage(),
+				switch (browserSuggestionFix(true, true, chromium, chromium ? chromiumFocusVerdict() : ChromiumFocus::Unknown,
 					pData->backspaceCount, MAX_BUFF)) {
 				case BrowserSuggestionFix::SelectLast:
 					//select the last character so the backspace takes the suggestion with it; with nothing to delete
