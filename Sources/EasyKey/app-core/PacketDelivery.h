@@ -74,12 +74,19 @@ enum class ChromiumFocus {
     BrowserChrome  //focused element is a browser control (address bar)
 };
 
+//A Document ancestor outranks a toolbar: a page widget with ARIA
+//role="toolbar" is a UIA ToolBar as well, and an editor inside one is still
+//in the page (selecting into it is what ate letters in issue 134). Only the
+//omnibox class is browser-only, and the browser's toolbars never sit under a
+//Document.
 inline ChromiumFocus classifyChromiumFocus(bool documentAncestor, bool omniboxClass,
                                            bool toolbarAncestor) {
-    if (omniboxClass || toolbarAncestor)
+    if (omniboxClass)
         return ChromiumFocus::BrowserChrome;
     if (documentAncestor)
         return ChromiumFocus::WebPage;
+    if (toolbarAncestor)
+        return ChromiumFocus::BrowserChrome;
     return ChromiumFocus::Unknown;
 }
 
