@@ -175,8 +175,8 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 |---|---|
 | `FluentWindow` | Lớp cửa sổ: Mica, thanh tiêu đề, DPI, nút, công tắc, ô chọn. |
 | `FluentText` | DirectWrite, font Be Vietnam Pro nhúng trong exe. |
-| `FluentUi` | Màu, bo góc, kích thước dùng chung. Không chứa nhãn. |
-| `ThemeHelper` | Sáng/tối và màu nhấn của Windows. Bảy màu đặt sẵn, rồi **Tuỳ chỉnh**. |
+| `FluentUi` | Màu, bo góc, kích thước dùng chung. Không chứa nhãn. Với Glass, `fillPalette` cho thẻ và nút trong suốt một phần, `fillCard` và `drawGlassEdge` vẽ viền sáng, ánh sáng và đường viền ngoài. |
+| `ThemeHelper` | Sáng/tối và màu nhấn của Windows. Bảy màu đặt sẵn, rồi **Tuỳ chỉnh**. Tên hai kiểu giao diện **Solid** và **Glass** chỉ nằm ở `getSurfaceName`, giữ tiếng Anh ở cả hai ngôn ngữ. Glass dùng nền Acrylic (`DWMSBT_TRANSIENTWINDOW`) thay cho Mica. |
 | `SettingsWindow` | Cửa sổ Cài đặt. Danh sách mục khai báo ở đầu file. |
 | `FlyoutWindow` | Popup khi chuyển chế độ. `isFullScreenBusy` không vẽ khi `SHQueryUserNotificationState` trả về `QUNS_BUSY`, `QUNS_RUNNING_D3D_FULL_SCREEN` hoặc `QUNS_PRESENTATION_MODE`. |
 | `MessageWindow` | Hộp thoại hỏi và thông báo. |
@@ -192,6 +192,7 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 - **Chạy cùng Windows**: giá trị `EasyKey` trong `HKCU\...\CurrentVersion\Run`. Khi bật thêm **Chạy với quyền Admin**, tiến trình khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký; tác vụ đăng nhập nâng quyền của bản cũ bị xoá ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp.
 - **Gỡ EasyKey khỏi Windows** xoá khoá `HKCU\Software\EasyKey` (gồm bảng gõ tắt), mục chạy cùng Windows và lối tắt trên màn hình nền.
 - **Đưa mọi cài đặt về mặc định** không xoá `macroData`.
+- `vSurfaceStyle`: 0 **Solid**, 1 **Glass**. `vFrostedGlass`: thẻ Glass đục hơn (85% thay vì 62%). Cả hai về 0 khi đưa về mặc định.
 
 ## 10. Cập nhật
 `Updater.cpp` chạy ở luồng riêng.
