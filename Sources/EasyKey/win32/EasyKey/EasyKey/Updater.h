@@ -21,6 +21,11 @@ the MIT license, see LICENSES/MIT.txt.
  */
 //result of an Updater::checkInline, delivered to the About window
 enum InlineCheckResult { INLINE_UP_TO_DATE, INLINE_UPDATE_AVAILABLE, INLINE_FAILED };
+//what became of an install offer, delivered to AppDelegate::onUpdateStage so the
+//About window can follow it: the download started, the user chose Later, the
+//download or install failed (its dialog follows), or the new exe is in place
+//but EasyKey could not restart into it
+enum UpdateStage { UPDATE_STAGE_DOWNLOADING, UPDATE_STAGE_DECLINED, UPDATE_STAGE_FAILED, UPDATE_STAGE_RESTART_NEEDED };
 
 class Updater {
 public:
@@ -34,6 +39,10 @@ public:
 	//dialog (the About window's inline status). False while another
 	//updater job is already running.
 	static bool checkInline(const HWND& owner);
+	//offer the newer version a check already found, with the same dialog as
+	//checkAndOffer but without checking again. False while another updater
+	//job is running or no newer version is known.
+	static bool offerAvailable(const HWND& owner);
 	//check in the background without asking; a newer version shows in the tray and Settings
 	static void checkQuietly();
 	//the newer version a check found, empty while EasyKey is up to date
