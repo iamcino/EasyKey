@@ -76,10 +76,10 @@ void drawTrayGlyph(const int& size, const int& letters,
 				   std::vector<unsigned char>& tile, std::vector<unsigned char>& letter,
 				   std::vector<unsigned char>& english, std::vector<unsigned char>& englishLetter,
 				   int& tileTop, int& tileBottom) {
-	tile.assign(size * size, 0);
-	letter.assign(size * size, 0);
-	english.assign(size * size, 0);
-	englishLetter.assign(size * size, 0);
+	tile.assign((size_t)size * size, 0);
+	letter.assign((size_t)size * size, 0);
+	english.assign((size_t)size * size, 0);
+	englishLetter.assign((size_t)size * size, 0);
 	tileTop = tileBottom = 0;
 	if (size <= 0)
 		return;

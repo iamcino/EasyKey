@@ -407,7 +407,7 @@ static HICON createTrayIcon(const int& size, const int& letters, const COLORREF&
 	bmi.bmiHeader.biPlanes = 1;
 	bmi.bmiHeader.biBitCount = 32;
 	bmi.bmiHeader.biCompression = BI_RGB;
-	vector<DWORD> pixels(size * size);
+	vector<DWORD> pixels((size_t)size * size);
 	for (int i = 0; i < size * size; i++) {
 		//icons take straight, not premultiplied, alpha: each part colors its share of what the tile covers
 		int t = tile[i];
@@ -465,7 +465,7 @@ static float upArrowCoverage(const int& px, const int& py, const int& size) {
 static void drawGlowingArrow(vector<float>& pixels, const int& width, const int& height, const int& left, const int& top,
 							 const int& arrowSize, const COLORREF& tipColor, const COLORREF& footColor,
 							 const COLORREF& glowColor, const float& glowStrength) {
-	vector<float> arrow(width * height, 0);
+	vector<float> arrow((size_t)width * height, 0);
 	for (int y = 0; y < arrowSize; y++)
 		for (int x = 0; x < arrowSize; x++)
 			if (left + x >= 0 && left + x < width && top + y >= 0 && top + y < height)
@@ -482,7 +482,7 @@ static void drawGlowingArrow(vector<float>& pixels, const int& width, const int&
 		sum += kernel[i + reach] = expf(-(i * i) / (2 * sigma * sigma));
 	for (float& k : kernel)
 		k /= sum;
-	vector<float> across(width * height, 0), glow(width * height, 0);
+	vector<float> across((size_t)width * height, 0), glow((size_t)width * height, 0);
 	for (int y = 0; y < height; y++)
 		for (int x = 0; x < width; x++)
 			for (int i = -reach; i <= reach; i++)
@@ -629,7 +629,7 @@ static HBITMAP updateArrowBitmap() {
 	if (!bitmap)
 		return NULL;
 	//the menu follows the app theme, not the taskbar: the middle greens read on both
-	vector<float> layer(size * size * 4, 0);
+	vector<float> layer((size_t)size * size * 4, 0);
 	int inset = size / 6, arrowSize = size - 2 * inset;
 	drawGlowingArrow(layer, size, size, inset, inset, arrowSize,
 		RGB(0x4A, 0xDE, 0x80), RGB(0x16, 0xA3, 0x4A), RGB(0x22, 0xC5, 0x5E), 0.75f);
