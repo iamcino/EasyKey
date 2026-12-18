@@ -149,3 +149,17 @@ PasswordProbeOutcome passwordProbeOutcome(bool uiaOk, bool uiaIsPass, bool uiaFo
         return PasswordProbeOutcome::RetryError;
     return PasswordProbeOutcome::RetryColdTree;
 }
+
+PasswordProbeFinal passwordProbeFinalDecision(PasswordProbeOutcome outcome, bool attemptsExhausted) {
+    switch (outcome) {
+    case PasswordProbeOutcome::Password:
+        return PasswordProbeFinal::Password;
+    case PasswordProbeOutcome::NotPassword:
+        return PasswordProbeFinal::NotPassword;
+    case PasswordProbeOutcome::RetryColdTree:
+    case PasswordProbeOutcome::RetryError:
+        return attemptsExhausted ? PasswordProbeFinal::UnknownFailSafe
+                                 : PasswordProbeFinal::Retry;
+    }
+    return PasswordProbeFinal::UnknownFailSafe;
+}

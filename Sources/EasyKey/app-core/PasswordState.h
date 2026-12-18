@@ -238,4 +238,21 @@ enum class PasswordProbeOutcome {
 PasswordProbeOutcome passwordProbeOutcome(bool uiaOk, bool uiaIsPass, bool uiaFocusedWindowLevel,
                                           bool msaaOk, bool msaaIsPass, bool targetDomIds);
 
+//what the worker applies after an attempt: a definitive answer stands, a
+//retry outcome retries while attempts remain, and a retry outcome with no
+//attempts left is unknown focus. Unknown focus fails safe raw: it settles
+//as password (source UIA, so disabling UIA resets it) until focus moves,
+//instead of publishing a not-password answer nobody gave. A custom
+//password surface that exposes no IsPassword and no protected state is
+//exactly this case when the queries cannot answer for the element; an
+//element-level not-password answer stays definitive and trusted
+enum class PasswordProbeFinal {
+    Password,
+    NotPassword,
+    UnknownFailSafe,
+    Retry
+};
+
+PasswordProbeFinal passwordProbeFinalDecision(PasswordProbeOutcome outcome, bool attemptsExhausted);
+
 #endif /* PasswordState_h */

@@ -915,7 +915,19 @@ static ChromiumFocus queryUIAChromiumFocus(IUIAutomation* pUIA) {
 	IUIAutomationTreeWalker* pWalker = NULL;
 	pUIA->get_ControlViewWalker(&pWalker);
 	IUIAutomationElement* pCur = pEl;
+	//perf guard (app-core/PacketDelivery.h): first focus into a cold
+	//Chromium activates its accessibility tree and each ancestor read is a
+	//cross-process call that can stall. Past the budget the verdict is
+	//Unknown, which sends plain backspaces, instead of a late verdict for
+	//a focus the user may have left
+	uint64_t walkStartTick = GetTickCount64();
 	for (int depth = 0; pCur && depth < 12; depth++) {
+		if (depth > 0 && chromiumFocusWalkExpired(walkStartTick, GetTickCount64())) {
+			documentAncestor = false;
+			omniboxClass = false;
+			toolbarAncestor = false;
+			break;
+		}
 		CONTROLTYPEID controlType = 0;
 		if (SUCCEEDED(pCur->get_CurrentControlType(&controlType))) {
 			//the page root: nothing above it is page content, so stop here
@@ -935,6 +947,8 @@ static ChromiumFocus queryUIAChromiumFocus(IUIAutomation* pUIA) {
 				toolbarAncestor = true;
 			SysFreeString(className);
 		}
+		if (chromiumFocusWalkDone(documentAncestor, omniboxClass))
+			break;
 		if (!pWalker)
 			break;
 		IUIAutomationElement* pParent = NULL;
@@ -1074,6 +1088,7 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 
 		bool isPass = false;
 		PasswordStateSource passSource = PW_SRC_NONE;
+		PasswordProbeFinal probeFinal = PasswordProbeFinal::Retry;
 		for (int attempt = 0; attempt < 2; attempt++) {
 			if (gen != _probeGen.load(std::memory_order_acquire))
 				break;
@@ -1091,13 +1106,23 @@ static DWORD WINAPI passwordProbeWorkerProc(LPVOID) {
 				(targetChild != CHILDID_SELF);
 			PasswordProbeOutcome outcome = passwordProbeOutcome(SUCCEEDED(hrUia), uiaPass,
 				uiaWindowLevel, SUCCEEDED(hrMsaa), msaaPass, targetDomIds);
-			if (outcome == PasswordProbeOutcome::Password) {
+			probeFinal = passwordProbeFinalDecision(outcome, attempt == 1);
+			if (probeFinal == PasswordProbeFinal::Password) {
 				isPass = true;
 				passSource = uiaPass ? PW_SRC_UIA : PW_SRC_MSAA;
 				break;
 			}
-			if (outcome == PasswordProbeOutcome::NotPassword)
+			if (probeFinal == PasswordProbeFinal::NotPassword)
 				break;
+			if (probeFinal == PasswordProbeFinal::UnknownFailSafe) {
+				//unknown focus: no answer either query could give for this
+				//element. Fail safe raw until focus moves (source UIA, so
+				//disabling UIA resets it) instead of publishing the
+				//not-password answer the old fall-through invented
+				isPass = true;
+				passSource = PW_SRC_UIA;
+				break;
+			}
 
 			// a cold tree or a plain error: probe once more after a short
 			// wait, unless stopped. The first query is what activates a

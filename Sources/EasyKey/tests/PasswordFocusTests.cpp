@@ -19,6 +19,9 @@ forgets the word it was building.
 #include <cstdio>
 #include "../engine/Engine.h"
 #include "../app-core/PasswordState.h"
+#include "../app-core/ExcludedApps.h"
+#include <string>
+#include <vector>
 
 static int total = 0, failures = 0;
 static void check(bool ok, const char* label) {
@@ -221,6 +224,41 @@ int main() {
           "MSAA answered for the window only: cold tree, probe again");
     check(passwordProbeOutcome(false, false, false, false, false, false) == PasswordProbeOutcome::RetryError,
           "both queries failed: retry as an error");
+
+    //6. unknown focus fails safe raw. A probe whose attempts all end in a
+    //retry outcome (cold tree that never warmed, or both queries erroring
+    //on a custom surface exposing no IsPassword) has no not-password
+    //answer to publish: it settles raw until focus moves. A definitive
+    //element-level answer stays trusted either way
+    check(passwordProbeFinalDecision(PasswordProbeOutcome::RetryError, true) == PasswordProbeFinal::UnknownFailSafe,
+          "both queries erroring with no attempts left: fail safe raw, never compose");
+    check(passwordProbeFinalDecision(PasswordProbeOutcome::RetryColdTree, true) == PasswordProbeFinal::UnknownFailSafe,
+          "cold tree that never warmed: fail safe raw");
+    check(passwordProbeFinalDecision(PasswordProbeOutcome::RetryError, false) == PasswordProbeFinal::Retry,
+          "attempts remain: retry, do not settle yet");
+    check(passwordProbeFinalDecision(PasswordProbeOutcome::RetryColdTree, false) == PasswordProbeFinal::Retry,
+          "cold tree with attempts remain: retry once the tree exists");
+    check(passwordProbeFinalDecision(PasswordProbeOutcome::NotPassword, true) == PasswordProbeFinal::NotPassword,
+          "a definitive not-password answer is trusted");
+    check(passwordProbeFinalDecision(PasswordProbeOutcome::Password, false) == PasswordProbeFinal::Password,
+          "a password answer stands at once");
+
+    //7. exclusion list: small named credential surfaces built in, the user
+    //adds their own, a built-in can be switched off. No per-app shim table
+    {
+        std::vector<std::string> none;
+        check(defaultExcludedExeCount() == 4, "built-in exclusion list stays small and named");
+        check(isExcludedApp("KeePassXC.exe", none, none) && isExcludedApp("keepass.exe", none, none),
+              "credential surfaces are excluded case-insensitively");
+        check(!isExcludedApp("chrome.exe", none, none) && !isExcludedApp("", none, none),
+              "ordinary apps and an empty exe are not excluded");
+        std::vector<std::string> user = {"MyVault.exe"};
+        check(isExcludedApp("myvault.EXE", user, none), "a user-added exclusion applies");
+        std::vector<std::string> off = {"Bitwarden.exe"};
+        check(!isExcludedApp("Bitwarden.exe", none, off), "a built-in can be switched off");
+        check(isExcludedApp("Bitwarden.exe", off, off),
+              "a saved copy of a built-in stays excluded, same rule as default games");
+    }
 
     std::printf("%d/%d password focus tests passed\n", total - failures, total);
     return failures == 0 ? 0 : 1;
