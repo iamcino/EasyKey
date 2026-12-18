@@ -14,6 +14,10 @@
 - Khi dùng Glass, biểu tượng khay cũng theo phong cách Glass: khối vuông như kính mờ, có viền sáng ở góc trên bên trái và ánh sáng nhẹ ở đỉnh; chữ V và E giữ nguyên hình và màu. Với Solid hoặc Tương phản cao, biểu tượng khay như trước.
 - Biểu tượng khay ở chế độ Anh-Việt nay là chữ V trên khối vuông rỗng: chỉ viền khối mang màu nhấn, lòng khối trắng (thanh tác vụ sáng) hoặc gần đen (thanh tác vụ tối), chữ V cùng màu với viền. Biểu tượng chia chéo có chữ E và V được thay hẳn, ở cả Solid lẫn Glass. Viền dày 2 điểm ảnh ở cỡ 16 và 20 nên vẫn phân biệt rõ với biểu tượng Tiếng Việt (khối đặc).
 
+## 1.5.1 - 2026-12-18
+
+- TODO: author release notes.
+
 ## 1.5.0 - 2026-12-18
 
 ### Tính năng mới
