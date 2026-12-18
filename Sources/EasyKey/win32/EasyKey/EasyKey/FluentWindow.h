@@ -81,6 +81,7 @@ protected:
 	int captureModifiers = 0;
 	int hot = -1, pressed = -1, focus = -1; //control indexes
 	bool focusVisible = false;
+	void fit();
 private:
 	int width = 0;                   //DIPs
 	vector<pair<int, HWND>> edits;
@@ -101,7 +102,6 @@ private:
 	void applyTheme();
 	void createFonts();
 	void freeFonts();
-	void fit();
 	void paint(HDC hdc);
 	void paintControl(Gdiplus::Graphics& g, const Control& c, const int& index);
 	int hitTest(const POINT& pt) const;
