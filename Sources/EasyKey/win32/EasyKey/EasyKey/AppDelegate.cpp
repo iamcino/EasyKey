@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Kiểu giao diện Glass mới trong Cài đặt › Nâng cao › Giao diện, và sửa lỗi mất chữ khi gõ trong ô chat trên trình duyệt Chromium như TikTok LIVE."
-#define WHATS_NEW_EN L"New Glass window style in Settings > Advanced > Appearance, and a fix for lost letters when typing in Chromium browser chat fields like TikTok LIVE."
+#define WHATS_NEW_VI L"Glass dễ đọc hơn, biểu tượng khay kính mờ, chế độ Anh-Việt là chữ V trên khối rỗng, nút cập nhật cài đúng bản vừa tìm thấy."
+#define WHATS_NEW_EN L"Glass is easier to read, a frosted tray icon, Mixed mode is a V on a hollow tile, and the update button installs the version it found."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
