@@ -196,6 +196,71 @@ int main() {
           browserSuggestionFix(true, false, false, ChromiumFocus::Unknown, 1, MAX_BUFF) == BrowserSuggestionFix::None,
           "unguarded packet: nothing extra");
 
+    //6. harness #134: a Chromium contenteditable controlled surface (the
+    //TikTok LIVE chat shape). Its async DOM answers a Backspace that
+    //consumes a selection by deleting the selection and one more
+    //character. The harness must go red under the pre-#241 delivery
+    //(SelectLast inside the page) and stay exact, with zero Shift+Left,
+    //under the current verdicts. Typed sequence vs result, shifts counted
+    {
+        struct ControlledEditor {
+            std::wstring text;
+            bool selection = false;
+            int shifts = 0;
+            void deliver(BrowserSuggestionFix fix, int backspaces, const std::wstring& retype) {
+                if (fix == BrowserSuggestionFix::SelectLast) {
+                    ++shifts;
+                    selection = !text.empty();
+                }
+                if (fix == BrowserSuggestionFix::EmptyChar)
+                    text.push_back(L'\u202F'), ++backspaces;
+                for (int i = 0; i < backspaces && !text.empty(); ++i) {
+                    text.pop_back();
+                    if (selection) {
+                        selection = false;
+                        if (!text.empty())
+                            text.pop_back(); //the controlled surface eats one more
+                    }
+                }
+                text += retype;
+            }
+        };
+        //packet: "la" -> "l\u00E0" is one backspace, retype the toned a;
+        //the letter before the word must survive every delivery
+        auto runPacket = [](ChromiumFocus focus) {
+            ControlledEditor ed;
+            ed.text = L"Tieng Viet la";
+            BrowserSuggestionFix fix = browserSuggestionFix(true, true, true, focus, 1, MAX_BUFF);
+            ed.deliver(fix, 1, L"\u00E0");
+            return ed;
+        };
+        ControlledEditor page = runPacket(ChromiumFocus::WebPage);
+        check(page.shifts == 0 && page.text == L"Tieng Viet l\u00E0",
+              "harness 134: page editor exact, zero Shift+Left");
+        ControlledEditor unknown = runPacket(ChromiumFocus::Unknown);
+        check(unknown.shifts == 0 && unknown.text == L"Tieng Viet l\u00E0",
+              "harness 134: unknown focus exact, zero Shift+Left");
+        ControlledEditor preFix;
+        preFix.text = L"Tieng Viet la";
+        preFix.deliver(BrowserSuggestionFix::SelectLast, 1, L"\u00E0");
+        check(preFix.shifts == 1 && preFix.text != L"Tieng Viet l\u00E0",
+              "harness 134 goes red under pre-241 SelectLast in the page");
+        ControlledEditor chrome = runPacket(ChromiumFocus::BrowserChrome);
+        check(chrome.shifts == 1, "harness 134: browser controls keep the selection fix");
+    }
+
+    //7. UIA classification walk guard: a cold-tree walk gets a small time
+    //budget, past it the verdict is Unknown (plain backspaces); the
+    //omnibox class or a Document ends the walk at once
+    check(!chromiumFocusWalkExpired(1000, 1000 + kChromiumFocusWalkBudgetMs - 1),
+          "walk inside its budget continues");
+    check(chromiumFocusWalkExpired(1000, 1000 + kChromiumFocusWalkBudgetMs),
+          "walk at its budget stops as Unknown");
+    check(!chromiumFocusWalkExpired(1000, 999), "a clock reading before the walk does not expire it");
+    check(chromiumFocusWalkDone(true, false) && chromiumFocusWalkDone(false, true) &&
+          !chromiumFocusWalkDone(false, false),
+          "Document or omnibox ends the walk; a toolbar alone does not");
+
     //a packet is honored whole or dropped whole, never half (A3-1): the
     //engine's full window is MAX_BUFF, and a count past it cannot be honored
     check(packetHonorable(0, 0, MAX_BUFF) && packetHonorable(MAX_BUFF, MAX_BUFF, MAX_BUFF), "counts inside the window are honored");

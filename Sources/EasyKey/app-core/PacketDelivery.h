@@ -21,6 +21,8 @@
 #ifndef PacketDelivery_h
 #define PacketDelivery_h
 
+#include <cstdint>
+
 //true when a packet may be injected with these modifiers physically down
 inline bool canInjectPacket(bool ctrlDown, bool altDown, bool winDown) {
     return !ctrlDown && !altDown && !winDown;
@@ -88,6 +90,25 @@ inline ChromiumFocus classifyChromiumFocus(bool documentAncestor, bool omniboxCl
     if (toolbarAncestor)
         return ChromiumFocus::BrowserChrome;
     return ChromiumFocus::Unknown;
+}
+
+//the classification walk is up to 12 ancestors with two cross-process
+//property reads each, on the probe worker. First focus into a cold
+//Chromium activates its accessibility tree and those reads can stall for
+//seconds; the worker then answers late for every focus behind it. The walk
+//gets a small time budget: past it the verdict is Unknown, which already
+//fails safe to plain backspaces, instead of a late BrowserChrome that
+//could select into a page the user has since moved to. The omnibox class
+//is browser-only and outranks a Document, so seeing it ends the walk at
+//once; a Document ends it too, nothing above the page root is page content
+constexpr uint64_t kChromiumFocusWalkBudgetMs = 20;
+
+inline bool chromiumFocusWalkExpired(uint64_t startTick, uint64_t nowTick) {
+    return nowTick >= startTick && (nowTick - startTick) >= kChromiumFocusWalkBudgetMs;
+}
+
+inline bool chromiumFocusWalkDone(bool documentAncestor, bool omniboxClass) {
+    return documentAncestor || omniboxClass;
 }
 
 enum class BrowserSuggestionFix {

@@ -4,6 +4,12 @@
 
 ## Chưa phát hành
 
+### Sửa lỗi
+
+- Khi EasyKey không xác định được ô đang gõ có phải ô mật khẩu hay không (cây trợ năng chưa sẵn sàng hoặc cả hai truy vấn đều lỗi), nay nó giữ nguyên phím thô cho tới khi chuyển ô khác, thay vì tự coi là không phải mật khẩu và gõ tiếng Việt vào đó.
+- Việc đọc vị trí tiêu điểm trong Chromium nay có giới hạn thời gian nhỏ: lần đầu chạm vào trình duyệt lạnh không còn làm chậm các lần kiểm tra sau, và khi quá hạn EasyKey xóa lùi bình thường thay vì chọn ký tự vào trang web.
+
+
 ## 1.5.1 - 2026-12-18
 
 ### Sửa lỗi

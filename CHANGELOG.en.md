@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- When EasyKey cannot tell whether the focused field is a password field (the accessibility tree is not ready yet, or both queries fail), it now keeps keys raw until focus moves, instead of treating the field as not a password and composing Vietnamese into it.
+- Reading where focus sits inside Chromium now has a small time budget: first focus into a cold browser no longer stalls the checks behind it, and past the budget EasyKey sends ordinary backspaces instead of selecting into a web page.
+
+
 ## 1.5.1 - 2026-12-18
 
 ### Fixed
