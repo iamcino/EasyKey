@@ -351,6 +351,8 @@ void AppDelegate::onUpdateAvailable(const int& notice) {
 	SystemTrayHelper::updateData();
 	if (settingsWindow)
 		settingsWindow->fillData();
+	if (aboutWindow)
+		((AboutWindow*)aboutWindow)->showUpdateFound();
 	if (notice == UPDATE_NOTICE_INLINE_ONLY)
 		return; //the inline status line is the result (Unit 2 gate P2-1)
 	showNotice(TR("Đã có EasyKey ", "EasyKey ") + utf8ToWideString(Updater::availableVersion()) + TR("", " is available"),
@@ -514,6 +516,11 @@ void AppDelegate::onTrayCheckForUpdates() {
 void AppDelegate::onInlineCheckResult(const int& result, const string& version) {
 	if (aboutWindow)
 		((AboutWindow*)aboutWindow)->showCheckResult(result, version);
+}
+
+void AppDelegate::onUpdateStage(const int& stage, const string& version) {
+	if (aboutWindow)
+		((AboutWindow*)aboutWindow)->showUpdateStage(stage, version);
 }
 
 void AppDelegate::onInputType(const int & type) {

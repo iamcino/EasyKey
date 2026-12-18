@@ -26,8 +26,18 @@ public:
 	void beginUpdateCheck();
 	//an Updater::checkInline result arrived (InlineCheckResult)
 	void showCheckResult(const int& result, const string& version);
+	//a background check found a newer version while About is open
+	void showUpdateFound();
+	//an install offer moved on (UpdateStage)
+	void showUpdateStage(const int& stage, const string& version);
 private:
-	wstring updateStatus; //empty until the first manual check reports
+	//the update button and the row under it follow these states
+	enum UpdateState { UPDATE_IDLE, UPDATE_CHECKING, UPDATE_AVAILABLE, UPDATE_DOWNLOADING, UPDATE_INSTALLED };
+	int updateState = UPDATE_IDLE;
+	string updateVersion; //the newer version, while one is known
+	wstring updateStatus; //the line under the button; empty shows nothing, or What's new when an update is known
+	void setUpdateState(const int& state, const wstring& status);
+	void installUpdate();
 	void refit();
 protected:
 	void layout() override;

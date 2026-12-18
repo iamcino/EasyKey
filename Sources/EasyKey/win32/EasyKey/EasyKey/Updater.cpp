@@ -399,6 +399,7 @@ void Updater::restartAs(const wstring& path, HANDLE heldFile) {
 	//the exec below would be unverified, so keep the running app instead
 	//and let the new version apply at the next start
 	if (heldFile == INVALID_HANDLE_VALUE) {
+		AppDelegate::getInstance()->onUpdateStage(UPDATE_STAGE_RESTART_NEEDED, available);
 		AppDelegate::getInstance()->showNotice(TR("Bản cập nhật đã cài", "Update installed"),
 			TR("Hãy khởi động lại EasyKey để áp dụng bản mới.", "Restart EasyKey to apply the new version."));
 		return;
@@ -418,6 +419,7 @@ void Updater::restartAs(const wstring& path, HANDLE heldFile) {
 		//renamed file, hooks restored, and the new version applies at the
 		//next start
 		EasyKeyManager::initEngine();
+		AppDelegate::getInstance()->onUpdateStage(UPDATE_STAGE_RESTART_NEEDED, available);
 		AppDelegate::getInstance()->showNotice(TR("Bản cập nhật đã cài", "Update installed"),
 			TR("Hãy khởi động lại EasyKey để áp dụng bản mới.", "Restart EasyKey to apply the new version."));
 		return;
@@ -463,6 +465,31 @@ bool Updater::launchElevatedVerified() {
 	return launched;
 }
 
+//ask before installing job->version: Update downloads it, Later drops the job.
+//busy stays set while the dialog is up, so no second offer can open beside it
+static void offer(Job* job, const HWND& owner) {
+	wstring version = utf8ToWideString(job->version);
+	MessageWindow::Options options;
+	options.heading = TR("Đã có EasyKey ", "EasyKey ") + version + TR("", " is available");
+	options.text = TR("Cập nhật ngay? EasyKey sẽ tự tải về, thay file và khởi động lại.",
+		"Update now? EasyKey downloads it, replaces itself and restarts.");
+	options.link = TR("Xem có gì mới", "See what's new");
+	options.linkUrl = Updater::releaseNotesUrl(version);
+	options.buttons.push_back(TR("Cập nhật", "Update"));
+	options.buttons.push_back(TR("Để sau", "Later"));
+	//the owner may have closed while the dialog was up
+	if (MessageWindow::show(owner, options) == 0) {
+		job->kind = JOB_DOWNLOAD;
+		job->owner = owner && IsWindow(owner) ? owner : NULL;
+		AppDelegate::getInstance()->onUpdateStage(UPDATE_STAGE_DOWNLOADING, job->version);
+		startJob(job);
+	} else {
+		busy = false;
+		AppDelegate::getInstance()->onUpdateStage(UPDATE_STAGE_DECLINED, job->version);
+		delete job;
+	}
+}
+
 static void finishJob(Job* job) {
 	//the window that asked may have closed meanwhile
 	HWND owner = job->owner && IsWindow(job->owner) ? job->owner : NULL;
@@ -495,27 +522,14 @@ static void finishJob(Job* job) {
 			delete job;
 			return;
 		}
-		wstring version = utf8ToWideString(job->version);
-		MessageWindow::Options options;
-		options.heading = TR("Đã có EasyKey ", "EasyKey ") + version + TR("", " is available");
-		options.text = TR("Cập nhật ngay? EasyKey sẽ tự tải về, thay file và khởi động lại.",
-			"Update now? EasyKey downloads it, replaces itself and restarts.");
-		options.link = TR("Xem có gì mới", "See what's new");
-		options.linkUrl = Updater::releaseNotesUrl(version);
-		options.buttons.push_back(TR("Cập nhật", "Update"));
-		options.buttons.push_back(TR("Để sau", "Later"));
-		if (MessageWindow::show(owner, options) == 0) {
-			job->kind = JOB_DOWNLOAD;
-			job->owner = owner;
-			startJob(job);
-		} else {
-			busy = false;
-			delete job;
-		}
+		offer(job, owner);
 		return;
 	}
 
 	busy = false;
+	//About follows the offer; it hears of a failure before the dialog that explains it
+	if (job->result != DOWNLOAD_OK)
+		AppDelegate::getInstance()->onUpdateStage(UPDATE_STAGE_FAILED, job->version);
 	if (job->result == DOWNLOAD_FAILED)
 		showError(owner, TR("Không tải được bản mới. Mở trang tải về để tải thủ công?",
 			"Could not download the update. Open the download page to get it yourself?"));
@@ -577,6 +591,19 @@ bool Updater::checkInline(const HWND& owner) {
 	job->silent = true; //the owner window shows the progress and the result inline
 	job->inlineStatus = true;
 	startJob(job);
+	return true;
+}
+
+bool Updater::offerAvailable(const HWND& owner) {
+	if (busy || available.empty() || !createMessageWindow())
+		return false;
+	Job* job = new Job();
+	job->kind = JOB_CHECK;
+	job->owner = owner;
+	job->newer = true;
+	job->version = available;
+	busy = true;
+	offer(job, owner);
 	return true;
 }
 

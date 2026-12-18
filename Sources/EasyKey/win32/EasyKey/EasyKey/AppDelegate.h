@@ -82,6 +82,8 @@ public: //event
 	void onTrayCheckForUpdates();
 	//an Updater::checkInline finished: forward the result to About
 	void onInlineCheckResult(const int& result, const string& version);
+	//an install offer moved on (UpdateStage): forward it to About
+	void onUpdateStage(const int& stage, const string& version);
 	//convert the clipboard text once, without any notice; the caller
 	//reports the outcome in its own surface
 	bool runQuickConvert();
