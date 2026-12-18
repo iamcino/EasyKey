@@ -67,7 +67,55 @@ void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, 
 		pal.input = 0xFFFFFFFF;
 		pal.inputStroke = 0x2E000000;
 	}
+	pal.glass = ThemeHelper::isGlass(translucent);
+	pal.rimStart = pal.rimMid = pal.rimEnd = pal.sheenStart = pal.sheenMid = pal.ring = 0;
+	if (pal.glass) {
+		//Glass, after Cino-UI's Liquid Glass: one fixed card opacity, no setting. At 86% the hint grey
+		//keeps 4.5:1 even if the backdrop behind a light card were black, and over the dark Acrylic of
+		//the dark theme (its luminosity layer holds the backdrop near #2C2C2C). Text stays solid; the
+		//grey of hints goes a step darker in the light theme. The accent loses a little alpha, no more
+		//than white or black text on it still reads at 4.5:1
+		const BYTE cardAlpha = 0xDB;
+		COLORREF accent = ThemeHelper::getAccentColor(dark, false), accentHover = ThemeHelper::getAccentColor(dark, true);
+		pal.accent = argb(dark ? 0xCC : 0xE0, accent);
+		pal.accentHover = argb(dark ? 0xCC : 0xE0, accentHover);
+		if (dark) {
+			pal.card = argb(cardAlpha, RGB(0x2C, 0x2C, 0x2E));
+			pal.cardHover = 0x14FFFFFF; //drawn over the card
+			pal.cardPressed = 0x0D000000;
+			pal.stroke = 0x1AFFFFFF;
+			pal.divider = 0x24FFFFFF;
+			pal.track = 0x12FFFFFF;
+			pal.field = 0x29FFFFFF;
+			pal.fieldHover = 0x38FFFFFF;
+			pal.toggleOff = 0x1FFFFFFF;
+			pal.rimStart = 0x70FFFFFF;
+			pal.rimMid = 0x26FFFFFF;
+			pal.rimEnd = 0x4DFFFFFF;
+			pal.sheenStart = 0x14FFFFFF;
+			pal.sheenMid = 0x05FFFFFF;
+			pal.ring = 0x29000000;
+		} else {
+			pal.card = argb(cardAlpha, RGB(0xFF, 0xFF, 0xFF));
+			pal.cardHover = 0x40FFFFFF; //drawn over the card
+			pal.cardPressed = 0x0D000000;
+			pal.stroke = 0x1C0F172A;
+			pal.divider = 0x1F000000;
+			pal.track = 0x120F172A;
+			pal.sub = 0xFF5F5F64;
+			pal.field = 0xD4FFFFFF;
+			pal.fieldHover = 0xE6FFFFFF;
+			pal.toggleOff = 0x1A000000;
+			pal.rimStart = 0xF5FFFFFF;
+			pal.rimMid = 0x66FFFFFF;
+			pal.rimEnd = 0xB3FFFFFF;
+			pal.sheenStart = 0x48FFFFFF;
+			pal.sheenMid = 0x14FFFFFF;
+			pal.ring = 0x1C0F172A;
+		}
+	}
 	if (ThemeHelper::isHighContrast()) {
+		pal.glass = false;
 		//a contrast theme: only its own colors, solid, so text and outlines keep the contrast it promises
 		DWORD window = argb(255, GetSysColor(COLOR_WINDOW)), text = argb(255, GetSysColor(COLOR_WINDOWTEXT));
 		pal.bg = pal.card = pal.cardHover = pal.cardPressed = pal.track = window;
@@ -130,6 +178,54 @@ void fillRound(Gdiplus::Graphics& g, const RECT& rc, const float& radius, const 
 	}
 }
 
+void drawGlassEdge(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius,
+				   const bool& roundTop, const bool& roundBottom) {
+	if (!pal.glass || rc.right - rc.left < 4 || rc.bottom - rc.top < 4)
+		return;
+	Gdiplus::GraphicsPath path;
+	addRoundRect(path, rc, radius, roundTop, roundBottom);
+	//a little larger than the card, so the gradients never repeat inside it
+	Gdiplus::RectF box((float)rc.left - 1, (float)rc.top - 1, (float)(rc.right - rc.left) + 2, (float)(rc.bottom - rc.top) + 2);
+
+	//shine: brightest at the top left, gone past the middle, a trace again at the bottom right
+	{
+		//GDI+ angles turn clockwise from the right; 55 is CSS 145deg, and like CSS the end lines touch the corners
+		Gdiplus::LinearGradientBrush sheen(box, Gdiplus::Color(0), Gdiplus::Color(0), 55.0f, FALSE);
+		Gdiplus::Color colors[4] = { Gdiplus::Color((Gdiplus::ARGB)pal.sheenStart), Gdiplus::Color((Gdiplus::ARGB)pal.sheenMid),
+			Gdiplus::Color(0), Gdiplus::Color((Gdiplus::ARGB)pal.sheenMid) };
+		Gdiplus::REAL stops[4] = { 0.0f, 0.34f, 0.64f, 1.0f };
+		sheen.SetInterpolationColors(colors, stops, 4);
+		g.FillPath(&sheen, &path);
+	}
+	//the light edge toward the bottom right (CSS 135deg), as Cino-UI's glass-border
+	{
+		Gdiplus::LinearGradientBrush rim(box, Gdiplus::Color(0), Gdiplus::Color(0), 45.0f, FALSE); //CSS 135deg
+		Gdiplus::Color colors[4] = { Gdiplus::Color((Gdiplus::ARGB)pal.rimStart), Gdiplus::Color((Gdiplus::ARGB)pal.rimMid),
+			Gdiplus::Color((Gdiplus::ARGB)pal.rimMid), Gdiplus::Color((Gdiplus::ARGB)pal.rimEnd) };
+		Gdiplus::REAL stops[4] = { 0.0f, 0.42f, 0.62f, 1.0f };
+		rim.SetInterpolationColors(colors, stops, 4);
+		Gdiplus::Pen pen(&rim, 1.0f);
+		g.DrawPath(&pen, &path);
+	}
+	//a hairline just outside, as Cino-UI's glass-ambient-ring
+	RECT outer = rc;
+	InflateRect(&outer, 1, 1);
+	Gdiplus::GraphicsPath ring;
+	addRoundRect(ring, outer, radius + 1, roundTop, roundBottom);
+	Gdiplus::Pen pen((Gdiplus::ARGB)pal.ring, 1.0f);
+	g.DrawPath(&pen, &ring);
+}
+
+void fillCard(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius, const DWORD& fill,
+			  const bool& roundTop, const bool& roundBottom) {
+	if (!pal.glass) {
+		fillRound(g, rc, radius, fill, pal.stroke, roundTop, roundBottom);
+		return;
+	}
+	fillRound(g, rc, radius, fill, 0, roundTop, roundBottom);
+	drawGlassEdge(g, pal, rc, radius, roundTop, roundBottom);
+}
+
 void fillRect(Gdiplus::Graphics& g, const DWORD& color, const RECT& rc) {
 	Gdiplus::SolidBrush brush((Gdiplus::ARGB)color);
 	g.FillRectangle(&brush, (INT)rc.left, (INT)rc.top, (INT)(rc.right - rc.left), (INT)(rc.bottom - rc.top));
@@ -141,10 +237,15 @@ void drawLine(Gdiplus::Graphics& g, const DWORD& color, const int& left, const i
 }
 
 void fillRaised(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius) {
-	if (!ThemeHelper::isHighContrast()) {
+	if (!ThemeHelper::isHighContrast() && !pal.glass) { //a shadow would show through a see-through pill
 		RECT shadow = rc;
 		OffsetRect(&shadow, 0, 1);
 		fillRound(g, shadow, radius, 0x1F000000);
+	}
+	if (pal.glass) {
+		fillRound(g, rc, radius, pal.field);
+		drawGlassEdge(g, pal, rc, radius);
+		return;
 	}
 	fillRound(g, rc, radius, pal.field, pal.stroke);
 }

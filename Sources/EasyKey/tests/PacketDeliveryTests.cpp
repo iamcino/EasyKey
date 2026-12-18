@@ -158,23 +158,42 @@ int main() {
     check(!canSelectForBackspaces(255, MAX_BUFF), "backspaces not sent: no selection left behind");
 
     //browser suggestion fix (issue 134): Chromium selects the last character
-    //only outside web pages; pages get plain backspaces
-    check(browserSuggestionFix(true, true, true, false, 1, MAX_BUFF) == BrowserSuggestionFix::SelectLast,
+    //only in its own controls; pages and unknown focus get plain backspaces.
+    //The focus verdict is UIA-based: GUITHREADINFO reports Chrome_WidgetWin_1
+    //for page and address bar alike, so the PR 228 focus-window class check
+    //never saw a page and the selection kept eating letters in the TikTok
+    //LIVE chat on 1.4.0
+    check(classifyChromiumFocus(true, false, false) == ChromiumFocus::WebPage,
+          "Document ancestor: focus in the page");
+    check(classifyChromiumFocus(false, true, true) == ChromiumFocus::BrowserChrome,
+          "omnibox class: focus in browser controls");
+    check(classifyChromiumFocus(false, false, true) == ChromiumFocus::BrowserChrome,
+          "toolbar ancestor: focus in browser controls");
+    check(classifyChromiumFocus(false, false, false) == ChromiumFocus::Unknown,
+          "no UIA evidence: focus unknown");
+    //a page widget with ARIA role="toolbar" is a UIA ToolBar too: an editor
+    //inside one is still in the page, so the Document wins over a toolbar
+    //(only the omnibox class is browser-only and outranks it)
+    check(classifyChromiumFocus(true, false, true) == ChromiumFocus::WebPage,
+          "page editor inside an ARIA toolbar: still the page");
+    check(browserSuggestionFix(true, true, true, ChromiumFocus::BrowserChrome, 1, MAX_BUFF) == BrowserSuggestionFix::SelectLast,
           "Chromium address bar: select the last character");
-    check(browserSuggestionFix(true, true, true, true, 1, MAX_BUFF) == BrowserSuggestionFix::None,
+    check(browserSuggestionFix(true, true, true, ChromiumFocus::WebPage, 1, MAX_BUFF) == BrowserSuggestionFix::None,
           "Chromium web page: plain backspaces, no selection");
-    check(browserSuggestionFix(true, true, true, false, 0, MAX_BUFF) == BrowserSuggestionFix::None,
+    check(browserSuggestionFix(true, true, true, ChromiumFocus::Unknown, 1, MAX_BUFF) == BrowserSuggestionFix::None,
+          "Chromium focus unknown: plain backspaces, never select into a page");
+    check(browserSuggestionFix(true, true, true, ChromiumFocus::BrowserChrome, 0, MAX_BUFF) == BrowserSuggestionFix::None,
           "Chromium, nothing to delete: no selection");
-    check(browserSuggestionFix(true, true, true, false, 255, MAX_BUFF) == BrowserSuggestionFix::None,
+    check(browserSuggestionFix(true, true, true, ChromiumFocus::BrowserChrome, 255, MAX_BUFF) == BrowserSuggestionFix::None,
           "Chromium, backspaces not sent: no selection");
-    check(browserSuggestionFix(true, true, false, false, 1, MAX_BUFF) == BrowserSuggestionFix::EmptyChar &&
-          browserSuggestionFix(true, true, false, true, 0, MAX_BUFF) == BrowserSuggestionFix::EmptyChar,
+    check(browserSuggestionFix(true, true, false, ChromiumFocus::Unknown, 1, MAX_BUFF) == BrowserSuggestionFix::EmptyChar &&
+          browserSuggestionFix(true, true, false, ChromiumFocus::WebPage, 0, MAX_BUFF) == BrowserSuggestionFix::EmptyChar,
           "other apps keep the empty character");
-    check(browserSuggestionFix(false, true, true, false, 1, MAX_BUFF) == BrowserSuggestionFix::None &&
-          browserSuggestionFix(false, true, false, false, 1, MAX_BUFF) == BrowserSuggestionFix::None,
+    check(browserSuggestionFix(false, true, true, ChromiumFocus::BrowserChrome, 1, MAX_BUFF) == BrowserSuggestionFix::None &&
+          browserSuggestionFix(false, true, false, ChromiumFocus::Unknown, 1, MAX_BUFF) == BrowserSuggestionFix::None,
           "fixes off: nothing extra");
-    check(browserSuggestionFix(true, false, true, false, 1, MAX_BUFF) == BrowserSuggestionFix::None &&
-          browserSuggestionFix(true, false, false, false, 1, MAX_BUFF) == BrowserSuggestionFix::None,
+    check(browserSuggestionFix(true, false, true, ChromiumFocus::BrowserChrome, 1, MAX_BUFF) == BrowserSuggestionFix::None &&
+          browserSuggestionFix(true, false, false, ChromiumFocus::Unknown, 1, MAX_BUFF) == BrowserSuggestionFix::None,
           "unguarded packet: nothing extra");
 
     //a packet is honored whole or dropped whole, never half (A3-1): the

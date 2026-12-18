@@ -57,7 +57,7 @@ static void dropAccessible(SettingsAccessible*& accessible);
 
 enum ItemKind {
 	K_LANG, K_HOTKEY, K_SECTION, K_SEGMENT, K_SEGBUTTON, K_EXPANDER,
-	K_GROUP, K_SUBTOGGLE, K_SUBCOMBO, K_SUBBUTTON, K_SUBSEG, K_UILANG, K_THEME, K_SUBLABEL, K_SWATCH, K_HEXFIELD, K_NOTE,
+	K_GROUP, K_SUBTOGGLE, K_SUBCOMBO, K_SUBBUTTON, K_SUBSEG, K_UILANG, K_THEME, K_SURFACE, K_SUBLABEL, K_SWATCH, K_HEXFIELD, K_NOTE,
 	K_LINK, K_VERSION
 };
 
@@ -419,28 +419,33 @@ void SettingsWindow::layout() {
 				continue;
 			}
 			if (row.kind == K_SUBLABEL) {
-				//display language and color mode: three choices each in a small segmented control
-				auto addChoices = [&](const int& id, const int& kind, LPCTSTR label, LPCTSTR* names) {
-					i = add(K_SUBSEG, id, label, NULL, s(38));
+				//display language, color mode and window style: a few choices each in a small segmented control
+				auto addChoices = [&](const int& id, const int& kind, LPCTSTR label, LPCTSTR* names, const int& count, LPCTSTR hint) {
+					i = add(K_SUBSEG, id, label, hint, s(hint ? 58 : 38));
 					items[i].afterLabel = afterLabel;
 					afterLabel = false;
 					int widths[3], total = s(4);
-					for (int n = 0; n < 3; n++) {
+					for (int n = 0; n < count; n++) {
 						widths[n] = textWidth(fontCaption, names[n]) + s(12);
 						total += widths[n] + s(2);
 					}
 					items[i].ctl = makeRect(items[i].rc.right - s(14) - total, centerY(items[i].rc) - s(15), total, s(30));
 					items[i].textRight = items[i].ctl.left - s(10);
 					int x = items[i].ctl.left + s(2);
-					for (int n = 0; n < 3; n++) {
+					for (int n = 0; n < count; n++) {
 						push(kind, n, names[n], NULL, makeRect(x, items[i].ctl.top + s(2), widths[n], s(26)));
 						x += widths[n] + s(2);
 					}
 				};
 				LPCTSTR languages[] = { T(_T("Theo Windows"), _T("Windows")), _T("Tiếng Việt"), _T("English") };
-				addChoices(0, K_UILANG, T(_T("Ngôn ngữ giao diện"), _T("Display language")), languages);
+				addChoices(0, K_UILANG, T(_T("Ngôn ngữ giao diện"), _T("Display language")), languages, 3, NULL);
 				LPCTSTR modes[] = { T(_T("Theo Windows"), _T("Windows")), T(_T("Sáng"), _T("Light")), T(_T("Tối"), _T("Dark")) };
-				addChoices(1, K_THEME, T(_T("Chế độ màu"), _T("Color mode")), modes);
+				addChoices(1, K_THEME, T(_T("Chế độ màu"), _T("Color mode")), modes, 3, NULL);
+				//Solid or Glass; Glass needs the Acrylic backdrop, which the window only gets when Mica works too
+				LPCTSTR styles[] = { ThemeHelper::getSurfaceName(ThemeHelper::SURFACE_SOLID), ThemeHelper::getSurfaceName(ThemeHelper::SURFACE_GLASS) };
+				addChoices(2, K_SURFACE, T(_T("Kiểu giao diện"), _T("Window style")), styles, 2,
+					translucent ? T(_T("Glass cho thấy hình nền phía sau"), _T("Glass lets the desktop show through"))
+						: T(_T("Glass cần hiệu ứng trong suốt của Windows 11"), _T("Glass needs Windows 11 transparency effects")));
 
 				//accent: label row, then the swatches, five to a row
 				add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Tự đổi sắc độ theo chế độ sáng, tối"), _T("Shade follows light or dark mode")), s(36));
@@ -749,6 +754,8 @@ wstring SettingsWindow::groupSummary(const int& group) const {
 			text += wstring(_T(", ")) + ThemeHelper::getPresetName(vAccentColor) + _T(" accent");
 		else
 			text += wstring(_T(", màu ")) + ThemeHelper::getPresetName(vAccentColor);
+		if (vSurfaceStyle == ThemeHelper::SURFACE_GLASS)
+			text += wstring(_T(", ")) + ThemeHelper::getSurfaceName(ThemeHelper::SURFACE_GLASS);
 		return text;
 	}
 	if (group == SETTINGS_GROUP_ENCODING)
@@ -964,8 +971,9 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 		fillRound(g, ctl, (float)s(8), pal.track, pal.stroke);
 		break;
 	case K_UILANG:
-	case K_THEME: {
-		bool on = item.id == (item.kind == K_UILANG ? vUiLanguage : vThemeMode);
+	case K_THEME:
+	case K_SURFACE: {
+		bool on = item.id == (item.kind == K_UILANG ? vUiLanguage : item.kind == K_THEME ? vThemeMode : vSurfaceStyle);
 		if (on)
 			fillRaised(g, pal, rc, (float)s(6));
 		else if (hot)
@@ -1044,6 +1052,11 @@ void SettingsWindow::paintItem(Gdiplus::Graphics& g, const Item& item, const int
 			if (hot)
 				fillRect(g, pressed ? pal.cardPressed : pal.cardHover, rc);
 			drawLine(g, pal.divider, rc.left + 1, rc.right - 1, rc.bottom - 1);
+		} else if (pal.glass) {
+			//Glass: hover and press are drawn over the see-through card, not in its place
+			fillCard(g, pal, rc, (float)s(10), pal.card);
+			if (hot)
+				fillRound(g, rc, (float)s(10), pressed ? pal.cardPressed : pal.cardHover);
 		} else {
 			fillRound(g, rc, (float)s(10), pressed ? pal.cardPressed : hot ? pal.cardHover : pal.card, pal.stroke);
 		}
@@ -1104,12 +1117,12 @@ void SettingsWindow::paint(HDC hdc) {
 		g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
 
 		if (IntersectRect(&visible, &heroArea, &view))
-			fillRound(g, toView(heroArea), (float)s(12), pal.card, pal.stroke);
+			fillCard(g, pal, toView(heroArea), (float)s(12), pal.card);
 		Gdiplus::GraphicsPath expandPath;
 		if (expanded) {
 			addRoundRect(expandPath, toView(expandArea), (float)s(10));
 			if (IntersectRect(&visible, &expandArea, &view))
-				fillRound(g, toView(expandArea), (float)s(10), pal.card, pal.stroke);
+				fillCard(g, pal, toView(expandArea), (float)s(10), pal.card);
 		}
 		for (int i = 0; i < (int)items.size(); i++) {
 			if (!IntersectRect(&visible, &items[i].rc, &view))
@@ -1151,6 +1164,8 @@ bool SettingsWindow::isInteractive(const int& item, const int& part) const {
 		return part == 0 && it.id != vUiLanguage;
 	case K_THEME:
 		return part == 0 && it.id != vThemeMode;
+	case K_SURFACE:
+		return part == 0 && it.id != vSurfaceStyle;
 	case K_SWATCH:
 		return part == 0 && it.id != vAccentColor;
 	case K_HEXFIELD:
@@ -1261,6 +1276,10 @@ void SettingsWindow::activate(const int& index, const int& part) {
 	case K_THEME:
 		APP_SET_DATA(vThemeMode, item.id);
 		ThemeHelper::applyMenuTheme();
+		AppDelegate::getInstance()->onAppearanceChanged();
+		break;
+	case K_SURFACE:
+		APP_SET_DATA(vSurfaceStyle, item.id);
 		AppDelegate::getInstance()->onAppearanceChanged();
 		break;
 	case K_SWATCH:
@@ -1878,6 +1897,7 @@ private:
 		case K_SEGBUTTON: return T(_T("Kiểu gõ"), _T("Input method"));
 		case K_UILANG: return T(_T("Ngôn ngữ giao diện"), _T("Display language"));
 		case K_THEME: return T(_T("Chế độ màu"), _T("Color mode"));
+		case K_SURFACE: return T(_T("Kiểu giao diện"), _T("Window style"));
 		case K_SWATCH: return T(_T("Màu nhấn"), _T("Accent color"));
 		}
 		return NULL;
@@ -1888,6 +1908,7 @@ private:
 		case K_SEGBUTTON: return item.id == vInputType;
 		case K_UILANG: return item.id == vUiLanguage;
 		case K_THEME: return item.id == vThemeMode;
+		case K_SURFACE: return item.id == vSurfaceStyle;
 		case K_SWATCH: return item.id == vAccentColor;
 		}
 		return false;
@@ -1923,7 +1944,7 @@ private:
 	}
 	long roleOf(const SettingsWindow::Item& item) const {
 		switch (item.kind) {
-		case K_LANG: case K_SEGBUTTON: case K_UILANG: case K_THEME: case K_SWATCH:
+		case K_LANG: case K_SEGBUTTON: case K_UILANG: case K_THEME: case K_SURFACE: case K_SWATCH:
 			return ROLE_SYSTEM_RADIOBUTTON;
 		case K_SUBTOGGLE:
 			return ROLE_SYSTEM_CHECKBUTTON;

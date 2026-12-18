@@ -132,6 +132,26 @@ static void strokeRounded(ID2D1RenderTarget* target, const D2D1_RECT_F& rect, co
 	brush->Release();
 }
 
+//Glass: a 1px edge that fades from the top left corner to the bottom right one, as CSS linear-gradient(135deg)
+static void strokeRoundedRim(ID2D1RenderTarget* target, const D2D1_RECT_F& rect, const float& radius,
+							 const DWORD& start, const DWORD& mid, const DWORD& end) {
+	D2D1_GRADIENT_STOP stops[4] = { { 0.0f, colorOf(start) }, { 0.42f, colorOf(mid) }, { 0.62f, colorOf(mid) }, { 1.0f, colorOf(end) } };
+	ID2D1GradientStopCollection* collection = NULL;
+	if (FAILED(target->CreateGradientStopCollection(stops, 4, &collection)))
+		return;
+	//the gradient line runs at 45 degrees and is long enough for both corners to sit on its ends
+	float w = rect.right - rect.left, h = rect.bottom - rect.top;
+	float half = (w + h) * 0.70710678f / 2 * 0.70710678f;
+	float cx = (rect.left + rect.right) / 2, cy = (rect.top + rect.bottom) / 2;
+	ID2D1LinearGradientBrush* brush = NULL;
+	if (SUCCEEDED(target->CreateLinearGradientBrush(
+		D2D1::LinearGradientBrushProperties(D2D1::Point2F(cx - half, cy - half), D2D1::Point2F(cx + half, cy + half)), collection, &brush))) {
+		target->DrawRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush, 1.0f);
+		brush->Release();
+	}
+	collection->Release();
+}
+
 //Settings › Accessibility › Text size, percent
 static int textScale() {
 	DWORD value = 100, size = sizeof(value);
@@ -223,6 +243,11 @@ void FlyoutWindow::render(const UINT& dpi, const RECT& workArea, const bool& mes
 	DWORD text = pal.text, sub = pal.sub;
 	DWORD fill = contrast ? pal.card : (pal.card & 0xFFFFFF) | (dark ? 0xF5000000 : 0xF7000000);
 	DWORD frame = pal.stroke;
+	//Glass: the light edge of the cards, a little more see-through than Solid. The flyout is a layered window,
+	//so no Acrylic can blur what is behind it; 92% keeps its text readable over anything
+	bool glass = vSurfaceStyle == ThemeHelper::SURFACE_GLASS && !contrast;
+	if (glass)
+		fill = (pal.card & 0xFFFFFF) | 0xEB000000;
 
 	wstring title = !vietnamese ? TR("Tiếng Anh", "English") : (!vTwoModesOnly && vMixedEnglish) ? TR("Anh-Việt", "Mixed") : TR("Tiếng Việt", "Vietnamese");
 	wstring detail;
@@ -318,7 +343,10 @@ void FlyoutWindow::render(const UINT& dpi, const RECT& workArea, const bool& mes
 			}
 			D2D1_RECT_F pill = D2D1::RectF(margin + 0.5f, margin + 0.5f, margin + pillWidth - 0.5f, margin + pillHeight - 0.5f);
 			fillRounded(target, pill, radius, fill);
-			strokeRounded(target, pill, radius - 0.5f, frame, contrast ? 2.0f : 1.0f);
+			if (glass)
+				strokeRoundedRim(target, pill, radius - 0.5f, dark ? 0x70FFFFFF : 0xF5FFFFFF, dark ? 0x26FFFFFF : 0x66FFFFFF, dark ? 0x4DFFFFFF : 0xB3FFFFFF);
+			else
+				strokeRounded(target, pill, radius - 0.5f, frame, contrast ? 2.0f : 1.0f);
 			//the badge of the language buttons in Settings: the accent when Vietnamese is on, a key cap otherwise
 			D2D1_RECT_F badge = D2D1::RectF(badgeX, badgeY, badgeX + s(40), badgeY + s(40));
 			if (filled) {

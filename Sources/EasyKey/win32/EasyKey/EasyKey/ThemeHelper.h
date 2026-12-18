@@ -45,6 +45,11 @@ public:
 	static const int ACCENT_PRESETS = 7;
 	static COLORREF getPresetAccent(const int& index, const bool& dark);
 	static LPCTSTR getPresetName(const int& index);
+	//the look of the windows, see vSurfaceStyle: one place for both names
+	enum { SURFACE_SOLID = 0, SURFACE_GLASS = 1 };
+	static LPCTSTR getSurfaceName(const int& style);
+	//Glass is on and can be shown: the backdrop came up and no contrast theme is on
+	static bool isGlass(const bool& translucent);
 	//the same hue, lighter and a little softer, for the dark theme
 	static COLORREF deriveDarkAccent(const COLORREF& light);
 	//WCAG contrast ratio, 1 to 21

@@ -122,6 +122,7 @@ extern int vAccentColor;      //0 follow Windows, 1-7 presets, 8 custom
 extern int vAccentLight;      //custom accent for the light theme, COLORREF
 extern int vAccentDark;       //custom accent for the dark theme, COLORREF
 extern int vAccentAutoDark;   //derive vAccentDark from vAccentLight
+extern int vSurfaceStyle;     //0 Solid (opaque cards over Mica), 1 Glass (see-through cards over Acrylic)
 extern int vRunWithWindows;
 extern int vCreateDesktopShortcut;
 extern int vRunAsAdmin;

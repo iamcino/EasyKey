@@ -4,6 +4,14 @@
 
 ## Chưa phát hành
 
+### Tính năng mới
+
+- Kiểu giao diện **Glass**, theo phong cách Liquid Glass của Cino-UI: Cài đặt › Nâng cao › **Giao diện** › **Kiểu giao diện** có hai lựa chọn **Solid** (như trước, là mặc định) và **Glass**. Với Glass, cửa sổ dùng nền Acrylic làm mờ hình nền phía sau, thẻ và nút trong suốt một phần, có viền sáng chéo và ánh sáng nhẹ ở góc trên; chữ phụ đậm hơn một chút để vẫn dễ đọc. Áp dụng cho Cài đặt, Giới thiệu, hộp thông báo, **Chuyển mã**, **Bảng gõ tắt** và popup khi chuyển chế độ. Glass cần Windows 11 22H2 trở lên và bật hiệu ứng trong suốt; trên Windows 10, khi tắt hiệu ứng trong suốt hoặc dùng Tương phản cao, cửa sổ vẫn hiện như Solid.
+
+### Sửa lỗi
+
+- Gõ trong trang web trên các trình duyệt Chromium không còn mất chữ ở những ô như ô chat TikTok LIVE, lần này thật: bản sửa ở 1.4.0 kiểm tra lớp cửa sổ tiêu điểm, mà Chromium báo là cửa sổ cấp cao nhất cho cả trang lẫn thanh địa chỉ, nên bản sửa không bao giờ có tác dụng. Nay EasyKey đọc vị trí tiêu điểm từ cây trợ năng; trong trang web chỉ xóa lùi như bình thường, kể cả khi ô soạn nằm trong một thanh công cụ của trang, thanh địa chỉ vẫn chọn ký tự cuối trước khi xóa.
+
 ### Đổi mới
 
 - Tài liệu nay ghi rõ EasyKey chạy được trên Windows 10 64-bit (bản 22H2) nhưng không được hỗ trợ chính thức; Windows 11 x64 vẫn là bản nên dùng. Trên Windows 10, cửa sổ không có nền Mica và không bo góc như trên Windows 11.
