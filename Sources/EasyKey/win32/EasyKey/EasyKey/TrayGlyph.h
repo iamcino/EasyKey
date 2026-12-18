@@ -16,7 +16,7 @@ the MIT license, see LICENSES/MIT.txt.
 /*
  * The tray icon, drawn for the exact pixel size the taskbar asks for instead of
  * scaled from a fixed set of sizes: the squircle tile of the app icon with V or E on it,
- * or, in mixed mode, cut on the diagonal into an English half with E and a Vietnamese half with V.
+ * or, in mixed mode, the same V on a hollow tile: only a ring round the edge is filled.
  * The bars and stem of E sit on whole pixels at every size, so the letter stays sharp.
  * Plain C++ with no Windows calls, so it can be checked anywhere.
  */
@@ -26,15 +26,15 @@ the MIT license, see LICENSES/MIT.txt.
 #define TRAY_GLYPH_EV	2 //English and Vietnamese mixed
 
 //coverage of size x size pixels, row by row, 0..255: the tile, and the letters (TRAY_GLYPH_*) inside it;
-//the rows the tile spans, for its gradient. In mixed mode the tile is cut on its diagonal: english is the
-//upper left half, which takes the English colors, englishLetter the E on it, and letter only the V below.
-//Elsewhere both english buffers stay empty
+//the rows the tile spans, for its gradient. In mixed mode the tile is hollow: the tile less the english
+//buffers is the ring, english the hollow inside it and englishLetter the V on the hollow, while letter
+//stays empty. Elsewhere both english buffers stay empty
 void drawTrayGlyph(const int& size, const int& letters,
 				   std::vector<unsigned char>& tile, std::vector<unsigned char>& letter,
 				   std::vector<unsigned char>& english, std::vector<unsigned char>& englishLetter,
 				   int& tileTop, int& tileBottom);
 
-//the colors of the tray glyph as 0xRRGGBB: the tile, its letter, and in mixed mode the English half and its E
+//the colors of the tray glyph as 0xRRGGBB: the tile, its letter, and in mixed mode the hollow and its V
 struct TrayGlyphColors { uint32_t tile, letter, english, englishLetter; };
 
 //the Glass look of the tray glyph, used while the windows are set to Glass: the same tile and letters,

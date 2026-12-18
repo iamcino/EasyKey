@@ -180,7 +180,7 @@ The interface is owner-drawn. The two languages are chosen with `TR("tiáº¿ng Viá
 | `SettingsWindow` | The Settings window. The row list is declared at the top of the file. |
 | `FlyoutWindow` | The popup shown when the mode changes. `isFullScreenBusy` skips drawing when `SHQueryUserNotificationState` returns `QUNS_BUSY`, `QUNS_RUNNING_D3D_FULL_SCREEN`, or `QUNS_PRESENTATION_MODE`. |
 | `MessageWindow` | Question and notice dialogs. |
-| `SystemTrayHelper`, `TrayGlyph` | The tray icon (`V`, `EV`, `E`) and the right-click menu. A newer version adds a green arrow. With Glass (not a contrast theme), `shadeTrayGlass` draws an 86% frosted tile with a light edge; the letters stay solid. |
+| `SystemTrayHelper`, `TrayGlyph` | The tray icon (`V`, `EV`, `E`) and the right-click menu. A newer version adds a green arrow. With Glass (not a contrast theme), `shadeTrayGlass` draws an 86% frosted tile with a light edge; the letters stay solid. Mixed is a V on a hollow tile: only the outer band (at least 2 pixels) takes the accent, the inside is white or near black to suit the taskbar. |
 | `AboutWindow`, `MacroWindow`, `ConvertToolWindow` | About, **Shortcut list**, **Convert text**. |
 
 **CP 1258** is always in **Typing encoding**. The tray menu's **Character encoding** submenu adds **CP 1258** only while that encoding is the one in use.

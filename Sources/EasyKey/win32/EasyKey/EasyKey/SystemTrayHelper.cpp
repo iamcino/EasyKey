@@ -393,9 +393,9 @@ static int trayIconSize() {
 }
 
 //the tray glyph drawn for this exact size, a tile shading from tileTopColor at its top to tileColor at its
-//bottom, with the letter in its own color; in mixed mode the English half of the tile takes englishColor and
-//its E englishLetterColor. With glass (the windows set to Glass) the tile is drawn as frosted glass instead,
-//see shadeTrayGlass. The caller destroys it
+//bottom, with the letter in its own color; in mixed mode the tile is a ring in the tile colors, its hollow
+//takes englishColor and the V on it englishLetterColor. With glass (the windows set to Glass) the tile is
+//drawn as frosted glass instead, see shadeTrayGlass. The caller destroys it
 static HICON createTrayIcon(const int& size, const int& letters, const COLORREF& tileTopColor, const COLORREF& tileColor,
 							const COLORREF& letterColor, const COLORREF& englishColor, const COLORREF& englishLetterColor,
 							const bool& glass, const bool& darkTaskbar) {
@@ -653,7 +653,7 @@ static HBITMAP updateArrowBitmap() {
 static void loadTrayIcon() {
 	static HICON glyph = NULL, badged = NULL;
 	//a solid tile drawn for the size the taskbar wants, so no scaling blurs it:
-	//V (when mixed, a tile cut on its diagonal into E and V) on the key cap of the app icon in the accent color in Vietnamese mode, E in white on a dark taskbar and in black on a light one
+	//V (when mixed, on a hollow tile with only its ring filled) on the key cap of the app icon in the accent color in Vietnamese mode, E in white on a dark taskbar and in black on a light one
 	bool darkTaskbar = ThemeHelper::isTaskbarDarkMode();
 	COLORREF tileTopColor, tileColor, letterColor;
 	if (vLanguage) {
@@ -671,10 +671,14 @@ static void loadTrayIcon() {
 		letterColor = darkTaskbar ? RGB(0x1C, 0x1C, 0x1C) : RGB(0xFF, 0xFF, 0xFF);
 		lstrcpyn(nid.szTip, TR("EasyKey: đang gõ tiếng Anh", "EasyKey: typing English"), 128);
 	}
-	//mixed mode: the English half of the tile in the English colors, its E in the accent, the light shade
-	//of it where that half is dark
-	COLORREF englishColor = darkTaskbar ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x1C, 0x1C, 0x1C);
-	COLORREF englishLetterColor = darkTaskbar ? ThemeHelper::getAccentColor(false, false) : ThemeHelper::getAccentColor(true, false);
+	//mixed mode: a hollow tile, the V of Vietnamese on it with only its ring filled. Ring and V take the accent
+	//that reads on the taskbar (the deep one on a light taskbar, the light one on a dark taskbar), the hollow
+	//is white on a light taskbar and near black on a dark one
+	COLORREF englishColor = RGB(0xFF, 0xFF, 0xFF), englishLetterColor = 0;
+	if (TYPING_MODE == 2) {
+		tileTopColor = tileColor = englishLetterColor = ThemeHelper::getAccentColor(darkTaskbar, false);
+		englishColor = darkTaskbar ? RGB(0x1C, 0x1C, 0x1C) : RGB(0xFF, 0xFF, 0xFF);
+	}
 	HICON previous = glyph, previousBadged = badged;
 	//Glass for the windows frosts the tray tile too; a contrast theme keeps it solid
 	bool glass = vSurfaceStyle == ThemeHelper::SURFACE_GLASS && !ThemeHelper::isHighContrast();

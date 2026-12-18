@@ -180,7 +180,7 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 | `SettingsWindow` | Cửa sổ Cài đặt. Danh sách mục khai báo ở đầu file. |
 | `FlyoutWindow` | Popup khi chuyển chế độ. `isFullScreenBusy` không vẽ khi `SHQueryUserNotificationState` trả về `QUNS_BUSY`, `QUNS_RUNNING_D3D_FULL_SCREEN` hoặc `QUNS_PRESENTATION_MODE`. |
 | `MessageWindow` | Hộp thoại hỏi và thông báo. |
-| `SystemTrayHelper`, `TrayGlyph` | Biểu tượng khay (`V`, `EV`, `E`) và menu chuột phải. Có bản mới thì vẽ mũi tên xanh. Với Glass (không phải Tương phản cao), `shadeTrayGlass` vẽ khối kính mờ 86% có viền sáng; chữ giữ màu đặc. |
+| `SystemTrayHelper`, `TrayGlyph` | Biểu tượng khay (`V`, `EV`, `E`) và menu chuột phải. Có bản mới thì vẽ mũi tên xanh. Với Glass (không phải Tương phản cao), `shadeTrayGlass` vẽ khối kính mờ 86% có viền sáng; chữ giữ màu đặc. Anh-Việt là chữ V trên khối rỗng: chỉ vành ngoài (ít nhất 2 điểm ảnh) mang màu nhấn, lòng trắng hoặc gần đen theo thanh tác vụ. |
 | `AboutWindow`, `MacroWindow`, `ConvertToolWindow` | Giới thiệu, **Bảng gõ tắt**, **Chuyển mã**. |
 
 **CP 1258** luôn có trong **Bảng mã khi gõ**. Menu khay › **Bảng mã** chỉ thêm **CP 1258** khi bảng mã đang dùng là mã đó.
