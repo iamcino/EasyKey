@@ -43,3 +43,8 @@ tools/release/HookReplay.obj
 dist/
 review-artifacts/
 target/
+
+# Agent scratch/state (junk-guard refuses these tracked)
+/.agents/
+/.claude/
+note_for_agent*

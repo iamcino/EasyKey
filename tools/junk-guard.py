@@ -27,11 +27,25 @@ JUNK_PATTERNS = [
     "*.log",
     "*-artifacts/",
     "dist/",
+    # Agent scratch/state directories and handoff notes are never
+    # product content, at any depth.
+    ".agents/",
+    ".claude/",
+    "note_for_agent*",
+    "note_for_agents*",
 ]
 
-# Root-level scratch specs are junk; product documentation lives in
-# docs/. Matched only at the repository root (no directory part).
-ROOT_SPEC_PATTERN = "*-spec.md"
+# Root-level scratch notes are junk; product documentation lives in
+# docs/. Matched only at the repository root (no directory part),
+# case-insensitively.
+ROOT_SCRATCH_PATTERNS = [
+    "*-spec.md",
+    "*-census.md",
+    "*-notes.md",
+    "*-scratch.md",
+    "*-tmp.md",
+]
+ROOT_SPEC_PATTERN = ROOT_SCRATCH_PATTERNS[0]
 
 # Paths exempt from the patterns above: committed evidence the
 # repository deliberately keeps. Keep this list as short as possible;
@@ -52,16 +66,21 @@ def junk_reason(path):
     if is_exempt(path):
         return None
     parts = PurePosixPath(path).parts
-    name = parts[-1]
+    # All patterns are lower-case; match case-insensitively so case
+    # variants (NOTE_FOR_AGENT.md, Foo-SPEC.MD, .Claude/) cannot slip by.
+    name = parts[-1].lower()
+    directories = [part.lower() for part in parts[:-1]]
     for pattern in JUNK_PATTERNS:
         if pattern.endswith("/"):
             directory = pattern[:-1]
-            if any(fnmatch.fnmatchcase(part, directory) for part in parts[:-1]):
+            if any(fnmatch.fnmatchcase(part, directory) for part in directories):
                 return pattern
         elif fnmatch.fnmatchcase(name, pattern):
             return pattern
-    if len(parts) == 1 and fnmatch.fnmatchcase(name, ROOT_SPEC_PATTERN):
-        return "root-level " + ROOT_SPEC_PATTERN
+    if len(parts) == 1:
+        for pattern in ROOT_SCRATCH_PATTERNS:
+            if fnmatch.fnmatchcase(name, pattern):
+                return "root-level " + pattern
     return None
 
 

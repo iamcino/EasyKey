@@ -19,6 +19,8 @@ jobs:
 
     - name: Junk guard
       run: python3 tools/junk-guard.py
+    - name: Junk guard tests
+      run: python3 tools/test-junk-guard.py
 
 
     - name: Author guard fixture tests
