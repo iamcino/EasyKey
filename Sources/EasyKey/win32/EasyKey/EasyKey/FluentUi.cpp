@@ -70,16 +70,15 @@ void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, 
 	pal.glass = ThemeHelper::isGlass(translucent);
 	pal.rimStart = pal.rimMid = pal.rimEnd = pal.sheenStart = pal.sheenMid = pal.ring = 0;
 	if (pal.glass) {
-		//Glass, after Cino-UI's Liquid Glass: one fixed card opacity, no setting. At 86% the hint grey
-		//keeps 4.5:1 even if the backdrop behind a light card were black, and over the dark Acrylic of
-		//the dark theme (its luminosity layer holds the backdrop near #2C2C2C). Text stays solid; the
-		//grey of hints goes a step darker in the light theme. The accent loses a little alpha, no more
-		//than white or black text on it still reads at 4.5:1
+		//Glass, after Cino-UI's Liquid Glass: one fixed card opacity, no setting. Text and the grey of
+		//hints are solid and sit on a card everywhere, Kiểu gõ and the footer included, so they never
+		//rest on the bare wallpaper. The hint grey is set so it keeps 4.5:1 on a card, with the faint
+		//track of a segmented control over it, whatever the backdrop behind the card: from black to
+		//white (light theme 4.53 to 5.6, dark theme 4.54 to 9.3). The accent stays solid: see-through,
+		//the deep or pastel fill took the color of the wallpaper and looked washed out on a dark one
 		const BYTE cardAlpha = 0xDB;
-		COLORREF accent = ThemeHelper::getAccentColor(dark, false), accentHover = ThemeHelper::getAccentColor(dark, true);
-		pal.accent = argb(dark ? 0xCC : 0xE0, accent);
-		pal.accentHover = argb(dark ? 0xCC : 0xE0, accentHover);
 		if (dark) {
+			pal.sub = 0xFFCCCCD1;
 			pal.card = argb(cardAlpha, RGB(0x2C, 0x2C, 0x2E));
 			pal.cardHover = 0x14FFFFFF; //drawn over the card
 			pal.cardPressed = 0x0D000000;
@@ -102,7 +101,7 @@ void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, 
 			pal.stroke = 0x1C0F172A;
 			pal.divider = 0x1F000000;
 			pal.track = 0x120F172A;
-			pal.sub = 0xFF5F5F64;
+			pal.sub = 0xFF57575C;
 			pal.field = 0xD4FFFFFF;
 			pal.fieldHover = 0xE6FFFFFF;
 			pal.toggleOff = 0x1A000000;

@@ -56,6 +56,7 @@ private:
 
 	vector<Item> items;
 	RECT heroArea, expandArea;
+	RECT inputArea, footerArea; //Glass only: the cards under Kiểu gõ and under the footer, empty otherwise
 	int contentHeight = 0, scrollY = 0;
 	bool expanded = false;
 	int openGroups = 0; //bit per group of Nâng cao, all start closed
