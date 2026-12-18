@@ -10,7 +10,7 @@
 
 ### Sửa lỗi
 
-- Gõ trong trang web trên các trình duyệt Chromium không còn mất chữ ở những ô như ô chat TikTok LIVE, lần này thật: bản sửa ở 1.4.0 kiểm tra lớp cửa sổ tiêu điểm, mà Chromium báo là cửa sổ cấp cao nhất cho cả trang lẫn thanh địa chỉ, nên bản sửa không bao giờ có tác dụng. Nay EasyKey đọc vị trí tiêu điểm từ cây trợ năng; trong trang web chỉ xóa lùi như bình thường, thanh địa chỉ vẫn chọn ký tự cuối trước khi xóa.
+- Gõ trong trang web trên các trình duyệt Chromium không còn mất chữ ở những ô như ô chat TikTok LIVE, lần này thật: bản sửa ở 1.4.0 kiểm tra lớp cửa sổ tiêu điểm, mà Chromium báo là cửa sổ cấp cao nhất cho cả trang lẫn thanh địa chỉ, nên bản sửa không bao giờ có tác dụng. Nay EasyKey đọc vị trí tiêu điểm từ cây trợ năng; trong trang web chỉ xóa lùi như bình thường, kể cả khi ô soạn nằm trong một thanh công cụ của trang, thanh địa chỉ vẫn chọn ký tự cuối trước khi xóa.
 
 ### Đổi mới
 

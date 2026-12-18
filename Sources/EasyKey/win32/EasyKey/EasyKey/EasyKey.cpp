@@ -918,8 +918,12 @@ static ChromiumFocus queryUIAChromiumFocus(IUIAutomation* pUIA) {
 	for (int depth = 0; pCur && depth < 12; depth++) {
 		CONTROLTYPEID controlType = 0;
 		if (SUCCEEDED(pCur->get_CurrentControlType(&controlType))) {
-			if (controlType == UIA_DocumentControlTypeId)
+			//the page root: nothing above it is page content, so stop here
+			//(a toolbar seen below it is the page's own, ARIA role="toolbar")
+			if (controlType == UIA_DocumentControlTypeId) {
 				documentAncestor = true;
+				break;
+			}
 			if (controlType == UIA_ToolBarControlTypeId)
 				toolbarAncestor = true;
 		}
