@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- The update button in the **About** window now installs the version it found; the update-check result row is reserved in advance so the copyright line never clips.
+
 ### Changed
 
 - Glass is easier to read: the **Input method** bar and the footer of Settings (**About**, **Convert text**, the version) now sit on a card like the other sections, no longer straight on the wallpaper. Hint text and the names of the unselected input methods are darker so they reach 4.5:1 contrast on any wallpaper, in light and dark mode. The accent color is no longer see-through, so a selected item (such as **Mixed** in dark mode) no longer fades into the wallpaper. Solid and contrast themes are unchanged.

@@ -4,6 +4,10 @@
 
 ## Chưa phát hành
 
+### Sửa lỗi
+
+- Nút cập nhật ở cửa sổ **Giới thiệu** nay cài đúng bản nó vừa tìm thấy; dòng kết quả kiểm tra cập nhật được giữ chỗ sẵn nên dòng bản quyền không còn bị cắt.
+
 ### Cải tiến
 
 - Glass dễ đọc hơn: thanh chọn **Kiểu gõ** và dòng cuối cửa sổ Cài đặt (**Giới thiệu**, **Chuyển mã**, số phiên bản) nay nằm trên thẻ như các phần khác, không còn nằm thẳng trên hình nền. Chữ phụ và tên các kiểu gõ chưa chọn đậm hơn để đạt độ tương phản 4,5:1 trên mọi hình nền, ở cả chế độ sáng và tối. Màu nhấn không còn trong suốt, nên ô đang chọn (như **Anh-Việt** ở chế độ tối) không bị nhạt theo hình nền. Solid và Tương phản cao giữ nguyên.
