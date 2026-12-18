@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "machine": "Garen-PC",
+  "machine": "reference PC",
   "base_sha": "2f691905422232e0e636ecca641f5edfc15d1c30",
   "repetitions": 20,
   "batches_per_repetition": 100,

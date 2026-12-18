@@ -50,7 +50,7 @@ the same rig/corpus/toolchain using relative tolerance
 `min(25%, max(3 * sigma / baseline_mean, 10%))`. Rebaseline explicitly after
 reviewing toolchain or workload changes. No nightly job is implemented in T3.
 
-## Garen-PC baseline, 2026-12-06
+## reference PC baseline, 2026-12-06
 
 20 repetitions of 100 corpus passes, /O1 + /GL + /LTCG. CPU 0 affinity and above-normal priority requested. No active cl/link process was observed immediately before capture. Shared desktop activity and frequency remain uncontrolled.
 

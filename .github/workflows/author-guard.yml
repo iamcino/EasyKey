@@ -21,6 +21,10 @@ jobs:
       run: python3 tools/junk-guard.py
     - name: Junk guard tests
       run: python3 tools/test-junk-guard.py
+    - name: Leak guard (no internal material)
+      run: python3 tools/leak-guard.py
+    - name: Leak guard contract tests
+      run: python3 tools/test-leak-guard.py
 
 
     - name: Author guard fixture tests

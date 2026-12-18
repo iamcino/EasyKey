@@ -48,3 +48,12 @@ target/
 /.agents/
 /.claude/
 note_for_agent*
+# Agent/internal material - leak guard backstop in CI + pre-push
+.codex/
+.cursor/
+*-census.md
+*-scratch.md
+*-handoff.md
+.env
+.env.*
+!.env.example

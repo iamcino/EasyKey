@@ -101,3 +101,13 @@ Guidelines:
 - **Credits.** Keep the OpenKey copyright line at the top of existing files.
 
 By contributing, you agree that your contribution is licensed under the [GNU GPL version 3](LICENSE). A file marked `GPL-3.0-only OR MIT` may also be used under the [MIT license](LICENSES/MIT.txt).
+
+## Leak guard · Chặn rò rỉ nội bộ
+
+CI runs `tools/junk-guard.py` and `tools/leak-guard.py` on every push and
+pull request: scratch/agent notes, agent-tool directories (`.agents/`,
+`.claude/`), secrets, private addresses, real user-account paths and
+internal machine names must not be tracked. New root files or top-level
+directories need a deliberate allowlist entry in `tools/leak-guard.py` in
+the same change. To catch leaks before push, install the hook once per
+clone (git never auto-installs hooks): `python3 tools/install-pre-push-hook.py`.

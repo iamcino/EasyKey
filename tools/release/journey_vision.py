@@ -41,7 +41,7 @@ def verify_checkmark(scene, roi, expected, dy=0):
     gray = cv2.cvtColor(scene[y:y+height, x:x+width], cv2.COLOR_RGB2GRAY)
     ink_fraction = float((gray < 128).mean())
     # A filled/hovered gutter is not evidence of a checkmark.
-    # Glyph ink measured 4.1% of the 14x14 gutter on the Viktor-PC rig
+    # Glyph ink measured 4.1% of the 14x14 gutter on the reference PC rig
     # (8 dark pixels, empty gutter 0%); floor 2% keeps empty and glyph apart.
     actual = .02 <= ink_fraction <= .60
     return {'passed': ink_fraction <= .60 and actual == expected,

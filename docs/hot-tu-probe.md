@@ -9,7 +9,7 @@ is requested through Garen after the PR opens.
 
 ## Prerequisite proof
 
-Rig Garen-PC, cl 19.52.37029, link 14.52.37029.0. Clean Release rebuilds under
+Rig reference PC, cl 19.52.37029, link 14.52.37029.0. Clean Release rebuilds under
 the current project, with only per-file metadata temporarily changed on engine
 TUs (Engine, ConvertTool, Macro, MixedWords, MixedModeDecider, SmartSwitchKey,
 Vietnamese) and EasyKey.cpp. Project restored byte-for-byte after each build.
