@@ -86,11 +86,11 @@ void AboutWindow::layout() {
 	int updateW = buttonWidth(update);
 	addButton(ID_UPDATE, update, makeRect((layoutWidth - updateW) / 2, y, updateW, s(30)), true);
 	y += s(30);
-	if (!updateStatus.empty()) {
-		//the manual check's result, kept while About stays open
+	//the manual check's result, kept while About stays open. Its row is always
+	//reserved, so a result never pushes the copyright out of the fixed-size window
+	if (!updateStatus.empty())
 		addText(updateStatus, makeRect(side, y + s(6), layoutWidth - side * 2, s(18)), fontCaption, pal.sub, 1);
-		y += s(24);
-	}
+	y += s(24);
 	y += s(14);
 	addText(L"© 2026 Cino", makeRect(side, y, layoutWidth - side * 2, s(16)), fontCaption, pal.sub, 1);
 	y += s(16) + s(18);
@@ -99,7 +99,7 @@ void AboutWindow::layout() {
 
 void AboutWindow::beginUpdateCheck() {
 	updateStatus = TR("Đang kiểm tra bản mới…", "Checking for updates…");
-	relayout();
+	refit();
 	if (!Updater::checkInline(hWnd)) {
 		//another updater job is running and will not report here:
 		//fall back to the last known state instead of a hanging text
@@ -107,8 +107,15 @@ void AboutWindow::beginUpdateCheck() {
 		updateStatus = known.empty() ?
 			TR("Một lượt kiểm tra khác đang chạy…", "Another check is already running…") :
 			TR("↑ Cập nhật lên ", "↑ Update to ") + utf8ToWideString(known);
-		relayout();
+		refit();
 	}
+}
+
+//relayout and resize to the content, like a Text size change: the window does not resize itself
+void AboutWindow::refit() {
+	relayout();
+	fit();
+	relayout();
 }
 
 void AboutWindow::showCheckResult(const int& result, const string& version) {
@@ -123,7 +130,7 @@ void AboutWindow::showCheckResult(const int& result, const string& version) {
 		updateStatus = TR("✓ Đã là bản mới nhất", "✓ Up to date");
 		break;
 	}
-	relayout();
+	refit();
 }
 
 void AboutWindow::onActivate(const int& id) {

@@ -28,6 +28,7 @@ public:
 	void showCheckResult(const int& result, const string& version);
 private:
 	wstring updateStatus; //empty until the first manual check reports
+	void refit();
 protected:
 	void layout() override;
 	wstring title() const override;
