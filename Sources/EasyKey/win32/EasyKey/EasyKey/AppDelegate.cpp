@@ -31,8 +31,8 @@ See LICENSE and NOTICE.
 #pragma comment(lib, "comctl32.lib")
 
 //shown once after updating to this version; change it with each release
-#define WHATS_NEW_VI L"Bản {version}: Viết hoa chữ đầu câu không còn tự bật lại giữa câu khi kiểm tra ô mật khẩu hoặc khi gõ nhanh; Đặt dấu tự do gõ đúng ở mọi vị trí phím dấu (thuwowngf thành thường); VNI không còn mất dấu khi bấm lại phím dấu sau khi gõ thêm chữ (tie61ng1 thành tiếng)."
-#define WHATS_NEW_EN L"Version {version}: Sentence capitalization no longer turns on mid-sentence after a password-field check or fast typing; Free tone placement works from any tone-key position (thuwowngf types thường); VNI keeps the tone when the same tone key is pressed again after more letters (tie61ng1 types tiếng)."
+#define WHATS_NEW_VI L"Kiểu giao diện Glass mới trong Cài đặt › Nâng cao › Giao diện, và sửa lỗi mất chữ khi gõ trong ô chat trên trình duyệt Chromium như TikTok LIVE."
+#define WHATS_NEW_EN L"New Glass window style in Settings > Advanced > Appearance, and a fix for lost letters when typing in Chromium browser chat fields like TikTok LIVE."
 
 //6 hours
 #define UPDATE_CHECK_INTERVAL (6 * 60 * 60 * 1000)
