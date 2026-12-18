@@ -27,11 +27,17 @@ struct FluentPalette {
 	DWORD field, fieldHover, link, linkHover, good, warning;
 	DWORD toggleOff, knob; //a switch that is off, and the round knob of every switch
 	DWORD input, inputStroke; //a text field: sunk a step below the card, with a hairline edge
+	//Glass only: see-through cards over Acrylic, with the light edge of Cino-UI's Liquid Glass
+	bool glass;
+	DWORD rimStart, rimMid, rimEnd; //the 1px edge, bright at the top left, dim along the middle
+	DWORD sheenStart, sheenMid;    //a faint shine across the top left of a card
+	DWORD ring;                    //a hairline just outside the card, so it stays apart from a light wallpaper
 };
 
 //the window color behind the cards when Mica is off
 COLORREF windowBackground(const bool& dark);
-//colors for the light or dark theme; bg is transparent over Mica, solid otherwise
+//colors for the light or dark theme; bg is transparent over Mica or Acrylic, solid otherwise.
+//With translucent and Glass chosen (vSurfaceStyle) the cards and controls turn see-through
 void fillPalette(FluentPalette& pal, const bool& dark, const bool& translucent, const COLORREF& solid);
 
 DWORD argb(const BYTE& alpha, const COLORREF& c);
@@ -43,6 +49,12 @@ void addRoundRect(Gdiplus::GraphicsPath& path, const RECT& rc, float radius, con
 void fillRound(Gdiplus::Graphics& g, const RECT& rc, const float& radius, const DWORD& fill, const DWORD& stroke = 0,
 			   const bool& roundTop = true, const bool& roundBottom = true);
 void fillRect(Gdiplus::Graphics& g, const DWORD& color, const RECT& rc);
+//a card: fill and hairline, and with Glass the shine and the light edge over it
+void fillCard(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius, const DWORD& fill,
+			  const bool& roundTop = true, const bool& roundBottom = true);
+//Glass only: the shine, the light edge and the outer hairline of a card or raised control; nothing otherwise
+void drawGlassEdge(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius,
+				   const bool& roundTop = true, const bool& roundBottom = true);
 void drawLine(Gdiplus::Graphics& g, const DWORD& color, const int& left, const int& right, const int& y);
 //the chosen segment of a segmented control: a raised pill with a soft shadow below it
 void fillRaised(Gdiplus::Graphics& g, const FluentPalette& pal, const RECT& rc, const float& radius);

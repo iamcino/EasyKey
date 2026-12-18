@@ -88,7 +88,7 @@ Cả hai đường bỏ qua khi cửa sổ đang ở trước chạy quyền Adm
 ## 6. Các trường hợp đặc biệt
 | Trường hợp | Cách xử lý | Ở đâu |
 |---|---|---|
-| Ô có gợi ý (thanh địa chỉ) | Chrome, Edge, Brave (`chrome.exe`, `msedge.exe`, `brave.exe`): Shift+Left chọn ký tự cuối để Backspace xoá cả phần gợi ý; khi tiêu điểm nằm trong trang web (cửa sổ `Chrome_RenderWidgetHostHWND`) chỉ gửi Backspace, vì có trang (ô chat TikTok LIVE) xoá cả vùng chọn lẫn thêm một chữ. Ứng dụng khác: gửi một ký tự trống (U+202F) rồi xoá thêm một lần. | `keyboardHookProcess`, `_chromiumBrowser`, `browserSuggestionFix` |
+| Ô có gợi ý (thanh địa chỉ) | Chrome, Edge, Brave (`chrome.exe`, `msedge.exe`, `brave.exe`): Shift+Left chọn ký tự cuối để Backspace xoá cả phần gợi ý; khi tiêu điểm nằm trong trang web (đọc từ phần tử UIA đang tiêu điểm: có tổ tiên Document, kể cả khi nằm trong thanh công cụ của trang; lớp omnibox, hoặc tổ tiên thanh công cụ không nằm dưới Document, là phần trình duyệt; chưa rõ tiêu điểm cũng chỉ gửi Backspace thường) chỉ gửi Backspace, vì có trang (ô chat TikTok LIVE) xoá cả vùng chọn lẫn thêm một chữ. Ứng dụng khác: gửi một ký tự trống (U+202F) rồi xoá thêm một lần. | `keyboardHookProcess`, `_chromiumBrowser`, `browserSuggestionFix`, `classifyChromiumFocus` |
 | Ứng dụng quyền Admin | Windows không cho ứng dụng thường gửi phím vào. EasyKey báo một lần cho mỗi ứng dụng. **Chạy với quyền Admin** khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký, nên Windows hỏi UAC mỗi phiên. | `onElevatedWindow`, `registerRunOnStartup`, `launchElevatedVerified` |
 | Phím tắt có Alt hoặc Win | Hook nuốt phím chữ, nên ứng dụng tưởng Alt hoặc Win được bấm một mình và mở menu hoặc Start. EasyKey gửi thêm phím trống `0xE8`. | `maskMenuKey` |
 | Chế độ game | Với game trong danh sách, phím đi thẳng. Enter mở chat. Esc hoặc nút chuột chính đóng chat. Lệnh `/` giữ phím thô. Xem [Chế độ game](#chế-độ-game). | `GameModeState`, `exitGameChat` |
@@ -175,8 +175,8 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 |---|---|
 | `FluentWindow` | Lớp cửa sổ: Mica, thanh tiêu đề, DPI, nút, công tắc, ô chọn. |
 | `FluentText` | DirectWrite, font Be Vietnam Pro nhúng trong exe. |
-| `FluentUi` | Màu, bo góc, kích thước dùng chung. Không chứa nhãn. |
-| `ThemeHelper` | Sáng/tối và màu nhấn của Windows. Bảy màu đặt sẵn, rồi **Tuỳ chỉnh**. |
+| `FluentUi` | Màu, bo góc, kích thước dùng chung. Không chứa nhãn. Với Glass, `fillPalette` cho thẻ và nút trong suốt một phần, `fillCard` và `drawGlassEdge` vẽ viền sáng, ánh sáng và đường viền ngoài. |
+| `ThemeHelper` | Sáng/tối và màu nhấn của Windows. Bảy màu đặt sẵn, rồi **Tuỳ chỉnh**. Tên hai kiểu giao diện **Solid** và **Glass** chỉ nằm ở `getSurfaceName`, giữ tiếng Anh ở cả hai ngôn ngữ. Glass dùng nền Acrylic (`DWMSBT_TRANSIENTWINDOW`) thay cho Mica. |
 | `SettingsWindow` | Cửa sổ Cài đặt. Danh sách mục khai báo ở đầu file. |
 | `FlyoutWindow` | Popup khi chuyển chế độ. `isFullScreenBusy` không vẽ khi `SHQueryUserNotificationState` trả về `QUNS_BUSY`, `QUNS_RUNNING_D3D_FULL_SCREEN` hoặc `QUNS_PRESENTATION_MODE`. |
 | `MessageWindow` | Hộp thoại hỏi và thông báo. |
@@ -192,6 +192,7 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 - **Chạy cùng Windows**: giá trị `EasyKey` trong `HKCU\...\CurrentVersion\Run`. Khi bật thêm **Chạy với quyền Admin**, tiến trình khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký; tác vụ đăng nhập nâng quyền của bản cũ bị xoá ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp.
 - **Gỡ EasyKey khỏi Windows** xoá khoá `HKCU\Software\EasyKey` (gồm bảng gõ tắt), mục chạy cùng Windows và lối tắt trên màn hình nền.
 - **Đưa mọi cài đặt về mặc định** không xoá `macroData`.
+- `vSurfaceStyle`: 0 **Solid**, 1 **Glass**. Thẻ Glass có một độ đục cố định 86% (không có công tắc), đủ để chữ phụ đạt 4,5:1. Về 0 khi đưa về mặc định.
 
 ## 10. Cập nhật
 `Updater.cpp` chạy ở luồng riêng.

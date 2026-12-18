@@ -54,9 +54,42 @@ inline bool packetHonorable(int backspaceCount, int newCharCount, int maxBuff) {
 //Inside a web page Chromium sends nothing extra: some page editors (the
 //TikTok LIVE chat, issue 134) delete the selection and then one more
 //character on that Backspace, so every packet ate the letter before the word
-//("Tiếng Việt là" came out "iếngiệt à"). Pages handle plain backspaces;
-//the suggestion the fix is for is the address bar's. When EasyKey cannot
-//tell that focus is in a page, Chromium keeps the selection as before.
+//("Tiếng Việt là" came out "iếngiệt à"). Pages handle plain
+//backspaces; the suggestion the fix is for is the address bar's.
+//
+//Where focus sits inside Chromium cannot be read from the focus window:
+//GUITHREADINFO reports the top-level Chrome_WidgetWin_1 for the page and the
+//address bar alike, and Chrome_RenderWidgetHostHWND is a child that never
+//takes keyboard focus, so a class check on the focus window never sees a
+//page (the first fix for issue 134, PR 228, was dead for this reason). The
+//verdict comes from the UIA focused element instead, read on the probe
+//worker and cached for the hook: a Document ancestor means the page, the
+//omnibox class or a toolbar ancestor means the browser's own controls.
+//Unknown focus gets plain backspaces too: selecting into a page eats
+//letters, while a plain backspace in the address bar only risks the
+//suggestion the selection was guarding against.
+enum class ChromiumFocus {
+    Unknown,       //no verdict yet for this focus
+    WebPage,       //focused element is inside the page document
+    BrowserChrome  //focused element is a browser control (address bar)
+};
+
+//A Document ancestor outranks a toolbar: a page widget with ARIA
+//role="toolbar" is a UIA ToolBar as well, and an editor inside one is still
+//in the page (selecting into it is what ate letters in issue 134). Only the
+//omnibox class is browser-only, and the browser's toolbars never sit under a
+//Document.
+inline ChromiumFocus classifyChromiumFocus(bool documentAncestor, bool omniboxClass,
+                                           bool toolbarAncestor) {
+    if (omniboxClass)
+        return ChromiumFocus::BrowserChrome;
+    if (documentAncestor)
+        return ChromiumFocus::WebPage;
+    if (toolbarAncestor)
+        return ChromiumFocus::BrowserChrome;
+    return ChromiumFocus::Unknown;
+}
+
 enum class BrowserSuggestionFix {
     None,        //send the packet's backspaces only
     SelectLast,  //Shift+Left first; the backspaces consume the selection
@@ -66,14 +99,14 @@ enum class BrowserSuggestionFix {
 // fixOn: the browser fixes are on (vFixBrowserOff is 0).
 // packetGuarded: the packet takes the fix (its extCode is not 4).
 // chromiumBrowser: the front app is a Chromium browser (_chromiumBrowser).
-// focusInWebPage: the focused window is Chromium's web content window.
+// focus: where focus sits inside Chromium (classifyChromiumFocus).
 inline BrowserSuggestionFix browserSuggestionFix(bool fixOn, bool packetGuarded, bool chromiumBrowser,
-                                                 bool focusInWebPage, int backspaceCount, int maxBackspaces) {
+                                                 ChromiumFocus focus, int backspaceCount, int maxBackspaces) {
     if (!fixOn || !packetGuarded)
         return BrowserSuggestionFix::None;
     if (!chromiumBrowser)
         return BrowserSuggestionFix::EmptyChar;
-    if (focusInWebPage || !canSelectForBackspaces(backspaceCount, maxBackspaces))
+    if (focus != ChromiumFocus::BrowserChrome || !canSelectForBackspaces(backspaceCount, maxBackspaces))
         return BrowserSuggestionFix::None;
     return BrowserSuggestionFix::SelectLast;
 }
