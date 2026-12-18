@@ -186,6 +186,8 @@ SettingsWindow::SettingsWindow(const HINSTANCE& hInstance) {
 	this->hInstance = hInstance;
 	SetRectEmpty(&heroArea);
 	SetRectEmpty(&expandArea);
+	SetRectEmpty(&inputArea);
+	SetRectEmpty(&footerArea);
 	ThemeHelper::startGdiplus();
 }
 
@@ -239,7 +241,10 @@ void SettingsWindow::fillData() {
 	if (!hWnd)
 		return;
 	applyTheme();
+	int before = contentHeight;
 	layout();
+	if (contentHeight != before)
+		fitWindow(false); //Solid and Glass lay Kiểu gõ and the footer out at different heights
 	InvalidateRect(hWnd, NULL, FALSE);
 }
 
@@ -324,6 +329,8 @@ void SettingsWindow::layout() {
 	int y = s(4);
 	items.clear();
 	SetRectEmpty(&expandArea);
+	SetRectEmpty(&inputArea);
+	SetRectEmpty(&footerArea);
 
 	auto push = [&](const int& kind, const int& id, LPCTSTR label, LPCTSTR hint, const RECT& rc) {
 		Item item = {};
@@ -371,17 +378,30 @@ void SettingsWindow::layout() {
 	items[i].link = makeRect(items[i].rc.right - linkWidth, centerY(items[i].rc) - s(12), linkWidth, s(24));
 	y = heroArea.bottom + s(10);
 
-	//input type as a flat tab bar
-	add(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, s(16));
-	y += s(4);
+	//input type as a flat tab bar. With Glass the heading and the bar sit on a card like the blocks
+	//around them, so their text never rests on the bare wallpaper
+	bool glass = pal.glass;
+	int sectionLeft = glass ? left + s(8) : left, sectionRight = glass ? right - s(8) : right;
+	int inputTop = y;
+	if (glass)
+		y += s(10);
+	//with Glass the heading lines up with the Nâng cao label below it
+	int headingLeft = glass ? left + s(12) : left;
+	push(K_SECTION, 0, T(_T("Kiểu gõ"), _T("Input method")), NULL, makeRect(headingLeft, y, sectionRight - headingLeft, s(16)));
+	y += s(16) + s(4);
 	vector<LPCTSTR>& inputTypes = EasyKeyManager::getInputType();
-	int segment = add(K_SEGMENT, 0, NULL, NULL, s(30));
+	int segment = push(K_SEGMENT, 0, NULL, NULL, makeRect(sectionLeft, y, sectionRight - sectionLeft, s(30)));
+	y += s(30);
 	int count = (int)inputTypes.size();
-	int segmentWidth = (right - left - s(4) - s(2) * (count - 1)) / max(1, count);
+	int segmentWidth = (sectionRight - sectionLeft - s(4) - s(2) * (count - 1)) / max(1, count);
 	for (int t = 0; t < count; t++) {
-		int x = left + s(2) + t * (segmentWidth + s(2));
-		int w = t == count - 1 ? right - s(2) - x : segmentWidth;
+		int x = sectionLeft + s(2) + t * (segmentWidth + s(2));
+		int w = t == count - 1 ? sectionRight - s(2) - x : segmentWidth;
 		push(K_SEGBUTTON, t, inputTypes[t], NULL, makeRect(x, items[segment].rc.top + s(2), w, s(26)));
+	}
+	if (glass) {
+		y += s(8);
+		inputArea = makeRect(left, inputTop, right - left, y - inputTop);
 	}
 	y += s(10);
 
@@ -495,21 +515,31 @@ void SettingsWindow::layout() {
 	}
 	y += s(8);
 
-	//footer: About and the converter, which otherwise only opens from the tray menu
+	//footer: About and the converter, which otherwise only opens from the tray menu.
+	//With Glass it sits on a low card, so the links and the version read on any wallpaper
+	int footerTop = y;
+	if (glass)
+		y += s(4);
+	int footerLeft = glass ? left + s(12) : left + s(2), footerRight = glass ? right - s(12) : right - s(2);
 	LPCTSTR about = T(_T("Giới thiệu"), _T("About"));
 	int aboutWidth = textWidth(fontSmall, about);
-	push(K_LINK, ACT_ABOUT, about, NULL, makeRect(left + s(2), y, aboutWidth, s(24)));
+	push(K_LINK, ACT_ABOUT, about, NULL, makeRect(footerLeft, y, aboutWidth, s(24)));
 	LPCTSTR convert = T(_T("Chuyển mã"), _T("Convert text"));
-	push(K_LINK, ACT_CONVERT, convert, NULL, makeRect(left + s(2) + aboutWidth + s(18), y, textWidth(fontSmall, convert), s(24)));
+	push(K_LINK, ACT_CONVERT, convert, NULL, makeRect(footerLeft + aboutWidth + s(18), y, textWidth(fontSmall, convert), s(24)));
 	if (!Updater::availableVersion().empty()) {
 		//a background check found a newer version: offer it where the version number sits
 		static wstring update;
 		update = T(_T("↑ Cập nhật lên "), _T("↑ Update to ")) + utf8ToWideString(Updater::availableVersion());
 		int w = textWidth(fontSmall, update.c_str());
-		push(K_LINK, ACT_UPDATE, update.c_str(), NULL, makeRect(right - s(2) - w, y, w, s(24)));
-		y += s(24);
+		push(K_LINK, ACT_UPDATE, update.c_str(), NULL, makeRect(footerRight - w, y, w, s(24)));
 	} else {
-		add(K_VERSION, 0, NULL, NULL, s(24));
+		//the version is drawn right-aligned, s(2) in from the right of its row
+		push(K_VERSION, 0, NULL, NULL, makeRect(left, y, footerRight + s(2) - left, s(24)));
+	}
+	y += s(24);
+	if (glass) {
+		y += s(4);
+		footerArea = makeRect(left, footerTop, right - left, y - footerTop);
 	}
 	y += s(8);
 	contentHeight = y;
@@ -1118,6 +1148,11 @@ void SettingsWindow::paint(HDC hdc) {
 
 		if (IntersectRect(&visible, &heroArea, &view))
 			fillCard(g, pal, toView(heroArea), (float)s(12), pal.card);
+		//Glass only: the cards under Kiểu gõ and under the footer
+		if (IntersectRect(&visible, &inputArea, &view))
+			fillCard(g, pal, toView(inputArea), (float)s(10), pal.card);
+		if (IntersectRect(&visible, &footerArea, &view))
+			fillCard(g, pal, toView(footerArea), (float)s(10), pal.card);
 		Gdiplus::GraphicsPath expandPath;
 		if (expanded) {
 			addRoundRect(expandPath, toView(expandArea), (float)s(10));
