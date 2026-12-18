@@ -83,6 +83,8 @@ int vAccentColor = 0;
 int vAccentLight = RGB(0x4F, 0x46, 0xE5);
 int vAccentDark = RGB(0xA5, 0xB4, 0xFC);
 int vAccentAutoDark = 1;
+int vSurfaceStyle = 0;
+int vFrostedGlass = 0;
 int vRunWithWindows = 1;
 
 int vCreateDesktopShortcut = 0;
@@ -397,6 +399,8 @@ void AppDelegate::onDefaultConfig() {
 	APP_SET_DATA(vThemeMode, 0);
 	APP_SET_DATA(vAccentColor, 0);
 	APP_SET_DATA(vAccentAutoDark, 1);
+	APP_SET_DATA(vSurfaceStyle, 0);
+	APP_SET_DATA(vFrostedGlass, 0);
 	APP_SET_DATA(vRunWithWindows, 1);
 	EasyKeyHelper::registerRunOnStartup(vRunWithWindows);
 

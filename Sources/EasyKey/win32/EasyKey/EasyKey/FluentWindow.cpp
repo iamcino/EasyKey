@@ -675,7 +675,7 @@ void FluentWindow::paintControl(Gdiplus::Graphics& g, const Control& c, const in
 		drawText(g, c.text, rc, c.font ? c.font : fontBody, textColor, c.align, c.wrap ? 0 : 1, c.wrap);
 		break;
 	case F_CARD:
-		fillRound(g, rc, (float)s(10), pal.card, pal.stroke);
+		fillCard(g, pal, rc, (float)s(10), pal.card);
 		break;
 	case F_DIVIDER:
 		drawLine(g, pal.divider, rc.left, rc.right, rc.top);
@@ -688,7 +688,8 @@ void FluentWindow::paintControl(Gdiplus::Graphics& g, const Control& c, const in
 		}
 		break;
 	case F_BUTTON: {
-		DWORD fill = !c.enabled ? pal.field : isPressed ? pal.cardPressed : isHot ? pal.fieldHover : pal.field;
+		//with Glass cardPressed is a tint drawn over a card, so a pressed button keeps its own fill
+		DWORD fill = !c.enabled ? pal.field : isPressed ? (pal.glass ? pal.field : pal.cardPressed) : isHot ? pal.fieldHover : pal.field;
 		fillRound(g, rc, (float)s(6), fill, pal.stroke);
 		drawText(g, c.text, rc, fontSmall, c.enabled ? pal.text : pal.disabled, 1, 1);
 		break;
