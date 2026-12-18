@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### New
+
+- **Glass** window style, after Cino-UI's Liquid Glass: Settings › Advanced › **Appearance** › **Window style** offers **Solid** (as before, the default) and **Glass**. With Glass the windows use the Acrylic backdrop, which blurs the desktop behind them, and their cards and buttons are partly see-through, with a light diagonal edge and a soft shine at the top; hint text is a little darker so it stays easy to read. It covers Settings, About, the alerts, **Convert text**, **Shortcut list** and the switch notice. Glass needs Windows 11 22H2 or later with transparency effects on; on Windows 10, with transparency effects off or with a contrast theme, the windows look like Solid.
+
 ### Fixed
 
 - Typing in web pages in Chromium browsers no longer loses letters in fields like the TikTok LIVE chat, for real this time: the 1.4.0 fix checked the focus window class, which Chromium reports as the top-level window for the page and the address bar alike, so it never took effect. EasyKey now reads where focus sits from the accessibility tree; inside web pages it sends ordinary backspaces, also when the editor sits in a toolbar of the page, and the address bar still selects the last character before deleting.

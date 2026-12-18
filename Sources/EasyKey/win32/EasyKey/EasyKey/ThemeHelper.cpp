@@ -28,6 +28,7 @@ the MIT license, see LICENSES/MIT.txt.
 #define DWMWA_BACKDROP_TYPE 38
 #define DWM_BACKDROP_NONE 1
 #define DWM_BACKDROP_MICA 2
+#define DWM_BACKDROP_ACRYLIC 3 //DWMSBT_TRANSIENTWINDOW: the frosted backdrop of flyouts, blurs what is behind the window
 
 //undocumented uxtheme exports (by ordinal) used by Explorer for dark menus, Windows 10 1903 and later
 #define UXTHEME_SET_PREFERRED_APP_MODE 135
@@ -158,7 +159,9 @@ bool ThemeHelper::applyBackdrop(const HWND& hWnd, const COLORREF& fallbackColor)
 	bool mica = getWindowsBuild() >= MICA_MIN_BUILD && !isHighContrast() &&
 		getPersonalizeValue(_T("EnableTransparency"), 1) != 0;
 	if (mica) {
-		int backdrop = DWM_BACKDROP_MICA;
+		//Glass needs the desktop blurred behind its see-through cards, or text loses contrast
+		//on a busy wallpaper; Mica only tints, so Glass asks for Acrylic
+		int backdrop = vSurfaceStyle == SURFACE_GLASS ? DWM_BACKDROP_ACRYLIC : DWM_BACKDROP_MICA;
 		mica = SUCCEEDED(DwmSetWindowAttribute(hWnd, DWMWA_BACKDROP_TYPE, &backdrop, sizeof(backdrop)));
 	}
 	//with the frame extended, DWM shows the backdrop wherever the client area is transparent
@@ -202,6 +205,15 @@ COLORREF ThemeHelper::getPresetAccent(const int& index, const bool& dark) {
 	if (index < 1 || index > ACCENT_PRESETS)
 		return getWindowsAccent(dark);
 	return dark ? accentPresets[index - 1].dark : accentPresets[index - 1].light;
+}
+
+LPCTSTR ThemeHelper::getSurfaceName(const int& style) {
+	//Cino's ruling 2026-12-18: the two names stay in English in both languages
+	return style == SURFACE_GLASS ? _T("Glass") : _T("Solid");
+}
+
+bool ThemeHelper::isGlass(const bool& translucent) {
+	return translucent && vSurfaceStyle == SURFACE_GLASS && !isHighContrast();
 }
 
 LPCTSTR ThemeHelper::getPresetName(const int& index) {
