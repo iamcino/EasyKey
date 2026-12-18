@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## 1.5.1 - 2026-12-18
+
 ### Fixed
 
 - The update button in the **About** window now installs the version it found; the update-check result row is reserved in advance so the copyright line never clips.
@@ -14,9 +16,7 @@
 - With Glass the tray icon follows the Glass look too: a frosted tile with a light edge at the top left and a soft shine at the top; the V and E letters keep their shapes and colors. With Solid or a contrast theme the tray icon is as before.
 - In Mixed mode the tray icon is now a V on a hollow rounded square: only the edge of the square takes the accent, its inside is white on a light taskbar and near black on a dark one, and the V matches the edge. It replaces the diagonal icon with E and V, in Solid and in Glass. The edge is 2 pixels wide at 16 and 20 px, so it still reads apart from the filled Vietnamese icon.
 
-## 1.5.1 - 2026-12-18
 
-- TODO: author release notes.
 
 ## 1.5.0 - 2026-12-18
 
