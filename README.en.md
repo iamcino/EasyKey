@@ -142,9 +142,13 @@ The main screen has the mode buttons (**Vietnamese**, **Mixed**, **English**), t
 
 **Color mode** defaults to **Windows**. The other choices are **Light** and **Dark**. **Accent color** defaults to the Windows accent. There are seven presets (Indigo, Lavender, Teal, Lime, Coral, Rose, Mocha) and **Custom**.
 
+**Window style** (Advanced › **Appearance**) offers **Solid**, the default, with the Mica backdrop and solid cards as before, and **Glass**, which uses the Acrylic backdrop to blur the desktop behind the window, with partly see-through cards and buttons, a light edge and a soft shine at the top; the tray icon becomes a frosted tile too. Glass covers Settings, About, the alerts, **Convert text**, **Shortcut list** and the switch notice. Glass needs Windows 11 22H2 or later with transparency effects on; on Windows 10, with transparency effects off or with a contrast theme, the windows look like Solid. The screenshots in this document use Glass.
+
+<p align="center"><img src="docs/screenshots/settings-appearance.png" width="420" alt="The Appearance group in Settings, with Glass selected as the window style"></p>
+
 **Show a notice when switching** is on by default. The popup stays hidden while Windows reports a full-screen game, video, or presentation. **Beep when switching** is off by default.
 
-The tray icon shows **V** for Vietnamese, **EV** for Mixed, and **E** for English. A green arrow means a newer version is available. A red dot on the icon means the key log is recording (see [Wrong text](#wrong-text)); the dot takes the arrow's place when both apply. The tooltip reads like "EasyKey: typing Vietnamese", and adds "recording key log" while the log is on.
+The tray icon shows a **V** on a filled tile for Vietnamese, a **V** on a hollow tile with only an accent-colored edge for Mixed, and an **E** for English. A green arrow means a newer version is available. A red dot on the icon means the key log is recording (see [Wrong text](#wrong-text)); the dot takes the arrow's place when both apply. The tooltip reads like "EasyKey: typing Vietnamese", and adds "recording key log" while the log is on.
 
 ## Updates
 

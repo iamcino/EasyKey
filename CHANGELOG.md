@@ -10,6 +10,10 @@
 - Việc đọc vị trí tiêu điểm trong Chromium nay có giới hạn thời gian nhỏ: lần đầu chạm vào trình duyệt lạnh không còn làm chậm các lần kiểm tra sau, và khi quá hạn EasyKey xóa lùi bình thường thay vì chọn ký tự vào trang web.
 
 
+### Cải tiến
+
+- Tài liệu và hình chụp được cập nhật theo bản 1.5.1 kiểu Glass: Cài đặt sáng và tối, nhóm **Giao diện** với lựa chọn **Solid** và **Glass**, Giới thiệu, Chuyển mã, Bảng gõ tắt, bảng báo chuyển chế độ và biểu tượng khay (Anh-Việt là chữ V trên khối rỗng) ở cả tiếng Việt và tiếng Anh, cùng trang web giới thiệu.
+
 ## 1.5.1 - 2026-12-18
 
 ### Sửa lỗi
