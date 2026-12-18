@@ -171,6 +171,11 @@ int main() {
           "toolbar ancestor: focus in browser controls");
     check(classifyChromiumFocus(false, false, false) == ChromiumFocus::Unknown,
           "no UIA evidence: focus unknown");
+    //a page widget with ARIA role="toolbar" is a UIA ToolBar too: an editor
+    //inside one is still in the page, so the Document wins over a toolbar
+    //(only the omnibox class is browser-only and outranks it)
+    check(classifyChromiumFocus(true, false, true) == ChromiumFocus::WebPage,
+          "page editor inside an ARIA toolbar: still the page");
     check(browserSuggestionFix(true, true, true, ChromiumFocus::BrowserChrome, 1, MAX_BUFF) == BrowserSuggestionFix::SelectLast,
           "Chromium address bar: select the last character");
     check(browserSuggestionFix(true, true, true, ChromiumFocus::WebPage, 1, MAX_BUFF) == BrowserSuggestionFix::None,
