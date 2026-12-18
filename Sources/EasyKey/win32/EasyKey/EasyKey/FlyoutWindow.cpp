@@ -243,7 +243,7 @@ void FlyoutWindow::render(const UINT& dpi, const RECT& workArea, const bool& mes
 	DWORD text = pal.text, sub = pal.sub;
 	DWORD fill = contrast ? pal.card : (pal.card & 0xFFFFFF) | (dark ? 0xF5000000 : 0xF7000000);
 	DWORD frame = pal.stroke;
-	//Glass: a little more see-through and the light edge of the cards. The flyout is a layered window,
+	//Glass: the light edge of the cards, a little more see-through than Solid. The flyout is a layered window,
 	//so no Acrylic can blur what is behind it; 92% keeps its text readable over anything
 	bool glass = vSurfaceStyle == ThemeHelper::SURFACE_GLASS && !contrast;
 	if (glass)

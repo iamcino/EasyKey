@@ -6,7 +6,7 @@
 
 ### Tính năng mới
 
-- Kiểu giao diện **Glass**, theo phong cách Liquid Glass của Cino-UI: Cài đặt › Nâng cao › **Giao diện** › **Kiểu giao diện** có hai lựa chọn **Solid** (như trước, là mặc định) và **Glass**. Với Glass, cửa sổ dùng nền Acrylic làm mờ hình nền phía sau, thẻ và nút trong suốt một phần, có viền sáng chéo và ánh sáng nhẹ ở góc trên; chữ phụ đậm hơn một chút để vẫn dễ đọc. Áp dụng cho Cài đặt, Giới thiệu, hộp thông báo, **Chuyển mã**, **Bảng gõ tắt** và popup khi chuyển chế độ. Công tắc **Thẻ đục hơn** giúp dễ đọc hơn trên hình nền nhiều màu. Glass cần Windows 11 22H2 trở lên và bật hiệu ứng trong suốt; trên Windows 10, khi tắt hiệu ứng trong suốt hoặc dùng Tương phản cao, cửa sổ vẫn hiện như Solid.
+- Kiểu giao diện **Glass**, theo phong cách Liquid Glass của Cino-UI: Cài đặt › Nâng cao › **Giao diện** › **Kiểu giao diện** có hai lựa chọn **Solid** (như trước, là mặc định) và **Glass**. Với Glass, cửa sổ dùng nền Acrylic làm mờ hình nền phía sau, thẻ và nút trong suốt một phần, có viền sáng chéo và ánh sáng nhẹ ở góc trên; chữ phụ đậm hơn một chút để vẫn dễ đọc. Áp dụng cho Cài đặt, Giới thiệu, hộp thông báo, **Chuyển mã**, **Bảng gõ tắt** và popup khi chuyển chế độ. Glass cần Windows 11 22H2 trở lên và bật hiệu ứng trong suốt; trên Windows 10, khi tắt hiệu ứng trong suốt hoặc dùng Tương phản cao, cửa sổ vẫn hiện như Solid.
 
 ### Sửa lỗi
 

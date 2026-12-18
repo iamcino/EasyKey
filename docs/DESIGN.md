@@ -192,7 +192,7 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 - **Chạy cùng Windows**: giá trị `EasyKey` trong `HKCU\...\CurrentVersion\Run`. Khi bật thêm **Chạy với quyền Admin**, tiến trình khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký; tác vụ đăng nhập nâng quyền của bản cũ bị xoá ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp.
 - **Gỡ EasyKey khỏi Windows** xoá khoá `HKCU\Software\EasyKey` (gồm bảng gõ tắt), mục chạy cùng Windows và lối tắt trên màn hình nền.
 - **Đưa mọi cài đặt về mặc định** không xoá `macroData`.
-- `vSurfaceStyle`: 0 **Solid**, 1 **Glass**. `vFrostedGlass`: thẻ Glass đục hơn (85% thay vì 62%). Cả hai về 0 khi đưa về mặc định.
+- `vSurfaceStyle`: 0 **Solid**, 1 **Glass**. Thẻ Glass có một độ đục cố định 86% (không có công tắc), đủ để chữ phụ đạt 4,5:1. Về 0 khi đưa về mặc định.
 
 ## 10. Cập nhật
 `Updater.cpp` chạy ở luồng riêng.

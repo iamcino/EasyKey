@@ -6,7 +6,7 @@
 
 ### New
 
-- **Glass** window style, after Cino-UI's Liquid Glass: Settings › Advanced › **Appearance** › **Window style** offers **Solid** (as before, the default) and **Glass**. With Glass the windows use the Acrylic backdrop, which blurs the desktop behind them, and their cards and buttons are partly see-through, with a light diagonal edge and a soft shine at the top; hint text is a little darker so it stays easy to read. It covers Settings, About, the alerts, **Convert text**, **Shortcut list** and the switch notice. **Less see-through cards** makes them easier to read on busy wallpapers. Glass needs Windows 11 22H2 or later with transparency effects on; on Windows 10, with transparency effects off or with a contrast theme, the windows look like Solid.
+- **Glass** window style, after Cino-UI's Liquid Glass: Settings › Advanced › **Appearance** › **Window style** offers **Solid** (as before, the default) and **Glass**. With Glass the windows use the Acrylic backdrop, which blurs the desktop behind them, and their cards and buttons are partly see-through, with a light diagonal edge and a soft shine at the top; hint text is a little darker so it stays easy to read. It covers Settings, About, the alerts, **Convert text**, **Shortcut list** and the switch notice. Glass needs Windows 11 22H2 or later with transparency effects on; on Windows 10, with transparency effects off or with a contrast theme, the windows look like Solid.
 
 ### Fixed
 

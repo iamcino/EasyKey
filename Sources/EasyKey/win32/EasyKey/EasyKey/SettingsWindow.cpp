@@ -70,7 +70,7 @@ enum Option {
 	OPT_SMART_SWITCH, OPT_REMEMBER_CODE,
 	OPT_CLIPBOARD, OPT_FLYOUT, OPT_BEEP,
 	OPT_WARN_CONFLICT, OPT_RUN_AS_ADMIN, OPT_DESKTOP_SHORTCUT, OPT_CHECK_UPDATE,
-	OPT_AUTO_DARK, OPT_FREEMARK, OPT_FROSTED
+	OPT_AUTO_DARK, OPT_FREEMARK
 };
 
 enum Action {
@@ -446,11 +446,6 @@ void SettingsWindow::layout() {
 				addChoices(2, K_SURFACE, T(_T("Kiểu giao diện"), _T("Window style")), styles, 2,
 					translucent ? T(_T("Glass cho thấy hình nền phía sau"), _T("Glass lets the desktop show through"))
 						: T(_T("Glass cần hiệu ứng trong suốt của Windows 11"), _T("Glass needs Windows 11 transparency effects")));
-				if (vSurfaceStyle == ThemeHelper::SURFACE_GLASS) {
-					i = add(K_SUBTOGGLE, OPT_FROSTED, T(_T("Thẻ đục hơn"), _T("Less see-through cards")),
-						T(_T("Dễ đọc hơn trên hình nền nhiều màu"), _T("Easier to read on busy wallpapers")), s(58));
-					placeSwitch(items[i]);
-				}
 
 				//accent: label row, then the swatches, five to a row
 				add(K_SUBLABEL, 0, T(_T("Màu nhấn"), _T("Accent color")), T(_T("Tự đổi sắc độ theo chế độ sáng, tối"), _T("Shade follows light or dark mode")), s(36));
@@ -1423,7 +1418,6 @@ bool SettingsWindow::getOption(const int& id) const {
 	case OPT_DESKTOP_SHORTCUT: return EasyKeyManager::hasDesktopShortcut();
 	case OPT_CHECK_UPDATE: return vCheckNewVersion != 0;
 	case OPT_AUTO_DARK: return vAccentAutoDark != 0;
-	case OPT_FROSTED: return vFrostedGlass != 0;
 	}
 	return false;
 }
@@ -1435,8 +1429,6 @@ bool SettingsWindow::isOptionEnabled(const int& id) const {
 	case OPT_MACRO_ENGLISH:
 	case OPT_MACRO_AUTO_CAPS:
 		return vUseMacro != 0;
-	case OPT_FROSTED:
-		return translucent; //no see-through cards to make less see-through
 	}
 	return true;
 }
@@ -1492,10 +1484,6 @@ void SettingsWindow::setOption(const int& id, const bool& on) {
 	case OPT_REMEMBER_CODE: APP_SET_DATA(vRememberCode, val); break;
 	case OPT_CLIPBOARD: APP_SET_DATA(vSendKeyStepByStep, on ? 0 : 1); break;
 	case OPT_FLYOUT: APP_SET_DATA(vShowSwitchFlyout, val); break;
-	case OPT_FROSTED:
-		APP_SET_DATA(vFrostedGlass, val);
-		AppDelegate::getInstance()->onAppearanceChanged();
-		break;
 	case OPT_INPUT_HOTKEY:
 		if (!on && capturing && captureTarget == 1)
 			endCapture(false, 0);
