@@ -11,6 +11,7 @@ the MIT license, see LICENSES/MIT.txt.
 -----------------------------------------------------------*/
 #pragma once
 #include <vector>
+#include <cstdint>
 
 /*
  * The tray icon, drawn for the exact pixel size the taskbar asks for instead of
@@ -32,3 +33,13 @@ void drawTrayGlyph(const int& size, const int& letters,
 				   std::vector<unsigned char>& tile, std::vector<unsigned char>& letter,
 				   std::vector<unsigned char>& english, std::vector<unsigned char>& englishLetter,
 				   int& tileTop, int& tileBottom);
+
+//the colors of the tray glyph as 0xRRGGBB: the tile, its letter, and in mixed mode the English half and its E
+struct TrayGlyphColors { uint32_t tile, letter, english, englishLetter; };
+
+//the Glass look of the tray glyph, used while the windows are set to Glass: the same tile and letters,
+//the tile frosted (partly see-through, lighter at the top), a soft shine over its upper part and a light
+//edge brightest at the top left, after Cino-UI's Liquid Glass. The letters stay solid, so they keep their
+//contrast on any taskbar. Fills size x size straight-alpha 0xAARRGGBB pixels, row by row
+void shadeTrayGlass(const int& size, const int& letters, const TrayGlyphColors& colors, const bool& darkTaskbar,
+					std::vector<uint32_t>& pixels);

@@ -175,12 +175,12 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 |---|---|
 | `FluentWindow` | Lớp cửa sổ: Mica, thanh tiêu đề, DPI, nút, công tắc, ô chọn. |
 | `FluentText` | DirectWrite, font Be Vietnam Pro nhúng trong exe. |
-| `FluentUi` | Màu, bo góc, kích thước dùng chung. Không chứa nhãn. Với Glass, `fillPalette` cho thẻ và nút trong suốt một phần, `fillCard` và `drawGlassEdge` vẽ viền sáng, ánh sáng và đường viền ngoài. |
+| `FluentUi` | Màu, bo góc, kích thước dùng chung. Không chứa nhãn. Với Glass, `fillPalette` cho thẻ và nút trong suốt một phần, `fillCard` và `drawGlassEdge` vẽ viền sáng, ánh sáng và đường viền ngoài. Màu nhấn của Glass đặc (không trong suốt); **Kiểu gõ** và dòng cuối Cài đặt cũng nằm trên thẻ 86%. |
 | `ThemeHelper` | Sáng/tối và màu nhấn của Windows. Bảy màu đặt sẵn, rồi **Tuỳ chỉnh**. Tên hai kiểu giao diện **Solid** và **Glass** chỉ nằm ở `getSurfaceName`, giữ tiếng Anh ở cả hai ngôn ngữ. Glass dùng nền Acrylic (`DWMSBT_TRANSIENTWINDOW`) thay cho Mica. |
 | `SettingsWindow` | Cửa sổ Cài đặt. Danh sách mục khai báo ở đầu file. |
 | `FlyoutWindow` | Popup khi chuyển chế độ. `isFullScreenBusy` không vẽ khi `SHQueryUserNotificationState` trả về `QUNS_BUSY`, `QUNS_RUNNING_D3D_FULL_SCREEN` hoặc `QUNS_PRESENTATION_MODE`. |
 | `MessageWindow` | Hộp thoại hỏi và thông báo. |
-| `SystemTrayHelper`, `TrayGlyph` | Biểu tượng khay (`V`, `EV`, `E`) và menu chuột phải. Có bản mới thì vẽ mũi tên xanh. |
+| `SystemTrayHelper`, `TrayGlyph` | Biểu tượng khay (`V`, `EV`, `E`) và menu chuột phải. Có bản mới thì vẽ mũi tên xanh. Với Glass (không phải Tương phản cao), `shadeTrayGlass` vẽ khối kính mờ 86% có viền sáng; chữ giữ màu đặc. |
 | `AboutWindow`, `MacroWindow`, `ConvertToolWindow` | Giới thiệu, **Bảng gõ tắt**, **Chuyển mã**. |
 
 **CP 1258** luôn có trong **Bảng mã khi gõ**. Menu khay › **Bảng mã** chỉ thêm **CP 1258** khi bảng mã đang dùng là mã đó.
@@ -192,7 +192,7 @@ Giao diện tự vẽ. Chữ hai ngôn ngữ chọn bằng `TR("tiếng Việt",
 - **Chạy cùng Windows**: giá trị `EasyKey` trong `HKCU\...\CurrentVersion\Run`. Khi bật thêm **Chạy với quyền Admin**, tiến trình khởi động không nâng quyền rồi tự khởi động lại với quyền Admin sau khi xác minh chữ ký; tác vụ đăng nhập nâng quyền của bản cũ bị xoá ở lần chạy nâng quyền đầu tiên, chậm nhất là lần đăng nhập kế tiếp.
 - **Gỡ EasyKey khỏi Windows** xoá khoá `HKCU\Software\EasyKey` (gồm bảng gõ tắt), mục chạy cùng Windows và lối tắt trên màn hình nền.
 - **Đưa mọi cài đặt về mặc định** không xoá `macroData`.
-- `vSurfaceStyle`: 0 **Solid**, 1 **Glass**. Thẻ Glass có một độ đục cố định 86% (không có công tắc), đủ để chữ phụ đạt 4,5:1. Về 0 khi đưa về mặc định.
+- `vSurfaceStyle`: 0 **Solid**, 1 **Glass**. Thẻ Glass có một độ đục cố định 86% (không có công tắc); chữ phụ Glass (`#57575C` sáng, `#CCCCD1` tối) đạt 4,5:1 trên thẻ, kể cả trên rãnh của thanh chọn, với mọi hình nền. Về 0 khi đưa về mặc định.
 
 ## 10. Cập nhật
 `Updater.cpp` chạy ở luồng riêng.

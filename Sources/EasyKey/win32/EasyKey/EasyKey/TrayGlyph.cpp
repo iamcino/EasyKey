@@ -170,3 +170,101 @@ void drawTrayGlyph(const int& size, const int& letters,
 		}
 	}
 }
+
+//0..1 channels of a 0xRRGGBB color
+struct Rgb { float r, g, b; };
+
+static Rgb toRgb(const uint32_t& c) {
+	return { ((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f };
+}
+
+static Rgb mixRgb(const Rgb& a, const Rgb& b, const float& t) {
+	return { a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t };
+}
+
+void shadeTrayGlass(const int& size, const int& letters, const TrayGlyphColors& colors, const bool& darkTaskbar,
+					std::vector<uint32_t>& pixels) {
+	std::vector<unsigned char> tile, letter, english, englishLetter;
+	int tileTop, tileBottom;
+	drawTrayGlyph(size, letters, tile, letter, english, englishLetter, tileTop, tileBottom);
+	pixels.assign((size_t)size * size, 0);
+	if (size <= 0)
+		return;
+
+	//how see-through the tile is: 86%, the cards of the Glass windows. Thinner, the taskbar washes
+	//a deep tile out under its white letter on a light taskbar and greys a white one on a dark taskbar
+	const float body = 0.86f;
+	//the light edge stays softer on a light taskbar, where a bright rim melts into it
+	const float rimStart = darkTaskbar ? 0.62f : 0.48f, rimEnd = darkTaskbar ? 0.14f : 0.08f;
+	const Rgb white = { 1, 1, 1 }, black = { 0, 0, 0 };
+	//the pane is mixed so that over a plain taskbar of Windows 11 (about #F3F3F3 light, #202020 dark) it
+	//comes out in the very color of the solid tile, the accent of the windows, and its letter keeps the
+	//contrast it has there; only a wallpaper tinting the taskbar shows through, as on glass
+	const Rgb taskbar = darkTaskbar ? Rgb{ 0x20 / 255.0f, 0x20 / 255.0f, 0x20 / 255.0f } : Rgb{ 0xF3 / 255.0f, 0xF3 / 255.0f, 0xF3 / 255.0f };
+	auto behind = [&](const Rgb& c) {
+		auto one = [&](const float& v, const float& under) {
+			float x = (v - (1 - body) * under) / body;
+			return x < 0 ? 0 : x > 1 ? 1 : x;
+		};
+		return Rgb{ one(c.r, taskbar.r), one(c.g, taskbar.g), one(c.b, taskbar.b) };
+	};
+	const Rgb tileColor = behind(toRgb(colors.tile)), letterColor = toRgb(colors.letter);
+	const Rgb englishColor = behind(toRgb(colors.english)), englishLetterColor = toRgb(colors.englishLetter);
+	float span = tileBottom > tileTop + 1 ? (float)(tileBottom - tileTop - 1) : 1.0f;
+
+	//the pane: lighter and shining only above the letters, from the top to lightEnd of the tile,
+	//so a white letter keeps the contrast it has on the solid tile; a shade deeper toward the foot
+	const float lightTop = 0.22f, lightEnd = 0.16f, shineStrength = 0.24f, shineEnd = 0.16f, deepFoot = 0.14f;
+
+	auto at = [&](const std::vector<unsigned char>& v, const int& x, const int& y) {
+		return x < 0 || y < 0 || x >= size || y >= size ? 0 : (int)v[y * size + x];
+	};
+	for (int y = 0; y < size; y++) {
+		for (int x = 0; x < size; x++) {
+			int i = y * size + x;
+			int t = tile[i];
+			if (t == 0)
+				continue;
+			int l = letter[i], en = english[i], el = englishLetter[i];
+			int plain = t - l - en - el;
+			if (plain < 0)
+				plain = 0;
+			int parts = plain + l + en + el;
+			if (parts == 0)
+				continue;
+
+			//glass body: lighter at the top, a shade deeper at the foot, like a pane lit from above
+			float down = (y - tileTop) / span;
+			down = down < 0 ? 0 : down > 1 ? 1 : down;
+			auto pane = [&](const Rgb& base) {
+				Rgb c = down < lightEnd ? mixRgb(base, white, lightTop * (1 - down / lightEnd))
+					: down > 0.5f ? mixRgb(base, black, deepFoot * (down * 2 - 1)) : base;
+				//the shine across the top
+				if (down < shineEnd) {
+					float shine = 1 - down / shineEnd;
+					c = mixRgb(c, white, shineStrength * shine * shine);
+				}
+				//the light edge: the outermost pixels of the tile, brightest at the top left
+				bool edge = t < 255 || at(tile, x - 1, y) < 255 || at(tile, x + 1, y) < 255 ||
+					at(tile, x, y - 1) < 255 || at(tile, x, y + 1) < 255;
+				if (edge) {
+					float d = (x + y) / (2.0f * (size - 1));
+					c = mixRgb(c, white, rimStart + (rimEnd - rimStart) * d);
+				}
+				return c;
+			};
+			Rgb plainColor = pane(tileColor), englishPane = pane(englishColor);
+
+			//the parts by how much of the pixel each covers; the letters are solid, the panes see-through
+			float wPlain = plain * body, wEnglish = en * body, wLetter = (float)l, wEnglishLetter = (float)el;
+			float weight = wPlain + wEnglish + wLetter + wEnglishLetter;
+			Rgb c = {
+				(plainColor.r * wPlain + englishPane.r * wEnglish + letterColor.r * wLetter + englishLetterColor.r * wEnglishLetter) / weight,
+				(plainColor.g * wPlain + englishPane.g * wEnglish + letterColor.g * wLetter + englishLetterColor.g * wEnglishLetter) / weight,
+				(plainColor.b * wPlain + englishPane.b * wEnglish + letterColor.b * wLetter + englishLetterColor.b * wEnglishLetter) / weight };
+			float alpha = t / 255.0f * weight / parts;
+			auto byte = [](const float& v) { return (uint32_t)(v < 0 ? 0 : v > 1 ? 255 : v * 255 + 0.5f); };
+			pixels[i] = (byte(alpha) << 24) | (byte(c.r) << 16) | (byte(c.g) << 8) | byte(c.b);
+		}
+	}
+}

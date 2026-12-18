@@ -2,6 +2,13 @@
 
 [Tiếng Việt](CHANGELOG.md) · **English**
 
+## Unreleased
+
+### Changed
+
+- Glass is easier to read: the **Input method** bar and the footer of Settings (**About**, **Convert text**, the version) now sit on a card like the other sections, no longer straight on the wallpaper. Hint text and the names of the unselected input methods are darker so they reach 4.5:1 contrast on any wallpaper, in light and dark mode. The accent color is no longer see-through, so a selected item (such as **Mixed** in dark mode) no longer fades into the wallpaper. Solid and contrast themes are unchanged.
+- With Glass the tray icon follows the Glass look too: a frosted tile with a light edge at the top left and a soft shine at the top; the V, E and EV letters keep their shapes and colors. With Solid or a contrast theme the tray icon is as before.
+
 ## 1.5.0 - 2026-12-18
 
 ### New

@@ -2,6 +2,13 @@
 
 **Tiếng Việt** · [English](CHANGELOG.en.md)
 
+## Chưa phát hành
+
+### Cải tiến
+
+- Glass dễ đọc hơn: thanh chọn **Kiểu gõ** và dòng cuối cửa sổ Cài đặt (**Giới thiệu**, **Chuyển mã**, số phiên bản) nay nằm trên thẻ như các phần khác, không còn nằm thẳng trên hình nền. Chữ phụ và tên các kiểu gõ chưa chọn đậm hơn để đạt độ tương phản 4,5:1 trên mọi hình nền, ở cả chế độ sáng và tối. Màu nhấn không còn trong suốt, nên ô đang chọn (như **Anh-Việt** ở chế độ tối) không bị nhạt theo hình nền. Solid và Tương phản cao giữ nguyên.
+- Khi dùng Glass, biểu tượng khay cũng theo phong cách Glass: khối vuông như kính mờ, có viền sáng ở góc trên bên trái và ánh sáng nhẹ ở đỉnh; chữ V, E và EV giữ nguyên hình và màu. Với Solid hoặc Tương phản cao, biểu tượng khay như trước.
+
 ## 1.5.0 - 2026-12-18
 
 ### Tính năng mới
