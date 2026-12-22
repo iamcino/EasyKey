@@ -142,6 +142,7 @@ jobs:
             Stop-Process -Force -ErrorAction Continue $owner
             Start-Sleep 2
           }
+          Stop-Process -Force -ErrorAction Continue -Name wsl
           # Closing it opens the search box of the Start menu.
           Stop-Process -Force -ErrorAction Continue -Name SearchHost, StartMenuExperienceHost
           Start-Sleep 3

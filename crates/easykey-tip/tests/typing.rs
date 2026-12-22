@@ -353,20 +353,23 @@ fn run_in_notepad(path: &str) {
         .unwrap();
     let name = file.file_stem().unwrap().to_str().unwrap().to_owned();
     let title = || title_of(unsafe { GetForegroundWindow() });
-    let limit = Instant::now() + Duration::from_secs(30);
-    while !title().contains(&name) {
-        let windows = visible_windows();
-        assert!(
-            Instant::now() < limit,
-            "{:?} is in front of {:?}",
-            title(),
-            windows.iter().map(|w| title_of(*w)).collect::<Vec<_>>()
-        );
-        if let Some(window) = windows.iter().find(|w| title_of(**w).contains(&name)) {
-            click_into(*window);
+    let to_front = || {
+        let limit = Instant::now() + Duration::from_secs(30);
+        while !title().contains(&name) {
+            let windows = visible_windows();
+            assert!(
+                Instant::now() < limit,
+                "{:?} is in front of {:?}",
+                title(),
+                windows.iter().map(|w| title_of(*w)).collect::<Vec<_>>()
+            );
+            if let Some(window) = windows.iter().find(|w| title_of(**w).contains(&name)) {
+                click_into(*window);
+            }
+            pump(Duration::from_millis(500), &mut 0);
         }
-        pump(Duration::from_millis(500), &mut 0);
-    }
+    };
+    to_front();
     pump(Duration::from_secs(3), &mut 0);
     let mut wrong = 0;
     for (keys, expected) in [
@@ -376,12 +379,18 @@ fn run_in_notepad(path: &str) {
         ("casch chaof banj nhes ", "cách chào bạn nhé "),
         ("dduwowngf, 1 2", "đường, 1 2"),
     ] {
-        for _ in 0..5 {
-            assert!(title().contains(&name), "{:?} is in front", title());
+        let mut done = 0;
+        while done < 5 {
+            to_front();
             type_keys("@<");
             type_keys(keys);
             type_keys("$");
             pump(Duration::from_millis(500), &mut 0);
+            if !title().contains(&name) {
+                println!("again: {:?} took the keyboard", title());
+                continue;
+            }
+            done += 1;
             let got = std::fs::read_to_string(&file)
                 .unwrap()
                 .replace("\r\n", "\n");
