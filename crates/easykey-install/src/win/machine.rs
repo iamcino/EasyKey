@@ -11,7 +11,7 @@ use registry::Value;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
 use windows::Win32::System::Com::{
@@ -259,8 +259,21 @@ fn delete_at_restart(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Best effort: what stays behind is listed for deletion at restart.
+/// Best effort. A virus scanner can hold a file or the folder for a moment,
+/// so it tries for two seconds.
 fn remove_tree(folder: &Path) {
+    for _ in 0..20 {
+        empty(folder);
+        match std::fs::remove_dir(folder) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            _ => return,
+        }
+    }
+}
+
+fn empty(folder: &Path) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };
@@ -273,7 +286,6 @@ fn remove_tree(folder: &Path) {
             let _ = discard(&path);
         }
     }
-    let _ = std::fs::remove_dir(folder);
 }
 
 fn remove_other_versions(root: &Path, keep: &Path) {

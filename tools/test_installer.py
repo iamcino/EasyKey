@@ -127,7 +127,7 @@ def expect_absent():
     check("no uninstall entry", not key_exists(HKLM, UNINSTALL))
     check("no class", not key_exists(HKLM, rf"Software\Classes\CLSID\{CLSID}"))
     check("no text service", not key_exists(HKLM, CTF))
-    check("no install folder", not ROOT.exists(), ROOT.exists() and os.listdir(ROOT))
+    check("no install folder", not ROOT.exists(), [str(p.relative_to(ROOT)) for p in ROOT.rglob("*")])
 
 
 def main():
