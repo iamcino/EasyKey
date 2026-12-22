@@ -817,6 +817,29 @@ mod tests {
     }
 
     #[test]
+    fn quick_consonants_do_not_hide_punctuation_from_the_correction() {
+        let mut settings = telex_settings();
+        settings.mode = Mode::Mixed;
+        settings.correct_previous = true;
+        for quick in [false, true] {
+            settings.first_consonants = quick;
+            settings.last_consonants = quick;
+            for end in " .,?!;:)-/".chars() {
+                for (keys, words) in [
+                    ("this the", "this the"),
+                    ("this is", "this is"),
+                    ("tieesng vieejt", "ti\u{1ebf}ng vi\u{1ec7}t"),
+                ] {
+                    assert_eq!(
+                        typed(&settings, &format!("{keys}{end}")),
+                        format!("{words}{end}")
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn hook_command_key_ends_the_word() {
         let mut driver = HookDriver::new(&telex_settings());
         feed_text(&mut driver, "tieng");
