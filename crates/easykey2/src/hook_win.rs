@@ -28,10 +28,10 @@ use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, INPUT, INPUT_0,
-    INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC_EX, VK_BACK,
-    VK_CAPITAL, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NUMLOCK,
-    VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, HKL,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+    MAPVK_VK_TO_VSC_EX, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MENU, VK_NUMLOCK, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
@@ -105,7 +105,25 @@ fn modifier_down(vk: u16) -> bool {
     unsafe { GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0 }
 }
 
+/// Does the app in front read this key as `c`? It may use another keyboard
+/// layout than the shell.
+fn host_reads(vk: u32, scan: u32, c: char) -> bool {
+    let layout = unsafe {
+        GetKeyboardLayout(GetWindowThreadProcessId(
+            GetForegroundWindow(),
+            std::ptr::null_mut(),
+        ))
+    };
+    unicode_char_in(layout, vk, scan) == Some(c)
+}
+
 fn to_unicode_char(vk: u32, scan: u32) -> Option<char> {
+    unicode_char_in(unsafe { GetKeyboardLayout(0) }, vk, scan)
+}
+
+fn unicode_char_in(layout: HKL, vk: u32, scan: u32) -> Option<char> {
+    // Leave the dead-key state alone: the host reads the key itself.
+    const KEEP_STATE: u32 = 4;
     unsafe {
         let mut state = [0u8; 256];
         // GetKeyboardState equivalent via individual queries is
@@ -116,12 +134,12 @@ fn to_unicode_char(vk: u32, scan: u32) -> Option<char> {
                 *slot = 0x80;
             }
         }
+        state[VK_CAPITAL as usize] |= (GetKeyState(VK_CAPITAL as i32) & 1) as u8;
         let scan = if scan == 0 {
             MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX)
         } else {
             scan
         };
-        let layout = GetKeyboardLayout(0);
         let mut buffer = [0u16; 4];
         let produced = ToUnicodeEx(
             vk,
@@ -129,7 +147,7 @@ fn to_unicode_char(vk: u32, scan: u32) -> Option<char> {
             state.as_ptr(),
             buffer.as_mut_ptr(),
             buffer.len() as i32,
-            0,
+            KEEP_STATE,
             layout,
         );
         if produced == 1 {
@@ -440,7 +458,7 @@ impl HookRuntime {
             }
             Err(_) => return false,
         };
-        if !plan.suppressed {
+        if !plan.suppressed || plan.plain.is_some_and(|c| host_reads(vk, scan, c)) {
             return false;
         }
         send_output_plan(&plan);

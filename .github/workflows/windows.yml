@@ -91,8 +91,77 @@ jobs:
       # One process each: the text service stays loaded in the first.
       - name: Type through the hook
         timeout-minutes: 8
-        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture through_the_hook
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_hook
       - name: Type through the text service
         timeout-minutes: 8
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture through_the_text_service
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_text_service
+  # Windows 11, for its Notepad: Windows Server has the old one.
+  notepad:
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install this version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=EasyKey test" -KeyAlgorithm RSA -KeyLength 3072 -CertStoreLocation Cert:\CurrentUser\My
+          python tools/package.py --dev --cert $cert.Thumbprint
+          # Not -Wait: that waits for the shell too, which setup starts and
+          # which stays.
+          $setup = Start-Process (Get-Item dist/EasyKey-Setup-*.exe) -ArgumentList "--silent" -PassThru
+          $null = $setup.Handle
+          if (-not $setup.WaitForExit(120000)) { throw "Installer did not end" }
+          if ($setup.ExitCode) { throw "Installer ended with $($setup.ExitCode)" }
+      - name: Build the typing test
+        run: cargo test --locked -p easykey-tip --test typing --no-run
+      - name: Which Notepad
+        shell: pwsh
+        run: Get-AppxPackage *Notepad* | Format-List Name, Version, InstallLocation
+      # The runner starts with a sign-in window that keeps the keyboard.
+      - name: Close the sign-in window
+        shell: pwsh
+        run: |
+          Add-Type -Namespace Win -Name Api -MemberDefinition @"
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+          [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+          "@
+          function owner($window) { $id = [uint32]0; $null = [Win.Api]::GetWindowThreadProcessId($window, [ref]$id); Get-Process -Id $id }
+          foreach ($round in 1..5) {
+            $window = [Win.Api]::FindWindowW([NullString]::Value, "Microsoft account")
+            if ($window -eq 0) { break }
+            $owner = owner $window
+            "Closing $($owner.ProcessName)"
+            Stop-Process -Force -ErrorAction Continue $owner
+            Start-Sleep 2
+          }
+          Stop-Process -Force -ErrorAction Continue -Name wsl
+          # Closing it opens the search box of the Start menu.
+          Stop-Process -Force -ErrorAction Continue -Name SearchHost, StartMenuExperienceHost
+          Start-Sleep 3
+          $front = (owner ([Win.Api]::GetForegroundWindow())).ProcessName
+          "In front: $front"
+          if ($front -in "SearchHost", "StartMenuExperienceHost") {
+            Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" AutoRestartShell 0
+            Stop-Process -Force -Name explorer, SearchHost, StartMenuExperienceHost
+            Start-Sleep 3
+            "In front without the taskbar: $((owner ([Win.Api]::GetForegroundWindow())).ProcessName)"
+          }
+      - name: Type through the text service
+        timeout-minutes: 8
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_text_service
+      - name: Type through the hook
+        timeout-minutes: 8
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_hook
+      - name: What the text service said
+        if: ${{ always() }}
+        shell: pwsh
+        run: Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter tip-ipc.log -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-Content $_ }
