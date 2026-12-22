@@ -132,42 +132,34 @@ fn escape_closes_both_list_sheets() {
 }
 
 #[test]
-fn destructive_sheets_default_to_cancel_and_tab_to_confirm() {
+fn the_reset_sheet_defaults_to_cancel_and_tab_to_confirm() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = easykey2::SettingsWindow::new().unwrap();
     ui.show().unwrap();
     let calls = Rc::new(Cell::new(0));
     let reset = calls.clone();
     ui.on_reset_settings(move || reset.set(reset.get() + 1));
-    let remove = calls.clone();
-    ui.on_remove_app(move || remove.set(remove.get() + 10));
     let key = |text: slint::SharedString| {
         ui.window()
             .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
         ui.window()
             .dispatch_event(WindowEvent::KeyReleased { text });
     };
-    for remove in [false, true] {
-        let open = || {
-            if remove {
-                ui.set_remove_confirm_open(true);
-            } else {
-                ui.set_reset_confirm_open(true);
-            }
-            assert!(
-                ElementHandle::find_by_element_type_name(&ui, "EasyKeyConfirmSheet")
-                    .next()
-                    .is_some()
-            );
-        };
-        let before = calls.get();
-        open();
-        key(slint::platform::Key::Return.into());
-        assert_eq!(calls.get(), before);
-        assert!(!ui.get_remove_confirm_open() && !ui.get_reset_confirm_open());
-        open();
-        key(slint::platform::Key::Tab.into());
-        key(slint::platform::Key::Return.into());
-        assert_eq!(calls.get(), before + if remove { 10 } else { 1 });
-    }
+    let open = || {
+        ui.set_reset_confirm_open(true);
+        assert!(
+            ElementHandle::find_by_element_type_name(&ui, "EasyKeyConfirmSheet")
+                .next()
+                .is_some()
+        );
+    };
+    let before = calls.get();
+    open();
+    key(slint::platform::Key::Return.into());
+    assert_eq!(calls.get(), before);
+    assert!(!ui.get_reset_confirm_open());
+    open();
+    key(slint::platform::Key::Tab.into());
+    key(slint::platform::Key::Return.into());
+    assert_eq!(calls.get(), before + 1);
 }

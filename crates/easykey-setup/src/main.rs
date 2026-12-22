@@ -24,9 +24,10 @@ fn main() {
 
 #[cfg(windows)]
 mod app {
+    use easykey_install::names::{ADMIN_START_ARG, NORMAL_START_ARG};
     use easykey_install::win::instance::quit_shell;
     use easykey_install::win::machine::{self, Failure, Package};
-    use easykey_install::win::user;
+    use easykey_install::win::{admin_start, user};
     use easykey_setup::{Lang, SetupWindow, Step, Theme};
     use slint::ComponentHandle;
     use std::cell::Cell;
@@ -65,6 +66,18 @@ mod app {
             match argument.to_str() {
                 Some(MACHINE_INSTALL) => return code(machine_install()),
                 Some(MACHINE_UNINSTALL) => return code(machine::uninstall()),
+                Some(switch @ (ADMIN_START_ARG | NORMAL_START_ARG)) => {
+                    let who = arguments.next().and_then(|who| who.into_string().ok());
+                    let (Some(who), Some(shell)) = (who, machine::installed_shell()) else {
+                        return WRONG_USE;
+                    };
+                    let result = if switch == ADMIN_START_ARG {
+                        admin_start::enable(&who, &shell)
+                    } else {
+                        admin_start::disable(&who)
+                    };
+                    return result.is_err().into();
+                }
                 Some("--verify-registration") => {
                     let Some(tip) = arguments.next() else {
                         return WRONG_USE;

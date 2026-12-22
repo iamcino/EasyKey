@@ -10,12 +10,19 @@
 
 #[cfg(windows)]
 mod com;
+#[cfg(windows)]
+pub use com::{CLSID_TIP, PROFILE_VI};
 pub mod ipc;
 
-use easykey_engine::{CodeTable, Context, Engine, Key, Method, Mode, Revision, Surface};
+use easykey_engine::private::PrivateWords;
+use easykey_engine::{
+    convert_code_table, CodeTable, Context, Engine, Key, Method, Mode, Revision, Surface,
+};
+
+use std::sync::Arc;
 
 pub const TIP_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const DISPLAY_NAME: &str = "EasyKey 2.0";
+pub const DISPLAY_NAME: &str = "EasyKey";
 pub const LANGID_VI_VN: u16 = 0x042A;
 pub const LANGID_EN_US: u16 = 0x0409;
 
@@ -61,6 +68,11 @@ pub struct Session {
     pub pass_through: bool,
     /// Setting "Auto-raw in password fields" (default on).
     pub raw_password: bool,
+    /// The user's own words, hashed.
+    words: Arc<PrivateWords>,
+    shortcuts: Arc<Vec<(String, String)>>,
+    learn: bool,
+    restored: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +85,24 @@ pub enum SessionAction {
     Commit(String),
     /// The same, and the committed text just before the range changes too.
     CommitAndRevise(String, Revision),
+    /// Backspace took back the boundary after a word: compose that word
+    /// again. `before` is the text that must stand before the caret.
+    Reopen { before: String, word: String },
+    /// Esc took back the word just finished: change the committed text
+    /// before the caret, compose nothing.
+    Replace(Revision),
+}
+
+/// What the COM layer does with a key, decided before the host may handle it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyPlan {
+    /// The key is ours; the host never sees it.
+    Eat,
+    /// Finish the word first ([`Session::finish`]), then the host handles
+    /// the key: Enter sends a message, Tab moves on, Ctrl+V pastes.
+    FinishThenPass,
+    /// Not ours.
+    Pass,
 }
 
 impl Session {
@@ -84,7 +114,31 @@ impl Session {
             dead: false,
             pass_through,
             raw_password: true,
+            words: Arc::default(),
+            shortcuts: Arc::default(),
+            learn: false,
+            restored: None,
         }
+    }
+
+    pub fn set_words(&mut self, words: Arc<PrivateWords>) {
+        if !Arc::ptr_eq(&self.words, &words) {
+            self.engine.set_private_words(words.clone());
+            self.words = words;
+        }
+    }
+
+    pub fn set_shortcuts(&mut self, shortcuts: Arc<Vec<(String, String)>>) {
+        if !Arc::ptr_eq(&self.shortcuts, &shortcuts) {
+            self.engine.set_shortcuts(shortcuts.clone());
+            self.shortcuts = shortcuts;
+        }
+    }
+
+    /// The word the last key took back with Esc, while the user lets
+    /// EasyKey remember those.
+    pub fn take_restored(&mut self) -> Option<String> {
+        self.restored.take()
     }
 
     pub fn visible(&self) -> &str {
@@ -128,9 +182,17 @@ impl Session {
             modern_marks: s.modern_marks,
             password: self.ctx.password,
             code_table,
-            shortcuts_in_english: self.ctx.shortcuts_in_english,
+            shortcuts_in_english: s.shortcuts_in_english,
             dictionary: true,
+            correct_previous: s.correct_previous,
+            esc_restore: s.esc_restore,
+            quick_typing: s.quick_typing,
+            first_consonants: s.first_consonants,
+            last_consonants: s.last_consonants,
+            sentence_caps: s.sentence_caps,
+            match_shortcut_case: s.match_shortcut_case,
         };
+        self.learn = s.learn_corrections;
         self.engine.set_context(self.ctx);
         self.pass_through = kill_switch || !s.enabled || s.pass_through;
         self.raw_password = s.raw_password;
@@ -141,16 +203,116 @@ impl Session {
     /// caret went elsewhere; text already in the document stays there.
     pub fn reset(&mut self) {
         self.engine = Engine::new(self.ctx);
+        self.engine.set_private_words(self.words.clone());
+        self.engine.set_shortcuts(self.shortcuts.clone());
         self.visible.clear();
     }
 
+    /// `None` is any key that is not text: an arrow, a function key, a
+    /// Ctrl, Alt or Win chord.
+    pub fn plan(&self, key: Option<Key>) -> KeyPlan {
+        if self.pass_through || self.dead {
+            return KeyPlan::Pass;
+        }
+        let composing = !self.visible.is_empty();
+        let eat = match key {
+            Some(Key::Char(_)) => self.ctx.mode != Mode::E || self.ctx.shortcuts_in_english,
+            Some(Key::Back) => composing || self.engine.reopens().is_some(),
+            Some(Key::Esc) => self.engine.esc_restores(),
+            _ => false,
+        };
+        match (eat, composing) {
+            (true, _) => KeyPlan::Eat,
+            (false, true) => KeyPlan::FinishThenPass,
+            (false, false) => KeyPlan::Pass,
+        }
+    }
+
+    /// End the word because the host gets the next key. Enter and Tab are
+    /// word breaks; before any other key the word stays as it is shown.
+    pub fn finish(&mut self, key: Option<Key>) -> SessionAction {
+        let action = match key {
+            Some(key @ (Key::Enter | Key::Tab)) => match self.feed_engine(key) {
+                SessionAction::Commit(mut text) => {
+                    text.pop();
+                    SessionAction::Commit(text)
+                }
+                SessionAction::CommitAndRevise(mut text, revision) => {
+                    text.pop();
+                    SessionAction::CommitAndRevise(text, revision)
+                }
+                other => other,
+            },
+            _ => SessionAction::Commit(self.visible.clone()),
+        };
+        let action = self.encoded(action);
+        self.pass(key);
+        action
+    }
+
+    /// The host gets this key and no word is in progress. The caret may
+    /// move or the text change, so what was typed before says nothing
+    /// about the next word, except after a line break or a Backspace.
+    pub fn pass(&mut self, key: Option<Key>) {
+        match key {
+            Some(Key::Enter) => {
+                self.reset();
+                self.engine.after_line_break();
+            }
+            Some(Key::Back) if self.visible.is_empty() => {
+                self.engine.feed(Key::Back);
+            }
+            _ => self.reset(),
+        }
+    }
+
+    /// The action in the user's code table (spec.md 3.7).
+    fn encoded(&self, action: SessionAction) -> SessionAction {
+        let table = self.ctx.code_table;
+        if table == CodeTable::Unicode {
+            return action;
+        }
+        let text = |text: String| convert_code_table(&text, table);
+        let revision = |r: Revision| Revision {
+            before: text(r.before),
+            after: text(r.after),
+        };
+        match action {
+            SessionAction::PassThrough => SessionAction::PassThrough,
+            SessionAction::Update(t) => SessionAction::Update(text(t)),
+            SessionAction::Commit(t) => SessionAction::Commit(text(t)),
+            SessionAction::CommitAndRevise(t, r) => {
+                SessionAction::CommitAndRevise(text(t), revision(r))
+            }
+            SessionAction::Reopen { before, word } => SessionAction::Reopen {
+                before: text(before),
+                word: text(word),
+            },
+            SessionAction::Replace(r) => SessionAction::Replace(revision(r)),
+        }
+    }
+
+    /// One key that [`Session::plan`] gives to the engine.
     pub fn feed(&mut self, key: Key) -> SessionAction {
+        let action = self.feed_engine(key);
+        self.encoded(action)
+    }
+
+    fn feed_engine(&mut self, key: Key) -> SessionAction {
         if self.pass_through || self.dead {
             return SessionAction::PassThrough;
+        }
+        if self.visible.is_empty() {
+            match key {
+                Key::Back => return self.reopen(),
+                Key::Esc => return self.take_back(),
+                _ => {}
+            }
         }
         let mut dead = self.dead;
         let action = guard(&mut dead, SessionAction::PassThrough, || {
             let mut edit = self.engine.feed(key);
+            self.restored = self.engine.take_restored().filter(|_| self.learn);
             // The composition range holds the current word only.
             let revision = self.engine.take_revision();
             if let Some(revision) = &revision {
@@ -177,6 +339,36 @@ impl Session {
         if self.dead {
             self.visible.clear();
         }
+        action
+    }
+
+    fn take_back(&mut self) -> SessionAction {
+        let mut dead = self.dead;
+        let action = guard(&mut dead, SessionAction::PassThrough, || {
+            let Some(revision) = self.engine.takes_back() else {
+                return SessionAction::PassThrough;
+            };
+            self.engine.feed(Key::Esc);
+            self.restored = self.engine.take_restored().filter(|_| self.learn);
+            SessionAction::Replace(revision)
+        });
+        self.dead = dead;
+        action
+    }
+
+    fn reopen(&mut self) -> SessionAction {
+        let mut dead = self.dead;
+        let action = guard(&mut dead, SessionAction::PassThrough, || {
+            let Some(before) = self.engine.reopens() else {
+                return SessionAction::PassThrough;
+            };
+            self.engine.feed(Key::Back);
+            let mut word = before.clone();
+            word.pop();
+            self.visible = word.clone();
+            SessionAction::Reopen { before, word }
+        });
+        self.dead = dead;
         action
     }
 
@@ -220,6 +412,164 @@ mod tests {
     }
 
     #[test]
+    fn the_host_keeps_its_own_keys() {
+        let mut s = Session::new(Context::default(), false);
+        // No word in progress: only text is ours.
+        for key in [
+            None,
+            Some(Key::Enter),
+            Some(Key::Tab),
+            Some(Key::Back),
+            Some(Key::Esc),
+        ] {
+            assert_eq!(s.plan(key), KeyPlan::Pass, "{key:?}");
+        }
+        assert_eq!(s.plan(Some(Key::Char('a'))), KeyPlan::Eat);
+        // A word in progress ends first.
+        type_str(&mut s, "tieengs");
+        for key in [None, Some(Key::Enter), Some(Key::Tab)] {
+            assert_eq!(s.plan(key), KeyPlan::FinishThenPass, "{key:?}");
+        }
+        assert_eq!(s.plan(Some(Key::Back)), KeyPlan::Eat);
+        assert_eq!(s.plan(Some(Key::Esc)), KeyPlan::Eat);
+        // Esc has nothing to put back in a plain word.
+        s.reset();
+        type_str(&mut s, "nam");
+        assert_eq!(s.plan(Some(Key::Esc)), KeyPlan::FinishThenPass);
+    }
+
+    #[test]
+    fn english_mode_leaves_every_key_to_the_host() {
+        let ctx = Context {
+            mode: Mode::E,
+            ..Context::default()
+        };
+        let s = Session::new(ctx, false);
+        assert_eq!(s.plan(Some(Key::Char('a'))), KeyPlan::Pass);
+    }
+
+    #[test]
+    fn enter_settles_the_word_and_leaves_the_line_break_to_the_host() {
+        let ctx = Context {
+            dictionary: true,
+            ..Context::default()
+        };
+        let mut s = Session::new(ctx, false);
+        // Raw while typing, settled at the break.
+        type_str(&mut s, "casc");
+        assert_eq!(
+            s.finish(Some(Key::Enter)),
+            SessionAction::Commit("các".into())
+        );
+        assert_eq!(s.plan(Some(Key::Back)), KeyPlan::Pass);
+        // An arrow or Ctrl+V is no word break.
+        type_str(&mut s, "casc");
+        assert_eq!(s.finish(None), SessionAction::Commit("casc".into()));
+        assert_eq!(s.visible(), "");
+    }
+
+    #[test]
+    fn typing_options_and_shortcuts_arrive_from_the_shell() {
+        let mut s = Session::new(Context::default(), false);
+        let on = ipc::SettingsSnapshot {
+            quick_typing: true,
+            first_consonants: true,
+            last_consonants: true,
+            sentence_caps: true,
+            match_shortcut_case: true,
+            ..Default::default()
+        };
+        assert!(s.apply_settings(&on, false));
+        s.set_shortcuts(Arc::new(vec![("ko".into(), "không".into())]));
+        let mut last = |keys: &str| type_str(&mut s, keys);
+        assert_eq!(last("Ko "), SessionAction::Commit("Không ".into()));
+        assert_eq!(last("fair "), SessionAction::Commit("phải ".into()));
+        assert_eq!(last("cca "), SessionAction::Commit("cha ".into()));
+        assert_eq!(last("dag. "), SessionAction::Commit(" ".into()));
+        assert_eq!(last("xin "), SessionAction::Commit("Xin ".into()));
+        // The table outlives a caret move, and the host's Enter starts a
+        // sentence.
+        s.pass(None);
+        assert_eq!(
+            type_str(&mut s, "ko "),
+            SessionAction::Commit("không ".into())
+        );
+        s.pass(Some(Key::Enter));
+        assert_eq!(
+            type_str(&mut s, "xin "),
+            SessionAction::Commit("Xin ".into())
+        );
+    }
+
+    #[test]
+    fn an_old_code_table_applies_to_everything_written() {
+        let mut s = Session::new(
+            Context {
+                code_table: CodeTable::VniWindows,
+                ..Context::default()
+            },
+            false,
+        );
+        let vni = |text: &str| convert_code_table(text, CodeTable::VniWindows);
+        assert_eq!(
+            type_str(&mut s, "dduwowngf"),
+            SessionAction::Update(vni("đường"))
+        );
+        assert_eq!(s.feed(Key::Char(' ')), SessionAction::Commit(vni("đường ")));
+        assert_eq!(
+            s.feed(Key::Back),
+            SessionAction::Reopen {
+                before: vni("đường "),
+                word: vni("đường"),
+            }
+        );
+        assert_eq!(
+            s.finish(Some(Key::Enter)),
+            SessionAction::Commit(vni("đường"))
+        );
+    }
+
+    #[test]
+    fn esc_right_after_a_word_takes_it_back() {
+        let mut s = Session::new(Context::default(), false);
+        type_str(&mut s, "vieetj ");
+        assert_eq!(s.plan(Some(Key::Esc)), KeyPlan::Eat);
+        assert_eq!(
+            s.feed(Key::Esc),
+            SessionAction::Replace(Revision {
+                before: "việt ".into(),
+                after: "vieetj ".into(),
+            })
+        );
+        // Once, and never for a word that stands as typed.
+        assert_eq!(s.plan(Some(Key::Esc)), KeyPlan::Pass);
+        type_str(&mut s, "nam ");
+        assert_eq!(s.plan(Some(Key::Esc)), KeyPlan::Pass);
+    }
+
+    #[test]
+    fn backspace_after_a_word_opens_it_again() {
+        let mut s = Session::new(Context::default(), false);
+        type_str(&mut s, "tieengs ");
+        assert_eq!(s.plan(Some(Key::Back)), KeyPlan::Eat);
+        assert_eq!(
+            s.feed(Key::Back),
+            SessionAction::Reopen {
+                before: "tiếng ".into(),
+                word: "tiếng".into(),
+            }
+        );
+        assert_eq!(
+            s.feed(Key::Char(' ')),
+            SessionAction::Commit("tiếng ".into())
+        );
+        // Once only: the next one after other text is the host's.
+        type_str(&mut s, " ");
+        assert_eq!(s.plan(Some(Key::Back)), KeyPlan::Pass);
+        assert_eq!(s.feed(Key::Back), SessionAction::PassThrough);
+    }
+
+    #[test]
     fn secret_input_scopes_are_recognised() {
         for secret in [31, 63, 64, 65, 66] {
             assert!(is_password_scope(&[0, secret]), "{secret}");
@@ -250,6 +600,32 @@ mod tests {
                 }
             )
         );
+    }
+
+    #[test]
+    fn own_words_survive_a_reset_and_esc_is_reported_only_when_learning() {
+        use easykey_engine::private::WordRule;
+        let mut s = Session::new(Context::default(), false);
+        s.set_words(Arc::new(PrivateWords::from_words(
+            [1, 2],
+            [("vieets", WordRule::Keep)],
+        )));
+        s.reset();
+        assert_eq!(
+            type_str(&mut s, "vieets "),
+            SessionAction::Commit("vieets ".into())
+        );
+        for learn in [false, true] {
+            let settings = ipc::SettingsSnapshot {
+                learn_corrections: learn,
+                ..ipc::SettingsSnapshot::default()
+            };
+            assert!(s.apply_settings(&settings, false));
+            type_str(&mut s, "banr");
+            assert_eq!(s.feed(Key::Esc), SessionAction::Update("banr".into()));
+            assert_eq!(s.take_restored(), learn.then(|| "banr".to_string()));
+            s.reset();
+        }
     }
 
     #[test]

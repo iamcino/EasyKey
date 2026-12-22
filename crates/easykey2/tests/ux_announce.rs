@@ -26,6 +26,8 @@ fn status_card_and_typing_in_row_are_polite_live_status_regions() {
     );
 
     ui.set_page(2);
+    ui.set_active_app_name("Google Chrome".into());
+    ui.set_input_path("TSF".into());
     let typing_in = ElementHandle::find_by_accessible_label(&ui, "Google Chrome · TSF")
         .next()
         .expect("Typing in row is exposed as a status region");

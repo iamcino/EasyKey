@@ -15,8 +15,8 @@ What was not seen is marked **UNOBSERVED**. Requirement IDs are stable.
 | ID | Requirement |
 |---|---|
 | R-NAME-1 | 2.0 is a separate product from 1.x for its whole life. Until the rename (R-NAME-3) it ships from the EasyKey2 repos (GitHub `iamcino/EasyKey2`, GitLab `cino-group/easykey2`); after it, from `iamcino/EasyKey` and `cino-group/easykey`. |
-| R-NAME-2 | 2.0 does not take the name **EasyKey** until 2.0 **stable** ships. Pre-release builds carry the name "EasyKey 2.0" (with a pre-release suffix) and must not present themselves as the replacement for "EasyKey". |
-| R-NAME-3 | The rename happens in two steps. **Step 1**, together with the Legacy 1.6.0 release: the 1.x repos are renamed to GitHub `iamcino/EasyKey-Legacy` and GitLab `cino-group/easykey-legacy`, and the 1.x product is shown as **EasyKey Legacy**. 1.6.0's updater points at the new Legacy names directly. **Step 2**, about one week later: the 2.0 repos take the names GitHub `iamcino/EasyKey` and GitLab `cino-group/easykey`. Stable 2.0 is shown as **EasyKey** (new non-commercial licence) only when it ships (R-NAME-2). |
+| R-NAME-2 | The product is called **EasyKey** everywhere a person sees it: windows, installer, Start menu, the Windows keyboard list, Apps & features. Never "EasyKey 2.0"; 2.0 is only the version number, shown where a version is asked for. 1.x is **EasyKey Legacy**. "2.0" stays in these documents to tell the two apart. Internal names (R-NAME-5) do not change. |
+| R-NAME-3 | The rename happens in two steps. **Step 1**, together with the Legacy 1.6.0 release: the 1.x repos are renamed to GitHub `iamcino/EasyKey-Legacy` and GitLab `cino-group/easykey-legacy`, and the 1.x product is shown as **EasyKey Legacy**. 1.6.0's updater points at the new Legacy names directly. **Step 2**, about one week later: the 2.0 repos take the names GitHub `iamcino/EasyKey` and GitLab `cino-group/easykey`. 2.0 (new non-commercial licence) is shown as **EasyKey** (R-NAME-2). |
 | R-NAME-4 | After step 2, 1.x clients at 1.5.1 or earlier (never updated to 1.6.0) still poll `github.com/iamcino/EasyKey` and `gitlab.com/cino-group/easykey`, which are now the 2.0 repos; the GitHub and GitLab redirects are gone. They must find nothing to install there and simply stay on their version. So the 2.0 repos and releases, from the first commit, never carry: (a) a `version.json` with a `latestWinVersion` key, at the default-branch root or as a release asset; (b) a release asset named exactly `EasyKey.exe` (or `EasyKey.exe.sha256`); (c) a tag or release numbered 1.x. The 2.0 manifest and installer use other names (R-UPD-6). |
 | R-NAME-5 | 2.0 reuses no 1.x identifier: no `HKCU\Software\EasyKey` settings root, no `Run\EasyKey` value name, no `%LOCALAPPDATA%\Programs\EasyKey` install dir, no `EasyKey.exe` image name, no 1.x mutex/AUMID. Exact 2.0 names are set in `architecture.md` §7 as proposals. The owner may rename them before the first release. |
 | R-NAME-6 | 2.0 reads 1.x state for **detection** (is Legacy installed, is it running) and, only when the user opts in, for **settings import** (§3A). It never writes, renames or deletes 1.x state. |
@@ -117,11 +117,12 @@ Design:
 | R-PDICT-1 | An optional, user-owned word list with kinds `keep` (always as typed), `vi` (accept as Vietnamese) and `en` (English in EV). It is **off by default**. While it is off, no file exists and behavior equals the bundled dictionaries alone. |
 | R-PDICT-2 | **On-device only.** It is stored in `%LOCALAPPDATA%` (never Roaming), never synced, uploaded or sent in any request, and never included in telemetry, which does not exist (R-PRIV-1). |
 | R-PDICT-3 | **User-owned:** a plain UTF-8 v1 text file the user can read, edit, export, import and delete. EasyKey writes it atomically and keeps one backup generation. A bad file keeps the last good snapshot and never disables typing. |
-| R-PDICT-4 | Entries are added **only by explicit user action**: in Settings, by import, or by the confirmed tray quick add. There is no automatic learning from typed text. |
+| R-PDICT-4 | Entries are added **only by explicit user action**: in Settings, by import, or by the confirmed tray quick add. The only thing EasyKey records by itself is R-PDICT-9, in a file of its own. |
 | R-PDICT-5 | **Privacy boundary:** plaintext lives only in the file and the shell process. TIPs in host processes receive a keyed-hash snapshot, so host crash dumps carry no word list. No word or entry appears in any EasyKey log. |
 | R-PDICT-6 | **Precedence:** password-field raw and E mode come first, then the private dictionary, then the bundled dictionaries, then the syllable gate. Matching is whole-word, NFC and case-insensitive. It is full on the TSF path and best-effort on the hook fallback (named). |
 | R-PDICT-7 | **Import/export** in the v1 format through the standard file dialogs only, with a preview, Merge (default) or Replace all (confirmed, backed up), and invalid lines reported. |
 | R-PDICT-8 | The lookup is once per word boundary, allocation-free, and within the C-PERF bar at 50 000 entries. |
+| R-PDICT-9 | **Words taken back with Esc.** With the setting on (**off by default**), a word the user returns to its keys with Esc is remembered: the word and a count, on this computer only, never from a password field. Next time EasyKey leans to English for it, unless the word before is Vietnamese. The user can see and remove every remembered word. |
 
 ## 8. Performance and resource priorities
 
@@ -166,7 +167,7 @@ resource use**, in that order. **No size budget.**
 - No Microsoft Store, MSIX, or Store TSF (R-PKG-3).
 - No paid code-signing certificate (R-PKG-2).
 - No automatic or silent settings import, and no writes to Legacy state (R-MIG-1, R-MIG-2).
-- No automatic learning into the private dictionary (R-PDICT-4).
+- No automatic learning into the private dictionary (R-PDICT-4), and none from typed text other than the words of R-PDICT-9.
 - No early rename (R-NAME-2).
 - No binary-size optimisation work (R-PERF-4).
 - No cloud dictionary, cloud spell check, or telemetry (R-DICT-2).

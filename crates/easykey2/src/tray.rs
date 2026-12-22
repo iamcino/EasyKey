@@ -3,6 +3,7 @@
 //! The model is pure and testable. The Windows implementation is a native
 //! Win32 popup menu through `tray-icon`/`muda`, themed by cino-ui.
 
+use crate::apps::FrontApp;
 use crate::settings::{Encoding, InputMethod, Mode, Settings, UiLanguage};
 
 pub const ID_MODE_VI: &str = "tray.mode-vi";
@@ -17,6 +18,7 @@ pub const ID_ENCODING_VNI: &str = "tray.encoding.vni-windows";
 pub const ID_SHORTCUT_LIST: &str = "tray.shortcut-list";
 pub const ID_CONVERT: &str = "tray.convert";
 pub const ID_SETTINGS: &str = "tray.settings";
+pub const ID_GAME_HERE: &str = "tray.game.here";
 pub const ID_UPDATE: &str = "tray.update";
 pub const ID_EXIT: &str = "tray.exit";
 
@@ -29,6 +31,8 @@ pub enum TrayAction {
     SetEncoding(Encoding),
     OpenShortcutList,
     ConvertText,
+    /// Turn game mode on or off for the app in front.
+    ToggleGame,
     CheckUpdates,
     Exit,
 }
@@ -50,6 +54,7 @@ impl TrayAction {
             Self::OpenShortcutList => 40,
             Self::ConvertText => 41,
             Self::CheckUpdates => 42,
+            Self::ToggleGame => 43,
             Self::Exit => 50,
         }
     }
@@ -69,6 +74,7 @@ impl TrayAction {
             40 => Self::OpenShortcutList,
             41 => Self::ConvertText,
             42 => Self::CheckUpdates,
+            43 => Self::ToggleGame,
             50 => Self::Exit,
             _ => Self::None,
         }
@@ -89,6 +95,7 @@ pub fn action_for_menu_id(id: &str) -> TrayAction {
         ID_SHORTCUT_LIST => TrayAction::OpenShortcutList,
         ID_CONVERT => TrayAction::ConvertText,
         ID_SETTINGS => TrayAction::ShowSettings,
+        ID_GAME_HERE => TrayAction::ToggleGame,
         ID_UPDATE => TrayAction::CheckUpdates,
         ID_EXIT => TrayAction::Exit,
         _ => TrayAction::None,
@@ -131,6 +138,8 @@ pub struct TrayMenuModel {
     pub methods: Vec<TrayChoice>,
     pub encodings: Vec<TrayChoice>,
     pub games: Vec<String>,
+    /// The game mode row for the app in front: its text and check mark.
+    pub game_here: Option<(String, bool)>,
 }
 
 fn vi(settings: &Settings) -> bool {
@@ -158,6 +167,17 @@ fn encoding_label(encoding: Encoding) -> &'static str {
         Encoding::Unicode => "Unicode",
         Encoding::Tcvn3 => "TCVN3",
         Encoding::VniWindows => "VNI Windows",
+    }
+}
+
+/// [`tray_menu_model`] while `app` is in front.
+pub fn tray_menu_model_for(settings: &Settings, app: Option<&FrontApp>) -> TrayMenuModel {
+    TrayMenuModel {
+        game_here: app.map(|app| {
+            let label = format!("{} {}", t(settings, "Bật cho", "Turn on for"), app.title);
+            (label, settings.is_game(app))
+        }),
+        ..tray_menu_model(settings)
     }
 }
 
@@ -263,6 +283,7 @@ pub fn tray_menu_model(settings: &Settings) -> TrayMenuModel {
         })
         .collect(),
         games: settings.game_mode_apps.clone(),
+        game_here: None,
     }
 }
 
@@ -422,6 +443,7 @@ pub mod native {
         pub method_menu: Submenu,
         pub encoding_menu: Submenu,
         pub game_menu: Submenu,
+        pub game_here: CheckMenuItem,
         pub methods: Vec<CheckMenuItem>,
         pub encodings: Vec<CheckMenuItem>,
         pub shortcut_list: MenuItem,
@@ -514,12 +536,13 @@ pub mod native {
             for item in &encodings {
                 encoding_menu.append(item)?;
             }
-            if model.games.is_empty() {
-                game_menu.append(&MenuItem::new("No games configured", false, None))?;
-            } else {
-                for game in &model.games {
-                    game_menu.append(&MenuItem::new(game, false, None))?;
-                }
+            let game_here = CheckMenuItem::with_id(ID_GAME_HERE, "", true, false, None);
+            game_menu.append(&game_here)?;
+            if !model.games.is_empty() {
+                game_menu.append(&PredefinedMenuItem::separator())?;
+            }
+            for game in &model.games {
+                game_menu.append(&MenuItem::new(game, false, None))?;
             }
 
             let native = Self {
@@ -530,6 +553,7 @@ pub mod native {
                 method_menu,
                 encoding_menu,
                 game_menu,
+                game_here,
                 methods,
                 encodings,
                 shortcut_list,
@@ -591,6 +615,11 @@ pub mod native {
                 item.set_text(choice.label);
                 item.set_checked(choice.checked);
             }
+            let (label, checked) = model.game_here.clone().unwrap_or(("—".into(), false));
+            // "&" would underline the next letter.
+            self.game_here.set_text(label.replace('&', "&&"));
+            self.game_here.set_checked(checked);
+            self.game_here.set_enabled(model.game_here.is_some());
         }
 
         /// Marks Settings as the native default (bold, double-click target).
@@ -651,12 +680,12 @@ pub mod native {
                 .set_tooltip(Some(super::tooltip_text(settings, notice)));
         }
 
-        pub fn sync(&mut self, settings: &Settings, dark: bool) {
+        pub fn sync(&mut self, settings: &Settings, app: Option<&FrontApp>, dark: bool) {
             if dark != self.dark {
                 cino_ui::windows::set_menu_theme(dark);
                 self.dark = dark;
             }
-            let model = tray_menu_model(settings);
+            let model = tray_menu_model_for(settings, app);
             if model.rows != self.model.rows || model.games != self.model.games {
                 if let Ok(native) = NativeTrayMenu::build(&model) {
                     native.apply_default_item(&model);
@@ -684,12 +713,7 @@ pub mod native {
     }
 
     pub fn accent_bytes(settings: &Settings, dark: bool) -> [u8; 3] {
-        let text = if dark {
-            &settings.accent_dark
-        } else {
-            &settings.accent_light
-        };
-        cino_ui::color::parse_slint(text)
+        cino_ui::color::parse_slint(&crate::accent_hex(settings, dark))
             .map(|color| [color.red(), color.green(), color.blue()])
             .unwrap_or(if dark {
                 [0x00, 0x78, 0xD4]

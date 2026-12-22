@@ -5,23 +5,20 @@
 //! Windows allows, and deleted at the next restart. Its old path is then
 //! free at once, so installing again before a restart is safe.
 
-use super::{known_folder, quoted, registry, Wide};
+use super::{admin_start, known_folder, link, quoted, registry, Wide};
 use crate::names::*;
 use registry::Value;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
-use windows::core::{Interface, BSTR, GUID, PCWSTR};
-use windows::Win32::Foundation::E_FAIL;
+use windows::core::{GUID, PCWSTR};
 use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
-use windows::Win32::UI::Shell::{
-    FOLDERID_CommonPrograms, FOLDERID_ProgramFiles, FOLDERID_System, IShellLinkW, ShellLink,
-};
+use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_ProgramFiles, FOLDERID_System};
 use windows::Win32::UI::TextServices::{
     CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, ITfCategoryMgr,
     ITfInputProcessorProfiles, ITfTextInputProcessor, GUID_TFCAT_TIP_KEYBOARD,
@@ -129,7 +126,9 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
         return Err(Failure::Registration);
     }
 
-    let _ = write_start_menu_entry(&folder.join(SHELL_EXE));
+    let shell = folder.join(SHELL_EXE);
+    let _ = start_menu_entry().and_then(|entry| link::write(&entry, &shell));
+    admin_start::point_to(&shell);
     remove_other_versions(&root, &folder);
     let size_kb = (package.shell.len() + package.tip.len() + setup_bytes.len()) / 1024;
     write_uninstall_entry(package.version, &folder, size_kb as u32)
@@ -142,6 +141,7 @@ pub fn uninstall() -> Result<(), Failure> {
         let _ = regsvr32(&tip, false);
     }
     remove_registration();
+    admin_start::remove_all();
     if let Ok(link) = start_menu_entry() {
         let _ = std::fs::remove_file(link);
     }
@@ -334,21 +334,4 @@ fn write_uninstall_entry(version: &str, folder: &Path, size_kb: u32) -> io::Resu
 
 fn start_menu_entry() -> io::Result<PathBuf> {
     Ok(known_folder(&FOLDERID_CommonPrograms)?.join(format!("{DISPLAY_NAME}.lnk")))
-}
-
-fn write_start_menu_entry(shell: &Path) -> io::Result<()> {
-    unsafe {
-        // Already initialised is fine; a different mode shows up below.
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-        link.SetPath(Wide::new(shell).ptr())?;
-        let file: IPersistFile = link.cast()?;
-        let path = BSTR::from(
-            start_menu_entry()?
-                .to_str()
-                .ok_or_else(|| windows::core::Error::from(E_FAIL))?,
-        );
-        file.Save(&path, true)?;
-    }
-    Ok(())
 }

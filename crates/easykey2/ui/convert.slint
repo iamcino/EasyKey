@@ -1,0 +1,232 @@
+// The "Convert text" window from the tray.
+
+import {
+    Theme, Lang, InputModality,
+    PillButton, Segmented, ScrollBar, FocusRing,
+    WindowFrame, AppLayout, WindowShell,
+} from "@cino-ui";
+
+component TextBox {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> read-only: false;
+    callback edited();
+
+    public function focus-input() { input.focus(); }
+    public function replace-with-clipboard() {
+        input.select-all();
+        input.paste();
+        input.focus();
+    }
+    public function copy-all() {
+        input.select-all();
+        input.copy();
+    }
+
+    accessible-role: text-input;
+    accessible-label: root.label;
+    accessible-value: root.text;
+    accessible-read-only: root.read-only;
+    vertical-stretch: 1;
+    min-height: 96px;
+
+    Rectangle {
+        background: Theme.group-alt;
+        border-radius: Theme.r-control;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.separator;
+        FocusRing { focused: input.has-focus; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
+    }
+    if root.text == "": Text {
+        x: 10px;
+        y: 8px;
+        width: max(parent.width - 30px, 0px);
+        text: root.placeholder;
+        color: Theme.label2;
+        font-size: Theme.fs-body;
+        wrap: word-wrap;
+    }
+    flick := Flickable {
+        x: 10px;
+        y: 8px;
+        width: root.width - 30px;
+        height: root.height - 16px;
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: flick.width;
+            height: flick.content-height;
+            text <=> root.text;
+            color: Theme.label;
+            selection-background-color: Theme.accent-fill;
+            selection-foreground-color: Theme.on-accent;
+            font-size: Theme.fs-body;
+            single-line: false;
+            wrap: word-wrap;
+            read-only: root.read-only;
+            accessible-role: none;
+            edited => { root.edited(); }
+            key-pressed(event) => {
+                if (event.text == Key.Tab) { InputModality.tab(); }
+                reject
+            }
+            cursor-position-changed(at) => {
+                if (at.y + flick.content-y < 0px) {
+                    flick.content-y = -at.y;
+                } else if (at.y + 24px + flick.content-y > flick.height) {
+                    flick.content-y = max(flick.height - flick.content-height, flick.height - at.y - 24px);
+                }
+            }
+        }
+    }
+    ScrollBar {
+        x: parent.width - self.width - 3px;
+        y: 6px;
+        height: parent.height - 12px;
+        viewport-y <=> flick.content-y;
+        viewport-height: flick.content-height;
+        visible-height: flick.height;
+    }
+}
+
+component Caption inherits Text {
+    color: Theme.label;
+    font-size: Theme.fs-body;
+    font-weight: 600;
+    vertical-alignment: center;
+    horizontal-stretch: 1;
+}
+
+export component ConvertWindow inherits Window {
+    title: Lang.t("Chuyển mã", "Convert text");
+    no-frame: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    preferred-width: 640px;
+    preferred-height: root.fitted;
+    min-width: 640px;
+    min-height: root.fitted;
+    max-width: 640px;
+    max-height: root.fitted;
+    property <length> fitted: 480px * max(1, Theme.fs-body / 14px);
+
+    in property <WindowFrame> frame: {
+        active: true, resizable: false, minimize: false, maximize: false,
+        radius: Theme.r-window, caption-height: 44px, button-width: 46px,
+    };
+    callback close-window();
+    callback drag-window();
+    // The text or one of the choices changed.
+    callback convert();
+
+    in-out property <string> source;
+    in-out property <string> result;
+    // 0 is automatic, then as in `to`.
+    in-out property <int> from: 0;
+    in-out property <int> to: 0;
+    // What "automatic" found, empty while there is no text.
+    in property <string> found;
+    property <bool> copied;
+
+    changed result => { root.copied = false; }
+
+    WindowShell {
+        frame: root.frame;
+        maximized: false;
+        FocusScope {
+            width: 100%;
+            height: 100%;
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.close-window();
+                    return accept;
+                }
+                reject
+            }
+            AppLayout {
+                width: 100%;
+                height: 100%;
+                frame: root.frame;
+                title: root.title;
+                show-minimize: false;
+                show-maximize: false;
+                close => { root.close-window(); }
+                drag => { root.drag-window(); }
+
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 8px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        spacing: Theme.sp-2;
+                        Caption {
+                            text: Lang.t("Từ", "From") + (root.from == 0 && root.found != "" ? ": " + root.found : "");
+                        }
+                        Segmented {
+                            min-width: 380px * (Theme.fs-body / 14px);
+                            options: [Lang.t("Tự động", "Auto"), "Unicode", "TCVN3 (ABC)", "VNI Windows"];
+                            current <=> root.from;
+                            selected => { root.convert(); }
+                        }
+                    }
+                    source-box := TextBox {
+                        label: Lang.t("Văn bản cần chuyển", "Text to convert");
+                        placeholder: Lang.t("Dán văn bản vào đây", "Paste text here");
+                        text <=> root.source;
+                        edited => { root.convert(); }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.sp-2;
+                        Caption { text: Lang.t("Sang", "To"); }
+                        Segmented {
+                            min-width: 290px * (Theme.fs-body / 14px);
+                            options: ["Unicode", "TCVN3 (ABC)", "VNI Windows"];
+                            current <=> root.to;
+                            selected => { root.convert(); }
+                        }
+                    }
+                    result-box := TextBox {
+                        label: Lang.t("Kết quả", "Result");
+                        placeholder: Lang.t("Kết quả hiện ở đây", "The result appears here");
+                        text <=> root.result;
+                        read-only: true;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.sp-2;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.to == 1 ? Lang.t("Hiện đúng với phông .VnTime, .VnArial…", "Shows correctly in .VnTime, .VnArial…")
+                                : root.to == 2 ? Lang.t("Hiện đúng với phông VNI-Times, VNI-Helve…", "Shows correctly in VNI-Times, VNI-Helve…")
+                                : "";
+                            color: Theme.label2;
+                            font-size: Theme.fs-sub;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        PillButton {
+                            text: Lang.t("Dán", "Paste");
+                            clicked => {
+                                source-box.replace-with-clipboard();
+                                root.convert();
+                            }
+                        }
+                        PillButton {
+                            text: root.copied ? Lang.t("Đã sao chép", "Copied") : Lang.t("Sao chép kết quả", "Copy the result");
+                            primary: true;
+                            enabled: root.result != "";
+                            clicked => {
+                                result-box.copy-all();
+                                root.copied = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    init => { source-box.focus-input(); }
+}

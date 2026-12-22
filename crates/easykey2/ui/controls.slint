@@ -5,6 +5,13 @@ import { Theme, Lang, Motion, InputModality, FocusRing, PillButton, ScrollBar } 
 // A settings row at the 48 px height. cino-ui v0.10 uses 8 px vertical
 // padding and a 36 px trailing minimum, which makes even one-line rows 52 px;
 // the EasyKey layout needs 48 px rows so the System page fits 780 x 660.
+export component KeycapPlus inherits Text {
+    text: "+";
+    color: Theme.label2;
+    font-size: Theme.fs-sub;
+    vertical-alignment: center;
+}
+
 export component EasyKeyRow {
     in property <string> title;
     in property <string> subtitle;

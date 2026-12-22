@@ -6,14 +6,7 @@ import {
     GroupBox, RowSeparator, ValueRow, Segmented, PillButton,
     Badge, BadgeTone, Swatch,
 } from "@cino-ui";
-import { EasyKeyTextField, EasyKeyToggleRow, EasyKeyRow, EasyKeyRadioRow } from "controls.slint";
-
-component KeycapPlus inherits Text {
-    text: "+";
-    color: Theme.label2;
-    font-size: Theme.fs-sub;
-    vertical-alignment: center;
-}
+import { EasyKeyTextField, EasyKeyToggleRow, EasyKeyRow, EasyKeyRadioRow, KeycapPlus } from "controls.slint";
 
 component AccentChoice inherits Rectangle {
     in property <color> swatch-color;
@@ -73,10 +66,10 @@ export component TypingPage inherits VerticalLayout {
     in-out property <int> input-method;
     in-out property <bool> smart-typing;
     in-out property <bool> esc-restore;
-    in-out property <bool> raw-password;
     in property <bool> mixed-visible: true;
     callback int-setting-changed(string, int);
     callback bool-setting-changed(string, bool);
+    in property <[string]> switch-keys;
     callback change-switch-keys();
 
     spacing: Theme.sp-3;
@@ -125,9 +118,11 @@ export component TypingPage inherits VerticalLayout {
         EasyKeyRow {
             title: Lang.t("Phím chuyển", "Switch keys");
             subtitle: Lang.t("Đi vòng Tiếng Việt › Anh-Việt › Tiếng Anh", "Cycles Vietnamese › Mixed › English");
-            Badge { text: "Alt"; color: Theme.label; tone: BadgeTone.neutral; }
-            KeycapPlus { }
-            Badge { text: "Z"; color: Theme.label; tone: BadgeTone.neutral; }
+            for key[i] in root.switch-keys: HorizontalLayout {
+                spacing: Theme.sp-2;
+                if i > 0: KeycapPlus { }
+                Badge { text: key; color: Theme.label; tone: BadgeTone.neutral; }
+            }
             PillButton {
                 text: Lang.t("Đổi", "Change");
                 clicked => { root.change-switch-keys(); }
@@ -163,12 +158,84 @@ export component TypingPage inherits VerticalLayout {
             checked <=> root.esc-restore;
             toggled(v) => { root.bool-setting-changed("esc_restore", v); }
         }
+    }
+}
+
+// Which language a word is, and what the user wants for their own words.
+export component WordsPage inherits VerticalLayout {
+    in-out property <bool> correct-previous;
+    in-out property <bool> private-words;
+    in-out property <bool> learn-corrections;
+    in property <string> word-count;
+    in property <string> learned-count;
+    in property <string> problem;
+    callback bool-setting-changed(string, bool);
+    callback open-word-list();
+    callback open-learned-list();
+    callback open-word-folder();
+
+    spacing: Theme.sp-3;
+    alignment: start;
+
+    GroupBox {
+        title: Lang.t("Đoán Việt hay Anh", "Vietnamese or English");
+        EasyKeyToggleRow {
+            title: Lang.t("Sửa lại từ trước khi đã rõ", "Correct the word before once it is clear");
+            subtitle: Lang.t("Ví dụ: its khi › ít khi", "For example: its khi › ít khi");
+            checked <=> root.correct-previous;
+            toggled(v) => { root.bool-setting-changed("correct_previous", v); }
+        }
         RowSeparator { }
         EasyKeyToggleRow {
-            title: Lang.t("Tự động gõ thô trong ô mật khẩu", "Auto-raw in password fields");
-            subtitle: Lang.t("Không bỏ dấu, không bung gõ tắt", "No marks, no shortcut expansion");
-            checked <=> root.raw-password;
-            toggled(v) => { root.bool-setting-changed("raw_password", v); }
+            title: Lang.t("Nhớ từ bạn trả lại bằng Esc", "Remember words you take back with Esc");
+            subtitle: Lang.t("Lần sau nghiêng về tiếng Anh cho từ đó", "Leans to English for that word next time");
+            checked <=> root.learn-corrections;
+            toggled(v) => { root.bool-setting-changed("learn_corrections", v); }
+        }
+        RowSeparator { }
+        ValueRow {
+            title: Lang.t("Từ đã nhớ", "Remembered words");
+            subtitle: Lang.t("Xem hoặc xoá", "View or remove");
+            value: root.learned-count;
+            clicked => { root.open-learned-list(); }
+        }
+    }
+
+    GroupBox {
+        title: Lang.t("Từ riêng của bạn", "Your own words");
+        EasyKeyToggleRow {
+            title: Lang.t("Dùng danh sách từ riêng", "Use your own word list");
+            subtitle: Lang.t("Tên riêng, thuật ngữ, từ mượn", "Names, jargon, borrowed words");
+            checked <=> root.private-words;
+            toggled(v) => { root.bool-setting-changed("private_words", v); }
+        }
+        RowSeparator { }
+        ValueRow {
+            title: Lang.t("Danh sách từ riêng", "Your own word list");
+            subtitle: Lang.t("Luôn giữ như gõ, hoặc luôn ra tiếng Việt", "Always as typed, or always Vietnamese");
+            value: root.word-count;
+            clicked => { root.open-word-list(); }
+        }
+        if root.problem != "": HorizontalLayout {
+            padding-left: Theme.sp-4;
+            padding-right: Theme.sp-4;
+            padding-bottom: Theme.sp-2;
+            Text {
+                text: root.problem;
+                color: Theme.danger-text;
+                font-size: Theme.fs-sub;
+                line-height-factor: Theme.lh-sub;
+                wrap: word-wrap;
+            }
+        }
+        RowSeparator { }
+        EasyKeyRow {
+            title: Lang.t("Tệp trên máy này", "Files on this computer");
+            subtitle: Lang.t("Không gửi đi đâu và không đồng bộ", "Never sent anywhere and never synced");
+            PillButton {
+                text: Lang.t("Mở thư mục", "Open folder");
+                clicked => { root.open-word-folder(); }
+            }
         }
     }
 }
@@ -247,13 +314,12 @@ export component ShortcutsPage inherits VerticalLayout {
 
 export component AppsPage inherits VerticalLayout {
     in-out property <bool> per-app-mode;
-    in-out property <bool> clipboard-fallback;
     in-out property <bool> switch-notice;
     in-out property <bool> switch-beep;
     in property <string> game-count;
-    in property <string> active-app-name: "Google Chrome";
-    in property <string> input-path: "TSF";
-    in property <string> input-path-reason: Lang.t("Gửi chữ qua TSF, cách chuẩn của Windows", "Sends text through TSF, the standard Windows way");
+    in property <string> active-app-name;
+    in property <string> input-path;
+    in property <string> input-path-reason;
     callback bool-setting-changed(string, bool);
     callback open-game-list();
 
@@ -275,23 +341,17 @@ export component AppsPage inherits VerticalLayout {
     GroupBox {
         title: Lang.t("Theo từng ứng dụng", "Per app");
         EasyKeyToggleRow {
-            title: Lang.t("Nhớ chế độ Việt/Anh theo từng ứng dụng", "Remember Vietnamese/English per app");
+            title: Lang.t("Nhớ lựa chọn theo từng ứng dụng", "Remember the choice per app");
+            subtitle: Lang.t("Tiếng Việt hay Anh, và bảng mã", "Vietnamese or English, and the encoding");
             checked <=> root.per-app-mode;
             toggled(v) => { root.bool-setting-changed("per_app_mode", v); }
         }
         RowSeparator { }
         ValueRow {
             title: Lang.t("Chế độ game", "Game mode");
-            subtitle: Lang.t("Phím đi thẳng vào game, chat vẫn gõ tiếng Việt", "Keys go straight to the game; chat still types Vietnamese");
+            subtitle: Lang.t("Phím đi thẳng vào game, muốn chat thì bấm phím chuyển", "Keys go straight to the game; press the switch keys to chat");
             value: root.game-count;
             clicked => { root.open-game-list(); }
-        }
-        RowSeparator { }
-        EasyKeyToggleRow {
-            title: Lang.t("Gửi chữ qua Clipboard", "Send text through the clipboard");
-            subtitle: Lang.t("Chỉ bật khi ứng dụng nhận sai chữ có dấu", "Only for an app that mangles marked text");
-            checked <=> root.clipboard-fallback;
-            toggled(v) => { root.bool-setting-changed("clipboard_fallback", v); }
         }
     }
 
@@ -315,13 +375,8 @@ export component AppearancePage inherits VerticalLayout {
     in-out property <int> ui-language;
     in-out property <int> color-mode;
     in-out property <int> accent-preset;
-    in-out property <string> accent-light;
-    in-out property <string> accent-dark;
-    in-out property <bool> accent-auto-dark;
-    in property <string> accent-error: "";
     callback int-setting-changed(string, int);
     callback bool-setting-changed(string, bool);
-    callback string-setting-changed(string, string);
 
     spacing: Theme.sp-3;
     alignment: start;
@@ -331,9 +386,9 @@ export component AppearancePage inherits VerticalLayout {
         EasyKeyRow {
             title: Lang.t("Ngôn ngữ giao diện", "Display language");
             Segmented {
-                // Widest label "Theo Windows" (semibold) must fit one segment.
-                min-width: 360px * (Theme.fs-body / 14px);
-                options: [Lang.t("Theo Windows", "Windows"), "Tiếng Việt", "English"];
+                // Widest label "Tiếng Việt" (semibold) must fit one segment.
+                min-width: 300px * (Theme.fs-body / 14px);
+                options: [Lang.t("Tự động", "Auto"), "Tiếng Việt", "English"];
                 current <=> root.ui-language;
                 selected(i) => { root.int-setting-changed("ui_language", i); }
             }
@@ -342,9 +397,8 @@ export component AppearancePage inherits VerticalLayout {
         EasyKeyRow {
             title: Lang.t("Chế độ màu", "Color mode");
             Segmented {
-                // Widest label "Theo Windows" (semibold) must fit one segment.
-                min-width: 360px * (Theme.fs-body / 14px);
-                options: [Lang.t("Theo Windows", "Windows"), Lang.t("Sáng", "Light"), Lang.t("Tối", "Dark")];
+                min-width: 300px * (Theme.fs-body / 14px);
+                options: [Lang.t("Tự động", "Auto"), Lang.t("Sáng", "Light"), Lang.t("Tối", "Dark")];
                 current <=> root.color-mode;
                 selected(i) => { root.int-setting-changed("color_mode", i); }
             }
@@ -355,9 +409,9 @@ export component AppearancePage inherits VerticalLayout {
         title: Lang.t("Màu nhấn", "Accent color");
         EasyKeyRow {
             title: Lang.t("Màu đặt sẵn", "Presets");
-            subtitle: Lang.t("Đang dùng: màu của Windows", "In use: the Windows accent");
+            subtitle: Lang.t("Ô đầu tiên là tự động", "The first one is auto");
             AccentChoice {
-                name: Lang.t("Màu của Windows", "Windows accent");
+                name: Lang.t("Tự động", "Auto");
                 swatch-color: #0078D4;
                 selected: root.accent-preset == 0;
                 picked => { root.int-setting-changed("accent_preset", 0); }
@@ -405,59 +459,11 @@ export component AppearancePage inherits VerticalLayout {
                 picked => { root.int-setting-changed("accent_preset", 7); }
             }
         }
-        RowSeparator { }
-        EasyKeyRow {
-            title: Lang.t("Tuỳ chỉnh", "Custom");
-            subtitle: Lang.t("Nền sáng và nền tối", "Light and dark backgrounds");
-            EasyKeyTextField {
-                min-width: 120px;
-                placeholder: "#005FB8";
-                text <=> root.accent-light;
-                edited(v) => { root.string-setting-changed("accent_light", v); }
-            }
-            EasyKeyTextField {
-                min-width: 120px;
-                placeholder: "#0078D4";
-                text <=> root.accent-dark;
-                enabled: !root.accent-auto-dark;
-                edited(v) => { root.string-setting-changed("accent_dark", v); }
-            }
-        }
-        RowSeparator { }
-        EasyKeyToggleRow {
-            title: Lang.t("Tự chọn màu cho nền tối", "Pick the dark color automatically");
-            subtitle: Lang.t("Giữ chữ trắng trên màu nhấn đủ rõ", "Keeps white text on the accent readable");
-            checked <=> root.accent-auto-dark;
-            toggled(v) => { root.bool-setting-changed("accent_auto_dark", v); }
-        }
-        if root.accent-error != "": HorizontalLayout {
-            padding-left: Theme.sp-4;
-            padding-right: Theme.sp-4;
-            padding-bottom: Theme.sp-2;
-            Text {
-                text: root.accent-error;
-                color: Theme.danger-text;
-                font-size: Theme.fs-sub;
-                line-height-factor: Theme.lh-sub;
-                wrap: word-wrap;
-            }
-        }
-    }
-
-    GroupBox {
-        title: Lang.t("Chuyển động", "Motion");
-        ValueRow {
-            title: Lang.t("Giảm chuyển động", "Reduce motion");
-            subtitle: Lang.t("Theo cài đặt hiệu ứng của Windows", "Follows the Windows animation effects setting");
-            value: Lang.t("Theo Windows", "Windows");
-            clicked => { }
-        }
     }
 }
 
 export component SystemPage inherits VerticalLayout {
     in-out property <bool> start-with-windows;
-    in-out property <bool> desktop-shortcut;
     in-out property <bool> run-as-admin;
     in-out property <bool> warn-other-ime;
     in-out property <bool> auto-update;
@@ -467,7 +473,6 @@ export component SystemPage inherits VerticalLayout {
     callback bool-setting-changed(string, bool);
     callback check-updates();
     callback request-reset-settings();
-    callback request-remove-app();
 
     spacing: Theme.sp-3;
     alignment: start;
@@ -481,14 +486,8 @@ export component SystemPage inherits VerticalLayout {
         }
         RowSeparator { }
         EasyKeyToggleRow {
-            title: Lang.t("Lối tắt trên màn hình nền", "Desktop shortcut");
-            checked <=> root.desktop-shortcut;
-            toggled(v) => { root.bool-setting-changed("desktop_shortcut", v); }
-        }
-        RowSeparator { }
-        EasyKeyToggleRow {
             title: Lang.t("Chạy với quyền Admin", "Run as administrator");
-            subtitle: Lang.t("Để gõ vào ứng dụng chạy quyền Admin", "To type into apps running as administrator");
+            subtitle: Lang.t("Để phím chuyển có tác dụng trong ứng dụng chạy quyền Admin", "So the switch keys work in apps running as administrator");
             checked <=> root.run-as-admin;
             toggled(v) => { root.bool-setting-changed("run_as_admin", v); }
         }
@@ -503,7 +502,7 @@ export component SystemPage inherits VerticalLayout {
     GroupBox {
         title: Lang.t("Cập nhật", "Updates");
         EasyKeyRow {
-            title: "EasyKey " + root.app-version;
+            title: Lang.t("Phiên bản ", "Version ") + root.app-version;
             subtitle: root.update-status;
             PillButton {
                 text: Lang.t("Kiểm tra cập nhật", "Check for updates");
@@ -521,22 +520,13 @@ export component SystemPage inherits VerticalLayout {
     }
 
     GroupBox {
-        title: Lang.t("Đặt lại và gỡ", "Reset and remove");
+        title: Lang.t("Đặt lại", "Reset");
         EasyKeyRow {
             title: Lang.t("Đưa mọi cài đặt về mặc định", "Reset all settings to defaults");
             subtitle: Lang.t("Bảng gõ tắt vẫn được giữ nguyên", "Your shortcut list is kept");
             PillButton {
                 text: Lang.t("Đặt lại", "Reset");
                 clicked => { root.request-reset-settings(); }
-            }
-        }
-        RowSeparator { }
-        EasyKeyRow {
-            title: Lang.t("Gỡ EasyKey khỏi Windows", "Remove EasyKey from Windows");
-            subtitle: Lang.t("Có hỏi lại trước khi gỡ", "Asks before removing");
-            PillButton {
-                text: Lang.t("Gỡ", "Remove");
-                clicked => { root.request-remove-app(); }
             }
         }
     }
@@ -546,8 +536,6 @@ export component AdvancedPage inherits VerticalLayout {
     in-out property <bool> modern-marks;
     in-out property <bool> free-mark;
     in-out property <bool> only-two-modes;
-    in-out property <bool> method-keys;
-    in-out property <bool> encoding-per-app;
     in property <string> encoding-value;
     callback bool-setting-changed(string, bool);
     callback encoding-clicked();
@@ -577,13 +565,6 @@ export component AdvancedPage inherits VerticalLayout {
             checked <=> root.only-two-modes;
             toggled(v) => { root.bool-setting-changed("only_two_modes", v); }
         }
-        RowSeparator { }
-        EasyKeyToggleRow {
-            title: Lang.t("Đổi kiểu gõ bằng phím tắt", "Switch input method with keys");
-            subtitle: Lang.t("Đi vòng Telex › VNI › Simple Telex", "Cycles Telex › VNI › Simple Telex");
-            checked <=> root.method-keys;
-            toggled(v) => { root.bool-setting-changed("method_keys", v); }
-        }
     }
 
     GroupBox {
@@ -593,12 +574,6 @@ export component AdvancedPage inherits VerticalLayout {
             subtitle: Lang.t("Bảng mã cũ chỉ dùng cho font cũ", "Legacy ones are for old fonts");
             value: root.encoding-value;
             clicked => { root.encoding-clicked(); }
-        }
-        RowSeparator { }
-        EasyKeyToggleRow {
-            title: Lang.t("Nhớ bảng mã theo từng ứng dụng", "Remember the encoding per app");
-            checked <=> root.encoding-per-app;
-            toggled(v) => { root.bool-setting-changed("per_app_encoding", v); }
         }
         RowSeparator { }
         EasyKeyRow {
@@ -619,9 +594,13 @@ export component AboutPage inherits VerticalLayout {
     GroupBox {
         title: Lang.t("Về EasyKey", "About EasyKey");
         EasyKeyRow {
-            title: "EasyKey " + root.app-version;
+            title: "EasyKey";
             subtitle: Lang.t("Bộ gõ tiếng Việt cho Windows", "A Vietnamese keyboard for Windows");
-            Badge { text: "2.0"; color: Theme.label; tone: BadgeTone.neutral; }
+            Badge { text: root.app-version; color: Theme.label; tone: BadgeTone.neutral; }
+        }
+        RowSeparator { }
+        EasyKeyRow {
+            title: "© 2026 Cino";
         }
     }
 }

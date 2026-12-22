@@ -1,35 +1,63 @@
+pub mod apps;
+pub mod convert;
+#[cfg(windows)]
+pub mod focus_win;
 pub mod hook;
 #[cfg(windows)]
 pub mod hook_win;
 pub mod ipc;
 pub mod legacy_guard;
+pub mod notice;
+#[cfg(windows)]
+pub mod notice_win;
 pub mod password;
 #[cfg(windows)]
 pub mod password_win;
 pub mod selector;
 pub mod settings;
+#[cfg(windows)]
+pub mod system_win;
 pub mod tray;
 #[cfg(windows)]
 pub mod update_win;
+pub mod words;
 
 slint::include_modules!();
 
+use crate::apps::FrontApp;
 use crate::ipc::{IpcClient, ShellIpc};
 use crate::settings::{
     AccentPreset, ColorMode, Encoding, InputMethod, Mode, Settings, SettingsStore, UiLanguage,
 };
+use crate::words::{WordStore, WordsError};
+use easykey_engine::private::{PrivateWords, WordRule};
 use slint::ComponentHandle;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub struct ShellState<S: SettingsStore> {
     pub settings: Rc<RefCell<Settings>>,
     pub store: Rc<S>,
     pub ipc: Rc<ShellIpc>,
+    pub words: RefCell<WordStore>,
+    /// The app in front, EasyKey's own windows and the taskbar left out:
+    /// opening Settings or the tray menu does not change it.
+    pub front: RefCell<Option<FrontApp>>,
+    /// A TIP has typed or could type in that app since it came to the front.
+    front_by_tip: Cell<bool>,
+    /// EasyKey Legacy runs, so EasyKey types nowhere (R-ARCH-4).
+    pub legacy_running: Cell<bool>,
+    /// Another Vietnamese keyboard that runs next to EasyKey.
+    pub other_keyboard: Cell<Option<&'static str>>,
 }
 
 impl<S: SettingsStore> ShellState<S> {
     pub fn load(store: Rc<S>) -> Self {
+        Self::load_with_words(store, WordStore::production())
+    }
+
+    pub fn load_with_words(store: Rc<S>, words: WordStore) -> Self {
         let loaded = store.load().unwrap_or_else(|err| {
             tracing::warn!(error = %err, "settings load failed; using defaults");
             crate::settings::LoadedSettings {
@@ -39,11 +67,47 @@ impl<S: SettingsStore> ShellState<S> {
         });
         crate::settings::log_repairs(&loaded.repairs);
         let ipc = ShellIpc::new(loaded.settings.clone());
-        Self {
+        let shell = Self {
             settings: Rc::new(RefCell::new(loaded.settings)),
             store,
             ipc: Rc::new(ipc),
+            words: RefCell::new(words),
+            front: RefCell::new(None),
+            front_by_tip: Cell::new(false),
+            legacy_running: Cell::new(false),
+            other_keyboard: Cell::new(None),
+        };
+        shell.publish_words();
+        shell
+    }
+
+    /// The user's own words as the engines need them: only what is on.
+    pub fn words_snapshot(&self) -> Arc<PrivateWords> {
+        let settings = self.settings.borrow();
+        self.words
+            .borrow()
+            .snapshot(settings.private_words, settings.learn_corrections)
+    }
+
+    pub fn publish_words(&self) {
+        let words = self.words_snapshot();
+        #[cfg(windows)]
+        crate::hook_win::set_words_shared(words.clone());
+        self.ipc.publish_words(words);
+    }
+
+    /// A word was taken back with Esc in some app.
+    pub fn remember_restored(&self, word: &str) {
+        if !self.settings.borrow().learn_corrections {
+            return;
         }
+        // The word itself never goes to the log.
+        match self.words.borrow_mut().learn(word) {
+            Ok(()) => {}
+            Err(WordsError::NotAWord) => return,
+            Err(_) => tracing::warn!("a word taken back with Esc was not saved"),
+        }
+        self.publish_words();
     }
 
     pub fn save_and_publish(&self) {
@@ -52,10 +116,126 @@ impl<S: SettingsStore> ShellState<S> {
             tracing::error!(error = %err, "settings save failed");
             return;
         }
-        if let Err(err) = self.ipc.publish_settings(settings) {
+        self.publish_settings();
+        self.publish_words();
+    }
+
+    /// The settings as the engines get them, for the app in front.
+    pub fn engine_settings(&self) -> Settings {
+        let settings = self.settings.borrow();
+        settings.for_engines(self.front.borrow().as_ref())
+    }
+
+    /// The settings as the keyboard hook gets them.
+    pub fn hook_settings(&self) -> Settings {
+        let settings = self.settings.borrow();
+        settings.for_hook(self.front.borrow().as_ref())
+    }
+
+    fn publish_settings(&self) {
+        if let Err(err) = self.ipc.publish_settings(self.engine_settings()) {
             tracing::error!(error = ?err, "settings IPC publish failed");
         }
     }
+
+    /// Another app came to the front. Nothing is written to disk: what it
+    /// uses was stored when the person chose it.
+    pub fn app_in_front(&self, app: FrontApp) {
+        self.settings.borrow_mut().enter_app(&app);
+        self.front_by_tip.set(self.ipc.tip_owns(app.pid));
+        *self.front.borrow_mut() = Some(app);
+        let wanted = self.engine_settings();
+        if self
+            .ipc
+            .snapshot()
+            .is_ok_and(|sent| sent.settings != wanted)
+        {
+            self.publish_settings();
+        }
+    }
+
+    /// The focus moved to or from a text that a TIP serves. Leaving the app
+    /// for Settings does not change how one types in it.
+    pub fn tip_focus_changed(&self) {
+        let own = self.ipc.tip_owns(std::process::id());
+        if !own && self.ipc.tip_active() == Some(true) {
+            self.front_by_tip.set(true);
+        }
+    }
+
+    /// The person changed a setting for the app in front.
+    pub fn change_for_front(&self, change: impl FnOnce(&mut Settings, Option<&FrontApp>)) {
+        change(
+            &mut self.settings.borrow_mut(),
+            self.front.borrow().as_ref(),
+        );
+        self.save_and_publish();
+    }
+}
+
+pub fn other_keyboard_text(settings: &Settings, name: &str) -> String {
+    localized(
+        settings,
+        &format!("{name} cũng đang chạy, chữ có thể bị gõ hai lần. Hãy tắt {name}"),
+        &format!("{name} is running too, so marks may be typed twice. Quit {name}"),
+    )
+}
+
+/// The "Typing in now" row: which app, by which way, and why.
+pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &ShellState<S>) {
+    let settings = shell.settings.borrow();
+    let front = shell.front.borrow();
+    let title = match front.as_ref() {
+        Some(app) => app.title.clone(),
+        None => localized(&settings, "Chưa có ứng dụng nào", "No app yet"),
+    };
+    let (path, reason) = if shell.legacy_running.get() {
+        (
+            localized(&settings, "Tạm dừng", "Paused"),
+            localized(
+                &settings,
+                "EasyKey Legacy đang chạy. Tắt nó để gõ bằng EasyKey",
+                "EasyKey Legacy is running. Quit it to type with EasyKey",
+            ),
+        )
+    } else if front.as_ref().is_some_and(|app| settings.is_game(app)) {
+        (
+            "Game".into(),
+            localized(
+                &settings,
+                "Phím đi thẳng vào game cho tới khi bạn chuyển sang tiếng Việt",
+                "Keys go straight to the game until you switch to Vietnamese",
+            ),
+        )
+    } else if shell.front_by_tip.get() {
+        (
+            "TSF".into(),
+            localized(
+                &settings,
+                "Gửi chữ qua TSF, cách chuẩn của Windows",
+                "Sends text through TSF, the standard Windows way",
+            ),
+        )
+    } else {
+        (
+            localized(&settings, "Phím", "Keys"),
+            localized(
+                &settings,
+                "Gửi chữ như gõ phím, vì ô nhập này không nhận TSF",
+                "Sends text as key presses, because this field takes no TSF",
+            ),
+        )
+    };
+    // Said here for as long as it lasts; the notice is gone in seconds.
+    let reason = match shell.other_keyboard.get() {
+        Some(name) if settings.warn_other_ime && !shell.legacy_running.get() => {
+            other_keyboard_text(&settings, name)
+        }
+        _ => reason,
+    };
+    ui.set_active_app_name(title.into());
+    ui.set_input_path(path.into());
+    ui.set_input_path_reason(reason.into());
 }
 
 fn shared_string_model(
@@ -70,6 +250,154 @@ fn shared_string_model(
 
 fn shortcut_display(trigger: &str, replacement: &str) -> String {
     format!("{trigger} › {replacement}")
+}
+
+fn word_display(word: &str, rule: WordRule, vi: bool) -> String {
+    let rule = match (rule, vi) {
+        (WordRule::Keep, true) => "giữ như gõ",
+        (WordRule::Keep, false) => "as typed",
+        (WordRule::Vi, true) => "tiếng Việt",
+        (WordRule::Vi, false) => "Vietnamese",
+        (_, true) => "tiếng Anh",
+        (_, false) => "English",
+    };
+    shortcut_display(word, rule)
+}
+
+/// The word of a list row made by [`word_display`].
+fn displayed_word(row: &str) -> &str {
+    row.split_once(" › ").map_or(row, |(word, _)| word)
+}
+
+fn words_message(settings: &Settings, error: &WordsError) -> String {
+    match error {
+        WordsError::NotAWord => localized(
+            settings,
+            "Nhập một từ, không có khoảng trắng.",
+            "Enter one word with no spaces.",
+        ),
+        WordsError::AlreadyListed => localized(
+            settings,
+            "Từ này đã có trong danh sách.",
+            "This word is already in the list.",
+        ),
+        WordsError::Full => localized(settings, "Danh sách đã đầy.", "The list is full."),
+        WordsError::BadLine(line) => localized(
+            settings,
+            &format!("Dòng {line} của tệp danh sách không đọc được. Sửa dòng đó rồi mở lại trang này. EasyKey vẫn dùng danh sách trước đó."),
+            &format!("Line {line} of the list file cannot be read. Fix it and open this page again. EasyKey keeps using the list from before."),
+        ),
+        WordsError::Io(_) => localized(
+            settings,
+            "Không đọc hoặc ghi được tệp danh sách.",
+            "The list file could not be read or written.",
+        ),
+    }
+}
+
+/// Show the word lists of the Words page.
+pub fn apply_words_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &ShellState<S>) {
+    let settings = shell.settings.borrow();
+    let words = shell.words.borrow();
+    let vi = !matches!(settings.ui_language, UiLanguage::English);
+    ui.set_word_count(count_text(words.entries().len(), vi, "từ", "word").into());
+    ui.set_learned_count(count_text(words.learned().len(), vi, "từ", "word").into());
+    ui.set_word_items(shared_string_model(
+        words
+            .entries()
+            .iter()
+            .map(|entry| word_display(&entry.word, entry.rule, vi)),
+    ));
+    ui.set_learned_items(shared_string_model(words.learned().iter().map(
+        |(word, times)| shortcut_display(word, &count_text(*times as usize, vi, "lần", "time")),
+    )));
+    let problem = words.problem().map(|error| words_message(&settings, error));
+    ui.set_word_problem(problem.unwrap_or_default().into());
+}
+
+fn wire_words<S: SettingsStore + 'static>(ui: &SettingsWindow, shell: &Rc<ShellState<S>>) {
+    // Run `change`, then show the lists and any error, and tell the engines.
+    let change = {
+        let shell = shell.clone();
+        let weak = ui.as_weak();
+        Rc::new(
+            move |change: &dyn Fn(&mut WordStore) -> Result<(), WordsError>| {
+                let result = change(&mut shell.words.borrow_mut());
+                if result.is_ok() {
+                    shell.publish_words();
+                }
+                if let Some(ui) = weak.upgrade() {
+                    let error = result
+                        .as_ref()
+                        .err()
+                        .map(|error| words_message(&shell.settings.borrow(), error));
+                    ui.set_word_error(error.unwrap_or_default().into());
+                    apply_words_to_window(&ui, &shell);
+                }
+                result.is_ok()
+            },
+        )
+    };
+    ui.on_word_add({
+        let change = change.clone();
+        let weak = ui.as_weak();
+        let shell = shell.clone();
+        move |word, kind| {
+            let rule = if kind == 1 {
+                WordRule::Vi
+            } else {
+                WordRule::Keep
+            };
+            let added = change(&|words| match kind {
+                2 => words.learn(&word),
+                _ => words.add(&word, rule),
+            });
+            if let (true, true, Some(ui)) = (added, kind != 2, weak.upgrade()) {
+                let vi = !matches!(shell.settings.borrow().ui_language, UiLanguage::English);
+                let row = word_display(&word.trim().to_lowercase(), rule, vi);
+                ui.set_word_highlight(row.into());
+            }
+        }
+    });
+    ui.on_word_remove({
+        let change = change.clone();
+        move |row| {
+            change(&|words| words.remove(displayed_word(&row)));
+        }
+    });
+    ui.on_learned_remove({
+        let change = change.clone();
+        move |row| {
+            change(&|words| words.forget(displayed_word(&row)));
+        }
+    });
+    ui.on_reload_words(move || {
+        change(&|words| {
+            words.reload();
+            Ok(())
+        });
+    });
+    ui.on_word_restored({
+        let shell = shell.clone();
+        let weak = ui.as_weak();
+        move |word| {
+            shell.remember_restored(&word);
+            if let Some(ui) = weak.upgrade() {
+                apply_words_to_window(&ui, &shell);
+            }
+        }
+    });
+    ui.on_open_word_folder({
+        let shell = shell.clone();
+        move || {
+            let folder = shell.words.borrow().folder().map(|f| f.to_path_buf());
+            let Some(folder) = folder else { return };
+            let _ = std::fs::create_dir_all(&folder);
+            #[cfg(windows)]
+            let _ = std::process::Command::new("explorer").arg(folder).spawn();
+        }
+    });
+    apply_words_to_window(ui, shell);
 }
 
 fn localized(settings: &Settings, vi: &str, en: &str) -> String {
@@ -108,18 +436,10 @@ fn preset_accent(preset: AccentPreset) -> Option<&'static str> {
         AccentPreset::Coral => Some("#C2410C"),
         AccentPreset::Pink => Some("#BE185D"),
         AccentPreset::Mocha => Some("#8B5E4A"),
-        AccentPreset::Custom => None,
     }
 }
 
 fn accent_hex(settings: &Settings, dark: bool) -> String {
-    if settings.accent_preset == AccentPreset::Custom {
-        return if dark {
-            settings.accent_dark.clone()
-        } else {
-            settings.accent_light.clone()
-        };
-    }
     if let Some(hex) = preset_accent(settings.accent_preset) {
         return hex.to_owned();
     }
@@ -132,115 +452,18 @@ fn accent_hex(settings: &Settings, dark: bool) -> String {
     })
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct RgbColor {
-    r: u8,
-    g: u8,
-    b: u8,
-}
-
-fn parse_rgb_hex(text: &str) -> Option<RgbColor> {
-    let bytes = text.as_bytes();
-    if bytes.len() != 7 || bytes[0] != b'#' || !bytes[1..].iter().all(u8::is_ascii_hexdigit) {
-        return None;
-    }
-    let channel = |offset: usize| u8::from_str_radix(&text[offset..offset + 2], 16).ok();
-    Some(RgbColor {
-        r: channel(1)?,
-        g: channel(3)?,
-        b: channel(5)?,
-    })
-}
-
-fn rgb_hex(color: RgbColor) -> String {
-    format!("#{:02X}{:02X}{:02X}", color.r, color.g, color.b)
-}
-
-fn linear_channel(value: u8) -> f64 {
-    let value = f64::from(value) / 255.0;
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn luminance(color: RgbColor) -> f64 {
-    0.2126 * linear_channel(color.r)
-        + 0.7152 * linear_channel(color.g)
-        + 0.0722 * linear_channel(color.b)
-}
-
-fn contrast_ratio(a: RgbColor, b: RgbColor) -> f64 {
-    let la = luminance(a);
-    let lb = luminance(b);
-    let lighter = la.max(lb);
-    let darker = la.min(lb);
-    (lighter + 0.05) / (darker + 0.05)
-}
-
-fn mix_rgb(from: RgbColor, to: RgbColor, amount: f64) -> RgbColor {
-    let channel =
-        |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * amount).round() as u8;
-    RgbColor {
-        r: channel(from.r, to.r),
-        g: channel(from.g, to.g),
-        b: channel(from.b, to.b),
-    }
-}
-
-const WHITE: RgbColor = RgbColor {
-    r: 255,
-    g: 255,
-    b: 255,
-};
-const BLACK: RgbColor = RgbColor { r: 0, g: 0, b: 0 };
-const LIGHT_CARD: RgbColor = RgbColor {
-    r: 255,
-    g: 255,
-    b: 255,
-};
-const DARK_CARD: RgbColor = RgbColor {
-    r: 43,
-    g: 43,
-    b: 43,
-};
-
-fn accent_meets_contrast(color: RgbColor, dark_surface: bool) -> bool {
-    let card = if dark_surface { DARK_CARD } else { LIGHT_CARD };
-    contrast_ratio(color, WHITE) >= 4.5 && contrast_ratio(color, card) >= 3.0
-}
-
-fn validate_custom_accent(text: &str, dark_surface: bool) -> Result<String, &'static str> {
-    let Some(color) = parse_rgb_hex(text) else {
-        return Err("parse");
-    };
-    if !accent_meets_contrast(color, dark_surface) {
-        return Err("contrast");
-    }
-    Ok(rgb_hex(color))
-}
-
-fn derive_dark_accent(light_text: &str) -> String {
-    let Some(light) = parse_rgb_hex(light_text) else {
-        return "#0078D4".to_owned();
-    };
-    if accent_meets_contrast(light, true) {
-        return rgb_hex(light);
-    }
-    for step in 1..=100 {
-        let amount = f64::from(step) / 100.0;
-        for target in [WHITE, BLACK] {
-            let candidate = mix_rgb(light, target, amount);
-            if accent_meets_contrast(candidate, true) {
-                return rgb_hex(candidate);
-            }
-        }
-    }
-    "#0078D4".to_owned()
+/// The switch keys one by one, for the key caps next to "Change".
+pub fn switch_key_names(settings: &Settings) -> slint::ModelRc<slint::SharedString> {
+    let keys: Vec<slint::SharedString> = settings
+        .switch_keys
+        .split('+')
+        .map(|key| key.trim().into())
+        .collect();
+    slint::ModelRc::new(slint::VecModel::from(keys))
 }
 
 pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
+    ui.set_switch_keys(switch_key_names(settings));
     ui.set_mode(match settings.mode {
         Mode::Vietnamese => 0,
         Mode::Mixed => 1,
@@ -254,7 +477,9 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
 
     ui.set_smart_typing(settings.smart_typing);
     ui.set_esc_restore(settings.esc_restore);
-    ui.set_raw_password(settings.raw_password);
+    ui.set_correct_previous(settings.correct_previous);
+    ui.set_private_words(settings.private_words);
+    ui.set_learn_corrections(settings.learn_corrections);
     ui.set_shortcuts_enabled(settings.shortcuts_enabled);
     ui.set_match_shortcut_case(settings.match_shortcut_case);
     ui.set_shortcuts_in_english(settings.shortcuts_in_english);
@@ -263,20 +488,15 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     ui.set_last_consonants(settings.last_consonants);
     ui.set_sentence_caps(settings.sentence_caps);
     ui.set_per_app_mode(settings.per_app_mode);
-    ui.set_clipboard_fallback(settings.clipboard_fallback);
     ui.set_switch_notice(settings.switch_notice);
     ui.set_switch_beep(settings.switch_beep);
-    ui.set_accent_auto_dark(settings.accent_auto_dark);
     ui.set_start_with_windows(settings.start_with_windows);
-    ui.set_desktop_shortcut(settings.desktop_shortcut);
     ui.set_run_as_admin(settings.run_as_admin);
     ui.set_warn_other_ime(settings.warn_other_ime);
     ui.set_auto_update(settings.auto_update);
     ui.set_modern_marks(settings.modern_marks);
     ui.set_free_mark(settings.free_mark);
     ui.set_only_two_modes(settings.only_two_modes);
-    ui.set_method_keys(settings.method_keys);
-    ui.set_encoding_per_app(settings.per_app_encoding);
 
     ui.set_ui_language(match settings.ui_language {
         UiLanguage::Windows => 0,
@@ -297,12 +517,7 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
         AccentPreset::Coral => 5,
         AccentPreset::Pink => 6,
         AccentPreset::Mocha => 7,
-        AccentPreset::Custom => 8,
     });
-    if ui.get_accent_error().is_empty() {
-        ui.set_accent_light(settings.accent_light.clone().into());
-        ui.set_accent_dark(settings.accent_dark.clone().into());
-    }
 
     let english = matches!(settings.ui_language, UiLanguage::English);
     let vi = !english;
@@ -324,22 +539,8 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
         }
         .into(),
     );
-    ui.set_status_mode(
-        match (settings.mode, vi) {
-            (Mode::Vietnamese, true) => "Tiếng Việt",
-            (Mode::Vietnamese, false) => "Vietnamese",
-            (Mode::Mixed, true) => "Anh-Việt",
-            (Mode::Mixed, false) => "Mixed",
-            (Mode::English, true) => "Tiếng Anh",
-            (Mode::English, false) => "English",
-        }
-        .into(),
-    );
-    let method = match settings.input_method {
-        InputMethod::Telex => "Telex",
-        InputMethod::Vni => "VNI",
-        InputMethod::SimpleTelex => "Simple Telex",
-    };
+    ui.set_status_mode(notice::mode_text(settings).into());
+    let method = notice::method_text(settings);
     ui.set_status_method(format!("{method} · {}", encoding_label(settings.encoding)).into());
 
     let theme = ui.global::<Theme>();
@@ -491,16 +692,26 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     ui: &SettingsWindow,
     shell: Rc<ShellState<S>>,
 ) {
+    wire_words(ui, &shell);
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
         ui.on_bool_setting_changed(move |key, value| {
+            // Windows has to agree first; see `system_win`.
+            if key == "run_as_admin" {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_admin_start_changed(value);
+                }
+                return;
+            }
             {
                 let mut settings = shell.settings.borrow_mut();
                 match key.as_str() {
                     "smart_typing" => settings.smart_typing = value,
                     "esc_restore" => settings.esc_restore = value,
-                    "raw_password" => settings.raw_password = value,
+                    "correct_previous" => settings.correct_previous = value,
+                    "private_words" => settings.private_words = value,
+                    "learn_corrections" => settings.learn_corrections = value,
                     "shortcuts_enabled" => settings.shortcuts_enabled = value,
                     "match_shortcut_case" => settings.match_shortcut_case = value,
                     "shortcuts_in_english" => settings.shortcuts_in_english = value,
@@ -508,26 +719,24 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                     "first_consonants" => settings.first_consonants = value,
                     "last_consonants" => settings.last_consonants = value,
                     "sentence_caps" => settings.sentence_caps = value,
-                    "per_app_mode" => settings.per_app_mode = value,
-                    "clipboard_fallback" => settings.clipboard_fallback = value,
-                    "switch_notice" => settings.switch_notice = value,
-                    "switch_beep" => settings.switch_beep = value,
-                    "accent_auto_dark" => {
-                        settings.accent_auto_dark = value;
-                        if value {
-                            settings.accent_dark = derive_dark_accent(&settings.accent_light);
+                    "per_app_mode" => {
+                        settings.per_app_mode = value;
+                        if !value {
+                            settings.default_mode = settings.mode;
+                            settings.default_encoding = settings.encoding;
                         }
                     }
+                    "switch_notice" => settings.switch_notice = value,
+                    "switch_beep" => settings.switch_beep = value,
                     "start_with_windows" => settings.start_with_windows = value,
-                    "desktop_shortcut" => settings.desktop_shortcut = value,
-                    "run_as_admin" => settings.run_as_admin = value,
                     "warn_other_ime" => settings.warn_other_ime = value,
                     "auto_update" => settings.auto_update = value,
                     "modern_marks" => settings.modern_marks = value,
                     "free_mark" => settings.free_mark = value,
-                    "only_two_modes" => settings.only_two_modes = value,
-                    "method_keys" => settings.method_keys = value,
-                    "per_app_encoding" => settings.per_app_encoding = value,
+                    "only_two_modes" => {
+                        settings.only_two_modes = value;
+                        settings.drop_mixed_mode();
+                    }
                     _ => {
                         tracing::warn!(key = %key, "unknown boolean setting key");
                         return;
@@ -536,9 +745,6 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
             }
             shell.save_and_publish();
             if let Some(ui) = weak.upgrade() {
-                if key.as_str() == "accent_auto_dark" {
-                    ui.set_accent_error("".into());
-                }
                 apply_settings_to_window(&ui, &shell.settings.borrow());
                 ui.invoke_settings_applied();
             }
@@ -552,11 +758,12 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                 let mut settings = shell.settings.borrow_mut();
                 match key.as_str() {
                     "mode" => {
-                        settings.mode = match value {
+                        let mode = match value {
                             1 => Mode::Mixed,
                             2 => Mode::English,
                             _ => Mode::Vietnamese,
                         };
+                        settings.choose_default_mode(shell.front.borrow().as_ref(), mode);
                     }
                     "input_method" => {
                         settings.input_method = match value {
@@ -588,7 +795,6 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                             5 => AccentPreset::Coral,
                             6 => AccentPreset::Pink,
                             7 => AccentPreset::Mocha,
-                            8 => AccentPreset::Custom,
                             _ => AccentPreset::Windows,
                         };
                     }
@@ -600,66 +806,8 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
             }
             shell.save_and_publish();
             if let Some(ui) = weak.upgrade() {
-                if key.as_str() == "accent_preset" {
-                    ui.set_accent_error("".into());
-                }
                 apply_settings_to_window(&ui, &shell.settings.borrow());
-                ui.invoke_settings_applied();
-            }
-        });
-    }
-    {
-        let shell = shell.clone();
-        let weak = ui.as_weak();
-        ui.on_string_setting_changed(move |key, value| {
-            if key.as_str() != "accent_light" && key.as_str() != "accent_dark" {
-                tracing::warn!(key = %key, "unknown string setting key");
-                return;
-            }
-            let dark_surface = key.as_str() == "accent_dark";
-            let normalized = match validate_custom_accent(value.as_str(), dark_surface) {
-                Ok(normalized) => normalized,
-                Err(kind) => {
-                    if let Some(ui) = weak.upgrade() {
-                        let message = if kind == "parse" {
-                            localized(
-                                &shell.settings.borrow(),
-                                "Màu cần có dạng #RRGGBB, ví dụ #005FB8. Chữ đã nhập vẫn được giữ để sửa.",
-                                "Use a #RRGGBB color, for example #005FB8. The typed text is kept so you can fix it.",
-                            )
-                        } else {
-                            localized(
-                                &shell.settings.borrow(),
-                                "Màu này chưa đủ tương phản với chữ trắng hoặc nền thẻ. Chọn màu đậm hơn; chữ đã nhập vẫn được giữ.",
-                                "This color does not contrast enough with white text or the card. Choose a darker color; the typed text is kept.",
-                            )
-                        };
-                        ui.set_accent_error(message.into());
-                    }
-                    return;
-                }
-            };
-            {
-                let mut settings = shell.settings.borrow_mut();
-                match key.as_str() {
-                    "accent_light" => {
-                        settings.accent_light = normalized;
-                        settings.accent_preset = AccentPreset::Custom;
-                        if settings.accent_auto_dark {
-                            settings.accent_dark = derive_dark_accent(&settings.accent_light);
-                        }
-                    }
-                    "accent_dark" => {
-                        settings.accent_dark = normalized;
-                        settings.accent_preset = AccentPreset::Custom;
-                    }
-                    _ => unreachable!(),
-                }
-            }
-            shell.save_and_publish();
-            if let Some(ui) = weak.upgrade() {
-                ui.set_accent_error("".into());
-                apply_settings_to_window(&ui, &shell.settings.borrow());
+                apply_words_to_window(&ui, &shell);
                 ui.invoke_settings_applied();
             }
         });
@@ -670,11 +818,12 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
         ui.on_encoding_clicked(move || {
             {
                 let mut settings = shell.settings.borrow_mut();
-                settings.encoding = match settings.encoding {
+                let next = match settings.encoding {
                     Encoding::Unicode => Encoding::Tcvn3,
                     Encoding::Tcvn3 => Encoding::VniWindows,
                     Encoding::VniWindows => Encoding::Unicode,
                 };
+                settings.choose_default_encoding(shell.front.borrow().as_ref(), next);
             }
             shell.save_and_publish();
             if let Some(ui) = weak.upgrade() {
@@ -875,7 +1024,6 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
             }
             shell.save_and_publish();
             if let Some(ui) = weak.upgrade() {
-                ui.set_accent_error("".into());
                 apply_settings_to_window(&ui, &shell.settings.borrow());
                 ui.invoke_settings_applied();
             }
@@ -905,6 +1053,8 @@ where
 }
 
 pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) {
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_switch_keys(switch_key_names(settings));
     ui.set_input_method(match settings.input_method {
         InputMethod::Telex => 0,
         InputMethod::Vni => 1,
@@ -924,12 +1074,7 @@ pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) 
         ColorMode::Light => false,
         ColorMode::Windows => windows_dark_mode().unwrap_or(true),
     });
-    let accent_text = if theme.get_dark() {
-        &settings.accent_dark
-    } else {
-        &settings.accent_light
-    };
-    if let Some(accent) = cino_ui::color::parse_slint(accent_text) {
+    if let Some(accent) = cino_ui::color::parse_slint(&accent_hex(settings, theme.get_dark())) {
         theme.set_accent(accent);
     }
     theme.set_family(0);

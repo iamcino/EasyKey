@@ -9,6 +9,8 @@
 //! repository. 1.x source was not opened.
 
 pub mod dict;
+pub mod private;
+mod quick;
 
 use dict::Lang;
 
@@ -223,9 +225,9 @@ fn vni_windows_str(c: char) -> Option<&'static str> {
         '\u{103}' => "aê",
         '\u{1eaf}' => "aé",
         '\u{1eb1}' => "aè",
-        '\u{1eb3}' => "aü",
-        '\u{1eb5}' => "aë",
-        '\u{1eb7}' => "aê",
+        '\u{1eb3}' => "aú",
+        '\u{1eb5}' => "aü",
+        '\u{1eb7}' => "aë",
         '\u{e2}' => "aâ",
         '\u{1ea5}' => "aá",
         '\u{1ea7}' => "aà",
@@ -243,11 +245,11 @@ fn vni_windows_str(c: char) -> Option<&'static str> {
         '\u{1ec3}' => "eå",
         '\u{1ec5}' => "eã",
         '\u{1ec7}' => "eä",
-        '\u{ed}' => "iù",
-        '\u{ec}' => "iø",
-        '\u{1ec9}' => "iû",
-        '\u{129}' => "iõ",
-        '\u{1ecb}' => "iï",
+        '\u{ed}' => "í",
+        '\u{ec}' => "ì",
+        '\u{1ec9}' => "æ",
+        '\u{129}' => "ó",
+        '\u{1ecb}' => "ò",
         '\u{f3}' => "où",
         '\u{f2}' => "oø",
         '\u{1ecf}' => "oû",
@@ -280,7 +282,7 @@ fn vni_windows_str(c: char) -> Option<&'static str> {
         '\u{1ef3}' => "yø",
         '\u{1ef7}' => "yû",
         '\u{1ef9}' => "yõ",
-        '\u{1ef5}' => "yï",
+        '\u{1ef5}' => "î",
         '\u{c1}' => "AÙ",
         '\u{c0}' => "AØ",
         '\u{1ea2}' => "AÛ",
@@ -289,9 +291,9 @@ fn vni_windows_str(c: char) -> Option<&'static str> {
         '\u{102}' => "AÊ",
         '\u{1eae}' => "AÉ",
         '\u{1eb0}' => "AÈ",
-        '\u{1eb2}' => "AÜ",
-        '\u{1eb4}' => "AË",
-        '\u{1eb6}' => "AÊ",
+        '\u{1eb2}' => "AÚ",
+        '\u{1eb4}' => "AÜ",
+        '\u{1eb6}' => "AË",
         '\u{c2}' => "AÂ",
         '\u{1ea4}' => "AÁ",
         '\u{1ea6}' => "AÀ",
@@ -309,11 +311,11 @@ fn vni_windows_str(c: char) -> Option<&'static str> {
         '\u{1ec2}' => "EÅ",
         '\u{1ec4}' => "EÃ",
         '\u{1ec6}' => "EÄ",
-        '\u{cd}' => "IÙ",
-        '\u{cc}' => "IØ",
-        '\u{1ec8}' => "IÛ",
-        '\u{128}' => "IÕ",
-        '\u{1eca}' => "IÏ",
+        '\u{cd}' => "Í",
+        '\u{cc}' => "Ì",
+        '\u{1ec8}' => "Æ",
+        '\u{128}' => "Ó",
+        '\u{1eca}' => "Ò",
         '\u{d3}' => "OÙ",
         '\u{d2}' => "OØ",
         '\u{1ece}' => "OÛ",
@@ -346,7 +348,7 @@ fn vni_windows_str(c: char) -> Option<&'static str> {
         '\u{1ef2}' => "YØ",
         '\u{1ef6}' => "YÛ",
         '\u{1ef8}' => "YÕ",
-        '\u{1ef4}' => "YÏ",
+        '\u{1ef4}' => "Î",
         '\u{111}' => "ñ",
         '\u{110}' => "Ñ",
         _ => return None,
@@ -513,75 +515,6 @@ pub fn convert_code_table(text: &str, table: CodeTable) -> String {
     }
 }
 
-/// Per-app memory (spec.md section 3.6): with the remember toggles ON
-/// each app, keyed by executable image name, restores its own mode
-/// and code table on focus. A first-seen app starts from the
-/// defaults (mode V, Unicode), as observed when app B first focused
-/// while app A held EV / TCVN3. The shell persists the map in the
-/// 2.0 settings root; the 1.x byte encoding is not reused.
-#[derive(Clone, Debug, Default)]
-pub struct PerAppMemory {
-    pub remember_mode: bool,
-    pub remember_encoding: bool,
-    apps: std::collections::HashMap<String, (Mode, CodeTable)>,
-}
-
-impl PerAppMemory {
-    pub fn new(remember_mode: bool, remember_encoding: bool) -> Self {
-        PerAppMemory {
-            remember_mode,
-            remember_encoding,
-            apps: std::collections::HashMap::new(),
-        }
-    }
-
-    /// Focus moved to `exe`: return the (mode, code table) to apply.
-    /// With a remember toggle OFF that dimension keeps the current
-    /// global value; ON restores the app's stored value, or the
-    /// default for a first-seen app.
-    pub fn focus(
-        &mut self,
-        exe: &str,
-        current_mode: Mode,
-        current_table: CodeTable,
-    ) -> (Mode, CodeTable) {
-        let entry = self
-            .apps
-            .entry(exe.to_string())
-            .or_insert((Mode::V, CodeTable::Unicode));
-        let mode = if self.remember_mode {
-            entry.0
-        } else {
-            current_mode
-        };
-        let table = if self.remember_encoding {
-            entry.1
-        } else {
-            current_table
-        };
-        (mode, table)
-    }
-
-    /// Record the app's current mode / code table after a change
-    /// (Alt+Z cycle, Settings change) while it holds focus.
-    pub fn record(&mut self, exe: &str, mode: Mode, table: CodeTable) {
-        let entry = self
-            .apps
-            .entry(exe.to_string())
-            .or_insert((Mode::V, CodeTable::Unicode));
-        if self.remember_mode {
-            entry.0 = mode;
-        }
-        if self.remember_encoding {
-            entry.1 = table;
-        }
-    }
-
-    pub fn stored(&self, exe: &str) -> Option<(Mode, CodeTable)> {
-        self.apps.get(exe).copied()
-    }
-}
-
 /// Per-keystroke context handed in by the shell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Context {
@@ -599,6 +532,20 @@ pub struct Context {
     /// Bundled dictionaries at the word break (spec.md section 4). Both
     /// shells set it.
     pub dictionary: bool,
+    /// The next word may correct a guess about the word before it (spec.md
+    /// 4.2). Setting "Correct the word before".
+    pub correct_previous: bool,
+    /// Esc puts the typed keys back (spec.md 2.4).
+    pub esc_restore: bool,
+    /// Abbreviated consonants (spec.md 3.4.1): doubled ones, one key for a
+    /// first consonant, one key for a last one.
+    pub quick_typing: bool,
+    pub first_consonants: bool,
+    pub last_consonants: bool,
+    /// A capital at the start of a sentence (spec.md 3.4.2).
+    pub sentence_caps: bool,
+    /// `Ko` and `KO` expand like `ko`, with the same capitals.
+    pub match_shortcut_case: bool,
 }
 
 impl Default for Context {
@@ -614,6 +561,13 @@ impl Default for Context {
             code_table: CodeTable::Unicode,
             shortcuts_in_english: false,
             dictionary: false,
+            correct_previous: true,
+            esc_restore: true,
+            quick_typing: false,
+            first_consonants: false,
+            last_consonants: false,
+            sentence_caps: false,
+            match_shortcut_case: false,
         }
     }
 }
@@ -1367,6 +1321,14 @@ fn compose_word_at(raw: &[char], ctx: &Context, at_break: bool) -> String {
     if ctx.password || ctx.mode == Mode::E {
         return raw.iter().collect();
     }
+    if let Some(full) = quick::expand(raw, ctx, at_break) {
+        return full;
+    }
+    compose_keys(raw, ctx, at_break)
+}
+
+/// [`compose_word_at`] without the abbreviations.
+fn compose_keys(raw: &[char], ctx: &Context, at_break: bool) -> String {
     match ctx.method {
         Method::Vni => compose_vni_word_marks(raw, ctx.modern_marks),
         // Simple Telex = Telex until a difference is observed (2.7).
@@ -1683,6 +1645,8 @@ struct LastCommit {
     visible: Vec<char>,
     /// Document index of the boundary char that committed the word.
     boundary_at: usize,
+    /// EasyKey wrote its capital letter.
+    capital: bool,
 }
 
 /// A committed toned word re-opened by Backspace over its boundary
@@ -1747,7 +1711,7 @@ impl Reopened {
 /// raw-key history kept here.
 pub struct Engine {
     ctx: Context,
-    shortcuts: Vec<(String, String)>,
+    shortcuts: std::sync::Arc<Vec<(String, String)>>,
     doc: Vec<char>,
     cursor: usize,
     word_start: usize,
@@ -1762,6 +1726,38 @@ pub struct Engine {
     /// in the other language.
     doubt: Option<Doubt>,
     revision: Option<Revision>,
+    /// The user's own words.
+    private: std::sync::Arc<private::PrivateWords>,
+    /// One of them settled the word being committed.
+    ruled: bool,
+    /// Keys the user just took back with Esc.
+    restored: Option<String>,
+    /// The current word gets a capital because it starts a sentence.
+    auto_capital: bool,
+    /// The user deleted that capital: do not write it again.
+    capital_refused: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Capitals {
+    None,
+    First,
+    All,
+}
+
+/// Words that a full stop follows inside a sentence.
+const ABBREVIATIONS: &[&str] = &[
+    "bs", "cn", "dr", "ds", "gs", "ks", "mr", "mrs", "ms", "ncs", "nxb", "pgs", "q", "st", "ths",
+    "tp", "tr", "ts", "tt", "tx", "vd", "vs",
+];
+
+/// `word` with a capital first letter.
+fn capitalised(word: &str) -> String {
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
 }
 
 /// A committed word whose language was a guess, and what it becomes when
@@ -1787,7 +1783,7 @@ impl Engine {
     pub fn new(ctx: Context) -> Self {
         Engine {
             ctx,
-            shortcuts: Vec::new(),
+            shortcuts: Default::default(),
             doc: Vec::new(),
             cursor: 0,
             word_start: 0,
@@ -1799,6 +1795,63 @@ impl Engine {
             previous: None,
             doubt: None,
             revision: None,
+            private: Default::default(),
+            ruled: false,
+            restored: None,
+            auto_capital: false,
+            capital_refused: false,
+        }
+    }
+
+    /// Start over right after a line break the host inserted itself.
+    pub fn after_line_break(&mut self) {
+        self.commit_word();
+        self.doc = vec!['\r'];
+        self.cursor = 1;
+        self.word_start = 1;
+    }
+
+    /// Does a word typed here start a sentence, as far as the text typed
+    /// since the last caret move tells? The start of that text does not
+    /// count: it may be the middle of a sentence.
+    fn at_sentence_start(&self) -> bool {
+        let before = &self.doc[..self.word_start];
+        let opening = |c: &char| matches!(c, '"' | '\'' | '(' | '“' | '‘');
+        let end = before
+            .iter()
+            .rposition(|c| !opening(c))
+            .map_or(0, |i| i + 1);
+        let before = &before[..end];
+        let Some(end) = before.iter().rposition(|c| !matches!(c, ' ' | '\t')) else {
+            return false;
+        };
+        match before[end] {
+            '\r' | '\n' => true,
+            _ if end + 1 == before.len() => false,
+            '!' | '?' => true,
+            '.' => {
+                let word: String = before[..end]
+                    .rsplit(|c| c.is_whitespace())
+                    .next()
+                    .unwrap_or_default()
+                    .iter()
+                    .collect();
+                // `rồi...` ends a sentence, `v.v.` and `TP.` do not.
+                let word = word.trim_end_matches('.').to_lowercase();
+                !word.contains('.') && !ABBREVIATIONS.contains(&word.as_str())
+            }
+            _ => false,
+        }
+    }
+
+    /// The word on screen, with the capital of a sentence start. A word
+    /// with its own capitals (`iPhone`) keeps them.
+    fn with_capital(&self, word: String) -> String {
+        let own = self.raw.iter().any(|c| c.is_uppercase());
+        if self.auto_capital && !self.frozen && !own {
+            capitalised(&word)
+        } else {
+            word
         }
     }
 
@@ -1809,8 +1862,26 @@ impl Engine {
     /// Install the user shortcut table (spec.md section 3.4; empty by
     /// default, persisted by the shell). A shortcut matches only the
     /// exact lowercase whole raw word.
-    pub fn set_shortcuts(&mut self, shortcuts: Vec<(String, String)>) {
-        self.shortcuts = shortcuts;
+    pub fn set_shortcuts(&mut self, shortcuts: impl Into<std::sync::Arc<Vec<(String, String)>>>) {
+        self.shortcuts = shortcuts.into();
+    }
+
+    /// Install the user's own words (R-PDICT-*; none by default).
+    pub fn set_private_words(&mut self, words: std::sync::Arc<private::PrivateWords>) {
+        self.private = words;
+    }
+
+    /// The word the last key took back with Esc, as typed and in lower
+    /// case. Only words of letters, and never from a password field.
+    pub fn take_restored(&mut self) -> Option<String> {
+        self.restored.take()
+    }
+
+    fn note_restored(&mut self) {
+        let keys: String = self.raw.iter().collect::<String>().to_lowercase();
+        if !self.ctx.password && keys.len() >= 2 && keys.chars().all(|c| c.is_ascii_alphabetic()) {
+            self.restored = Some(keys);
+        }
     }
 
     /// Alt+Z: cycle V -> EV -> E -> V, committing the current word.
@@ -1834,14 +1905,52 @@ impl Engine {
             return None;
         }
         let raw: String = self.raw.iter().collect();
-        self.shortcuts
-            .iter()
-            .find(|(from, _)| *from == raw)
-            .map(|(_, to)| to.clone())
+        let (to, capitals) = self.shortcut_for(&raw)?;
+        let capitals = if self.auto_capital && self.ctx.match_shortcut_case {
+            capitals.max(Capitals::First)
+        } else {
+            capitals
+        };
+        Some(match capitals {
+            Capitals::None => to.to_string(),
+            Capitals::First => capitalised(to),
+            Capitals::All => to.to_uppercase(),
+        })
+    }
+
+    /// The replacement for a typed trigger, and the capitals to give it.
+    /// `kO` is neither `Ko` nor `KO`: not a match.
+    fn shortcut_for(&self, raw: &str) -> Option<(&str, Capitals)> {
+        let find = |keys: &str| {
+            self.shortcuts
+                .iter()
+                .find(|(from, _)| from == keys)
+                .map(|(_, to)| to.as_str())
+        };
+        if let Some(to) = find(raw) {
+            return Some((to, Capitals::None));
+        }
+        if !self.ctx.match_shortcut_case {
+            return None;
+        }
+        let lower = raw.to_lowercase();
+        let capitals = if raw == capitalised(&lower) {
+            Capitals::First
+        } else if raw == lower.to_uppercase() {
+            Capitals::All
+        } else {
+            return None;
+        };
+        find(&lower).map(|to| (to, capitals))
     }
 
     pub fn text(&self) -> String {
         self.doc.iter().collect()
+    }
+
+    /// The last `len` characters before the caret, or fewer.
+    pub fn before_caret(&self, len: usize) -> &[char] {
+        &self.doc[self.cursor.saturating_sub(len)..self.cursor]
     }
 
     /// Document text converted to the context code table at the
@@ -1870,6 +1979,36 @@ impl Engine {
         self.sync_word_at(false)
     }
 
+    /// Word break: a word the user listed is settled by that alone
+    /// (R-PDICT-6).
+    fn private_rule(&self, composed: &str) -> Option<(String, Option<Lang>)> {
+        use private::WordRule;
+        if self.private.is_empty() {
+            return None;
+        }
+        let raw: String = self.raw.iter().collect();
+        match self.private.for_keys(letters_core(&raw)) {
+            Some(WordRule::Keep) => return Some((raw, self.previous)),
+            Some(WordRule::En) if self.ctx.mode == Mode::Ev => {
+                return Some((raw, Some(Lang::En)));
+            }
+            _ => {}
+        }
+        if self.private.keeps_vietnamese(letters_core(composed)) {
+            return Some((composed.to_string(), Some(Lang::Vi)));
+        }
+        // A word from another language is not a syllable (`đắk`): compose
+        // it without that check.
+        let free = Context {
+            smart_typing: false,
+            ..self.ctx
+        };
+        let free = compose_word_at(&self.raw, &free, true);
+        self.private
+            .keeps_vietnamese(letters_core(&free))
+            .then_some((free, Some(Lang::Vi)))
+    }
+
     /// Word break with the dictionary on (spec.md 4.2): the text to
     /// commit, and the language it tells the next word.
     fn settle_word(&self, composed: String) -> (String, Option<Lang>) {
@@ -1879,7 +2018,9 @@ impl Engine {
         if word.is_empty() || word.chars().any(|c| !c.is_alphabetic()) {
             return (composed, self.previous);
         }
-        if word.is_ascii() && word != keys && dict::is_english(&keys) {
+        let lean = self.private.for_keys(&keys) == Some(private::WordRule::Lean);
+        let abbreviated = quick::on(&self.ctx) && quick::is_rare(&keys);
+        if word.is_ascii() && word != keys && dict::is_english(&keys) && !abbreviated {
             // A doubled tone key cancels the tone (`iss` types `is`), but
             // it also spells English words (`off`, `less`). V mode keeps
             // the cancelled form when that is a word itself.
@@ -1899,7 +2040,7 @@ impl Engine {
         }
         if !dict::is_vietnamese(&word) {
             // The letter rules read `uow` as `ươ`; `thuở` needs `uơ`.
-            if !dict::is_english(&keys) && dict::is_vietnamese(&word.replace('ư', "u")) {
+            if !dict::is_english(&keys) && !lean && dict::is_vietnamese(&word.replace('ư', "u")) {
                 let fixed = composed.replace('ư', "u").replace('Ư', "U");
                 return (fixed, Some(Lang::Vi));
             }
@@ -1913,7 +2054,7 @@ impl Engine {
             let lang = dict::is_english(&keys).then_some(Lang::En);
             return (raw, lang);
         }
-        if self.ctx.method == Method::Vni || !dict::is_english(&keys) {
+        if self.ctx.method == Method::Vni || !(lean || dict::is_english(&keys)) {
             return (composed, Some(Lang::Vi));
         }
         // Both languages claim these keys. The word before decides. In V
@@ -1924,8 +2065,16 @@ impl Engine {
         let early = tone_before_final(&core, &self.ctx, true).is_some();
         let lang = match self.previous {
             Some(Lang::Vi) => Lang::Vi,
+            _ if lean => Lang::En,
             Some(Lang::En) if mixed || early => Lang::En,
-            _ => dict::pair_choice(&keys, mixed).unwrap_or(Lang::Vi),
+            _ => dict::pair_choice(&keys, mixed).unwrap_or({
+                // Only an abbreviation (`fair`) is a pair the list lacks.
+                if mixed && quick::on(&self.ctx) {
+                    Lang::En
+                } else {
+                    Lang::Vi
+                }
+            }),
         };
         match lang {
             Lang::Vi => (composed, Some(lang)),
@@ -1935,16 +2084,21 @@ impl Engine {
 
     fn sync_word_at(&mut self, at_break: bool) -> (usize, String) {
         let mut rendered = self.rendered_word_at(at_break);
+        self.ruled = false;
         if at_break
-            && self.ctx.dictionary
-            && self.ctx.smart_typing
             && !self.ctx.password
             && self.ctx.mode != Mode::E
             && self.reopened.is_none()
             && !self.frozen
         {
-            (rendered, self.previous) = self.settle_word(rendered);
+            if let Some(settled) = self.private_rule(&rendered) {
+                self.ruled = true;
+                (rendered, self.previous) = settled;
+            } else if self.ctx.dictionary && self.ctx.smart_typing {
+                (rendered, self.previous) = self.settle_word(rendered);
+            }
         }
+        let rendered = self.with_capital(rendered);
         let old_len = self.cursor - self.word_start;
         let new_chars: Vec<char> = rendered.chars().collect();
         self.doc
@@ -1956,6 +2110,8 @@ impl Engine {
     fn commit_word(&mut self) {
         self.raw.clear();
         self.frozen = false;
+        self.auto_capital = false;
+        self.capital_refused = false;
         self.reopened = None;
         self.word_start = self.cursor;
     }
@@ -1968,19 +2124,7 @@ impl Engine {
     /// VNI only deletes the boundary, as before.
     fn try_reopen(&mut self, last: Option<LastCommit>) -> Option<Edit> {
         let last = last?;
-        if self.ctx.method == Method::Vni
-            || self.ctx.password
-            || self.ctx.mode == Mode::E
-            || self.cursor != self.word_start
-            || last.boundary_at + 1 != self.cursor
-            || last.boundary_at < last.visible.len()
-        {
-            return None;
-        }
-        let start = last.boundary_at - last.visible.len();
-        if self.doc[start..last.boundary_at] != last.visible[..] {
-            return None;
-        }
+        let start = self.reopen_start(&last)?;
         self.doc.remove(last.boundary_at);
         self.cursor = last.boundary_at;
         self.word_start = start;
@@ -1991,6 +2135,8 @@ impl Engine {
                 restore: false,
             });
         } else {
+            // A capital from the sentence start stays with the word.
+            self.auto_capital = last.capital;
             self.raw = last.raw;
             self.frozen = false;
         }
@@ -2001,6 +2147,71 @@ impl Engine {
         })
     }
 
+    /// Where the word would start that Backspace re-opens, if it can.
+    fn reopen_start(&self, last: &LastCommit) -> Option<usize> {
+        if self.ctx.method == Method::Vni
+            || self.ctx.password
+            || self.ctx.mode == Mode::E
+            || self.cursor != self.word_start
+            || last.boundary_at + 1 != self.cursor
+            || last.boundary_at < last.visible.len()
+        {
+            return None;
+        }
+        let start = last.boundary_at - last.visible.len();
+        (self.doc[start..last.boundary_at] == last.visible[..]).then_some(start)
+    }
+
+    /// The word Backspace would re-open now, with the boundary after it.
+    pub fn reopens(&self) -> Option<String> {
+        let start = self.reopen_start(self.last_commit.as_ref()?)?;
+        Some(self.doc[start..self.cursor].iter().collect())
+    }
+
+    /// The word just finished, with the space or sign after it, if Esc
+    /// can still put its keys back: what stands there and what will.
+    pub fn takes_back(&self) -> Option<Revision> {
+        self.taken_back(self.last_commit.as_ref()?)
+    }
+
+    fn taken_back(&self, last: &LastCommit) -> Option<Revision> {
+        let len = last.visible.len();
+        let boundary = *self.doc.get(last.boundary_at)?;
+        let intact = self.ctx.esc_restore
+            && !self.ctx.password
+            && self.cursor == self.word_start
+            && last.boundary_at + 1 == self.cursor
+            && last.boundary_at >= len
+            && self.doc[last.boundary_at - len..last.boundary_at] == last.visible[..];
+        // A capital alone is no reason to keep Esc from the host.
+        let lower = |word: &[char]| word.iter().collect::<String>().to_lowercase();
+        let changed = lower(&last.raw) != lower(&last.visible);
+        if !intact || matches!(boundary, '\r' | '\t') || !changed {
+            return None;
+        }
+        let with = |word: &[char]| word.iter().chain([&boundary]).collect();
+        Some(Revision {
+            before: with(&last.visible),
+            after: with(&last.raw),
+        })
+    }
+
+    /// Would Esc change the current word, or the one just finished? If
+    /// not, the key is for the host.
+    pub fn esc_restores(&self) -> bool {
+        if self.takes_back().is_some() {
+            return true;
+        }
+        if self.reopened.is_some() {
+            return self.ctx.esc_restore;
+        }
+        let raw: String = self.raw.iter().collect();
+        self.ctx.esc_restore
+            && !raw.is_empty()
+            && !self.frozen
+            && (self.with_capital(self.rendered_word()) != raw || self.shortcut_for(&raw).is_some())
+    }
+
     /// The part of the last edit that lies before the current word.
     pub fn take_revision(&mut self) -> Option<Revision> {
         self.revision.take()
@@ -2009,25 +2220,28 @@ impl Engine {
     /// The word being committed was settled with nothing before to go by.
     /// Is it probably the other language if the next word is?
     fn doubt_at_break(&self, before: Option<Lang>, shown: &str) -> Option<Doubt> {
-        if !self.ctx.dictionary || before.is_some() {
+        let guess = self.ctx.dictionary && self.ctx.correct_previous && !self.ruled;
+        if !guess || before.is_some() {
             return None;
         }
         let keys: String = self.raw.iter().collect();
         let lower = keys.to_lowercase();
+        let as_typed = shown == self.with_capital(keys.clone());
         let (other, other_lang) = match self.previous? {
             // V mode is Vietnamese first and never goes back to English.
             Lang::Vi
                 if self.ctx.mode == Mode::Ev
-                    && shown != keys
+                    && !as_typed
                     && dict::is_english_before_english(&lower) =>
             {
                 (keys, Lang::En)
             }
-            Lang::En if shown == keys && dict::is_vietnamese_before_vietnamese(&lower) => {
+            Lang::En if as_typed && dict::is_vietnamese_before_vietnamese(&lower) => {
                 (self.rendered_word_at(true), Lang::Vi)
             }
             _ => return None,
         };
+        let other = self.with_capital(other);
         (other != shown).then(|| Doubt {
             start: self.word_start,
             shown: shown.to_string(),
@@ -2074,6 +2288,7 @@ impl Engine {
 
     pub fn feed(&mut self, key: Key) -> Edit {
         self.revision = None;
+        self.restored = None;
         if !matches!(key, Key::Char(_) | Key::Enter | Key::Tab | Key::CapsLock) {
             self.drop_doubt();
         }
@@ -2091,6 +2306,26 @@ impl Engine {
             }
             Key::Enter => self.feed_char('\r', true),
             Key::Tab => self.feed_char('\t', true),
+            Key::Esc if !self.ctx.esc_restore => Edit::default(),
+            Key::Esc if last_commit.is_some() && self.raw.is_empty() => {
+                let last = last_commit.expect("checked above");
+                let Some(back) = self.taken_back(&last) else {
+                    return Edit::default();
+                };
+                let start = last.boundary_at - last.visible.len();
+                self.doc.splice(start..self.cursor, back.after.chars());
+                self.cursor = start + back.after.chars().count();
+                self.word_start = self.cursor;
+                self.previous = None;
+                self.raw = last.raw;
+                self.note_restored();
+                self.raw.clear();
+                Edit {
+                    replace: back.before.chars().count(),
+                    insert: back.after,
+                    commit: true,
+                }
+            }
             Key::Esc if self.reopened.is_some() => {
                 // Esc on a re-opened word restores its key history.
                 let r = self.reopened.take().unwrap_or(Reopened {
@@ -2100,6 +2335,7 @@ impl Engine {
                 });
                 self.raw = r.keys;
                 self.frozen = true;
+                self.note_restored();
                 let (replace, insert) = self.sync_word();
                 Edit {
                     replace,
@@ -2111,9 +2347,14 @@ impl Engine {
                 // Esc restores the raw keys of a composed word;
                 // on raw/English text it is a no-op (2.4).
                 let raw_string: String = self.raw.iter().collect();
+                let composed = self.rendered_word() != raw_string;
+                if composed && !self.frozen {
+                    self.note_restored();
+                }
                 if !self.raw.is_empty()
-                    && (self.rendered_word() != raw_string
-                        || self.shortcuts.iter().any(|(from, _)| *from == raw_string))
+                    && (composed
+                        || (self.auto_capital && !self.frozen)
+                        || self.shortcut_for(&raw_string).is_some())
                 {
                     self.frozen = true;
                     let (replace, insert) = self.sync_word();
@@ -2151,11 +2392,19 @@ impl Engine {
                     // Delete one visible char of the current word. The
                     // remainder becomes literal text: `tiee⌫ngs` is
                     // pinned as `tings`, not a recomposition (2.4).
-                    let mut rendered: Vec<char> = self.rendered_word().chars().collect();
+                    let rendered = self.with_capital(self.rendered_word());
+                    let mut rendered: Vec<char> = rendered.chars().collect();
                     rendered.pop();
+                    let refused = self.auto_capital;
                     self.raw = rendered;
                     self.frozen = true;
                     let (replace, insert) = self.sync_word();
+                    if self.raw.is_empty() {
+                        // Nothing is left of it: the next letter starts a
+                        // new word, which composes again.
+                        self.commit_word();
+                        self.capital_refused = refused;
+                    }
                     Edit {
                         replace,
                         insert,
@@ -2266,6 +2515,7 @@ impl Engine {
                 self.previous = None;
             }
             let visible: Vec<char> = insert.chars().collect();
+            let capital = self.auto_capital;
             self.commit_word();
             self.doc.insert(self.cursor, c);
             if !word_raw.is_empty() {
@@ -2273,6 +2523,7 @@ impl Engine {
                     raw: word_raw,
                     visible,
                     boundary_at: self.cursor,
+                    capital,
                 });
             }
             self.cursor += 1;
@@ -2314,6 +2565,15 @@ impl Engine {
                     commit: true,
                 };
             }
+        }
+        // Digits and signs before the first letter are not a word start.
+        if self.raw.is_empty() {
+            self.auto_capital = self.ctx.sentence_caps
+                && self.ctx.mode != Mode::E
+                && !self.ctx.password
+                && !self.capital_refused
+                && c.is_lowercase()
+                && self.at_sentence_start();
         }
         self.raw.push(c);
         let (replace, insert) = self.sync_word();

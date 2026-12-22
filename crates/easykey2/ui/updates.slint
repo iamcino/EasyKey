@@ -96,7 +96,7 @@ export component UpdateNoticeWindow inherits Window {
 
     UpdateScaffold {
         frame: root.frame;
-        heading: Lang.t("Có bản mới: EasyKey ", "Update available: EasyKey ") + root.new-version;
+        heading: Lang.t("Có bản mới: ", "Update available: ") + root.new-version;
         subheading: Lang.t("Bạn đang dùng ", "You have ") + root.current-version + Lang.t(". Chưa bấm thì chưa có gì được cài.", ". Nothing is installed until you agree.");
         close-window => { root.later(); root.close-window(); }
         drag-window => { root.drag-window(); }
@@ -182,7 +182,7 @@ export component UpdateErrorWindow inherits Window {
 
     UpdateScaffold {
         frame: root.frame;
-        heading: "EasyKey " + root.new-version + Lang.t(" chưa cài được", " was not installed");
+        heading: Lang.t("Chưa cài được bản ", "Not installed: ") + root.new-version;
         subheading: Lang.t("Bạn vẫn đang dùng ", "You are still on ") + root.current-version + Lang.t(", chưa có gì bị thay đổi.", ". Nothing was changed.");
         close-window => { root.close-window(); }
         drag-window => { root.drag-window(); }

@@ -1,9 +1,15 @@
 //! One shell per session, and asking it to show itself or quit.
 
-use super::{Handle, Wide};
+use super::{admin_start, Handle, Wide};
 use crate::names::{SHELL_MUTEX, SHELL_QUIT_EVENT, SHELL_SHOW_EVENT};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{
+    GetLastError, LocalFree, ERROR_ALREADY_EXISTS, HLOCAL, WAIT_OBJECT_0,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, OpenEventW, OpenMutexW, SetEvent, WaitForMultipleObjects,
     EVENT_MODIFY_STATE, INFINITE, SYNCHRONIZATION_SYNCHRONIZE,
@@ -23,8 +29,10 @@ pub struct Instance {
 /// Without the kernel objects the shell still starts, as a keyboard that
 /// does not start is worse than two tray icons.
 pub fn claim(on_signal: impl Fn(Signal) + Send + 'static) -> Option<Instance> {
+    let access = Access::new();
+    let access = access.as_ref().map(|access| &raw const access.0);
     unsafe {
-        let mutex = match CreateMutexW(None, false, Wide::new(SHELL_MUTEX).ptr()) {
+        let mutex = match CreateMutexW(access, false, Wide::new(SHELL_MUTEX).ptr()) {
             Ok(mutex) => {
                 let taken = GetLastError() == ERROR_ALREADY_EXISTS;
                 let mutex = Handle(mutex);
@@ -40,8 +48,8 @@ pub fn claim(on_signal: impl Fn(Signal) + Send + 'static) -> Option<Instance> {
                 })
             }
         };
-        let show = CreateEventW(None, false, false, Wide::new(SHELL_SHOW_EVENT).ptr());
-        let quit = CreateEventW(None, false, false, Wide::new(SHELL_QUIT_EVENT).ptr());
+        let show = CreateEventW(access, false, false, Wide::new(SHELL_SHOW_EVENT).ptr());
+        let quit = CreateEventW(access, false, false, Wide::new(SHELL_QUIT_EVENT).ptr());
         if let (Ok(show), Ok(quit)) = (show, quit) {
             let events = [Handle(show), Handle(quit)];
             std::thread::spawn(move || {
@@ -58,6 +66,39 @@ pub fn claim(on_signal: impl Fn(Signal) + Send + 'static) -> Option<Instance> {
             });
         }
         Some(Instance { _mutex: mutex })
+    }
+}
+
+/// Who may use the objects below: this user and Windows, also from a
+/// process without administrator rights. Without this, a shell that runs as
+/// administrator could not be found, shown or stopped by one that does not.
+struct Access(SECURITY_ATTRIBUTES);
+
+impl Access {
+    fn new() -> Option<Self> {
+        let user = admin_start::current_user().ok()?;
+        let rules = format!("D:(A;;GA;;;{user})(A;;GA;;;SY)S:(ML;;NW;;;ME)");
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                Wide::new(rules).ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+        }
+        .ok()?;
+        Some(Self(SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: false.into(),
+        }))
+    }
+}
+
+impl Drop for Access {
+    fn drop(&mut self) {
+        unsafe { LocalFree(Some(HLOCAL(self.0.lpSecurityDescriptor))) };
     }
 }
 

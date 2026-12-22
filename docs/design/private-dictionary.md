@@ -138,7 +138,11 @@ password field (fail-safe raw)  >  E mode (no composition)
   vừa gõ". This adds the last committed raw word as `keep`, after a
   confirmation that shows the word. It is available only while the
   feature is on.
-- **No automatic learning.** EasyKey never adds words by itself from
+- **Words taken back with Esc are remembered, if the user allows it**
+  (R-PDICT-9). They live in `learned-words.tsv`
+  (`word<TAB>count`, at most 2 000), apart from this list, and only make
+  EasyKey lean to English.
+- **No other automatic learning.** EasyKey never adds words by itself from
   what the user types. Auto-learn would turn the file into a record of
   typed text. It is a non-goal, and adding it would need a new decision.
 
@@ -201,7 +205,18 @@ password field (fail-safe raw)  >  E mode (no composition)
   - **Performance:** the boundary lookup stays inside the C-PERF bar
     with 50 000 entries loaded.
 
-## 11. Open items
+## 11. Built so far
+
+- Built: the file model, atomic write with backup, the hashed snapshot over
+  IPC, the engine lookup on both paths, the Settings page (switch, list, add,
+  remove, open folder), and R-PDICT-9.
+- The key is new at every shell start and is not stored (§6 said per user).
+- The shell reads the files at start and when the Words page opens. It does
+  not watch them (§5), because of R-PERF-3.
+- Not built: import and export with a preview, "Delete all", tray quick add,
+  search in the list, and the crash-dump and network checks of C-PDICT.
+
+## 12. Open items
 
 1. Whether `keep` should also apply in E mode as a visual no-op. It is
    harmless, and the default here is "not needed".

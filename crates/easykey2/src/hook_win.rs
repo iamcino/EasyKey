@@ -21,7 +21,7 @@
 
 use crate::hook::{is_password_control, HookDriver, HookKey, OutputPlan, SwitchChord};
 use crate::password::{Answer, PasswordGate};
-use crate::selector::{LatchedPath, SelectorInputs};
+use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
 use crate::settings::Settings;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -30,7 +30,8 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, INPUT, INPUT_0,
     INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC_EX, VK_BACK,
-    VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB,
+    VK_CAPITAL, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NUMLOCK,
+    VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
@@ -50,13 +51,11 @@ pub fn translate_hook_key(vk: u32, scan: u32, down: bool) -> HookKey {
     if !down {
         return HookKey::Other;
     }
-    if vk == VK_BACK as u32 {
-        return HookKey::Back;
-    }
-    if vk == VK_CAPITAL as u32 || vk == VK_MENU as u32 {
+    if is_modifier_key(vk) {
         return HookKey::Other;
     }
-    // Ctrl/Win chords are shortcuts, not text: pass through. AltGr
+    // Ctrl/Win chords are shortcuts, not text: the host handles them,
+    // Ctrl+Backspace included. AltGr
     // (Ctrl+Alt) still produces text via ToUnicodeEx, so it stays.
     let ctrl = modifier_down(VK_CONTROL);
     let alt = modifier_down(VK_MENU);
@@ -64,7 +63,10 @@ pub fn translate_hook_key(vk: u32, scan: u32, down: bool) -> HookKey {
     // Alt-only chords (menu accelerators, Alt+Z) are commands, never
     // text: testing on Windows saw Alt+Z type 'z'.
     if win || (ctrl && !alt) || (alt && !ctrl) {
-        return HookKey::Other;
+        return HookKey::Command;
+    }
+    if vk == VK_BACK as u32 {
+        return HookKey::Back;
     }
     match to_unicode_char(vk, scan) {
         Some('\u{08}') => HookKey::Back,
@@ -72,8 +74,31 @@ pub fn translate_hook_key(vk: u32, scan: u32, down: bool) -> HookKey {
         Some('\r') => HookKey::Enter,
         Some('\t') => HookKey::Tab,
         Some(c) if !c.is_control() => HookKey::Char(c),
-        _ => HookKey::Other,
+        _ => HookKey::Command,
     }
+}
+
+/// Keys that only change what another key means. The low-level hook
+/// reports the left and right ones apart.
+fn is_modifier_key(vk: u32) -> bool {
+    [
+        VK_SHIFT,
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_CONTROL,
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_MENU,
+        VK_LMENU,
+        VK_RMENU,
+        VK_LWIN,
+        VK_RWIN,
+        VK_CAPITAL,
+        VK_NUMLOCK,
+        VK_SCROLL,
+    ]
+    .iter()
+    .any(|key| u32::from(*key) == vk)
 }
 
 fn modifier_down(vk: u16) -> bool {
@@ -200,8 +225,6 @@ pub struct HookRuntime {
     focus_is_password: AtomicBool,
     /// UI Automation verdict for fields without a window of their own.
     password_gate: Mutex<PasswordGate>,
-    /// Setting "Auto-raw in password fields".
-    raw_password: AtomicBool,
     /// Legacy guard holds: the switch chord and input belong to Legacy.
     legacy_hold: AtomicBool,
     /// This version is marked bad (R-UPD-4): keys go through untouched.
@@ -220,7 +243,6 @@ impl HookRuntime {
             last_focus: AtomicUsize::new(0),
             focus_is_password: AtomicBool::new(false),
             password_gate: Mutex::new(PasswordGate::default()),
-            raw_password: AtomicBool::new(true),
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
             switch_chord: Mutex::new(None),
@@ -232,8 +254,6 @@ impl HookRuntime {
         if let Ok(mut driver) = self.driver.lock() {
             driver.refresh(settings);
         }
-        self.raw_password
-            .store(settings.raw_password, Ordering::SeqCst);
         if let Ok(mut chord) = self.switch_chord.lock() {
             *chord = SwitchChord::parse(&settings.switch_keys);
         }
@@ -246,6 +266,21 @@ impl HookRuntime {
         self.enabled.store(enabled && !hold, Ordering::SeqCst);
         if let Ok(mut driver) = self.driver.lock() {
             driver.reset();
+        }
+    }
+
+    /// A TIP gained or lost the text that has the focus (`None`: no TIP has
+    /// said anything yet).
+    pub fn set_tip_active(&self, tip_active: Option<bool>) {
+        let inputs = SelectorInputs {
+            tip_active,
+            legacy_running: self.legacy_hold.load(Ordering::SeqCst),
+            secure_desktop: false,
+        };
+        let enabled = LatchedPath::new().begin(inputs).path == ActivePath::Hook;
+        if self.enabled.swap(enabled, Ordering::SeqCst) != enabled {
+            self.reset_driver();
+            self.focus_may_move();
         }
     }
 
@@ -304,10 +339,8 @@ impl HookRuntime {
 
     /// Switch chord check on the raw key-down, before translation.
     fn take_switch_chord(&self, vk: u32) -> bool {
-        let Ok(chord) = self.switch_chord.lock() else {
-            return false;
-        };
-        let Some(chord) = *chord else {
+        let chord = self.switch_chord.lock().ok().and_then(|chord| *chord);
+        let Some(chord) = chord.filter(|chord| chord.vk == vk) else {
             return false;
         };
         chord.matches(
@@ -341,9 +374,9 @@ impl HookRuntime {
     }
 
     /// Probing costs the focused app some work, so ask only while the
-    /// hook is the path that types and the setting is on.
+    /// hook is the path that types.
     fn password_check_on(&self) -> bool {
-        self.enabled.load(Ordering::SeqCst) && self.raw_password.load(Ordering::SeqCst)
+        self.enabled.load(Ordering::SeqCst)
     }
 
     /// Focus moved or is about to: drop the old verdict, ask again.
@@ -359,12 +392,11 @@ impl HookRuntime {
 
     /// Password fields never compose: raw keys reach the host.
     fn in_password_field(&self) -> bool {
-        self.raw_password.load(Ordering::SeqCst)
-            && (self.focus_is_password.load(Ordering::SeqCst)
-                || self
-                    .password_gate
-                    .lock()
-                    .map_or(true, |gate| gate.holds_raw(now_ms())))
+        self.focus_is_password.load(Ordering::SeqCst)
+            || self
+                .password_gate
+                .lock()
+                .map_or(true, |gate| gate.holds_raw(now_ms()))
     }
 
     fn on_hook_event(&self, vk: u32, scan: u32, down: bool, extra_info: usize, flags: u32) -> bool {
@@ -374,13 +406,14 @@ impl HookRuntime {
         if !down || is_injected_echo(extra_info, flags) {
             return false;
         }
-        if !self.legacy_hold.load(Ordering::SeqCst) && self.take_switch_chord(vk) {
-            self.reset_driver();
-            let next = self.driver.lock().map(|driver| driver.context().mode).ok();
-            if let (Some(mode), Some(handler)) = (next, SWITCH_HANDLER.get()) {
-                handler(crate::hook::next_mode(shell_mode(mode)));
+        if !self.legacy_hold.load(Ordering::SeqCst) {
+            if self.take_switch_chord(vk) {
+                self.reset_driver();
+                if let Some(handler) = SWITCH_HANDLER.get() {
+                    handler();
+                }
+                return true;
             }
-            return true;
         }
         if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
             return false;
@@ -395,11 +428,16 @@ impl HookRuntime {
             return false;
         }
         let key = translate_hook_key(vk, scan, down);
-        if key.as_engine_key().is_none() {
-            return false;
-        }
         let plan = match self.driver.lock() {
-            Ok(mut driver) => driver.feed(key).1,
+            Ok(mut driver) => {
+                let plan = driver.feed(key).1;
+                if let (Some(word), Some(handler)) =
+                    (driver.take_restored(), RESTORED_HANDLER.get())
+                {
+                    handler(word);
+                }
+                plan
+            }
             Err(_) => return false,
         };
         if !plan.suppressed {
@@ -412,22 +450,31 @@ impl HookRuntime {
 
 static SHARED_RUNTIME: AtomicUsize = AtomicUsize::new(0);
 
-type SwitchHandler = Box<dyn Fn(crate::settings::Mode) + Send + Sync>;
+type SwitchHandler = Box<dyn Fn() + Send + Sync>;
 static SWITCH_HANDLER: OnceLock<SwitchHandler> = OnceLock::new();
 
-/// Register the shell callback run when the switch chord fires. It
-/// receives the next mode; the shell persists it and calls
-/// [`refresh_shared`], which feeds the new mode back to the driver.
+/// Register the shell callback run when a switch chord fires. The shell
+/// knows the mode in use, picks the next one and calls [`refresh_shared`],
+/// which feeds it back to the driver.
 pub fn set_switch_handler(handler: SwitchHandler) {
     let _ = SWITCH_HANDLER.set(handler);
 }
 
-fn shell_mode(mode: easykey_engine::Mode) -> crate::settings::Mode {
-    use crate::settings::Mode;
-    match mode {
-        easykey_engine::Mode::V => Mode::Vietnamese,
-        easykey_engine::Mode::Ev => Mode::Mixed,
-        easykey_engine::Mode::E => Mode::English,
+type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
+static RESTORED_HANDLER: OnceLock<RestoredHandler> = OnceLock::new();
+
+/// Register the shell callback for a word taken back with Esc. It runs
+/// inside the hook, so it only hands the word on.
+pub fn set_restored_handler(handler: RestoredHandler) {
+    let _ = RESTORED_HANDLER.set(handler);
+}
+
+/// Give the installed hook the user's own words.
+pub fn set_words_shared(words: std::sync::Arc<easykey_engine::private::PrivateWords>) {
+    if let Some(runtime) = shared() {
+        if let Ok(mut driver) = runtime.driver.lock() {
+            driver.set_words(words);
+        }
     }
 }
 
@@ -436,6 +483,13 @@ fn shared() -> Option<&'static HookRuntime> {
     // SAFETY: the pointer comes from an `Arc` the shell keeps alive
     // for its whole lifetime (see `install_for_shared`).
     unsafe { ptr.as_ref() }
+}
+
+/// See [`HookRuntime::set_tip_active`].
+pub fn set_tip_active_shared(tip_active: Option<bool>) {
+    if let Some(runtime) = shared() {
+        runtime.set_tip_active(tip_active);
+    }
 }
 
 /// The kill switch, for the hook path. The TIP reads the registry itself.
@@ -582,7 +636,6 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
 mod tests {
     use super::*;
     use crate::hook::HookDriver;
-    use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
     use crate::settings::Settings;
     use std::sync::atomic::Ordering;
 
