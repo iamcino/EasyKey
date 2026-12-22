@@ -10,8 +10,9 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use easykey_engine::Revision;
 use windows::core::{implement, AsImpl, IUnknownImpl, Interface, Ref, Result, BOOL, GUID, HRESULT};
 use windows::Win32::Foundation::{
-    E_FAIL, E_NOINTERFACE, HINSTANCE, HMODULE, LPARAM, S_FALSE, S_OK, WPARAM,
+    CloseHandle, E_FAIL, E_NOINTERFACE, HANDLE, HINSTANCE, HMODULE, LPARAM, S_FALSE, S_OK, WPARAM,
 };
+use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoTaskMemFree, IClassFactory, IClassFactory_Impl, CLSCTX_INPROC_SERVER,
 };
@@ -21,6 +22,7 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE,
     REG_SZ, RRF_RT_REG_DWORD,
 };
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, GetKeyboardState, ToUnicode, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL,
     VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RCONTROL,
@@ -126,6 +128,8 @@ struct Tip {
     has_focus: Cell<bool>,
     /// ...and what is focused there is a text TSF can write to.
     has_text: Cell<bool>,
+    /// The shell's hook sees the keys typed into this process.
+    hook_reaches: Cell<bool>,
 }
 
 /// Process-wide settings feed filled by the pipe client thread.
@@ -145,6 +149,7 @@ impl Tip {
             thread_mgr: RefCell::new(None),
             has_focus: Cell::new(false),
             has_text: Cell::new(false),
+            hook_reaches: Cell::new(!is_elevated()),
         }
     }
 
@@ -154,9 +159,20 @@ impl Tip {
     }
 
     fn look_at_document(&self, document: Option<&ITfDocumentMgr>) {
+        let context = document.and_then(|document| unsafe { document.GetTop() }.ok());
         self.has_text
-            .set(document.is_some_and(|document| unsafe { document.GetTop() }.is_ok()));
+            .set(context.is_some_and(|context| !self.leaves_to_hook(&context)));
         self.report_focus();
+    }
+
+    /// Older text boxes have no text store. Windows stands in for one there,
+    /// but lets Enter, Backspace and the arrows overtake the word and never
+    /// shows the text before the caret. The hook types there (R-ARCH-2),
+    /// unless Windows keeps this process's keys from it.
+    fn leaves_to_hook(&self, context: &ITfContext) -> bool {
+        self.hook_reaches.get()
+            && unsafe { context.GetStatus() }
+                .is_ok_and(|status| status.dwStaticFlags & TS_SS_TRANSITORY != 0)
     }
 
     /// The contexts of some document changed; look at the focused one again.
@@ -191,6 +207,10 @@ impl Tip {
     /// yet (shell absent) leaves the default Context + kill switch.
     fn refresh_settings(&self) {
         if let Some(snap) = settings_feed().latest() {
+            let reaches = snap.elevated || !is_elevated();
+            if self.hook_reaches.replace(reaches) != reaches {
+                self.look_again();
+            }
             if let Ok(mut s) = self.session.try_borrow_mut() {
                 s.apply_settings(&snap, self.kill_switch.get());
                 s.set_words(settings_feed().words());
@@ -481,6 +501,28 @@ fn takes_no_text(context: &ITfContext) -> bool {
     .any(|key| is_set(key).is_ok_and(|value| value != 0))
 }
 
+/// Does this process run as administrator?
+fn is_elevated() -> bool {
+    static ELEVATED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ELEVATED.get_or_init(|| unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut size = 0;
+        let read = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut size,
+        );
+        let _ = CloseHandle(token);
+        read.is_ok() && elevation.TokenIsElevated != 0
+    })
+}
+
 /// Keys that only change what another key means. They end no word.
 fn is_modifier_key(vk: usize) -> bool {
     [
@@ -553,6 +595,12 @@ impl Tip_Impl {
     fn key_down(&self, pic: Ref<ITfContext>, vk: usize, probe: bool) -> bool {
         self.refresh_settings();
         if is_modifier_key(vk) {
+            return false;
+        }
+        if pic
+            .as_ref()
+            .is_some_and(|context| self.leaves_to_hook(context))
+        {
             return false;
         }
         let key = vk_to_key(vk);

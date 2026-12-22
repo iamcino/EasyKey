@@ -3,7 +3,8 @@
 //!
 //!     cargo test -p easykey-tip --test typing -- --ignored --nocapture --test-threads=1
 //!
-//! `through_the_text_service` types with the EasyKey keyboard selected,
+//! `through_the_text_service` types with the EasyKey keyboard selected: the
+//! text service types where the box has a text store, the hook elsewhere.
 //! `through_the_hook` with the US keyboard, where the shell's fallback
 //! types. Both need a desktop nobody else is typing on.
 #![cfg(windows)]
@@ -17,6 +18,8 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
+use windows::Win32::UI::Controls::RichEdit::{EM_SETEDITSTYLE, SES_USECTF};
+use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -54,6 +57,15 @@ fn pump(quiet: Duration, escapes: &mut usize) {
         while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
             if msg.message == WM_KEYDOWN && msg.wParam.0 == VK_ESCAPE.0 as usize {
                 *escapes += 1;
+            }
+            // As most programs do; an old multi-line box has no Ctrl+A.
+            if msg.message == WM_KEYDOWN
+                && msg.wParam.0 == VK_A.0 as usize
+                && unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0
+            {
+                unsafe { SendMessageW(msg.hwnd, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1))) };
+                end = Instant::now() + quiet;
+                continue;
             }
             // The Alt that `text_box` presses would open the window menu, and
             // its own message loop never ends here.
@@ -143,7 +155,8 @@ fn text_of(edit: HWND) -> String {
         .replace('\r', "\n")
 }
 
-fn text_box(class: PCWSTR) -> (HWND, HWND) {
+/// `store`: the box brings a text store of its own, as newer programs do.
+fn text_box(class: PCWSTR, store: bool) -> (HWND, HWND) {
     unsafe {
         let window = CreateWindowExW(
             WS_EX_TOPMOST,
@@ -176,6 +189,15 @@ fn text_box(class: PCWSTR) -> (HWND, HWND) {
             None,
         )
         .expect("text box");
+        if store {
+            let ctf = LPARAM(SES_USECTF as isize);
+            SendMessageW(
+                edit,
+                EM_SETEDITSTYLE,
+                Some(WPARAM(ctf.0 as usize)),
+                Some(ctf),
+            );
+        }
         // Windows lets a process take the foreground after a key press.
         press(VK_MENU, false);
         press(VK_MENU, true);
@@ -187,13 +209,34 @@ fn text_box(class: PCWSTR) -> (HWND, HWND) {
     }
 }
 
+/// Does the focused box bring a text store, or does Windows stand in?
+fn has_text_store() -> bool {
+    unsafe {
+        let manager: ITfThreadMgr =
+            CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER).expect("TSF");
+        manager
+            .GetFocus()
+            .and_then(|document| document.GetTop())
+            .and_then(|context| context.GetStatus())
+            .is_ok_and(|status| status.dwStaticFlags & TS_SS_TRANSITORY == 0)
+    }
+}
+
 fn run_cases(path: &str) {
     unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
     let mut wrong = 0;
-    for (name, class) in [("Edit", w!("EDIT")), ("RichEdit", w!("RICHEDIT50W"))] {
+    for (name, class, store) in [
+        ("Edit", w!("EDIT"), false),
+        ("RichEdit", w!("RICHEDIT50W"), false),
+        ("RichEdit with a text store", w!("RICHEDIT50W"), true),
+    ] {
         for &(keys, expected, escapes) in CASES {
             println!("type {path} {name} {keys:?}");
-            let (window, edit) = text_box(class);
+            let (window, edit) = text_box(class, store);
+            // With a plain keyboard Windows need not tell.
+            if path == "text service" {
+                assert_eq!(has_text_store(), store, "{name} is another kind of box");
+            }
             let got_escapes = type_keys(keys);
             let got = text_of(edit);
             let ok = got == expected && got_escapes == escapes;

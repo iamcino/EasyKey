@@ -1,5 +1,5 @@
 //! Shell IPC server: the per-user named pipe `\\.\pipe\EasyKey2.<user-sid>`
-//! carrying newline-delimited JSON at schema 1.4.0 (`docs/ipc-schema.json`,
+//! carrying newline-delimited JSON at schema 1.5.0 (`docs/ipc-schema.json`,
 //! defined in `easykey-tip/src/ipc.rs`).
 //!
 //! The shell is the single writer: each TIP connection gets the current
@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Wire schema version (`docs/ipc-schema.json`); same-major peers only.
-pub const IPC_SCHEMA_VERSION: &str = "1.4.0";
+pub const IPC_SCHEMA_VERSION: &str = "1.5.0";
 /// Pipe name prefix; the current user's SID string completes the name.
 pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
 
@@ -277,6 +277,14 @@ impl IpcClient for ShellIpc {
     }
 }
 
+/// Can the hook reach the windows of programs run as administrator?
+fn elevated() -> bool {
+    #[cfg(windows)]
+    return easykey_install::win::user::is_elevated();
+    #[cfg(not(windows))]
+    false
+}
+
 /// One NDJSON `settings` line at the current schema. The shell has no
 /// enabled/pass-through setting of its own: the TIP is enabled and the
 /// kill switch stays the registry flag the TIP reads itself, so both
@@ -296,6 +304,7 @@ fn settings_wire_line(settings: &Settings) -> String {
         // Always: older text services still ask.
         "raw_password": true,
         "correct_previous": settings.correct_previous,
+        "elevated": elevated(),
         "learn_corrections": settings.learn_corrections,
         "esc_restore": settings.esc_restore,
         "quick_typing": settings.quick_typing,
@@ -768,7 +777,7 @@ mod tests {
         let value: serde_json::Value =
             serde_json::from_str(&settings_wire_line(&settings)).unwrap();
         assert_eq!(value["type"], "settings");
-        assert_eq!(value["schema_version"], "1.4.0");
+        assert_eq!(value["schema_version"], "1.5.0");
         assert_eq!(value["enabled"], true);
         assert_eq!(value["method"], "simple-telex");
         assert_eq!(value["mode"], "ev");
@@ -786,7 +795,7 @@ mod tests {
     fn shortcuts_go_out_as_pairs() {
         assert_eq!(
             shortcuts_wire_line(&[("ko".into(), "không".into())]),
-            r#"{"entries":[["ko","không"]],"schema_version":"1.4.0","type":"shortcuts"}"#
+            r#"{"entries":[["ko","không"]],"schema_version":"1.5.0","type":"shortcuts"}"#
         );
     }
 
@@ -864,7 +873,7 @@ mod tests {
     #[test]
     fn tip_focus_parses_whole_or_not_at_all() {
         let line =
-            r#"{"type":"tip_focus","schema_version":"1.4.0","pid":7,"tid":8,"seq":9,"owns":true}"#;
+            r#"{"type":"tip_focus","schema_version":"1.5.0","pid":7,"tid":8,"seq":9,"owns":true}"#;
         let expected = TipFocus {
             pid: 7,
             tid: 8,
@@ -872,7 +881,7 @@ mod tests {
             owns: true,
         };
         assert_eq!(parse_tip_focus(line), Some(expected));
-        assert_eq!(parse_tip_focus(&line.replace("1.4.0", "2.0.0")), None);
+        assert_eq!(parse_tip_focus(&line.replace("1.5.0", "2.0.0")), None);
         assert_eq!(parse_tip_focus(&line.replace("7", "-7")), None);
     }
 
@@ -918,7 +927,7 @@ mod tests {
             concat!(
                 r#"{"type":"tip_activation","schema_version":"1.0.0","pid":7,"active":true,"profile_langid":1066}"#,
                 "\n",
-                r#"{"type":"tip_focus","schema_version":"1.4.0","pid":7,"tid":8,"seq":1,"owns":true}"#,
+                r#"{"type":"tip_focus","schema_version":"1.5.0","pid":7,"tid":8,"seq":1,"owns":true}"#,
                 "\n",
             )
             .as_bytes(),

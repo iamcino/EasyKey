@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-pub const IPC_SCHEMA_VERSION: &str = "1.4.0";
+pub const IPC_SCHEMA_VERSION: &str = "1.5.0";
 pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
 
 /// Settings snapshot the shell (single writer) pushes to TIPs.
@@ -48,6 +48,10 @@ pub struct SettingsSnapshot {
     pub match_shortcut_case: bool,
     #[serde(default)]
     pub shortcuts_in_english: bool,
+    /// Added in 1.5.0. The shell runs as administrator, so its hook also
+    /// sees keys typed into elevated windows.
+    #[serde(default)]
+    pub elevated: bool,
 }
 
 fn on() -> bool {
@@ -76,6 +80,7 @@ impl Default for SettingsSnapshot {
             sentence_caps: false,
             match_shortcut_case: false,
             shortcuts_in_english: false,
+            elevated: false,
         }
     }
 }
