@@ -221,8 +221,8 @@ pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &Shel
             localized(&settings, "Bị chặn", "Blocked"),
             localized(
                 &settings,
-                "Ứng dụng chạy quyền Admin. Bật \"Chạy với quyền Admin\" ở Hệ thống",
-                "This app runs as administrator. Turn on \"Run as administrator\" in System",
+                "Ứng dụng chạy quyền Admin. Hãy bật quyền Admin cho EasyKey",
+                "Runs as administrator. Turn that on for EasyKey too",
             ),
         )
     } else {
