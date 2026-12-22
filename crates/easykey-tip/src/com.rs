@@ -149,7 +149,7 @@ impl Tip {
             thread_mgr: RefCell::new(None),
             has_focus: Cell::new(false),
             has_text: Cell::new(false),
-            hook_reaches: Cell::new(!is_elevated()),
+            hook_reaches: Cell::new(hook_reaches()),
         }
     }
 
@@ -159,6 +159,7 @@ impl Tip {
     }
 
     fn look_at_document(&self, document: Option<&ITfDocumentMgr>) {
+        self.hook_reaches.set(hook_reaches());
         let context = document.and_then(|document| unsafe { document.GetTop() }.ok());
         self.has_text
             .set(context.is_some_and(|context| !self.leaves_to_hook(&context)));
@@ -207,8 +208,7 @@ impl Tip {
     /// yet (shell absent) leaves the default Context + kill switch.
     fn refresh_settings(&self) {
         if let Some(snap) = settings_feed().latest() {
-            let reaches = snap.elevated || !is_elevated();
-            if self.hook_reaches.replace(reaches) != reaches {
+            if self.hook_reaches.get() != hook_reaches() {
                 self.look_again();
             }
             if let Ok(mut s) = self.session.try_borrow_mut() {
@@ -336,8 +336,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 }
                 let new: Vec<u16> = revision.after.encode_utf16().collect();
                 caret.SetText(ec, 0, &new)?;
-                caret.Collapse(ec, TF_ANCHOR_END)?;
-                select(&self.context, ec, &caret);
+                caret_after(&self.context, ec, &caret)?;
                 return Ok(());
             }
             let (text, commit) = match &self.action {
@@ -362,7 +361,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
             let range = comp.GetRange()?;
             let wide_text: Vec<u16> = text.encode_utf16().collect();
             range.SetText(ec, 0, &wide_text)?;
-            select(&self.context, ec, &range);
+            caret_after(&self.context, ec, &range)?;
             if commit {
                 let word = range.Clone();
                 comp.EndComposition(ec)?;
@@ -388,10 +387,13 @@ unsafe fn selection(context: &ITfContext, ec: u32) -> Result<ITfRange> {
     std::mem::ManuallyDrop::take(&mut sel[0].range).ok_or(E_FAIL.into())
 }
 
-/// Select `range`, with the caret at its end.
-unsafe fn select(context: &ITfContext, ec: u32, range: &ITfRange) {
+/// Put the caret after `range`. Nothing may stay selected: the next key
+/// would replace it.
+unsafe fn caret_after(context: &ITfContext, ec: u32, range: &ITfRange) -> Result<()> {
+    let caret = range.Clone()?;
+    caret.Collapse(ec, TF_ANCHOR_END)?;
     let mut sel = TF_SELECTION {
-        range: std::mem::ManuallyDrop::new(Some(range.clone())),
+        range: std::mem::ManuallyDrop::new(Some(caret)),
         style: TF_SELECTIONSTYLE {
             ase: TF_AE_END,
             fInterimChar: BOOL(0),
@@ -399,6 +401,7 @@ unsafe fn select(context: &ITfContext, ec: u32, range: &ITfRange) {
     };
     let _ = context.SetSelection(ec, std::slice::from_ref(&sel));
     std::mem::ManuallyDrop::drop(&mut sel.range);
+    Ok(())
 }
 
 /// Changes the text just before `word`, only if it still reads as the
@@ -499,6 +502,12 @@ fn takes_no_text(context: &ITfContext) -> bool {
     ]
     .into_iter()
     .any(|key| is_set(key).is_ok_and(|value| value != 0))
+}
+
+/// Does the shell's hook see the keys typed into this process? Windows
+/// keeps those of an administrator's program from a shell that is none.
+fn hook_reaches() -> bool {
+    !is_elevated() || settings_feed().latest().is_some_and(|snap| snap.elevated)
 }
 
 /// Does this process run as administrator?
