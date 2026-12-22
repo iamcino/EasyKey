@@ -90,7 +90,9 @@ jobs:
         run: cargo test --locked -p easykey-tip --test typing --no-run
       # One process each: the text service stays loaded in the first.
       - name: Type through the hook
+        timeout-minutes: 8
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture through_the_hook
       - name: Type through the text service
+        timeout-minutes: 8
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture through_the_text_service

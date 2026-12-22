@@ -55,6 +55,11 @@ fn pump(quiet: Duration, escapes: &mut usize) {
             if msg.message == WM_KEYDOWN && msg.wParam.0 == VK_ESCAPE.0 as usize {
                 *escapes += 1;
             }
+            // The Alt that `text_box` presses would open the window menu, and
+            // its own message loop never ends here.
+            if matches!(msg.message, WM_SYSKEYDOWN | WM_SYSKEYUP) {
+                continue;
+            }
             unsafe {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
@@ -144,7 +149,7 @@ fn text_box(class: PCWSTR) -> (HWND, HWND) {
             WS_EX_TOPMOST,
             w!("STATIC"),
             w!("EasyKey typing test"),
-            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            WS_POPUP | WS_VISIBLE,
             100,
             100,
             500,
@@ -187,6 +192,7 @@ fn run_cases(path: &str) {
     let mut wrong = 0;
     for (name, class) in [("Edit", w!("EDIT")), ("RichEdit", w!("RICHEDIT50W"))] {
         for &(keys, expected, escapes) in CASES {
+            println!("type {path} {name} {keys:?}");
             let (window, edit) = text_box(class);
             let got_escapes = type_keys(keys);
             let got = text_of(edit);
