@@ -96,6 +96,14 @@ jobs:
         timeout-minutes: 8
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_text_service
+      - name: Type into the Run box through the hook
+        timeout-minutes: 8
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture run_box_through_the_hook
+      - name: Type into the Run box through the text service
+        timeout-minutes: 8
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture run_box_through_the_text_service
   # Windows 11, for its Notepad: Windows Server has the old one.
   notepad:
     runs-on: windows-11-arm

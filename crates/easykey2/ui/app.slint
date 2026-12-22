@@ -104,7 +104,7 @@ export component SettingsWindow inherits Window {
     callback admin-start-done(bool, bool);
     callback open-shortcut-list();
     callback open-game-list();
-    callback shortcut-add(string);
+    callback shortcut-add(string, string);
     callback shortcut-remove(string);
     callback game-add(string);
     callback game-remove(string);
@@ -366,12 +366,13 @@ export component SettingsWindow inherits Window {
     }
     if root.shortcut-sheet-open: EasyKeyListSheet {
         title: Lang.t("Bảng gõ tắt", "Shortcut list");
-        description: Lang.t("Nhập dạng trigger › replacement, ví dụ ko › không.", "Enter trigger › replacement, for example ko › không.");
+        description: Lang.t("Gõ chữ tắt rồi phím cách, EasyKey thay bằng nội dung.", "Type the short form and a space, and EasyKey puts in the full text.");
         items: root.shortcut-items;
-        placeholder: "ko › không";
+        placeholder: Lang.t("Chữ tắt: ko", "Short: ko");
+        second-placeholder: Lang.t("Nội dung: không", "Full text: không");
         error: root.shortcut-error;
         highlight: root.shortcut-highlight;
-        add(t) => { root.shortcut-add(t); }
+        add(t, full) => { root.shortcut-add(t, full); }
         remove(t) => { root.shortcut-remove(t); }
         close => { root.shortcut-sheet-open = false; root.shortcut-error = ""; }
     }
@@ -384,7 +385,7 @@ export component SettingsWindow inherits Window {
         placeholder: root.word-kind == 0 ? "iphone" : "đắk";
         error: root.word-error;
         highlight: root.word-highlight;
-        add(t) => { root.word-add(t, root.word-kind); }
+        add(t, _) => { root.word-add(t, root.word-kind); }
         remove(t) => { root.word-remove(t); }
         close => { root.word-sheet-open = false; root.word-error = ""; }
         Segmented {
@@ -398,7 +399,7 @@ export component SettingsWindow inherits Window {
         items: root.learned-items;
         placeholder: "its";
         error: root.word-error;
-        add(t) => { root.word-add(t, 2); }
+        add(t, _) => { root.word-add(t, 2); }
         remove(t) => { root.learned-remove(t); }
         close => { root.learned-sheet-open = false; root.word-error = ""; }
     }
@@ -409,7 +410,7 @@ export component SettingsWindow inherits Window {
         placeholder: "game.exe";
         error: root.game-error;
         highlight: root.game-highlight;
-        add(t) => { root.game-add(t); }
+        add(t, _) => { root.game-add(t); }
         remove(t) => { root.game-remove(t); }
         close => { root.game-sheet-open = false; root.game-error = ""; }
     }

@@ -116,7 +116,12 @@ fn tell(window: HWND, first_try: bool) {
     // others by its window class.
     let path = image_path(pid).unwrap_or(class);
     let title = description(&path).unwrap_or_else(|| stem(&path));
-    let app = FrontApp { path, title, pid };
+    let app = FrontApp {
+        path,
+        title,
+        pid,
+        out_of_reach: out_of_reach(pid),
+    };
     HANDLER.with(|slot| {
         if let Ok(slot) = slot.try_borrow() {
             if let Some(handler) = slot.as_ref() {
@@ -162,6 +167,11 @@ fn store_app(frame: HWND, frame_pid: u32) -> Option<u32> {
     };
     unsafe { EnumChildWindows(frame, Some(visit), &mut search as *mut Search as LPARAM) };
     (search.found != 0).then_some(search.found)
+}
+
+fn out_of_reach(pid: u32) -> bool {
+    use easykey_install::win::user::{is_elevated, process_is_elevated};
+    !is_elevated() && process_is_elevated(pid)
 }
 
 fn image_path(pid: u32) -> Option<String> {

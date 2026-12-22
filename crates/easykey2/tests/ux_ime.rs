@@ -70,7 +70,12 @@ fn composition_confirming_enter_does_not_add_a_shortcut_row() {
     ui.show().unwrap();
 
     ui.set_shortcut_sheet_open(true);
-    type_text(ui.window(), "ko › không");
+    type_text(ui.window(), "ko");
+    // Enter goes on to the second field.
+    press_return(ui.window());
+    slint::platform::update_timers_and_animations();
+    assert!(shell.settings.borrow().shortcuts.is_empty());
+    type_text(ui.window(), "không");
 
     set_preedit(ui.window(), "x");
     press_return(ui.window());
@@ -86,5 +91,16 @@ fn composition_confirming_enter_does_not_add_a_shortcut_row() {
         1,
         "Enter with no composition remains the sheet's add action"
     );
-    assert_eq!(shell.settings.borrow().shortcuts[0].trigger, "ko");
+    let entry = shell.settings.borrow().shortcuts[0].clone();
+    assert_eq!(
+        (entry.trigger.as_str(), entry.replacement.as_str()),
+        ("ko", "không")
+    );
+    // Both fields are empty again and the first one has the focus.
+    type_text(ui.window(), "vn");
+    press_return(ui.window());
+    slint::platform::update_timers_and_animations();
+    type_text(ui.window(), "Việt Nam");
+    press_return(ui.window());
+    assert_eq!(shell.settings.borrow().shortcuts[1].trigger, "vn");
 }

@@ -7,14 +7,15 @@ use crate::names::*;
 use std::io;
 use std::path::{Path, PathBuf};
 use windows::core::{s, w, BOOL, PCWSTR};
-use windows::Win32::Foundation::{HANDLE, HINSTANCE};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE, HINSTANCE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject, INFINITE,
+    GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, WaitForSingleObject,
+    INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_LocalAppData, ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
@@ -145,11 +146,27 @@ pub fn stop_legacy_autostart() -> io::Result<()> {
 }
 
 pub fn is_elevated() -> bool {
+    token_is_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false)
+}
+
+/// Does another process run as administrator? Windows shows the token of
+/// one that does only to its equals.
+pub fn process_is_elevated(pid: u32) -> bool {
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+    else {
+        return false;
+    };
+    let process = Handle(process);
+    match token_is_elevated(process.0) {
+        Ok(elevated) => elevated,
+        Err(error) => error.code() == ERROR_ACCESS_DENIED.to_hresult(),
+    }
+}
+
+fn token_is_elevated(process: HANDLE) -> windows::core::Result<bool> {
     unsafe {
         let mut token = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
-            return false;
-        }
+        OpenProcessToken(process, TOKEN_QUERY, &mut token)?;
         let token = Handle(token);
         let mut elevation = TOKEN_ELEVATION::default();
         let mut size = 0;
@@ -159,9 +176,8 @@ pub fn is_elevated() -> bool {
             Some((&raw mut elevation).cast()),
             std::mem::size_of::<TOKEN_ELEVATION>() as u32,
             &mut size,
-        )
-        .is_ok()
-            && elevation.TokenIsElevated != 0
+        )?;
+        Ok(elevation.TokenIsElevated != 0)
     }
 }
 

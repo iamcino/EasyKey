@@ -69,11 +69,11 @@ fn reset_restores_defaults_but_keeps_the_shortcut_list() {
 fn shortcut_and_game_sheets_validate_add_and_remove_through_settings() {
     let (ui, shell, store) = shell_with_memory_store();
 
-    ui.invoke_shortcut_add("ko › không".into());
+    ui.invoke_shortcut_add("ko".into(), "không".into());
     assert_eq!(shell.settings.borrow().shortcuts.len(), 1);
     assert_eq!(store.load().unwrap().settings.shortcuts.len(), 1);
 
-    ui.invoke_shortcut_add("ko › duplicate".into());
+    ui.invoke_shortcut_add("Ko".into(), "duplicate".into());
     assert_eq!(
         shell.settings.borrow().shortcuts.len(),
         1,
@@ -81,11 +81,11 @@ fn shortcut_and_game_sheets_validate_add_and_remove_through_settings() {
     );
     assert!(!ui.get_shortcut_error().is_empty());
 
-    ui.invoke_shortcut_add("Bad › x".into());
+    ui.invoke_shortcut_add("two words".into(), "x".into());
     assert_eq!(
         shell.settings.borrow().shortcuts.len(),
         1,
-        "uppercase triggers are rejected because matching is lowercase whole-word"
+        "a trigger is one word"
     );
 
     ui.invoke_shortcut_remove("ko › không".into());
@@ -302,4 +302,18 @@ fn words_taken_back_are_remembered_only_when_allowed() {
     assert!(shell.words_snapshot().is_empty());
     ui.invoke_learned_remove("its › 2 lần".into());
     assert!(shell.words.borrow().learned().is_empty());
+}
+
+#[test]
+fn an_app_out_of_reach_says_why() {
+    let (ui, shell, _store) = shell_with_memory_store();
+    shell.app_in_front(easykey2::apps::FrontApp {
+        path: r"C:\Windows\notepad.exe".into(),
+        title: "Notepad".into(),
+        pid: 1,
+        out_of_reach: true,
+    });
+    easykey2::apply_front_to_window(&ui, &shell);
+    assert_eq!(ui.get_input_path(), "Bị chặn");
+    assert!(ui.get_input_path_reason().contains("quyền Admin"));
 }

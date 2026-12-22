@@ -545,6 +545,8 @@ export component EasyKeyListSheet {
     in property <string> description;
     in property <[string]> items;
     in property <string> placeholder;
+    /// A second field, for a list of pairs. Empty means one field.
+    in property <string> second-placeholder;
     in property <string> count-text: Lang.t(root.items.length + " mục", root.items.length + (root.items.length == 1 ? " item" : " items"));
     in property <string> empty-text: Lang.t("Chưa có mục nào", "Nothing here yet");
     in property <string> hint: Lang.t("Enter để thêm · Delete xoá dòng đang chọn · Esc để đóng", "Enter adds · Delete removes the selected row · Esc closes");
@@ -553,9 +555,13 @@ export component EasyKeyListSheet {
     in property <string> error;
     in property <string> highlight;
 
-    callback add(string);
+    /// The text of the field, and of the second one.
+    callback add(string, string);
     callback remove(string);
     callback close();
+    property <string> second-text;
+    /// Counts up to move the focus into the second field.
+    property <int> second-wanted;
     out property <bool> composition-active: input.composition-active;
 
     width: 100%;
@@ -565,9 +571,11 @@ export component EasyKeyListSheet {
     init => { input.focus-input(); }
 
     function submit-input() {
-        root.add(input.text);
+        root.add(input.text, root.second-text);
         if (root.error == "") {
             input.text = "";
+            root.second-text = "";
+            input.focus-input();
         }
     }
 
@@ -630,8 +638,24 @@ export component EasyKeyListSheet {
                     spacing: 8px;
                     input := EasyKeyTextField {
                         placeholder: root.placeholder;
+                        horizontal-stretch: 1;
+                        submit-on-enter: true;
+                        submit => {
+                            if (root.second-placeholder != "" && root.second-text == "") {
+                                root.second-wanted += 1;
+                            } else {
+                                root.submit-input();
+                            }
+                        }
+                    }
+                    if root.second-placeholder != "": EasyKeyTextField {
+                        property <int> wanted: root.second-wanted;
+                        placeholder: root.second-placeholder;
+                        horizontal-stretch: 3;
+                        text <=> root.second-text;
                         submit-on-enter: true;
                         submit => { root.submit-input(); }
+                        changed wanted => { self.focus-input(); }
                     }
                     PillButton {
                         text: root.add-text;
