@@ -142,7 +142,17 @@ jobs:
             Stop-Process -Force -ErrorAction Continue $owner
             Start-Sleep 2
           }
-          "In front: $((owner ([Win.Api]::GetForegroundWindow())).ProcessName)"
+          # Closing it opens the search box of the Start menu.
+          Stop-Process -Force -ErrorAction Continue -Name SearchHost, StartMenuExperienceHost
+          Start-Sleep 3
+          $front = (owner ([Win.Api]::GetForegroundWindow())).ProcessName
+          "In front: $front"
+          if ($front -in "SearchHost", "StartMenuExperienceHost") {
+            Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" AutoRestartShell 0
+            Stop-Process -Force -Name explorer, SearchHost, StartMenuExperienceHost
+            Start-Sleep 3
+            "In front without the taskbar: $((owner ([Win.Api]::GetForegroundWindow())).ProcessName)"
+          }
       - name: Type through the text service
         timeout-minutes: 8
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_text_service

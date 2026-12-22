@@ -420,9 +420,17 @@ mod client {
             last != Some(owns)
         });
         if news {
-            log(&format!(
-                "focus tid={tid} owns={owns} context={context_flags:x?}"
-            ));
+            // Each kind of box once, or the log grows with every click.
+            static SEEN: Mutex<Vec<(bool, Option<u32>)>> = Mutex::new(Vec::new());
+            let kind = (owns, context_flags);
+            if SEEN.lock().is_ok_and(|mut seen| {
+                !seen.contains(&kind) && {
+                    seen.push(kind);
+                    true
+                }
+            }) {
+                log(&format!("focus owns={owns} context={context_flags:x?}"));
+            }
             send_focus(tid, owns);
         }
     }
