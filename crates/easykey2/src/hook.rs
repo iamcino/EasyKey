@@ -94,6 +94,9 @@ pub struct OutputPlan {
     pub tap_vk: Option<u16>,
     pub commit: bool,
     pub suppressed: bool,
+    /// The key by itself does what the plan says: if the host reads it as
+    /// this character, let the real key through.
+    pub plain: Option<char>,
 }
 
 impl OutputPlan {
@@ -106,6 +109,7 @@ impl OutputPlan {
             tap_vk: None,
             commit: false,
             suppressed: false,
+            plain: None,
         }
     }
 
@@ -134,6 +138,7 @@ impl OutputPlan {
             tap_vk,
             commit: edit.commit,
             suppressed: true,
+            plain: None,
         }
     }
 
@@ -394,23 +399,33 @@ impl HookDriver {
             self.reset();
             return (Edit::default(), OutputPlan::pass_through());
         }
-        // What the edit may delete, as long as it is still there: two words
-        // at most.
-        let before = (self.ctx.code_table != CodeTable::Unicode)
-            .then(|| self.engine.before_caret(256).to_vec());
+        // What the edit may delete: two words at most.
+        let before = self.engine.before_caret(256).to_vec();
         let edit = self.engine.feed(engine_key);
         if key == HookKey::Back && edit == Edit::default() {
             self.reset();
             return (edit, OutputPlan::pass_through());
         }
         let mut plan = OutputPlan::from_edit(&edit);
-        if let Some(before) = before {
+        if let Some(kept) = before.len().checked_sub(edit.replace) {
+            // The engine rewrites the word at every key. Hosts drop and mix
+            // up long runs of sent keys, so send only what differs.
+            let deleted = &before[kept..];
+            let same = deleted
+                .iter()
+                .zip(plan.text.chars())
+                .take_while(|(old, new)| **old == *new)
+                .count();
             // One letter may be several characters in an old code table.
             let table = self.ctx.code_table;
-            let kept = before.len().saturating_sub(edit.replace);
-            let deleted: String = before[kept..].iter().collect();
+            let deleted: String = deleted[same..].iter().collect();
+            let text: String = plan.text.chars().skip(same).collect();
             plan.backspaces = convert_code_table(&deleted, table).chars().count();
-            plan.text = convert_code_table(&plan.text, table);
+            plan.text = convert_code_table(&text, table);
+        }
+        if let HookKey::Char(c) = key {
+            let only = plan.text.chars().eq([c]);
+            plan.plain = (only && plan.backspaces == 0).then_some(c);
         }
         plan.tap_vk = match key {
             HookKey::Left => Some(VK_LEFT_CODE),
@@ -462,18 +477,27 @@ mod tests {
 
     #[test]
     fn hook_output_plan_replaces_visible_chars() {
-        // After "tieeng", typing "s" (tone) rewrites the visible
-        // word: the plan carries backspaces plus the new text, and
-        // the original keystroke is suppressed so the host never
-        // sees a doubled "s".
+        // After "tieeng", typing "s" (tone) rewrites the word from the
+        // letter that changes, and the original keystroke is suppressed
+        // so the host never sees a doubled "s".
         let mut driver = HookDriver::new(&telex_settings());
         feed_text(&mut driver, "tieeng");
-        let before = driver.text();
         let (_edit, plan) = driver.feed(HookKey::Char('s'));
         assert!(plan.suppressed);
-        assert!(!plan.is_noop(), "tone key must produce a plan");
-        assert_eq!(plan.backspaces, before.chars().count());
-        assert_eq!(plan.text, driver.text());
+        assert_eq!((plan.backspaces, plan.text.as_str()), (3, "\u{1ebf}ng"));
+        assert_eq!(plan.plain, None);
+    }
+
+    #[test]
+    fn hook_leaves_keys_that_only_add_a_letter_to_the_host() {
+        let mut driver = HookDriver::new(&telex_settings());
+        let mut real = String::new();
+        for c in "chaof banj ".chars() {
+            let (_edit, plan) = driver.feed(HookKey::Char(c));
+            real.extend(plan.plain);
+        }
+        assert_eq!(real, "chao ban ");
+        assert_eq!(driver.text(), "ch\u{e0}o b\u{1ea1}n ");
     }
 
     #[test]
@@ -482,12 +506,12 @@ mod tests {
         feed_text(&mut driver, "tieengs");
         let composed = driver.text();
         assert_eq!(composed, "ti\u{1ebf}ng");
-        // Space commits: the plan rewrites the word and reproduces
-        // the boundary, and the composition closes.
+        // Space commits: the word stands already, only the boundary is
+        // typed, and the composition closes.
         let (edit, plan) = driver.feed(HookKey::Char(' '));
         assert!(edit.commit);
         assert!(plan.commit);
-        assert_eq!(plan.text, "ti\u{1ebf}ng ");
+        assert_eq!((plan.backspaces, plan.text.as_str()), (0, " "));
         // A new word starts clean: typing after the boundary does
         // not rewrite the committed word.
         let (_edit, plan) = driver.feed(HookKey::Char('s'));
@@ -547,19 +571,19 @@ mod tests {
         feed_text(&mut driver, "sasnh");
         assert_eq!(driver.text(), "sasnh");
         let (_edit, plan) = driver.feed(HookKey::Char(' '));
-        assert_eq!((plan.backspaces, plan.text.as_str()), (5, "s\u{e1}nh "));
+        assert_eq!((plan.backspaces, plan.text.as_str()), (4, "\u{e1}nh "));
     }
 
     #[test]
     fn hook_enter_splits_into_text_plus_return_tap() {
         // The host must handle Enter natively (default buttons,
-        // newlines): the plan types the composed word and taps
-        // Return instead of injecting a Unicode CR.
+        // newlines): the plan taps Return instead of injecting a
+        // Unicode CR.
         let mut driver = HookDriver::new(&telex_settings());
         feed_text(&mut driver, "tieengs");
         let (edit, plan) = driver.feed(HookKey::Enter);
         assert!(edit.commit);
-        assert_eq!(plan.text, "ti\u{1ebf}ng");
+        assert_eq!((plan.backspaces, plan.text.as_str()), (0, ""));
         assert_eq!(plan.tap_vk, Some(VK_RETURN_CODE));
         assert!(plan.suppressed);
     }
@@ -629,7 +653,7 @@ mod tests {
         let mut driver = HookDriver::new(&shortcut_settings());
         let (_edit, plan) = feed_text(&mut driver, "ko ");
         assert_eq!(driver.text(), "kh\u{f4}ng ");
-        assert!(plan.text.contains("kh\u{f4}ng"), "plan {plan:?}");
+        assert_eq!((plan.backspaces, plan.text.as_str()), (1, "h\u{f4}ng "));
     }
 
     #[test]
@@ -808,7 +832,7 @@ mod tests {
         feed_text(&mut driver, "tieengs");
         let (_edit, plan) = driver.feed(HookKey::Back);
         assert!(plan.suppressed);
-        assert_eq!(plan.backspaces, "ti\u{1ebf}ng".chars().count());
+        assert_eq!((plan.backspaces, plan.text.as_str()), (1, ""));
     }
 
     #[test]

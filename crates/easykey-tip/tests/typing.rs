@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Keys, the text afterwards, and how many Esc presses the box received.
 /// `<` Backspace, `~` Esc, `\n` Enter, `\t` Tab, `{` Left, `^` Home,
-/// `@` Ctrl+A. Everything else is a key of the US layout without Shift.
+/// `@` Ctrl+A, `$` Ctrl+S, `%` Caps Lock. Everything else is a key of the US layout without Shift.
 const CASES: &[(&str, &str, usize)] = &[
     ("tieengs vieetj ", "tiếng việt ", 0),
     ("dduwowngf, 1 2", "đường, 1 2", 0),
@@ -45,6 +45,7 @@ const CASES: &[(&str, &str, usize)] = &[
     ("tieengs{x", "tiếnxg", 0),
     ("tieengs @<", "", 0),
     ("tieengs@b", "b", 0),
+    ("%tieengs% a", "TIẾNG a", 0),
 ];
 
 /// Handles messages until none came for `quiet`. A box that never stops
@@ -122,6 +123,8 @@ fn type_keys(keys: &str) -> usize {
             '{' => (false, VK_LEFT),
             '^' => (false, VK_HOME),
             '@' => (true, VK_A),
+            '$' => (true, VK_S),
+            '%' => (false, VK_CAPITAL),
             ' ' => (false, VK_SPACE),
             ',' => (false, VK_OEM_COMMA),
             c => (false, VIRTUAL_KEY(c.to_ascii_uppercase() as u16)),
@@ -283,9 +286,7 @@ fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: H
     pump(Duration::from_millis(1500), &mut 0);
 }
 
-#[test]
-#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
-fn through_the_text_service() {
+fn select_easykey() {
     select_keyboard(
         TF_PROFILETYPE_INPUTPROCESSOR,
         LANGID_VI_VN,
@@ -293,12 +294,9 @@ fn through_the_text_service() {
         PROFILE_VI,
         HKL::default(),
     );
-    run_cases("text service");
 }
 
-#[test]
-#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
-fn through_the_hook() {
+fn select_us() {
     select_keyboard(
         TF_PROFILETYPE_KEYBOARDLAYOUT,
         0x0409,
@@ -306,5 +304,81 @@ fn through_the_hook() {
         GUID::zeroed(),
         HKL(0x0409_0409 as *mut _),
     );
+}
+
+/// Types into Notepad and reads the file it saves.
+fn run_in_notepad(path: &str) {
+    let file = std::env::temp_dir().join(format!("easykey-{}.txt", std::process::id()));
+    std::fs::write(&file, "").unwrap();
+    let mut notepad = std::process::Command::new("notepad.exe")
+        .arg(&file)
+        .spawn()
+        .unwrap();
+    let name = file.file_stem().unwrap().to_str().unwrap().to_owned();
+    let title = || {
+        let mut title = [0u16; 256];
+        let len = unsafe { GetWindowTextW(GetForegroundWindow(), &mut title) };
+        String::from_utf16_lossy(&title[..len as usize])
+    };
+    let limit = Instant::now() + Duration::from_secs(30);
+    while !title().contains(&name) {
+        assert!(Instant::now() < limit, "{:?} is in front", title());
+        pump(Duration::from_millis(100), &mut 0);
+    }
+    pump(Duration::from_secs(3), &mut 0);
+    let mut wrong = 0;
+    for (keys, expected) in [
+        ("tieengs vieetj ", "tiếng việt "),
+        ("tieengs\nvieetj\n", "tiếng\nviệt\n"),
+        ("tieengs <<<", "tiế"),
+        ("casch chaof banj nhes ", "cách chào bạn nhé "),
+        ("dduwowngf, 1 2", "đường, 1 2"),
+    ] {
+        for _ in 0..5 {
+            assert!(title().contains(&name), "{:?} is in front", title());
+            type_keys("@<");
+            type_keys(keys);
+            type_keys("$");
+            pump(Duration::from_millis(500), &mut 0);
+            let got = std::fs::read_to_string(&file)
+                .unwrap()
+                .replace("\r\n", "\n");
+            let ok = got == expected;
+            wrong += usize::from(!ok);
+            println!(
+                "{} {path} Notepad {keys:?}: {got:?}",
+                if ok { "ok  " } else { "FAIL" }
+            );
+        }
+    }
+    let _ = notepad.kill();
+    assert_eq!(wrong, 0, "{wrong} wrong");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed and Windows 11"]
+fn notepad_through_the_text_service() {
+    select_easykey();
+    run_in_notepad("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed and Windows 11"]
+fn notepad_through_the_hook() {
+    select_us();
+    run_in_notepad("hook");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn through_the_text_service() {
+    select_easykey();
+    run_cases("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn through_the_hook() {
+    select_us();
     run_cases("hook");
 }

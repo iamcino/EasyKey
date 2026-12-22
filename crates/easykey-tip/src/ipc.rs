@@ -412,6 +412,7 @@ mod client {
             last.unwrap_or(false) != owns
         });
         if news {
+            log(&format!("focus tid={tid} owns={owns}"));
             send_focus(tid, owns);
         }
     }
