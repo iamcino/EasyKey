@@ -310,13 +310,21 @@ mod client {
     }
 
     fn run(feed: SettingsFeed) {
+        let mut last = String::new();
         loop {
             match connect_once(&feed) {
-                Ok(()) => log("pipe closed by shell; reconnecting"),
+                Ok(()) => {
+                    log("pipe closed by shell; reconnecting");
+                    last.clear();
+                }
                 Err(e) => {
                     let refused = e.kind() == std::io::ErrorKind::PermissionDenied;
                     feed.refused.store(refused, Ordering::SeqCst);
-                    log(&format!("pipe connect/read failed: {e}; retrying"));
+                    let failure = format!("pipe connect/read failed: {e}; retrying");
+                    if failure != last {
+                        log(&failure);
+                        last = failure;
+                    }
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
@@ -405,14 +413,16 @@ mod client {
 
     /// Tell the shell whether the text of the calling thread's TIP has the
     /// focus, if that is news.
-    pub fn report_focus(owns: bool) {
+    pub fn report_focus(owns: bool, context_flags: Option<u32>) {
         let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
         let news = FOCUS.lock().is_ok_and(|mut focus| {
             let last = focus.get_or_insert_default().insert(tid, owns);
-            last.unwrap_or(false) != owns
+            last != Some(owns)
         });
         if news {
-            log(&format!("focus tid={tid} owns={owns}"));
+            log(&format!(
+                "focus tid={tid} owns={owns} context={context_flags:x?}"
+            ));
             send_focus(tid, owns);
         }
     }

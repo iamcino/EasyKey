@@ -12,7 +12,7 @@
 use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
-use windows::core::{w, Interface, GUID, PCWSTR};
+use windows::core::{w, Interface, BOOL, GUID, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
@@ -306,6 +306,24 @@ fn select_us() {
     );
 }
 
+fn title_of(window: HWND) -> String {
+    let mut title = [0u16; 256];
+    let len = unsafe { GetWindowTextW(window, &mut title) };
+    String::from_utf16_lossy(&title[..len as usize])
+}
+
+fn visible_windows() -> Vec<HWND> {
+    unsafe extern "system" fn add(window: HWND, list: LPARAM) -> BOOL {
+        if unsafe { IsWindowVisible(window) }.as_bool() {
+            unsafe { &mut *(list.0 as *mut Vec<HWND>) }.push(window);
+        }
+        true.into()
+    }
+    let mut list = Vec::new();
+    let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut list as isize)) };
+    list
+}
+
 /// Types into Notepad and reads the file it saves.
 fn run_in_notepad(path: &str) {
     let file = std::env::temp_dir().join(format!("easykey-{}.txt", std::process::id()));
@@ -315,15 +333,23 @@ fn run_in_notepad(path: &str) {
         .spawn()
         .unwrap();
     let name = file.file_stem().unwrap().to_str().unwrap().to_owned();
-    let title = || {
-        let mut title = [0u16; 256];
-        let len = unsafe { GetWindowTextW(GetForegroundWindow(), &mut title) };
-        String::from_utf16_lossy(&title[..len as usize])
-    };
+    let title = || title_of(unsafe { GetForegroundWindow() });
     let limit = Instant::now() + Duration::from_secs(30);
     while !title().contains(&name) {
-        assert!(Instant::now() < limit, "{:?} is in front", title());
-        pump(Duration::from_millis(100), &mut 0);
+        let windows = visible_windows();
+        assert!(
+            Instant::now() < limit,
+            "{:?} is in front of {:?}",
+            title(),
+            windows.iter().map(|w| title_of(*w)).collect::<Vec<_>>()
+        );
+        if let Some(window) = windows.iter().find(|w| title_of(**w).contains(&name)) {
+            // Windows lets a process take the foreground after a key press.
+            press(VK_MENU, false);
+            press(VK_MENU, true);
+            let _ = unsafe { SetForegroundWindow(*window) };
+        }
+        pump(Duration::from_millis(500), &mut 0);
     }
     pump(Duration::from_secs(3), &mut 0);
     let mut wrong = 0;
@@ -352,6 +378,7 @@ fn run_in_notepad(path: &str) {
         }
     }
     let _ = notepad.kill();
+    let _ = notepad.wait();
     assert_eq!(wrong, 0, "{wrong} wrong");
 }
 

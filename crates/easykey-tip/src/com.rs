@@ -128,6 +128,8 @@ struct Tip {
     has_focus: Cell<bool>,
     /// ...and what is focused there is a text TSF can write to.
     has_text: Cell<bool>,
+    /// Static flags of the focused context, for the log.
+    context_flags: Cell<Option<u32>>,
     /// The shell's hook sees the keys typed into this process.
     hook_reaches: Cell<bool>,
 }
@@ -149,18 +151,27 @@ impl Tip {
             thread_mgr: RefCell::new(None),
             has_focus: Cell::new(false),
             has_text: Cell::new(false),
+            context_flags: Cell::new(None),
             hook_reaches: Cell::new(hook_reaches()),
         }
     }
 
     /// Tell the shell who types here: this TIP or the keyboard hook.
     fn report_focus(&self) {
-        crate::ipc::report_focus(self.has_focus.get() && self.has_text.get());
+        crate::ipc::report_focus(
+            self.has_focus.get() && self.has_text.get(),
+            self.context_flags.get(),
+        );
     }
 
     fn look_at_document(&self, document: Option<&ITfDocumentMgr>) {
         self.hook_reaches.set(hook_reaches());
         let context = document.and_then(|document| unsafe { document.GetTop() }.ok());
+        let status = context
+            .as_ref()
+            .map(|context| unsafe { context.GetStatus() });
+        self.context_flags
+            .set(status.and_then(|status| Some(status.ok()?.dwStaticFlags)));
         self.has_text
             .set(context.is_some_and(|context| !self.leaves_to_hook(&context)));
         self.report_focus();
