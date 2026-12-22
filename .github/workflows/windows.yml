@@ -128,10 +128,21 @@ jobs:
       - name: Close the sign-in window
         shell: pwsh
         run: |
-          Get-Process | Where-Object MainWindowTitle | Format-Table Id, ProcessName, MainWindowTitle
-          Get-Process | Where-Object MainWindowTitle -eq "Microsoft account" | Stop-Process -Force
-          Start-Sleep 3
-          Get-Process | Where-Object MainWindowTitle | Format-Table Id, ProcessName, MainWindowTitle
+          Add-Type -Namespace Win -Name Api -MemberDefinition @"
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+          [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+          "@
+          function owner($window) { $id = [uint32]0; $null = [Win.Api]::GetWindowThreadProcessId($window, [ref]$id); Get-Process -Id $id }
+          foreach ($round in 1..5) {
+            $window = [Win.Api]::FindWindowW([NullString]::Value, "Microsoft account")
+            if ($window -eq 0) { break }
+            $owner = owner $window
+            "Closing $($owner.ProcessName)"
+            Stop-Process -Force -ErrorAction Continue $owner
+            Start-Sleep 2
+          }
+          "In front: $((owner ([Win.Api]::GetForegroundWindow())).ProcessName)"
       - name: Type through the text service
         timeout-minutes: 8
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_text_service
