@@ -124,6 +124,14 @@ jobs:
       - name: Which Notepad
         shell: pwsh
         run: Get-AppxPackage *Notepad* | Format-List Name, Version, InstallLocation
+      # The runner starts with a sign-in window that keeps the keyboard.
+      - name: Close the sign-in window
+        shell: pwsh
+        run: |
+          Get-Process | Where-Object MainWindowTitle | Format-Table Id, ProcessName, MainWindowTitle
+          Get-Process | Where-Object MainWindowTitle -eq "Microsoft account" | Stop-Process -Force
+          Start-Sleep 3
+          Get-Process | Where-Object MainWindowTitle | Format-Table Id, ProcessName, MainWindowTitle
       - name: Type through the text service
         timeout-minutes: 8
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_text_service
