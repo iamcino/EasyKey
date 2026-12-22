@@ -441,11 +441,20 @@ impl HookRuntime {
         if vk == VK_TAB as u32 {
             self.focus_may_move();
         }
+        let key = translate_hook_key(vk, scan, down);
         if raw {
-            self.reset_driver();
+            let waiting = !self.focus_is_password.load(Ordering::SeqCst)
+                && self
+                    .password_gate
+                    .lock()
+                    .is_ok_and(|gate| gate.is_waiting());
+            match self.driver.lock() {
+                Ok(mut driver) if waiting => driver.hold(key),
+                Ok(mut driver) => driver.reset(),
+                Err(_) => {}
+            }
             return false;
         }
-        let key = translate_hook_key(vk, scan, down);
         let plan = match self.driver.lock() {
             Ok(mut driver) => {
                 let plan = driver.feed(key).1;

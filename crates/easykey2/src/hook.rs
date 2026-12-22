@@ -300,6 +300,8 @@ pub struct HookDriver {
     shortcuts: Vec<(String, String)>,
     words: Arc<PrivateWords>,
     learn: bool,
+    /// What the app shows since [`Self::hold`] began: the keys as typed.
+    held: Option<Vec<char>>,
 }
 
 /// User shortcut table for both engines: the persisted entries
@@ -331,6 +333,7 @@ impl HookDriver {
             shortcuts,
             words: Arc::default(),
             learn: settings.learn_corrections,
+            held: None,
         }
     }
 
@@ -368,6 +371,45 @@ impl HookDriver {
         engine.set_shortcuts(self.shortcuts.clone());
         engine.set_private_words(self.words.clone());
         self.engine = engine;
+        self.held = None;
+    }
+
+    /// The real key goes to the app while nobody knows yet whether this is
+    /// a password field. The word is followed all the same, so that the
+    /// next [`Self::feed`] can put its marks right.
+    pub fn hold(&mut self, key: HookKey) {
+        let mut held = self.held.take();
+        match key {
+            HookKey::Other | HookKey::CapsLock => {
+                self.held = held;
+                return;
+            }
+            HookKey::Char(c) => held.get_or_insert_default().push(c),
+            // The app loses the last key, not the last letter of the word.
+            HookKey::Back => drop(held.as_mut().and_then(Vec::pop)),
+            _ => held = None,
+        }
+        self.reset();
+        for c in held.iter().flatten() {
+            self.engine.feed(Key::Char(*c));
+        }
+        self.held = held;
+    }
+
+    /// Replaces the keys the app shows raw by the text they stand for.
+    fn catch_up(&mut self, held: &[char], edit: &Edit) -> OutputPlan {
+        let mut plan = OutputPlan::from_edit(edit);
+        let text = self.engine.text();
+        let text = text.trim_end_matches(['\r', '\t']);
+        let same = held
+            .iter()
+            .zip(text.chars())
+            .take_while(|(old, new)| **old == *new)
+            .count();
+        plan.backspaces = held.len() - same;
+        let text: String = text.chars().skip(same).collect();
+        plan.text = convert_code_table(&text, self.ctx.code_table);
+        plan
     }
 
     /// Current engine context (mode, method, password flag...).
@@ -399,12 +441,26 @@ impl HookDriver {
             self.reset();
             return (Edit::default(), OutputPlan::pass_through());
         }
+        let held = self.held.take();
+        if held.is_some() && !matches!(key, HookKey::Char(_) | HookKey::Back | HookKey::Enter) {
+            // The caret leaves the word: it stays as the app shows it.
+            self.reset();
+            return (Edit::default(), OutputPlan::pass_through());
+        }
         // What the edit may delete: two words at most.
         let before = self.engine.before_caret(256).to_vec();
         let edit = self.engine.feed(engine_key);
         if key == HookKey::Back && edit == Edit::default() {
             self.reset();
             return (edit, OutputPlan::pass_through());
+        }
+        if let Some(held) = held {
+            let mut plan = self.catch_up(&held, &edit);
+            if let HookKey::Char(c) = key {
+                let only = plan.text.chars().eq([c]);
+                plan.plain = (only && plan.backspaces == 0).then_some(c);
+            }
+            return (edit, plan);
         }
         let mut plan = OutputPlan::from_edit(&edit);
         if let Some(kept) = before.len().checked_sub(edit.replace) {
@@ -498,6 +554,60 @@ mod tests {
         }
         assert_eq!(real, "chao ban ");
         assert_eq!(driver.text(), "ch\u{e0}o b\u{1ea1}n ");
+    }
+
+    #[test]
+    fn keys_held_for_the_password_check_get_their_marks_later() {
+        // (typed before the answer, after it, what the app shows then)
+        for (early, late, expected) in [
+            ("tieen", "gs vieetj ", "ti\u{1ebf}ng vi\u{1ec7}t "),
+            ("tieengs", " ", "ti\u{1ebf}ng "),
+            ("tieengs v", "ieetj ", "ti\u{1ebf}ng vi\u{1ec7}t "),
+            ("tieengs", "<", "ti\u{1ebf}n"),
+            ("tieengx<", "s", "ti\u{1ebf}ng"),
+            ("<<tie", "engs", "ti\u{1ebf}ng"),
+            ("cmd", " ", "cmd "),
+            ("tieengs", "\n", "ti\u{1ebf}ng\n"),
+        ] {
+            let key = |c| match c {
+                '<' => HookKey::Back,
+                '\n' => HookKey::Enter,
+                c => HookKey::Char(c),
+            };
+            let mut driver = HookDriver::new(&telex_settings());
+            let mut app = String::new();
+            for c in early.chars() {
+                driver.hold(key(c));
+                match c {
+                    '<' => drop(app.pop()),
+                    c => app.push(c),
+                }
+            }
+            for c in late.chars() {
+                let (_edit, plan) = driver.feed(key(c));
+                assert!(plan.suppressed);
+                for _ in 0..plan.backspaces {
+                    app.pop();
+                }
+                app.push_str(&plan.text);
+                if plan.tap_vk == Some(VK_RETURN_CODE) {
+                    app.push('\n');
+                }
+            }
+            assert_eq!(app, expected, "{early:?} then {late:?}");
+        }
+    }
+
+    #[test]
+    fn keys_held_in_a_password_field_are_forgotten() {
+        let mut driver = HookDriver::new(&telex_settings());
+        for c in "tieengs".chars() {
+            driver.hold(HookKey::Char(c));
+        }
+        driver.reset();
+        assert_eq!(driver.text(), "");
+        let (_edit, plan) = driver.feed(HookKey::Char('a'));
+        assert_eq!((plan.backspaces, plan.plain), (0, Some('a')));
     }
 
     #[test]
