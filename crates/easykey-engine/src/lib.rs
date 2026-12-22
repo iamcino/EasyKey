@@ -1,0 +1,2358 @@
+//! EasyKey 2.0 composition engine: pure, deterministic, no OS calls,
+//! no file I/O (spec.md section 1, R-ARCH-3).
+//!
+//! Covers Telex, VNI and Simple Telex, tones and their placement,
+//! boundaries, editing, Esc restore, smart typing, the modes, shortcuts,
+//! code tables and the dictionaries. `ek-replay` runs it on the corpus.
+//!
+//! Clean-room: written only from `docs/` and the corpus in this
+//! repository. 1.x source was not opened.
+
+pub mod dict;
+
+use dict::Lang;
+
+/// Input method (spec.md section 1 `Context.method`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Method {
+    Telex,
+    Vni,
+    SimpleTelex,
+}
+
+/// Language mode (spec.md section 3.5): V composes every word, EV
+/// composes Vietnamese and keeps English words, E passes through literally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    V,
+    Ev,
+    E,
+}
+
+impl Mode {
+    /// Alt+Z cycle V -> EV -> E -> V (spec.md section 3.5).
+    pub fn next(self) -> Mode {
+        match self {
+            Mode::V => Mode::Ev,
+            Mode::Ev => Mode::E,
+            Mode::E => Mode::V,
+        }
+    }
+}
+
+/// Which shell drives the engine (spec.md section 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface {
+    Tsf,
+    Hook,
+}
+
+/// Output code table (spec.md section 3.7). The engine core always
+/// produces Unicode NFC; conversion to a table is a pure function at
+/// the shell edge ([`convert_code_table`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CodeTable {
+    #[default]
+    Unicode,
+    Tcvn3,
+    VniWindows,
+    UnicodeCombining,
+}
+
+impl CodeTable {
+    /// Legacy `vCodeTable` values pinned by the corpus rows:
+    /// 0 Unicode, 1 TCVN3 ABC, 2 VNI Windows, 3 Unicode combining.
+    pub fn from_legacy_value(value: &str) -> Option<CodeTable> {
+        match value {
+            "0" => Some(CodeTable::Unicode),
+            "1" => Some(CodeTable::Tcvn3),
+            "2" => Some(CodeTable::VniWindows),
+            "3" => Some(CodeTable::UnicodeCombining),
+            _ => None,
+        }
+    }
+}
+
+fn tcvn3_char(c: char) -> char {
+    match c {
+        '\u{e1}' => '\u{b8}',
+        '\u{e0}' => '\u{b5}',
+        '\u{1ea3}' => '\u{b6}',
+        '\u{e3}' => '\u{b7}',
+        '\u{1ea1}' => '\u{b9}',
+        '\u{103}' => '\u{a8}',
+        '\u{1eaf}' => '\u{be}',
+        '\u{1eb1}' => '\u{bb}',
+        '\u{1eb3}' => '\u{bc}',
+        '\u{1eb5}' => '\u{bd}',
+        '\u{1eb7}' => '\u{c6}',
+        '\u{e2}' => '\u{a9}',
+        '\u{1ea5}' => '\u{ca}',
+        '\u{1ea7}' => '\u{c7}',
+        '\u{1ea9}' => '\u{c8}',
+        '\u{1eab}' => '\u{c9}',
+        '\u{1ead}' => '\u{cb}',
+        '\u{e9}' => '\u{d0}',
+        '\u{e8}' => '\u{cc}',
+        '\u{1ebb}' => '\u{ce}',
+        '\u{1ebd}' => '\u{cf}',
+        '\u{1eb9}' => '\u{d1}',
+        '\u{ea}' => '\u{aa}',
+        '\u{1ebf}' => '\u{d5}',
+        '\u{1ec1}' => '\u{d2}',
+        '\u{1ec3}' => '\u{d3}',
+        '\u{1ec5}' => '\u{d4}',
+        '\u{1ec7}' => '\u{d6}',
+        '\u{ed}' => '\u{dd}',
+        '\u{ec}' => '\u{d7}',
+        '\u{1ec9}' => '\u{d8}',
+        '\u{129}' => '\u{dc}',
+        '\u{1ecb}' => '\u{de}',
+        '\u{f3}' => '\u{e3}',
+        '\u{f2}' => '\u{df}',
+        '\u{1ecf}' => '\u{e1}',
+        '\u{f5}' => '\u{e2}',
+        '\u{1ecd}' => '\u{e4}',
+        '\u{f4}' => '\u{ab}',
+        '\u{1ed1}' => '\u{e8}',
+        '\u{1ed3}' => '\u{e5}',
+        '\u{1ed5}' => '\u{e6}',
+        '\u{1ed7}' => '\u{e7}',
+        '\u{1ed9}' => '\u{e9}',
+        '\u{1a1}' => '\u{ac}',
+        '\u{1edb}' => '\u{ed}',
+        '\u{1edd}' => '\u{ea}',
+        '\u{1edf}' => '\u{eb}',
+        '\u{1ee1}' => '\u{ec}',
+        '\u{1ee3}' => '\u{ee}',
+        '\u{fa}' => '\u{f3}',
+        '\u{f9}' => '\u{ef}',
+        '\u{1ee7}' => '\u{f1}',
+        '\u{169}' => '\u{f2}',
+        '\u{1ee5}' => '\u{f4}',
+        '\u{1b0}' => '\u{ad}',
+        '\u{1ee9}' => '\u{f8}',
+        '\u{1eeb}' => '\u{f5}',
+        '\u{1eed}' => '\u{f6}',
+        '\u{1eef}' => '\u{f7}',
+        '\u{1ef1}' => '\u{f9}',
+        '\u{fd}' => '\u{fd}',
+        '\u{1ef3}' => '\u{fa}',
+        '\u{1ef7}' => '\u{fb}',
+        '\u{1ef9}' => '\u{fc}',
+        '\u{1ef5}' => '\u{fe}',
+        '\u{c1}' => '\u{83}',
+        '\u{c0}' => '\u{80}',
+        '\u{1ea2}' => '\u{81}',
+        '\u{c3}' => '\u{82}',
+        '\u{1ea0}' => '\u{84}',
+        '\u{102}' => '\u{a1}',
+        '\u{1eae}' => '\u{c0}',
+        '\u{1eb0}' => '\u{af}',
+        '\u{1eb2}' => '\u{ba}',
+        '\u{1eb4}' => '\u{bf}',
+        '\u{1eb6}' => '\u{85}',
+        '\u{c2}' => '\u{a2}',
+        '\u{1ea4}' => '\u{c4}',
+        '\u{1ea6}' => '\u{c1}',
+        '\u{1ea8}' => '\u{c2}',
+        '\u{1eaa}' => '\u{c3}',
+        '\u{1eac}' => '\u{86}',
+        '\u{c9}' => '\u{8a}',
+        '\u{c8}' => '\u{87}',
+        '\u{1eba}' => '\u{88}',
+        '\u{1ebc}' => '\u{89}',
+        '\u{1eb8}' => '\u{8b}',
+        '\u{ca}' => '\u{a3}',
+        '\u{1ebe}' => '\u{da}',
+        '\u{1ec0}' => '\u{c5}',
+        '\u{1ec2}' => '\u{cd}',
+        '\u{1ec4}' => '\u{d9}',
+        '\u{1ec6}' => '\u{8c}',
+        '\u{cd}' => '\u{90}',
+        '\u{cc}' => '\u{8d}',
+        '\u{1ec8}' => '\u{8e}',
+        '\u{128}' => '\u{8f}',
+        '\u{1eca}' => '\u{91}',
+        '\u{d3}' => '\u{95}',
+        '\u{d2}' => '\u{92}',
+        '\u{1ece}' => '\u{93}',
+        '\u{d5}' => '\u{94}',
+        '\u{1ecc}' => '\u{96}',
+        '\u{d4}' => '\u{a4}',
+        '\u{1ed0}' => '\u{ff}',
+        '\u{1ed2}' => '\u{db}',
+        '\u{1ed4}' => '\u{e0}',
+        '\u{1ed6}' => '\u{f0}',
+        '\u{1ed8}' => '\u{97}',
+        '\u{1a0}' => '\u{a5}',
+        '\u{1eda}' => '\u{9b}',
+        '\u{1edc}' => '\u{98}',
+        '\u{1ede}' => '\u{99}',
+        '\u{1ee0}' => '\u{9a}',
+        '\u{1ee2}' => '\u{9c}',
+        '\u{da}' => '\u{1}',
+        '\u{d9}' => '\u{9d}',
+        '\u{1ee6}' => '\u{9e}',
+        '\u{168}' => '\u{9f}',
+        '\u{1ee4}' => '\u{2}',
+        '\u{1af}' => '\u{a6}',
+        '\u{1ee8}' => '\u{11}',
+        '\u{1eea}' => '\u{4}',
+        '\u{1eec}' => '\u{5}',
+        '\u{1eee}' => '\u{6}',
+        '\u{1ef0}' => '\u{12}',
+        '\u{dd}' => '\u{16}',
+        '\u{1ef2}' => '\u{13}',
+        '\u{1ef6}' => '\u{14}',
+        '\u{1ef8}' => '\u{15}',
+        '\u{1ef4}' => '\u{17}',
+        '\u{111}' => '\u{ae}',
+        '\u{110}' => '\u{a7}',
+        other => other,
+    }
+}
+
+fn vni_windows_str(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{e1}' => "aù",
+        '\u{e0}' => "aø",
+        '\u{1ea3}' => "aû",
+        '\u{e3}' => "aõ",
+        '\u{1ea1}' => "aï",
+        '\u{103}' => "aê",
+        '\u{1eaf}' => "aé",
+        '\u{1eb1}' => "aè",
+        '\u{1eb3}' => "aü",
+        '\u{1eb5}' => "aë",
+        '\u{1eb7}' => "aê",
+        '\u{e2}' => "aâ",
+        '\u{1ea5}' => "aá",
+        '\u{1ea7}' => "aà",
+        '\u{1ea9}' => "aå",
+        '\u{1eab}' => "aã",
+        '\u{1ead}' => "aä",
+        '\u{e9}' => "eù",
+        '\u{e8}' => "eø",
+        '\u{1ebb}' => "eû",
+        '\u{1ebd}' => "eõ",
+        '\u{1eb9}' => "eï",
+        '\u{ea}' => "eâ",
+        '\u{1ebf}' => "eá",
+        '\u{1ec1}' => "eà",
+        '\u{1ec3}' => "eå",
+        '\u{1ec5}' => "eã",
+        '\u{1ec7}' => "eä",
+        '\u{ed}' => "iù",
+        '\u{ec}' => "iø",
+        '\u{1ec9}' => "iû",
+        '\u{129}' => "iõ",
+        '\u{1ecb}' => "iï",
+        '\u{f3}' => "où",
+        '\u{f2}' => "oø",
+        '\u{1ecf}' => "oû",
+        '\u{f5}' => "oõ",
+        '\u{1ecd}' => "oï",
+        '\u{f4}' => "oâ",
+        '\u{1ed1}' => "oá",
+        '\u{1ed3}' => "oà",
+        '\u{1ed5}' => "oå",
+        '\u{1ed7}' => "oã",
+        '\u{1ed9}' => "oä",
+        '\u{1a1}' => "ô",
+        '\u{1edb}' => "ôù",
+        '\u{1edd}' => "ôø",
+        '\u{1edf}' => "ôû",
+        '\u{1ee1}' => "ôõ",
+        '\u{1ee3}' => "ôï",
+        '\u{fa}' => "uù",
+        '\u{f9}' => "uø",
+        '\u{1ee7}' => "uû",
+        '\u{169}' => "uõ",
+        '\u{1ee5}' => "uï",
+        '\u{1b0}' => "ö",
+        '\u{1ee9}' => "öù",
+        '\u{1eeb}' => "öø",
+        '\u{1eed}' => "öû",
+        '\u{1eef}' => "öõ",
+        '\u{1ef1}' => "öï",
+        '\u{fd}' => "yù",
+        '\u{1ef3}' => "yø",
+        '\u{1ef7}' => "yû",
+        '\u{1ef9}' => "yõ",
+        '\u{1ef5}' => "yï",
+        '\u{c1}' => "AÙ",
+        '\u{c0}' => "AØ",
+        '\u{1ea2}' => "AÛ",
+        '\u{c3}' => "AÕ",
+        '\u{1ea0}' => "AÏ",
+        '\u{102}' => "AÊ",
+        '\u{1eae}' => "AÉ",
+        '\u{1eb0}' => "AÈ",
+        '\u{1eb2}' => "AÜ",
+        '\u{1eb4}' => "AË",
+        '\u{1eb6}' => "AÊ",
+        '\u{c2}' => "AÂ",
+        '\u{1ea4}' => "AÁ",
+        '\u{1ea6}' => "AÀ",
+        '\u{1ea8}' => "AÅ",
+        '\u{1eaa}' => "AÃ",
+        '\u{1eac}' => "AÄ",
+        '\u{c9}' => "EÙ",
+        '\u{c8}' => "EØ",
+        '\u{1eba}' => "EÛ",
+        '\u{1ebc}' => "EÕ",
+        '\u{1eb8}' => "EÏ",
+        '\u{ca}' => "EÂ",
+        '\u{1ebe}' => "EÁ",
+        '\u{1ec0}' => "EÀ",
+        '\u{1ec2}' => "EÅ",
+        '\u{1ec4}' => "EÃ",
+        '\u{1ec6}' => "EÄ",
+        '\u{cd}' => "IÙ",
+        '\u{cc}' => "IØ",
+        '\u{1ec8}' => "IÛ",
+        '\u{128}' => "IÕ",
+        '\u{1eca}' => "IÏ",
+        '\u{d3}' => "OÙ",
+        '\u{d2}' => "OØ",
+        '\u{1ece}' => "OÛ",
+        '\u{d5}' => "OÕ",
+        '\u{1ecc}' => "OÏ",
+        '\u{d4}' => "OÂ",
+        '\u{1ed0}' => "OÁ",
+        '\u{1ed2}' => "OÀ",
+        '\u{1ed4}' => "OÅ",
+        '\u{1ed6}' => "OÃ",
+        '\u{1ed8}' => "OÄ",
+        '\u{1a0}' => "Ô",
+        '\u{1eda}' => "ÔÙ",
+        '\u{1edc}' => "ÔØ",
+        '\u{1ede}' => "ÔÛ",
+        '\u{1ee0}' => "ÔÕ",
+        '\u{1ee2}' => "ÔÏ",
+        '\u{da}' => "UÙ",
+        '\u{d9}' => "UØ",
+        '\u{1ee6}' => "UÛ",
+        '\u{168}' => "UÕ",
+        '\u{1ee4}' => "UÏ",
+        '\u{1af}' => "Ö",
+        '\u{1ee8}' => "ÖÙ",
+        '\u{1eea}' => "ÖØ",
+        '\u{1eec}' => "ÖÛ",
+        '\u{1eee}' => "ÖÕ",
+        '\u{1ef0}' => "ÖÏ",
+        '\u{dd}' => "YÙ",
+        '\u{1ef2}' => "YØ",
+        '\u{1ef6}' => "YÛ",
+        '\u{1ef8}' => "YÕ",
+        '\u{1ef4}' => "YÏ",
+        '\u{111}' => "ñ",
+        '\u{110}' => "Ñ",
+        _ => return None,
+    })
+}
+
+fn combining_str(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{e1}' => "á",
+        '\u{e0}' => "à",
+        '\u{1ea3}' => "ả",
+        '\u{e3}' => "ã",
+        '\u{1ea1}' => "ạ",
+        '\u{1eaf}' => "ắ",
+        '\u{1eb1}' => "ằ",
+        '\u{1eb3}' => "ẳ",
+        '\u{1eb5}' => "ẵ",
+        '\u{1eb7}' => "ặ",
+        '\u{1ea5}' => "ấ",
+        '\u{1ea7}' => "ầ",
+        '\u{1ea9}' => "ẩ",
+        '\u{1eab}' => "ẫ",
+        '\u{1ead}' => "ậ",
+        '\u{e9}' => "é",
+        '\u{e8}' => "è",
+        '\u{1ebb}' => "ẻ",
+        '\u{1ebd}' => "ẽ",
+        '\u{1eb9}' => "ẹ",
+        '\u{1ebf}' => "ế",
+        '\u{1ec1}' => "ề",
+        '\u{1ec3}' => "ể",
+        '\u{1ec5}' => "ễ",
+        '\u{1ec7}' => "ệ",
+        '\u{ed}' => "í",
+        '\u{ec}' => "ì",
+        '\u{1ec9}' => "ỉ",
+        '\u{129}' => "ĩ",
+        '\u{1ecb}' => "ị",
+        '\u{f3}' => "ó",
+        '\u{f2}' => "ò",
+        '\u{1ecf}' => "ỏ",
+        '\u{f5}' => "õ",
+        '\u{1ecd}' => "ọ",
+        '\u{1ed1}' => "ố",
+        '\u{1ed3}' => "ồ",
+        '\u{1ed5}' => "ổ",
+        '\u{1ed7}' => "ỗ",
+        '\u{1ed9}' => "ộ",
+        '\u{1edb}' => "ớ",
+        '\u{1edd}' => "ờ",
+        '\u{1edf}' => "ở",
+        '\u{1ee1}' => "ỡ",
+        '\u{1ee3}' => "ợ",
+        '\u{fa}' => "ú",
+        '\u{f9}' => "ù",
+        '\u{1ee7}' => "ủ",
+        '\u{169}' => "ũ",
+        '\u{1ee5}' => "ụ",
+        '\u{1ee9}' => "ứ",
+        '\u{1eeb}' => "ừ",
+        '\u{1eed}' => "ử",
+        '\u{1eef}' => "ữ",
+        '\u{1ef1}' => "ự",
+        '\u{fd}' => "ý",
+        '\u{1ef3}' => "ỳ",
+        '\u{1ef7}' => "ỷ",
+        '\u{1ef9}' => "ỹ",
+        '\u{1ef5}' => "ỵ",
+        '\u{c1}' => "Á",
+        '\u{c0}' => "À",
+        '\u{1ea2}' => "Ả",
+        '\u{c3}' => "Ã",
+        '\u{1ea0}' => "Ạ",
+        '\u{1eae}' => "Ắ",
+        '\u{1eb0}' => "Ằ",
+        '\u{1eb2}' => "Ẳ",
+        '\u{1eb4}' => "Ẵ",
+        '\u{1eb6}' => "Ặ",
+        '\u{1ea4}' => "Ấ",
+        '\u{1ea6}' => "Ầ",
+        '\u{1ea8}' => "Ẩ",
+        '\u{1eaa}' => "Ẫ",
+        '\u{1eac}' => "Ậ",
+        '\u{c9}' => "É",
+        '\u{c8}' => "È",
+        '\u{1eba}' => "Ẻ",
+        '\u{1ebc}' => "Ẽ",
+        '\u{1eb8}' => "Ẹ",
+        '\u{1ebe}' => "Ế",
+        '\u{1ec0}' => "Ề",
+        '\u{1ec2}' => "Ể",
+        '\u{1ec4}' => "Ễ",
+        '\u{1ec6}' => "Ệ",
+        '\u{cd}' => "Í",
+        '\u{cc}' => "Ì",
+        '\u{1ec8}' => "Ỉ",
+        '\u{128}' => "Ĩ",
+        '\u{1eca}' => "Ị",
+        '\u{d3}' => "Ó",
+        '\u{d2}' => "Ò",
+        '\u{1ece}' => "Ỏ",
+        '\u{d5}' => "Õ",
+        '\u{1ecc}' => "Ọ",
+        '\u{1ed0}' => "Ố",
+        '\u{1ed2}' => "Ồ",
+        '\u{1ed4}' => "Ổ",
+        '\u{1ed6}' => "Ỗ",
+        '\u{1ed8}' => "Ộ",
+        '\u{1eda}' => "Ớ",
+        '\u{1edc}' => "Ờ",
+        '\u{1ede}' => "Ở",
+        '\u{1ee0}' => "Ỡ",
+        '\u{1ee2}' => "Ợ",
+        '\u{da}' => "Ú",
+        '\u{d9}' => "Ù",
+        '\u{1ee6}' => "Ủ",
+        '\u{168}' => "Ũ",
+        '\u{1ee4}' => "Ụ",
+        '\u{1ee8}' => "Ứ",
+        '\u{1eea}' => "Ừ",
+        '\u{1eec}' => "Ử",
+        '\u{1eee}' => "Ữ",
+        '\u{1ef0}' => "Ự",
+        '\u{dd}' => "Ý",
+        '\u{1ef2}' => "Ỳ",
+        '\u{1ef6}' => "Ỷ",
+        '\u{1ef8}' => "Ỹ",
+        '\u{1ef4}' => "Ỵ",
+        _ => return None,
+    })
+}
+
+/// Pure shell-edge conversion from engine NFC text to an output code
+/// table (spec.md section 3.7). Characters outside the Vietnamese
+/// set pass through unchanged. TCVN3 bytes are returned as the same
+/// code units 1.x produces (Latin-1 range); the host font interprets
+/// them. VNI Windows emits base letter plus diacritic code unit(s).
+/// Unicode combining keeps the modified vowel precomposed and emits
+/// the tone as a combining mark, as pinned by the corpus rows.
+pub fn convert_code_table(text: &str, table: CodeTable) -> String {
+    match table {
+        CodeTable::Unicode => text.to_string(),
+        CodeTable::Tcvn3 => text.chars().map(tcvn3_char).collect(),
+        CodeTable::VniWindows => {
+            let mut out = String::with_capacity(text.len());
+            for c in text.chars() {
+                match vni_windows_str(c) {
+                    Some(s) => out.push_str(s),
+                    None => out.push(c),
+                }
+            }
+            out
+        }
+        CodeTable::UnicodeCombining => {
+            let mut out = String::with_capacity(text.len());
+            for c in text.chars() {
+                match combining_str(c) {
+                    Some(s) => out.push_str(s),
+                    None => out.push(c),
+                }
+            }
+            out
+        }
+    }
+}
+
+/// Per-app memory (spec.md section 3.6): with the remember toggles ON
+/// each app, keyed by executable image name, restores its own mode
+/// and code table on focus. A first-seen app starts from the
+/// defaults (mode V, Unicode), as observed when app B first focused
+/// while app A held EV / TCVN3. The shell persists the map in the
+/// 2.0 settings root; the 1.x byte encoding is not reused.
+#[derive(Clone, Debug, Default)]
+pub struct PerAppMemory {
+    pub remember_mode: bool,
+    pub remember_encoding: bool,
+    apps: std::collections::HashMap<String, (Mode, CodeTable)>,
+}
+
+impl PerAppMemory {
+    pub fn new(remember_mode: bool, remember_encoding: bool) -> Self {
+        PerAppMemory {
+            remember_mode,
+            remember_encoding,
+            apps: std::collections::HashMap::new(),
+        }
+    }
+
+    /// Focus moved to `exe`: return the (mode, code table) to apply.
+    /// With a remember toggle OFF that dimension keeps the current
+    /// global value; ON restores the app's stored value, or the
+    /// default for a first-seen app.
+    pub fn focus(
+        &mut self,
+        exe: &str,
+        current_mode: Mode,
+        current_table: CodeTable,
+    ) -> (Mode, CodeTable) {
+        let entry = self
+            .apps
+            .entry(exe.to_string())
+            .or_insert((Mode::V, CodeTable::Unicode));
+        let mode = if self.remember_mode {
+            entry.0
+        } else {
+            current_mode
+        };
+        let table = if self.remember_encoding {
+            entry.1
+        } else {
+            current_table
+        };
+        (mode, table)
+    }
+
+    /// Record the app's current mode / code table after a change
+    /// (Alt+Z cycle, Settings change) while it holds focus.
+    pub fn record(&mut self, exe: &str, mode: Mode, table: CodeTable) {
+        let entry = self
+            .apps
+            .entry(exe.to_string())
+            .or_insert((Mode::V, CodeTable::Unicode));
+        if self.remember_mode {
+            entry.0 = mode;
+        }
+        if self.remember_encoding {
+            entry.1 = table;
+        }
+    }
+
+    pub fn stored(&self, exe: &str) -> Option<(Mode, CodeTable)> {
+        self.apps.get(exe).copied()
+    }
+}
+
+/// Per-keystroke context handed in by the shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Context {
+    pub method: Method,
+    pub mode: Mode,
+    pub surface: Surface,
+    pub free_mark: bool,
+    pub smart_typing: bool,
+    pub modern_marks: bool,
+    pub password: bool,
+    /// Output code table applied at the shell edge (spec.md 3.7).
+    pub code_table: CodeTable,
+    /// Macro expansion in E mode (spec.md section 3.4, default OFF).
+    pub shortcuts_in_english: bool,
+    /// Bundled dictionaries at the word break (spec.md section 4). Both
+    /// shells set it.
+    pub dictionary: bool,
+}
+
+impl Default for Context {
+    fn default() -> Self {
+        Context {
+            method: Method::Telex,
+            mode: Mode::V,
+            surface: Surface::Tsf,
+            free_mark: false,
+            smart_typing: true,
+            modern_marks: false,
+            password: false,
+            code_table: CodeTable::Unicode,
+            shortcuts_in_english: false,
+            dictionary: false,
+        }
+    }
+}
+
+/// One key event from the shell (spec.md section 1 `KeyEvent`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Char(char),
+    Back,
+    Esc,
+    Enter,
+    Tab,
+    Left,
+    Right,
+    CapsLock,
+}
+
+/// What the shell must do to the visible text before the cursor:
+/// delete `replace` visible chars, then insert `insert`.
+/// `commit` means the word is finished and the shell may finalize
+/// its composition range.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Edit {
+    pub replace: usize,
+    pub insert: String,
+    pub commit: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tone {
+    Acute, // s
+    Grave, // f
+    Hook,  // r
+    Tilde, // x
+    Dot,   // j
+}
+
+fn tone_of(c: char) -> Option<Tone> {
+    match c {
+        's' => Some(Tone::Acute),
+        'f' => Some(Tone::Grave),
+        'r' => Some(Tone::Hook),
+        'x' => Some(Tone::Tilde),
+        'j' => Some(Tone::Dot),
+        _ => None,
+    }
+}
+
+fn tone_key(t: Tone) -> char {
+    match t {
+        Tone::Acute => 's',
+        Tone::Grave => 'f',
+        Tone::Hook => 'r',
+        Tone::Tilde => 'x',
+        Tone::Dot => 'j',
+    }
+}
+
+fn is_vowel(c: char) -> bool {
+    matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y')
+}
+
+/// Modifier applied to a vowel base: circumflex (aa/ee/oo),
+/// breve (aw), horn (ow/uw, initial w).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mod {
+    None,
+    Circumflex,
+    Breve,
+    Horn,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Vowel {
+    base: char, // a e i o u y (w-initial is stored as base 'u', Horn)
+    modifier: Mod,
+    upper: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Unit {
+    /// Literal letter (onset, coda, or cancelled/literal tail).
+    Lit(char, bool),
+    /// d-stroke from a `dd` pair; bool is uppercase.
+    DStroke(bool),
+    Vowel(Vowel),
+}
+
+/// Render one vowel with an optional tone as a precomposed char.
+fn render_vowel(v: Vowel, tone: Option<Tone>) -> char {
+    // Rows: acute, grave, hook, tilde, dot (spec.md section 2.2).
+    let row: [char; 5] = match (v.base, v.modifier) {
+        ('a', Mod::None) => ['á', 'à', 'ả', 'ã', 'ạ'],
+        ('a', Mod::Breve) => ['ắ', 'ằ', 'ẳ', 'ẵ', 'ặ'],
+        ('a', Mod::Circumflex) => ['ấ', 'ầ', 'ẩ', 'ẫ', 'ậ'],
+        ('e', Mod::None) => ['é', 'è', 'ẻ', 'ẽ', 'ẹ'],
+        ('e', Mod::Circumflex) => ['ế', 'ề', 'ể', 'ễ', 'ệ'],
+        ('i', Mod::None) => ['í', 'ì', 'ỉ', 'ĩ', 'ị'],
+        ('o', Mod::None) => ['ó', 'ò', 'ỏ', 'õ', 'ọ'],
+        ('o', Mod::Circumflex) => ['ố', 'ồ', 'ổ', 'ỗ', 'ộ'],
+        ('o', Mod::Horn) => ['ớ', 'ờ', 'ở', 'ỡ', 'ợ'],
+        ('u', Mod::None) => ['ú', 'ù', 'ủ', 'ũ', 'ụ'],
+        ('u', Mod::Horn) => ['ứ', 'ừ', 'ử', 'ữ', 'ự'],
+        ('y', Mod::None) => ['ý', 'ỳ', 'ỷ', 'ỹ', 'ỵ'],
+        _ => return apply_case(v.base, v.upper),
+    };
+    let plain = match (v.base, v.modifier) {
+        ('a', Mod::Breve) => 'ă',
+        ('a', Mod::Circumflex) => 'â',
+        ('e', Mod::Circumflex) => 'ê',
+        ('o', Mod::Circumflex) => 'ô',
+        ('o', Mod::Horn) => 'ơ',
+        ('u', Mod::Horn) => 'ư',
+        (b, _) => b,
+    };
+    let ch = match tone {
+        None => plain,
+        Some(Tone::Acute) => row[0],
+        Some(Tone::Grave) => row[1],
+        Some(Tone::Hook) => row[2],
+        Some(Tone::Tilde) => row[3],
+        Some(Tone::Dot) => row[4],
+    };
+    apply_case(ch, v.upper)
+}
+
+fn apply_case(ch: char, upper: bool) -> char {
+    if upper {
+        ch.to_uppercase().next().unwrap_or(ch)
+    } else {
+        ch
+    }
+}
+
+/// Compose one Telex word (letters only, no boundary/digits) from its
+/// raw keys. Implements spec.md sections 2.1-2.2:
+///
+/// - `aa ee oo -> â ê ô`, `aw ow uw -> ă ơ ư`, `dd -> đ`, modifier
+///   across a following vowel (`muwu -> mưu`), `uow -> ươ`.
+/// - Repeated modifier cancels to literal (`meee -> mee`,
+///   `maww -> maw`, `dddi -> ddi`, `ddddi -> dđi`).
+/// - Tones `s f r x j`; same tone twice cancels (`mass -> mas`);
+///   unlike-tone chains stay literal (`masf`); `z` after a toned
+///   vowel removes the tone and is consumed (`masz -> ma`), literal
+///   elsewhere (`meez -> mêz`, `maz`).
+/// - Free-mark OFF: the tone comes only after the complete syllable
+///   (`macs -> mác`; [`tone_before_final`] reorders the exceptions), and
+///   tone-first ordering does not compose (`mese` stays literal).
+/// - A toned syllable with an invalid coda restores raw keys
+///   (`masb`), except the observed `mask -> mák` quirk (section 2.5).
+pub fn compose_telex_word(raw: &[char]) -> String {
+    compose_telex_word_smart(raw, true, Marks::default())
+}
+
+/// Placement and ordering switches for one composition (spec.md
+/// sections 3.2-3.3). Both default OFF.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Marks {
+    /// "Dat dau tu do": tone before the final and unlike-tone
+    /// replacement (spec.md 3.3, gate C-FREEMARK).
+    free_mark: bool,
+    /// New-style placement on open oa/oe/uy (`hoà`, `thuý`). Hidden
+    /// setting: behavior not observed yet (C-MODERN).
+    modern: bool,
+}
+
+impl Marks {
+    fn of(ctx: &Context) -> Marks {
+        Marks {
+            free_mark: ctx.free_mark,
+            modern: ctx.modern_marks,
+        }
+    }
+}
+
+fn onset_before_first_vowel(lower: &[char]) -> &[char] {
+    let end = lower
+        .iter()
+        .position(|&c| is_vowel(c) || c == 'w')
+        .unwrap_or(lower.len());
+    &lower[..end]
+}
+
+// `f` is not a Vietnamese onset: `fas` stays literal (1.3.9 behavior,
+// spec.md 2.5/4.3). It replaces the
+// 1.3.8 record `fas -> fá` (`telex-valid-initial-f`).
+fn valid_telex_onset(onset: &[char]) -> bool {
+    matches!(
+        onset,
+        [] | ['b'
+            | 'c'
+            | 'd'
+            | 'g'
+            | 'h'
+            | 'k'
+            | 'l'
+            | 'm'
+            | 'n'
+            | 'p'
+            | 'q'
+            | 'r'
+            | 's'
+            | 't'
+            | 'v'
+            | 'x',]
+            | ['c', 'h']
+            | ['g', 'h']
+            | ['k', 'h']
+            | ['n', 'g']
+            | ['n', 'h']
+            | ['p', 'h']
+            | ['t', 'h']
+            | ['t', 'r']
+            | ['d', 'd']
+            | ['n', 'g', 'h']
+    )
+}
+
+fn has_tone_key_after_vowel(lower: &[char]) -> bool {
+    let mut seen_vowel = false;
+    for &c in lower {
+        if is_vowel(c) || c == 'w' {
+            seen_vowel = true;
+        } else if seen_vowel && tone_of(c).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> String {
+    let lower: Vec<char> = raw.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let upper: Vec<bool> = raw.iter().map(|c| c.is_ascii_uppercase()).collect();
+
+    // A leading z blocks composition (observed `zas` literal, 2.5).
+    if lower.first() == Some(&'z') {
+        return raw.iter().collect();
+    }
+    if smart_typing
+        && has_tone_key_after_vowel(&lower)
+        && !valid_telex_onset(onset_before_first_vowel(&lower))
+    {
+        return raw.iter().collect();
+    }
+
+    let mut units: Vec<Unit> = Vec::new();
+    let mut tone: Option<Tone> = None;
+    let mut tone_at: Option<usize> = None; // raw index of the tone key
+    let mut literal_tail = false;
+    let mut seen_vowel = false;
+    let mut coda: Vec<char> = Vec::new();
+    let mut tone_cancel_at: Option<usize> = None;
+
+    let last_vowel_idx = |units: &[Unit]| units.iter().rposition(|u| matches!(u, Unit::Vowel(_)));
+
+    for (i, &c) in lower.iter().enumerate() {
+        let up = upper[i];
+        if literal_tail {
+            units.push(Unit::Lit(c, up));
+            continue;
+        }
+
+        // Any letter after a tone key: strict mode restores the tone
+        // key literally (tone-before-final / tone-first / unlike
+        // tone), except a repeated tone key (cancel, one literal)
+        // and the observed `mask -> mák` coda.
+        if let Some(t) = tone {
+            if tone_of(c) == Some(t) {
+                // Same tone twice: remove tone, one literal letter.
+                tone = None;
+                tone_at = None;
+                tone_cancel_at = Some(i);
+                units.push(Unit::Lit(c, up));
+                literal_tail = true;
+                continue;
+            }
+            if c == 'z' {
+                // z after a toned vowel removes the tone and is
+                // consumed (masz -> ma, spec.md section 2.2).
+                tone = None;
+                tone_at = None;
+                literal_tail = true;
+                continue;
+            }
+            // Free-mark ON (spec.md 3.3): the tone stays pending while
+            // the syllable continues. A final or a further vowel is
+            // processed by the ordinary letter handling below
+            // (`masc -> mác`, `reset -> rết`) and an unlike tone key
+            // replaces the tone there (`masf -> mà`, `hojcs -> hóc`).
+            if !marks.free_mark {
+                if c == 'k' && coda.is_empty() {
+                    coda.push(c);
+                    units.push(Unit::Lit(c, up));
+                    continue;
+                }
+                // Restore: tone key becomes literal, then this letter.
+                let tk = tone_key(t);
+                let tk_upper = tone_at.map(|p| upper[p]).unwrap_or(false);
+                tone = None;
+                tone_at = None;
+                units.push(Unit::Lit(tk, tk_upper));
+                units.push(Unit::Lit(c, up));
+                literal_tail = true;
+                continue;
+            }
+        }
+
+        // `z` with no tone to remove is literal.
+        if c == 'z' && seen_vowel && coda.is_empty() {
+            // No tone to remove: literal (maz, meez, mawz, ddiz).
+            units.push(Unit::Lit(c, up));
+            literal_tail = true;
+            continue;
+        }
+
+        // Tone keys act only after a vowel (onset s/f/r/x/j literal).
+        if seen_vowel {
+            if let Some(t) = tone_of(c) {
+                // Tone after an invalid coda restores the raw word.
+                if !coda.is_empty() && !valid_coda(&coda) {
+                    return raw.iter().collect();
+                }
+                tone = Some(t);
+                tone_at = Some(i);
+                continue;
+            }
+        }
+
+        // d-stroke: pair up leading d's before any vowel.
+        if c == 'd' && !seen_vowel && coda.is_empty() {
+            match units.last() {
+                Some(Unit::Lit('d', first_up)) if units.len() == 1 => {
+                    let first_up = *first_up;
+                    units[0] = Unit::DStroke(first_up);
+                    continue;
+                }
+                Some(Unit::DStroke(first_up)) if units.len() == 1 => {
+                    // Third d cancels the stroke: literal dd.
+                    let first_up = *first_up;
+                    units[0] = Unit::Lit('d', first_up);
+                    units.push(Unit::Lit('d', up));
+                    // Not literal_tail: a fourth d pairs again
+                    // (ddddi -> dđi).
+                    continue;
+                }
+                Some(Unit::Lit('d', _)) if units.len() == 2 => {
+                    // Fourth d after a cancelled pair: d + đ.
+                    units[1] = Unit::DStroke(upper[1]);
+                    continue;
+                }
+                _ => {
+                    units.push(Unit::Lit(c, up));
+                    continue;
+                }
+            }
+        }
+
+        // `w` modifier: breve/horn on a/o/u, cancel on repeat,
+        // initial w is the vowel ư (observed `was -> ứa`, 2.5).
+        if c == 'w' && coda.is_empty() {
+            if !seen_vowel {
+                units.push(Unit::Vowel(Vowel {
+                    base: 'u',
+                    modifier: Mod::Horn,
+                    upper: up,
+                }));
+                seen_vowel = true;
+                continue;
+            }
+            if let Some(vi) = last_vowel_idx(&units) {
+                if let Unit::Vowel(v) = units[vi] {
+                    match (v.base, v.modifier) {
+                        ('a', Mod::None) => {
+                            units[vi] = Unit::Vowel(Vowel {
+                                modifier: Mod::Breve,
+                                ..v
+                            });
+                            continue;
+                        }
+                        ('o', Mod::None) | ('u', Mod::None) => {
+                            units[vi] = Unit::Vowel(Vowel {
+                                modifier: Mod::Horn,
+                                ..v
+                            });
+                            // uow -> ươ: a preceding plain u takes
+                            // the horn too (đường from dduowngf).
+                            if v.base == 'o' {
+                                if let Some(prev) = units[..vi]
+                                    .iter()
+                                    .rposition(|u| matches!(u, Unit::Vowel(_)))
+                                {
+                                    if let Unit::Vowel(pv) = units[prev] {
+                                        if pv.base == 'u' && pv.modifier == Mod::None {
+                                            units[prev] = Unit::Vowel(Vowel {
+                                                modifier: Mod::Horn,
+                                                ..pv
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        (_, Mod::Breve) | (_, Mod::Horn) => {
+                            // Repeated w cancels to literal.
+                            units[vi] = Unit::Vowel(Vowel {
+                                modifier: Mod::None,
+                                ..v
+                            });
+                            units.push(Unit::Lit('w', up));
+                            literal_tail = true;
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            units.push(Unit::Lit(c, up));
+            continue;
+        }
+
+        if is_vowel(c) {
+            // Circumflex doubling aa/ee/oo, cancel on third.
+            if coda.is_empty() {
+                if let Some(vi) = last_vowel_idx(&units) {
+                    // Only when the vowel is the immediately
+                    // preceding unit (no consonant between).
+                    if vi == units.len() - 1 {
+                        if let Unit::Vowel(v) = units[vi] {
+                            if v.base == c && matches!(c, 'a' | 'e' | 'o') {
+                                if v.modifier == Mod::None {
+                                    units[vi] = Unit::Vowel(Vowel {
+                                        modifier: Mod::Circumflex,
+                                        ..v
+                                    });
+                                    continue;
+                                }
+                                if v.modifier == Mod::Circumflex {
+                                    units[vi] = Unit::Vowel(Vowel {
+                                        modifier: Mod::None,
+                                        ..v
+                                    });
+                                    units.push(Unit::Lit(c, up));
+                                    literal_tail = true;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !coda.is_empty() {
+                // Vowel after coda: not one syllable; stay literal
+                // from here (the word break restores).
+                units.push(Unit::Lit(c, up));
+                literal_tail = true;
+                continue;
+            }
+            units.push(Unit::Vowel(Vowel {
+                base: c,
+                modifier: Mod::None,
+                upper: up,
+            }));
+            seen_vowel = true;
+            continue;
+        }
+
+        // Plain consonant: onset before the vowel, coda after it.
+        if seen_vowel {
+            coda.push(c);
+        }
+        units.push(Unit::Lit(c, up));
+    }
+
+    let _ = tone_at;
+
+    // A repeated-tone cancellation is the explicit `mass -> mas`
+    // escape only while the word can still be one Vietnamese syllable.
+    // When another vowel follows the cancelled consonant (`office`,
+    // `passes`, `essay`), the keys are an English word and restore raw
+    // under smart typing (spec.md section 2.5).
+    if smart_typing {
+        if let Some(cancel_at) = tone_cancel_at {
+            if lower.iter().skip(cancel_at + 1).any(|&c| is_vowel(c)) {
+                return raw.iter().collect();
+            }
+        }
+    }
+
+    // Final validity: a toned syllable needs a valid coda.
+    if tone.is_some() && !coda.is_empty() && !valid_coda(&coda) {
+        return raw.iter().collect();
+    }
+
+    render_units(&units, tone, &coda, marks.modern)
+}
+
+fn valid_coda(coda: &[char]) -> bool {
+    matches!(
+        coda,
+        ['c'] | ['c', 'h'] | ['m'] | ['n'] | ['n', 'g'] | ['n', 'h'] | ['p'] | ['t'] | ['k']
+    )
+}
+
+fn render_units(units: &[Unit], tone: Option<Tone>, coda: &[char], modern: bool) -> String {
+    let vowel_positions: Vec<usize> = units
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| matches!(u, Unit::Vowel(_)))
+        .map(|(i, _)| i)
+        .collect();
+    let target = tone.and_then(|_| {
+        if vowel_positions.is_empty() {
+            return None;
+        }
+        let vowels: Vec<Vowel> = vowel_positions
+            .iter()
+            .map(|&i| match units[i] {
+                Unit::Vowel(v) => v,
+                _ => unreachable!(),
+            })
+            .collect();
+        // A modified vowel carries the tone (tiếng, đường: last
+        // modified vowel wins).
+        if let Some(k) = vowels.iter().rposition(|v| v.modifier != Mod::None) {
+            return Some(vowel_positions[k]);
+        }
+        // qu/gi glide: the u/i after q/g is not the tone carrier
+        // when another vowel follows (quán, quáy).
+        let mut start = 0;
+        if vowels.len() > 1 {
+            let onset: Vec<char> = units[..vowel_positions[0]]
+                .iter()
+                .filter_map(|u| match u {
+                    Unit::Lit(c, _) => Some(*c),
+                    _ => None,
+                })
+                .collect();
+            if (onset.last() == Some(&'q') && vowels[0].base == 'u')
+                || (onset.last() == Some(&'g') && vowels[0].base == 'i')
+            {
+                start = 1;
+            }
+        }
+        let cand = &vowel_positions[start..];
+        let cand_vowels = &vowels[start..];
+        // Open diphthong (mái, hóa, tíe) and the pinned ie + coda
+        // exception (tíen) take the first vowel; a closed diphthong
+        // (hoàn, duán, duóng) and a triphthong (tiéu, hoái, aéu)
+        // take the second/middle vowel.
+        // Modern marks (hidden, UNOBSERVED until C-MODERN) move the
+        // tone of an open oa/oe/uy to the second vowel (hoà, hoè, thuý).
+        let modern_open = modern
+            && cand.len() == 2
+            && coda.is_empty()
+            && matches!(
+                (cand_vowels[0].base, cand_vowels[1].base),
+                ('o', 'a') | ('o', 'e') | ('u', 'y')
+            )
+            && cand_vowels.iter().all(|v| v.modifier == Mod::None);
+        let pick = if modern_open {
+            1
+        } else if cand.len() == 1
+            || (cand.len() == 2
+                && (coda.is_empty() || (cand_vowels[0].base == 'i' && cand_vowels[1].base == 'e')))
+        {
+            0
+        } else {
+            1
+        };
+        Some(cand[pick])
+    });
+
+    let mut out = String::new();
+    for (i, u) in units.iter().enumerate() {
+        match *u {
+            Unit::Lit(c, up) => out.push(apply_case(c, up)),
+            Unit::DStroke(up) => out.push(apply_case('đ', up)),
+            Unit::Vowel(v) => {
+                let t = if Some(i) == target { tone } else { None };
+                out.push(render_vowel(v, t));
+            }
+        }
+    }
+    out
+}
+
+/// Letter-by-letter Vietnamese syllable shape of a composed, untoned
+/// word: `(has onset, nucleus, coda)`, or `None` when it is not one
+/// Vietnamese syllable. The glide of `qu`/`gi` belongs to the onset.
+fn syllable_shape(word: &str) -> Option<(bool, String, Vec<char>)> {
+    let vowel = |c: &char| "aăâeêioôơuưy".contains(*c);
+    let letters: Vec<char> = word.chars().collect();
+    let start = letters.iter().position(vowel)?;
+    let end = letters.iter().rposition(vowel)? + 1;
+    let onset = &letters[..start];
+    if onset != ['đ'] && !valid_telex_onset(onset) {
+        return None;
+    }
+    let mut nucleus = &letters[start..end];
+    if nucleus.len() > 1 && matches!((onset, nucleus[0]), (['q'], 'u') | (['g'], 'i')) {
+        nucleus = &nucleus[1..];
+    }
+    let coda = &letters[end..];
+    if !coda.is_empty() && !valid_coda(coda) {
+        return None;
+    }
+    Some((!onset.is_empty(), nucleus.iter().collect(), coda.to_vec()))
+}
+
+/// Tone typed before the end of the syllable with free-mark OFF
+/// (spec.md 2.2): `vieejt -> việt`.
+///
+/// Without the dictionary, only keys that cannot be an ordinary
+/// English word are read as Vietnamese:
+/// - a syllable already marked by a Vietnamese letter (`ê ô â ă ơ ư đ`)
+///   takes the tone as soon as the next letter arrives;
+/// - an unmarked syllable (`sasnh`) waits for the word break and stays
+///   as typed when it ends in an English cluster (`fast`, `form`).
+///
+/// With the dictionary, every real syllable is read as one at the word
+/// break, and [`Engine::settle_word`] weighs it against English.
+///
+/// Returns the keys in tone-last order, or `None` to keep the word.
+fn tone_before_final(raw: &[char], ctx: &Context, at_break: bool) -> Option<Vec<char>> {
+    let lower: Vec<char> = raw.iter().map(|c| c.to_ascii_lowercase()).collect();
+    // `w` first is a shorthand vowel (`was`), not a marked syllable.
+    if ctx.free_mark || lower.first() == Some(&'w') {
+        return None;
+    }
+    let first_vowel = lower.iter().position(|&c| is_vowel(c))?;
+    let mut tones = (first_vowel..lower.len()).filter(|&i| tone_of(lower[i]).is_some());
+    let at = tones.next()?;
+    if tones.next().is_some() || at + 1 == lower.len() {
+        return None;
+    }
+    let tone = lower[at];
+    let tail = &lower[at + 1..];
+
+    // The tail may only add letters: `these` is not `thế`.
+    let compose = |keys: &[char]| compose_telex_word_smart(keys, true, Marks::default());
+    let head = compose(&lower[..at]);
+    let mut keys = lower.clone();
+    keys.remove(at);
+    let word = compose(&keys);
+    if !word.starts_with(&head) {
+        return None;
+    }
+    let (has_onset, nucleus, coda) = syllable_shape(&word)?;
+    let tone_last = || {
+        let mut keys = raw.to_vec();
+        let key = keys.remove(at);
+        keys.push(key);
+        Some(keys)
+    };
+    if ctx.dictionary && at_break {
+        let mut keys = lower.clone();
+        keys.remove(at);
+        keys.push(tone);
+        // Not a syllable (`also`): leave the keys in their order.
+        return tone_last().filter(|_| dict::is_vietnamese(&compose(&keys)));
+    }
+
+    // The mark must be there before the tone: `puree` is not `puể`.
+    let marked = head.contains(|c: char| "ăâđêôơư".contains(c))
+        && (matches!(
+            nucleus.as_str(),
+            "â" | "ă"
+                | "ê"
+                | "ô"
+                | "ơ"
+                | "ư"
+                | "iê"
+                | "yê"
+                | "uyê"
+                | "uô"
+                | "ươ"
+                | "uâ"
+                | "uê"
+                | "oă"
+        ) || (coda.is_empty()
+            && matches!(
+                nucleus.as_str(),
+                "âu" | "ây"
+                    | "êu"
+                    | "iêu"
+                    | "yêu"
+                    | "ôi"
+                    | "ơi"
+                    | "ưi"
+                    | "ưa"
+                    | "ưu"
+                    | "uôi"
+                    | "uây"
+                    | "ươi"
+                    | "ươu"
+            )));
+    let plain = matches!(
+        nucleus.as_str(),
+        "a" | "e" | "i" | "o" | "u" | "y" | "oa" | "oe" | "uy"
+    ) && !coda.is_empty()
+        && !tail.iter().any(|&c| is_vowel(c) || c == 'w');
+    if !marked && !plain {
+        return None;
+    }
+    // A stop final only carries sắc or nặng.
+    let stop = matches!(coda.as_slice(), ['c'] | ['c', 'h'] | ['p'] | ['t']);
+    if stop && !matches!(tone, 's' | 'j') {
+        return None;
+    }
+    if plain && !word.starts_with('đ') {
+        let english = matches!(
+            (tone, tail),
+            ('s', ['c'] | ['p'] | ['t']) | ('r', ['m'] | ['n'])
+        );
+        if !at_break || !has_onset || english {
+            return None;
+        }
+    }
+    tone_last()
+}
+
+/// Letters of a word without the digits or signs around them.
+fn letters_core(word: &str) -> &str {
+    word.trim_matches(|c: char| !c.is_alphabetic())
+}
+
+/// What the Telex keys `word` give in Vietnamese at a word break, if that
+/// is a real syllable, and whether the tone was typed before the end.
+/// The language choice is left out: this is how the pair list is built.
+pub fn vietnamese_reading(word: &str) -> Option<(String, bool)> {
+    let raw: Vec<char> = word.chars().collect();
+    let ctx = Context {
+        dictionary: true,
+        ..Context::default()
+    };
+    let reading = compose_word_at(&raw, &ctx, true);
+    let early = tone_before_final(&raw, &ctx, true).is_some();
+    (reading != word && dict::is_vietnamese(&reading)).then_some((reading, early))
+}
+
+/// Compose a raw word that may carry leading/trailing digits
+/// (spec.md section 2.3: Telex digits are literal and do not break
+/// composition at the edges; an internal digit stays literal).
+pub fn compose_word(raw: &[char], ctx: &Context) -> String {
+    compose_word_at(raw, ctx, false)
+}
+
+/// [`compose_word`], knowing whether a word break has been typed.
+fn compose_word_at(raw: &[char], ctx: &Context, at_break: bool) -> String {
+    if ctx.password || ctx.mode == Mode::E {
+        return raw.iter().collect();
+    }
+    match ctx.method {
+        Method::Vni => compose_vni_word_marks(raw, ctx.modern_marks),
+        // Simple Telex = Telex until a difference is observed (2.7).
+        Method::Telex | Method::SimpleTelex => {
+            let first_alpha = raw.iter().position(|c| c.is_ascii_alphabetic());
+            let last_alpha = raw.iter().rposition(|c| c.is_ascii_alphabetic());
+            let (Some(f), Some(l)) = (first_alpha, last_alpha) else {
+                return raw.iter().collect();
+            };
+            let core = &raw[f..=l];
+            if core.iter().any(|c| !c.is_ascii_alphabetic()) {
+                return raw.iter().collect();
+            }
+            let mut out: String = raw[..f].iter().collect();
+            let tone_last = tone_before_final(core, ctx, at_break);
+            out.push_str(&compose_telex_word_smart(
+                tone_last.as_deref().unwrap_or(core),
+                ctx.smart_typing,
+                Marks::of(ctx),
+            ));
+            out.extend(&raw[l + 1..]);
+            out
+        }
+    }
+}
+
+fn vni_tone(d: char) -> Option<Tone> {
+    match d {
+        '1' => Some(Tone::Acute),
+        '2' => Some(Tone::Grave),
+        '3' => Some(Tone::Hook),
+        '4' => Some(Tone::Tilde),
+        '5' => Some(Tone::Dot),
+        _ => None,
+    }
+}
+
+/// Compose one VNI word (letters and digits, no boundary) from its
+/// raw keys. Implements spec.md section 3.1:
+///
+/// - Digits `1-5` tones, `6` circumflex a/e/o, `7` horn o/u,
+///   `8` breve a, `9` d-stroke after a single `d`, `0` tone removal.
+/// - Tone/modifier in either order (`ma16`/`ma61 -> mấ`) and tone
+///   before or after a valid final (`ma1c`/`mac1 -> mác`,
+///   `vie65t`/`vie6t5 -> việt`).
+/// - Modifier digit before the vowel stays literal (`m7u`, `m6o`);
+///   the exception is `d9u -> đu`.
+/// - Immediate repeat cancels to one literal digit (`ma66 -> ma6`,
+///   `ma11 -> ma1`, `d99i -> d9i`); a different tone digit replaces
+///   (`ma12 -> mà`, `ma1234512345 -> mạ`).
+/// - `0` removes a tone and is consumed (`ma10 -> ma`); elsewhere
+///   literal (`ma60 -> mâ0`, `d90i -> đ0i`, `ma0`).
+/// - Leading/pure numbers stay literal (`1a`, `2024`, `a01`,
+///   `abc123`); mid-word tone composes (`a1b -> áb`, `ma1b -> máb`).
+/// - 2.0 defect fix (R-COMPAT-2): a tone digit after a valid final
+///   reaffirms/replaces the tone instead of cancelling, so
+///   `tie61ng1 -> tiếng` and `tie61ng2 -> tiềng`.
+pub fn compose_vni_word(raw: &[char]) -> String {
+    compose_vni_word_marks(raw, false)
+}
+
+fn compose_vni_word_marks(raw: &[char], modern: bool) -> String {
+    // Leading digit: a number, never composition (1a, 2024).
+    if raw.first().is_some_and(|c| c.is_ascii_digit()) {
+        return raw.iter().collect();
+    }
+    let lower: Vec<char> = raw.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let upper: Vec<bool> = raw.iter().map(|c| c.is_ascii_uppercase()).collect();
+
+    let mut units: Vec<Unit> = Vec::new();
+    let mut tone: Option<Tone> = None;
+    let mut seen_vowel = false;
+    let mut coda: Vec<char> = Vec::new();
+    let mut literal_tail = false;
+    // Digit that set the current tone/modifier with no letter since;
+    // only an immediate repeat cancels.
+    let mut last_tone_digit: Option<char> = None;
+    let mut last_mod_digit: Option<char> = None;
+
+    let last_vowel_idx = |units: &[Unit]| units.iter().rposition(|u| matches!(u, Unit::Vowel(_)));
+
+    for (i, &c) in lower.iter().enumerate() {
+        let up = upper[i];
+        if literal_tail {
+            units.push(Unit::Lit(c, up));
+            continue;
+        }
+        if c.is_ascii_digit() {
+            // Tone digits 1-5.
+            if let Some(t) = vni_tone(c) {
+                if !seen_vowel || (!coda.is_empty() && !valid_coda(&coda)) {
+                    // m1a, abc123, hoj1c: literal digit, word frozen.
+                    units.push(Unit::Lit(c, false));
+                    literal_tail = true;
+                    continue;
+                }
+                if tone == Some(t) && last_tone_digit == Some(c) {
+                    // Immediate repeat cancels: ma11 -> ma1.
+                    tone = None;
+                    units.push(Unit::Lit(c, false));
+                    literal_tail = true;
+                    continue;
+                }
+                // Set, replace, or reaffirm after a final (defect fix).
+                tone = Some(t);
+                last_tone_digit = Some(c);
+                last_mod_digit = None;
+                continue;
+            }
+            match c {
+                '0' => {
+                    if tone.is_some() {
+                        tone = None;
+                        last_tone_digit = None;
+                        literal_tail = true;
+                    } else {
+                        units.push(Unit::Lit(c, false));
+                        literal_tail = true;
+                    }
+                }
+                '6' | '7' | '8' => {
+                    let want = match c {
+                        '6' => Mod::Circumflex,
+                        '7' => Mod::Horn,
+                        _ => Mod::Breve,
+                    };
+                    let applies = |v: Vowel| {
+                        matches!(
+                            (c, v.base),
+                            ('6', 'a' | 'e' | 'o') | ('7', 'o' | 'u') | ('8', 'a')
+                        )
+                    };
+                    let mut done = false;
+                    if seen_vowel && coda.is_empty() {
+                        if let Some(vi) = last_vowel_idx(&units) {
+                            if let Unit::Vowel(v) = units[vi] {
+                                if applies(v) && v.modifier == Mod::None {
+                                    units[vi] = Unit::Vowel(Vowel {
+                                        modifier: want,
+                                        ..v
+                                    });
+                                    // uo7 -> ươ: preceding plain u
+                                    // takes the horn too (đường).
+                                    if c == '7' && v.base == 'o' {
+                                        if let Some(prev) = units[..vi]
+                                            .iter()
+                                            .rposition(|u| matches!(u, Unit::Vowel(_)))
+                                        {
+                                            if let Unit::Vowel(pv) = units[prev] {
+                                                if pv.base == 'u' && pv.modifier == Mod::None {
+                                                    units[prev] = Unit::Vowel(Vowel {
+                                                        modifier: Mod::Horn,
+                                                        ..pv
+                                                    });
+                                                }
+                                            }
+                                        }
+                                    }
+                                    done = true;
+                                } else if applies(v)
+                                    && v.modifier == want
+                                    && last_mod_digit == Some(c)
+                                {
+                                    // Immediate repeat cancels.
+                                    units[vi] = Unit::Vowel(Vowel {
+                                        modifier: Mod::None,
+                                        ..v
+                                    });
+                                    units.push(Unit::Lit(c, false));
+                                    literal_tail = true;
+                                    done = true;
+                                }
+                            }
+                        }
+                    }
+                    if done {
+                        last_mod_digit = Some(c);
+                        last_tone_digit = None;
+                    } else {
+                        // Before the vowel or inapplicable: literal.
+                        units.push(Unit::Lit(c, false));
+                        literal_tail = true;
+                    }
+                }
+                '9' => {
+                    match units.as_slice() {
+                        [Unit::Lit('d', first_up)] if !seen_vowel => {
+                            let first_up = *first_up;
+                            units[0] = Unit::DStroke(first_up);
+                            last_mod_digit = Some(c);
+                            last_tone_digit = None;
+                        }
+                        [Unit::DStroke(first_up)] if last_mod_digit == Some('9') => {
+                            // d99i -> d9i.
+                            let first_up = *first_up;
+                            units[0] = Unit::Lit('d', first_up);
+                            units.push(Unit::Lit(c, false));
+                            literal_tail = true;
+                        }
+                        _ => {
+                            units.push(Unit::Lit(c, false));
+                            literal_tail = true;
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+            continue;
+        }
+
+        // Letter: any letter breaks immediate-repeat cancellation.
+        last_tone_digit = None;
+        last_mod_digit = None;
+        if is_vowel(c) {
+            if !coda.is_empty() {
+                units.push(Unit::Lit(c, up));
+                literal_tail = true;
+                continue;
+            }
+            units.push(Unit::Vowel(Vowel {
+                base: c,
+                modifier: Mod::None,
+                upper: up,
+            }));
+            seen_vowel = true;
+            continue;
+        }
+        if seen_vowel {
+            coda.push(c);
+        }
+        units.push(Unit::Lit(c, up));
+    }
+
+    render_units(&units, tone, &coda, modern)
+}
+
+fn is_boundary(c: char) -> bool {
+    matches!(
+        c,
+        ' ' | '.' | ',' | '!' | '?' | ':' | ';' | '(' | ')' | '-' | '/' | '\'' | '"'
+    )
+}
+
+/// Split a precomposed toned vowel into its untoned form and tone
+/// (`ế -> (ê, Acute)`, case kept). `None` for any other char.
+fn split_tone(ch: char) -> Option<(char, Tone)> {
+    const TONES: [Tone; 5] = [Tone::Acute, Tone::Grave, Tone::Hook, Tone::Tilde, Tone::Dot];
+    const SHAPES: [(char, Mod); 12] = [
+        ('a', Mod::None),
+        ('a', Mod::Breve),
+        ('a', Mod::Circumflex),
+        ('e', Mod::None),
+        ('e', Mod::Circumflex),
+        ('i', Mod::None),
+        ('o', Mod::None),
+        ('o', Mod::Circumflex),
+        ('o', Mod::Horn),
+        ('u', Mod::None),
+        ('u', Mod::Horn),
+        ('y', Mod::None),
+    ];
+    for upper in [false, true] {
+        for (base, modifier) in SHAPES {
+            let v = Vowel {
+                base,
+                modifier,
+                upper,
+            };
+            for t in TONES {
+                if render_vowel(v, Some(t)) == ch {
+                    return Some((render_vowel(v, None), t));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Re-apply a tone to an untoned vowel produced by [`split_tone`].
+fn retone(plain: char, tone: Tone) -> char {
+    for (base, modifier) in [
+        ('a', Mod::None),
+        ('a', Mod::Breve),
+        ('a', Mod::Circumflex),
+        ('e', Mod::None),
+        ('e', Mod::Circumflex),
+        ('i', Mod::None),
+        ('o', Mod::None),
+        ('o', Mod::Circumflex),
+        ('o', Mod::Horn),
+        ('u', Mod::None),
+        ('u', Mod::Horn),
+        ('y', Mod::None),
+    ] {
+        for upper in [false, true] {
+            let v = Vowel {
+                base,
+                modifier,
+                upper,
+            };
+            if render_vowel(v, None) == plain {
+                return render_vowel(v, Some(tone));
+            }
+        }
+    }
+    plain
+}
+
+/// The word just committed by a boundary, kept for one keystroke so a
+/// Backspace over that boundary can re-open it (spec.md 2.4).
+#[derive(Clone, Debug)]
+struct LastCommit {
+    raw: Vec<char>,
+    visible: Vec<char>,
+    /// Document index of the boundary char that committed the word.
+    boundary_at: usize,
+}
+
+/// A committed toned word re-opened by Backspace over its boundary
+/// (spec.md 2.4 re-edit, gate C-REEDIT). `visible` is what is on
+/// screen; `keys` is the raw key history the word restores to.
+/// Observed Telex rules:
+/// - same tone key again: tone removed, one literal key shown
+///   (`tiêngs`), the key is not added to the history, restore on commit;
+/// - unlike tone key: tone replaced (`tiềng`), commits as shown;
+/// - any other key appends visibly (`tiếnga`, `tiếng1`), restore on commit;
+/// - Backspace removes one visible char and the last history key
+///   (`tiến`, history `tieeng`).
+#[derive(Clone, Debug)]
+struct Reopened {
+    keys: Vec<char>,
+    visible: Vec<char>,
+    restore: bool,
+}
+
+impl Reopened {
+    fn feed(&mut self, c: char) {
+        if let Some(t) = tone_of(c.to_ascii_lowercase()) {
+            let toned = self
+                .visible
+                .iter()
+                .enumerate()
+                .find_map(|(i, &ch)| split_tone(ch).map(|(plain, cur)| (i, plain, cur)));
+            if let Some((i, plain, cur)) = toned {
+                if cur == t {
+                    self.visible[i] = plain;
+                    self.visible.push(c);
+                    self.restore = true;
+                } else {
+                    self.visible[i] = retone(plain, t);
+                    self.keys.push(c);
+                }
+                return;
+            }
+        }
+        self.visible.push(c);
+        self.keys.push(c);
+        self.restore = true;
+    }
+
+    fn back(&mut self) {
+        self.visible.pop();
+        self.keys.pop();
+    }
+
+    fn committed(&self) -> String {
+        if self.restore {
+            self.keys.iter().collect()
+        } else {
+            self.visible.iter().collect()
+        }
+    }
+}
+
+/// Stateful engine: current word buffer plus committed text, so the
+/// corpus runner and later shells share one state machine
+/// (spec.md section 1). Editing depth (re-edit) builds on the
+/// raw-key history kept here.
+pub struct Engine {
+    ctx: Context,
+    shortcuts: Vec<(String, String)>,
+    doc: Vec<char>,
+    cursor: usize,
+    word_start: usize,
+    raw: Vec<char>,
+    frozen: bool,
+    caps: bool,
+    last_commit: Option<LastCommit>,
+    reopened: Option<Reopened>,
+    /// Language of the words just before, while a sentence lasts.
+    previous: Option<Lang>,
+    /// The word just before, while the next one may still show that it was
+    /// in the other language.
+    doubt: Option<Doubt>,
+    revision: Option<Revision>,
+}
+
+/// A committed word whose language was a guess, and what it becomes when
+/// the next word is in the other language.
+#[derive(Clone, Debug)]
+struct Doubt {
+    start: usize,
+    shown: String,
+    other: String,
+    other_lang: Lang,
+}
+
+/// A change to committed text before the current word. `Edit` already
+/// includes it for a shell that rewrites text with backspaces; a shell
+/// that edits ranges applies the two parts separately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Revision {
+    pub before: String,
+    pub after: String,
+}
+
+impl Engine {
+    pub fn new(ctx: Context) -> Self {
+        Engine {
+            ctx,
+            shortcuts: Vec::new(),
+            doc: Vec::new(),
+            cursor: 0,
+            word_start: 0,
+            raw: Vec::new(),
+            frozen: false,
+            caps: false,
+            last_commit: None,
+            reopened: None,
+            previous: None,
+            doubt: None,
+            revision: None,
+        }
+    }
+
+    pub fn set_context(&mut self, ctx: Context) {
+        self.ctx = ctx;
+    }
+
+    /// Install the user shortcut table (spec.md section 3.4; empty by
+    /// default, persisted by the shell). A shortcut matches only the
+    /// exact lowercase whole raw word.
+    pub fn set_shortcuts(&mut self, shortcuts: Vec<(String, String)>) {
+        self.shortcuts = shortcuts;
+    }
+
+    /// Alt+Z: cycle V -> EV -> E -> V, committing the current word.
+    pub fn cycle_mode(&mut self) -> Mode {
+        self.commit_word();
+        self.ctx.mode = self.ctx.mode.next();
+        self.ctx.mode
+    }
+
+    fn macro_expansion(&self, trigger: char) -> Option<String> {
+        // Expansion on space, `. , ! :` and Enter; Tab never triggers
+        // (spec.md section 3.4). Esc freezes the word first, so a
+        // frozen word never expands. Password fields never expand.
+        if self.frozen || self.ctx.password {
+            return None;
+        }
+        if !matches!(trigger, ' ' | '.' | ',' | '!' | ':' | '\r') {
+            return None;
+        }
+        if self.ctx.mode == Mode::E && !self.ctx.shortcuts_in_english {
+            return None;
+        }
+        let raw: String = self.raw.iter().collect();
+        self.shortcuts
+            .iter()
+            .find(|(from, _)| *from == raw)
+            .map(|(_, to)| to.clone())
+    }
+
+    pub fn text(&self) -> String {
+        self.doc.iter().collect()
+    }
+
+    /// Document text converted to the context code table at the
+    /// shell edge (spec.md section 3.7). Internal composition and
+    /// editing stay in Unicode NFC.
+    pub fn output_text(&self) -> String {
+        convert_code_table(&self.text(), self.ctx.code_table)
+    }
+
+    fn rendered_word(&self) -> String {
+        self.rendered_word_at(false)
+    }
+
+    fn rendered_word_at(&self, at_break: bool) -> String {
+        if let Some(r) = &self.reopened {
+            r.visible.iter().collect()
+        } else if self.frozen {
+            self.raw.iter().collect()
+        } else {
+            compose_word_at(&self.raw, &self.ctx, at_break)
+        }
+    }
+
+    /// Splice the current rendered word into the document.
+    fn sync_word(&mut self) -> (usize, String) {
+        self.sync_word_at(false)
+    }
+
+    /// Word break with the dictionary on (spec.md 4.2): the text to
+    /// commit, and the language it tells the next word.
+    fn settle_word(&self, composed: String) -> (String, Option<Lang>) {
+        let raw: String = self.raw.iter().collect();
+        let word = letters_core(&composed).to_lowercase();
+        let keys = letters_core(&raw).to_lowercase();
+        if word.is_empty() || word.chars().any(|c| !c.is_alphabetic()) {
+            return (composed, self.previous);
+        }
+        if word.is_ascii() && word != keys && dict::is_english(&keys) {
+            // A doubled tone key cancels the tone (`iss` types `is`), but
+            // it also spells English words (`off`, `less`). V mode keeps
+            // the cancelled form when that is a word itself.
+            if self.ctx.mode == Mode::Ev || !dict::is_english(&word) {
+                return (raw, Some(Lang::En));
+            }
+            return (composed, Some(Lang::En));
+        }
+        if word.is_ascii() {
+            let lang = match (dict::is_vietnamese(&word), dict::is_english(&word)) {
+                (true, false) => Some(Lang::Vi),
+                (false, true) => Some(Lang::En),
+                (true, true) => self.previous,
+                (false, false) => None,
+            };
+            return (composed, lang);
+        }
+        if !dict::is_vietnamese(&word) {
+            // The letter rules read `uow` as `ươ`; `thuở` needs `uơ`.
+            if !dict::is_english(&keys) && dict::is_vietnamese(&word.replace('ư', "u")) {
+                let fixed = composed.replace('ư', "u").replace('Ư', "U");
+                return (fixed, Some(Lang::Vi));
+            }
+            // `đc`, `đt`: a shorthand without a vowel is not a typo.
+            if !word
+                .chars()
+                .any(|c| "aăâeêioôơuưy".contains(c) || split_tone(c).is_some())
+            {
+                return (composed, Some(Lang::Vi));
+            }
+            let lang = dict::is_english(&keys).then_some(Lang::En);
+            return (raw, lang);
+        }
+        if self.ctx.method == Method::Vni || !dict::is_english(&keys) {
+            return (composed, Some(Lang::Vi));
+        }
+        // Both languages claim these keys. The word before decides. In V
+        // mode an English word before does not undo a tone typed last:
+        // `file cos` is `file có`.
+        let mixed = self.ctx.mode == Mode::Ev;
+        let core: Vec<char> = keys.chars().collect();
+        let early = tone_before_final(&core, &self.ctx, true).is_some();
+        let lang = match self.previous {
+            Some(Lang::Vi) => Lang::Vi,
+            Some(Lang::En) if mixed || early => Lang::En,
+            _ => dict::pair_choice(&keys, mixed).unwrap_or(Lang::Vi),
+        };
+        match lang {
+            Lang::Vi => (composed, Some(lang)),
+            Lang::En => (raw, Some(lang)),
+        }
+    }
+
+    fn sync_word_at(&mut self, at_break: bool) -> (usize, String) {
+        let mut rendered = self.rendered_word_at(at_break);
+        if at_break
+            && self.ctx.dictionary
+            && self.ctx.smart_typing
+            && !self.ctx.password
+            && self.ctx.mode != Mode::E
+            && self.reopened.is_none()
+            && !self.frozen
+        {
+            (rendered, self.previous) = self.settle_word(rendered);
+        }
+        let old_len = self.cursor - self.word_start;
+        let new_chars: Vec<char> = rendered.chars().collect();
+        self.doc
+            .splice(self.word_start..self.cursor, new_chars.iter().copied());
+        self.cursor = self.word_start + new_chars.len();
+        (old_len, rendered)
+    }
+
+    fn commit_word(&mut self) {
+        self.raw.clear();
+        self.frozen = false;
+        self.reopened = None;
+        self.word_start = self.cursor;
+    }
+
+    /// Backspace over the boundary that just committed a word: delete
+    /// the boundary and re-open the word with its raw key history
+    /// (spec.md 2.4, 2.0 rule). A toned Telex word follows the observed
+    /// re-edit rules ([`Reopened`]); any other word becomes the live
+    /// word again so the normal rules apply. VNI re-edit is UNOBSERVED:
+    /// VNI only deletes the boundary, as before.
+    fn try_reopen(&mut self, last: Option<LastCommit>) -> Option<Edit> {
+        let last = last?;
+        if self.ctx.method == Method::Vni
+            || self.ctx.password
+            || self.ctx.mode == Mode::E
+            || self.cursor != self.word_start
+            || last.boundary_at + 1 != self.cursor
+            || last.boundary_at < last.visible.len()
+        {
+            return None;
+        }
+        let start = last.boundary_at - last.visible.len();
+        if self.doc[start..last.boundary_at] != last.visible[..] {
+            return None;
+        }
+        self.doc.remove(last.boundary_at);
+        self.cursor = last.boundary_at;
+        self.word_start = start;
+        if last.visible.iter().any(|&ch| split_tone(ch).is_some()) {
+            self.reopened = Some(Reopened {
+                keys: last.raw,
+                visible: last.visible,
+                restore: false,
+            });
+        } else {
+            self.raw = last.raw;
+            self.frozen = false;
+        }
+        Some(Edit {
+            replace: 1,
+            insert: String::new(),
+            commit: false,
+        })
+    }
+
+    /// The part of the last edit that lies before the current word.
+    pub fn take_revision(&mut self) -> Option<Revision> {
+        self.revision.take()
+    }
+
+    /// The word being committed was settled with nothing before to go by.
+    /// Is it probably the other language if the next word is?
+    fn doubt_at_break(&self, before: Option<Lang>, shown: &str) -> Option<Doubt> {
+        if !self.ctx.dictionary || before.is_some() {
+            return None;
+        }
+        let keys: String = self.raw.iter().collect();
+        let lower = keys.to_lowercase();
+        let (other, other_lang) = match self.previous? {
+            // V mode is Vietnamese first and never goes back to English.
+            Lang::Vi
+                if self.ctx.mode == Mode::Ev
+                    && shown != keys
+                    && dict::is_english_before_english(&lower) =>
+            {
+                (keys, Lang::En)
+            }
+            Lang::En if shown == keys && dict::is_vietnamese_before_vietnamese(&lower) => {
+                (self.rendered_word_at(true), Lang::Vi)
+            }
+            _ => return None,
+        };
+        (other != shown).then(|| Doubt {
+            start: self.word_start,
+            shown: shown.to_string(),
+            other,
+            other_lang,
+        })
+    }
+
+    /// The doubt ends unsettled: a word kept as English counts as English
+    /// for the words after it.
+    fn drop_doubt(&mut self) {
+        if let Some(doubt) = self.doubt.take() {
+            if doubt.other_lang == Lang::Vi && self.previous.is_none() {
+                self.previous = Some(Lang::En);
+            }
+        }
+    }
+
+    /// The word being committed is in the other language: change the
+    /// doubtful word before it.
+    fn revise(&mut self, doubt: &Doubt) -> Option<Revision> {
+        let end = doubt.start + doubt.shown.chars().count();
+        // One space between the two words, and the text still as it was.
+        let intact = self.previous == Some(doubt.other_lang)
+            && end + 1 == self.word_start
+            && self.doc[end] == ' '
+            && self.doc[doubt.start..end]
+                .iter()
+                .copied()
+                .eq(doubt.shown.chars());
+        if !intact {
+            return None;
+        }
+        let old_len = end - doubt.start;
+        let new_len = doubt.other.chars().count();
+        self.doc.splice(doubt.start..end, doubt.other.chars());
+        self.word_start = self.word_start - old_len + new_len;
+        self.cursor = self.cursor - old_len + new_len;
+        Some(Revision {
+            before: format!("{} ", doubt.shown),
+            after: format!("{} ", doubt.other),
+        })
+    }
+
+    pub fn feed(&mut self, key: Key) -> Edit {
+        self.revision = None;
+        if !matches!(key, Key::Char(_) | Key::Enter | Key::Tab | Key::CapsLock) {
+            self.drop_doubt();
+        }
+        // The re-open window lasts exactly one keystroke after the
+        // committing boundary (CapsLock does not touch the text).
+        let last_commit = if key == Key::CapsLock {
+            self.last_commit.clone()
+        } else {
+            self.last_commit.take()
+        };
+        match key {
+            Key::CapsLock => {
+                self.caps = !self.caps;
+                Edit::default()
+            }
+            Key::Enter => self.feed_char('\r', true),
+            Key::Tab => self.feed_char('\t', true),
+            Key::Esc if self.reopened.is_some() => {
+                // Esc on a re-opened word restores its key history.
+                let r = self.reopened.take().unwrap_or(Reopened {
+                    keys: Vec::new(),
+                    visible: Vec::new(),
+                    restore: false,
+                });
+                self.raw = r.keys;
+                self.frozen = true;
+                let (replace, insert) = self.sync_word();
+                Edit {
+                    replace,
+                    insert,
+                    commit: false,
+                }
+            }
+            Key::Esc => {
+                // Esc restores the raw keys of a composed word;
+                // on raw/English text it is a no-op (2.4).
+                let raw_string: String = self.raw.iter().collect();
+                if !self.raw.is_empty()
+                    && (self.rendered_word() != raw_string
+                        || self.shortcuts.iter().any(|(from, _)| *from == raw_string))
+                {
+                    self.frozen = true;
+                    let (replace, insert) = self.sync_word();
+                    Edit {
+                        replace,
+                        insert,
+                        commit: false,
+                    }
+                } else {
+                    Edit::default()
+                }
+            }
+            Key::Back => {
+                if self.cursor == 0 {
+                    return Edit::default();
+                }
+                self.previous = None;
+                if let Some(r) = self.reopened.as_mut() {
+                    r.back();
+                    let emptied = r.visible.is_empty();
+                    let (replace, insert) = self.sync_word();
+                    if emptied {
+                        self.commit_word();
+                    }
+                    return Edit {
+                        replace,
+                        insert,
+                        commit: false,
+                    };
+                }
+                if let Some(edit) = self.try_reopen(last_commit) {
+                    return edit;
+                }
+                if self.cursor > self.word_start {
+                    // Delete one visible char of the current word. The
+                    // remainder becomes literal text: `tiee⌫ngs` is
+                    // pinned as `tings`, not a recomposition (2.4).
+                    let mut rendered: Vec<char> = self.rendered_word().chars().collect();
+                    rendered.pop();
+                    self.raw = rendered;
+                    self.frozen = true;
+                    let (replace, insert) = self.sync_word();
+                    Edit {
+                        replace,
+                        insert,
+                        commit: false,
+                    }
+                } else {
+                    // Delete a committed char before the word.
+                    self.doc.remove(self.cursor - 1);
+                    self.cursor -= 1;
+                    self.word_start = self.cursor;
+                    Edit {
+                        replace: 1,
+                        insert: String::new(),
+                        commit: false,
+                    }
+                }
+            }
+            Key::Left => {
+                self.previous = None;
+                self.commit_word();
+                if self.cursor > 0 {
+                    self.cursor -= 1;
+                }
+                self.word_start = self.cursor;
+                Edit {
+                    replace: 0,
+                    insert: String::new(),
+                    commit: true,
+                }
+            }
+            Key::Right => {
+                self.previous = None;
+                self.commit_word();
+                if self.cursor < self.doc.len() {
+                    self.cursor += 1;
+                }
+                self.word_start = self.cursor;
+                Edit {
+                    replace: 0,
+                    insert: String::new(),
+                    commit: true,
+                }
+            }
+            Key::Char(c) => {
+                let c = if self.caps && c.is_ascii_alphabetic() {
+                    c.to_ascii_uppercase()
+                } else {
+                    c
+                };
+                self.feed_char(c, false)
+            }
+        }
+    }
+
+    fn feed_char(&mut self, c: char, force_boundary: bool) -> Edit {
+        if force_boundary || is_boundary(c) {
+            if let Some(expanded) = self.macro_expansion(c) {
+                let old_len = self.cursor - self.word_start;
+                let chars: Vec<char> = expanded.chars().collect();
+                self.doc
+                    .splice(self.word_start..self.cursor, chars.iter().copied());
+                self.cursor = self.word_start + chars.len();
+                self.commit_word();
+                self.doc.insert(self.cursor, c);
+                self.cursor += 1;
+                self.word_start = self.cursor;
+                return Edit {
+                    replace: old_len,
+                    insert: format!("{expanded}{c}"),
+                    commit: true,
+                };
+            }
+            if let Some(r) = self.reopened.as_mut() {
+                // A re-opened word commits as shown, or restores its
+                // key history once it was dirtied (spec.md 2.4).
+                let out: Vec<char> = r.committed().chars().collect();
+                r.visible = out;
+            }
+            let word_raw = match &self.reopened {
+                Some(r) => r.keys.clone(),
+                None if self.frozen => Vec::new(),
+                None => self.raw.clone(),
+            };
+            // `hasn't`: an apostrophe is a boundary but not a word end.
+            let typed = !word_raw.is_empty();
+            if typed && self.doubt.is_some() {
+                // `this pair`: a word that is hardly ever Vietnamese there.
+                let keys: String = word_raw.iter().collect();
+                if dict::is_english_before_english(&keys.to_lowercase()) {
+                    self.drop_doubt();
+                }
+            }
+            let before = self.previous;
+            let (mut replace, mut insert) = self.sync_word_at(c != '\'');
+            let new_doubt = (typed && c == ' ')
+                .then(|| self.doubt_at_break(before, &insert))
+                .flatten();
+            if let Some(doubt) = self.doubt.clone().filter(|_| typed) {
+                self.revision = self.revise(&doubt);
+            }
+            self.drop_doubt();
+            if new_doubt.is_some() {
+                // A guess tells the next word nothing.
+                self.previous = None;
+                self.doubt = new_doubt;
+            }
+            if matches!(c, '.' | '!' | '?' | ':' | ';' | '\r') {
+                self.previous = None;
+            }
+            let visible: Vec<char> = insert.chars().collect();
+            self.commit_word();
+            self.doc.insert(self.cursor, c);
+            if !word_raw.is_empty() {
+                self.last_commit = Some(LastCommit {
+                    raw: word_raw,
+                    visible,
+                    boundary_at: self.cursor,
+                });
+            }
+            self.cursor += 1;
+            self.word_start = self.cursor;
+            insert.push(c);
+            if let Some(revision) = &self.revision {
+                replace += revision.before.chars().count();
+                insert.insert_str(0, &revision.after);
+            }
+            return Edit {
+                replace,
+                insert,
+                commit: true,
+            };
+        }
+        if let Some(r) = self.reopened.as_mut() {
+            r.feed(c);
+            let (replace, insert) = self.sync_word();
+            return Edit {
+                replace,
+                insert,
+                commit: false,
+            };
+        }
+        if c.is_ascii_digit() && !self.raw.is_empty() && self.ctx.method != Method::Vni {
+            let raw_string: String = self.raw.iter().collect();
+            if self.rendered_word() != raw_string {
+                // Digit after a composed word commits it; the digit
+                // is literal and starts fresh (tiếng1, má2).
+                let (replace, mut insert) = self.sync_word();
+                self.commit_word();
+                self.doc.insert(self.cursor, c);
+                self.cursor += 1;
+                self.word_start = self.cursor;
+                insert.push(c);
+                return Edit {
+                    replace,
+                    insert,
+                    commit: true,
+                };
+            }
+        }
+        self.raw.push(c);
+        let (replace, insert) = self.sync_word();
+        Edit {
+            replace,
+            insert,
+            commit: false,
+        }
+    }
+
+    /// Feed one corpus key token: a single char, or a special token
+    /// such as `{BACK}`, `{ESC}`, `{ENTER}`, `{TAB}`, `{LEFT}`,
+    /// `{CAPSLOCK}` (corpus case format).
+    pub fn feed_token(&mut self, token: &str) -> Edit {
+        match token {
+            "{BACK}" => self.feed(Key::Back),
+            "{ESC}" | "<esc>" => self.feed(Key::Esc),
+            "{ENTER}" => self.feed(Key::Enter),
+            "{TAB}" => self.feed(Key::Tab),
+            "{LEFT}" => self.feed(Key::Left),
+            "{RIGHT}" => self.feed(Key::Right),
+            "{CAPSLOCK}" => self.feed(Key::CapsLock),
+            _ => {
+                let mut edit = Edit::default();
+                for c in token.chars() {
+                    edit = self.feed(Key::Char(c));
+                }
+                edit
+            }
+        }
+    }
+}
+
+/// Convenience for the corpus runner: run a whole key sequence in a
+/// fresh engine and return the produced text.
+pub fn replay(ctx: Context, keys: &[String]) -> String {
+    let mut engine = Engine::new(ctx);
+    for k in keys {
+        engine.feed_token(k);
+    }
+    engine.text()
+}

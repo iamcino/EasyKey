@@ -1,0 +1,70 @@
+[package]
+name = "easykey2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+description = "EasyKey 2.0 shell"
+
+[[bin]]
+name = "easykey2"
+path = "src/main.rs"
+
+[lib]
+name = "easykey2"
+path = "src/lib.rs"
+
+[dependencies]
+easykey-engine = { path = "../easykey-engine" }
+easykey-install = { path = "../easykey-install" }
+cino-ui = { version = "=0.14.2", features = ["windows"] }
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-18",
+    "backend-winit",
+    "renderer-software",
+    "unstable-winit-030",
+    "accessibility",
+] }
+semver = "1"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.22", default-features = false, features = ["fmt", "ansi"] }
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "=0.21.3", default-features = false }
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Pipes",
+    "Win32_System_IO",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Dwm",
+] }
+
+# COM (UI Automation) only: the password check in browsers, WPF, Electron.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+i-slint-core = "=1.19.1"
+
+[build-dependencies]
+slint-build = { version = "=1.19.1" }
+cino-ui = { version = "=0.14.2", default-features = false }

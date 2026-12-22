@@ -1,0 +1,31 @@
+name: Author guard
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  author-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Guard fixture suites
+        run: |
+          git config --global user.name "Fixture"
+          git config --global user.email "fixture@invalid.test"
+          python3 tools/test_assert_main_authors.py
+      - name: Every commit in the push range is owner-authored
+        run: |
+          before="${{ github.event.before }}"
+          after="${{ github.sha }}"
+          if [ -z "$before" ] || echo "$before" | grep -qE '^0+$' || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            # Zero/unknown before SHA: fall back to the last 50 commits (or the whole history if shorter).
+            if git rev-parse -q --verify "$after~50" >/dev/null; then before="$after~50"; else before="$(git rev-list --max-parents=0 "$after" | tail -1)"; fi
+            echo "author-guard: fallback range $before..$after"
+          fi
+          python3 tools/assert_main_authors.py "$before..$after"

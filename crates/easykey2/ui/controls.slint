@@ -1,0 +1,706 @@
+// EasyKey shell controls that extend kit behavior without editing cino-ui.
+
+import { Theme, Lang, Motion, InputModality, FocusRing, PillButton, ScrollBar } from "@cino-ui";
+
+// A settings row at the 48 px height. cino-ui v0.10 uses 8 px vertical
+// padding and a 36 px trailing minimum, which makes even one-line rows 52 px;
+// the EasyKey layout needs 48 px rows so the System page fits 780 x 660.
+export component EasyKeyRow {
+    in property <string> title;
+    in property <string> subtitle;
+
+    HorizontalLayout {
+        padding-left: Theme.sp-4;
+        padding-right: Theme.sp-4;
+        padding-top: Theme.sp-1;
+        padding-bottom: Theme.sp-1;
+        spacing: Theme.sp-4;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 0px;
+            Text {
+                text: root.title;
+                color: Theme.label;
+                font-size: Theme.fs-body;
+                line-height-factor: 1.21;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                color: Theme.label2;
+                font-size: Theme.fs-sub;
+                line-height-factor: 1.21;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            min-height: 40px;
+            HorizontalLayout {
+                spacing: 8px;
+                @children
+            }
+        }
+    }
+}
+
+// A settings switch row with the row-level hit target. The kit ToggleRow
+// keeps pointer activation on the 44 x 26 switch art; this composition makes
+// the whole row the same switch control while preserving the kit visual
+// language, keyboard operation, focus ring, and accessible checked state.
+export component EasyKeyToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    out property <bool> has-focus: fs.has-focus;
+
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.title;
+    accessible-action-default => { root.activate(); }
+
+    function activate() {
+        if (!root.enabled) { return; }
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+
+    Rectangle {
+        background: ta.has-hover ? Theme.sidebar-sel : transparent;
+        border-radius: Theme.r-control;
+        animate background { duration: Motion.fast; }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.sp-4;
+        padding-right: Theme.sp-4;
+        padding-top: Theme.sp-1;
+        padding-bottom: Theme.sp-1;
+        spacing: Theme.sp-4;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 0px;
+            Text {
+                text: root.title;
+                color: Theme.label;
+                font-size: Theme.fs-body;
+                line-height-factor: 1.21;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                color: Theme.label2;
+                font-size: Theme.fs-sub;
+                line-height-factor: 1.21;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            min-height: 40px;
+            Rectangle {
+                width: 44px;
+                height: 26px;
+                border-radius: self.height / 2;
+                background: root.checked ? Theme.accent : Theme.control-off;
+                border-width: root.checked ? 0px : 1px;
+                border-color: Theme.switch-off-border;
+                opacity: root.enabled ? 1.0 : 0.5;
+                animate background { duration: Motion.base; easing: ease-in-out; }
+                Rectangle {
+                    x: root.checked ? parent.width - self.width - 2.5px : 2.5px;
+                    y: 2.5px;
+                    width: Theme.glass && ta.pressed ? 25px : 21px;
+                    height: 21px;
+                    border-radius: self.height / 2;
+                    background: ta.pressed ? Theme.knob-pressed : Theme.knob;
+                    border-width: Theme.glass && ta.pressed ? 1px : 0px;
+                    border-color: Theme.glass-pill-border;
+                    drop-shadow-blur: Theme.glass && ta.pressed ? 5px : 3px;
+                    drop-shadow-color: Theme.knob-shadow;
+                    drop-shadow-offset-y: 1px;
+                    animate x, width, background { duration: Motion.fast; easing: ease-out; }
+                }
+            }
+        }
+    }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.activate();
+                return accept;
+            }
+            reject
+        }
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+            if (reason == FocusReason.pointer-click) { InputModality.pointer(); }
+        }
+    }
+    Rectangle {
+        width: 0px;
+        height: 0px;
+        clip: false;
+        FocusRing { focused: fs.has-focus; x: -4px; y: -4px; width: root.width + 8px; height: root.height + 8px; }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
+        }
+        clicked => {
+            fs.focus();
+            root.activate();
+        }
+    }
+}
+
+// A mode radio row at the 46 px geometry. cino-ui v0.10's RadioRow keeps
+// the right visual language but its v0.10 font metrics measure 49 px in the
+// real shell; keeping the title/subtitle line boxes adjacent preserves the
+// design's 46 px row without reducing font size, target width, or outer gaps.
+export component EasyKeyRadioRow {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> badge;
+    in property <bool> selected: false;
+    callback clicked();
+    callback navigate(bool);
+    public function choose() {
+        InputModality.tab();
+        fs.focus();
+        root.clicked();
+    }
+    out property <bool> has-focus: fs.has-focus;
+
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        background: ta.has-hover ? Theme.sidebar-sel : transparent;
+        border-radius: Theme.r-control;
+        animate background { duration: Motion.fast; }
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 0px;
+                Text {
+                    text: root.title;
+                    color: Theme.label;
+                    font-size: Theme.fs-body;
+                    font-weight: root.selected ? 600 : 500;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    color: Theme.label2;
+                    font-size: Theme.fs-sub;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                min-height: 34px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    if root.badge != "": Text {
+                        text: root.badge;
+                        color: Theme.label2;
+                        font-size: Theme.fs-sub;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            background: root.selected
+                                ? @radial-gradient(circle,
+                                    Theme.accent 0%,
+                                    Theme.accent 33.0%,
+                                    transparent 39.3%,
+                                    transparent 51.1%,
+                                    Theme.accent 57.4%,
+                                    Theme.accent 64.4%,
+                                    transparent 70.7%)
+                                : @radial-gradient(circle,
+                                    transparent 0%,
+                                    transparent 51.1%,
+                                    Theme.label2 57.4%,
+                                    Theme.label2 64.4%,
+                                    transparent 70.7%);
+                        }
+                    }
+                }
+            }
+        }
+
+        fs := FocusScope {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                    root.navigate(event.text == Key.DownArrow);
+                    return accept;
+                }
+                if (event.text == Key.Space || event.text == Key.Return) {
+                    root.clicked();
+                    return accept;
+                }
+                reject
+            }
+            focus-gained(reason) => {
+                if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+                if (reason == FocusReason.pointer-click) { InputModality.pointer(); }
+            }
+        }
+        FocusRing { focused: fs.has-focus; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
+        ta := TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
+            }
+            clicked => {
+                fs.focus();
+                root.clicked();
+            }
+        }
+    }
+}
+
+// A compact confirmation sheet used inside the Settings window. Unlike the
+// kit Dialog it centres its card explicitly, keeps keyboard focus cycling
+// between its two buttons, uses Windows primary-first order, and routes Escape
+// through the no-choice path.
+export component EasyKeyConfirmSheet inherits Rectangle {
+    in property <string> heading;
+    in property <string> body;
+    in property <string> confirm-text;
+    in property <string> cancel-text: Lang.t("Huỷ", "Cancel");
+    callback confirmed();
+    callback cancelled();
+    out property <bool> confirm-has-focus: confirm-button.has-focus;
+    out property <bool> cancel-has-focus: cancel-button.has-focus;
+
+    width: 100%;
+    height: 100%;
+    accessible-role: AccessibleRole.region;
+    accessible-label: root.heading;
+
+    init => { cancel-button.take-focus(); }
+
+    Rectangle { background: Theme.scrim; }
+    TouchArea { }
+
+    FocusScope {
+        width: 100%;
+        height: 100%;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancelled();
+                return accept;
+            }
+            if (event.text == Key.Tab || event.text == Key.Backtab) {
+                InputModality.tab();
+                if (cancel-button.has-focus) {
+                    confirm-button.take-focus();
+                } else {
+                    cancel-button.take-focus();
+                }
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            width: min(420px, root.width - 48px);
+            height: content.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.glass-popup;
+            border-radius: Theme.r-group;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-offset-y: 8px;
+
+            content := VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                Text {
+                    text: root.heading;
+                    font-size: Theme.fs-title;
+                    font-weight: 700;
+                    color: Theme.label;
+                    wrap: word-wrap;
+                }
+                if root.body != "": Text {
+                    text: root.body;
+                    font-size: Theme.fs-body;
+                    line-height-factor: Theme.lh-body;
+                    color: Theme.label2;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    padding-top: 6px;
+                    spacing: 8px;
+                    alignment: end;
+                    confirm-button := PillButton {
+                        text: root.confirm-text;
+                        primary: self.has-focus;
+                        clicked => { root.confirmed(); }
+                    }
+                    cancel-button := PillButton {
+                        text: root.cancel-text;
+                        primary: !confirm-button.has-focus;
+                        clicked => { root.cancelled(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The kit TextField plus an explicit composition-aware Enter path. Slint
+// invokes this key-pressed callback before TextInput consumes the key, so
+// `preedit-text` still tells us whether Enter belongs to an IME composition.
+export component EasyKeyTextField {
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> read-only: false;
+    in property <bool> submit-on-enter: false;
+    out property <bool> composition-active: input.preedit-text != "";
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    callback submit();
+    callback focus-noted();
+
+    changed has-focus => {
+        if (root.has-focus) { root.focus-noted(); }
+    }
+
+    public function focus-input() { input.focus(); }
+
+    height: 32px;
+    min-width: 120px;
+    horizontal-stretch: 1;
+    accessible-role: text-input;
+    accessible-label: root.placeholder;
+
+    Rectangle {
+        background: Theme.group-alt;
+        border-radius: Theme.r-control;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.separator;
+        FocusRing { focused: input.has-focus; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
+    }
+    if root.text == "": Text {
+        x: 10px;
+        y: 0px;
+        width: max(parent.width - 20px, 0px);
+        height: 100%;
+        overflow: elide;
+        text: root.placeholder;
+        color: Theme.label2;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: 10px;
+        y: 0px;
+        height: 100%;
+        width: parent.width - 20px;
+        text <=> root.text;
+        color: Theme.label;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+        single-line: true;
+        accessible-role: none;
+        enabled: root.enabled;
+        read-only: root.read-only;
+        line-height-factor: Theme.lh-body;
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+        key-pressed(event) => {
+            if (event.text == Key.Tab) { InputModality.tab(); }
+            if (event.text == Key.Return && root.submit-on-enter) {
+                if (self.preedit-text == "") {
+                    root.submit();
+                    return accept;
+                }
+                // A composition owns this Enter. Rejecting lets TextInput's
+                // built-in IME path commit it, and no default action fires.
+                return reject;
+            }
+            reject
+        }
+    }
+}
+
+component EasyKeyListItem {
+    in property <string> text;
+    in property <bool> highlighted;
+    callback remove();
+
+    height: 36px;
+    accessible-role: list-item;
+    accessible-label: root.text;
+
+    Rectangle {
+        border-radius: Theme.r-control;
+        background: root.highlighted ? Theme.accent.with-alpha(0.18)
+            : fs.has-focus ? Theme.sidebar-sel
+            : ta.has-hover ? Theme.sidebar-sel.with-alpha(0.5) : transparent;
+        border-width: fs.has-focus ? 1px : 0px;
+        border-color: Theme.accent-fill;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Delete || e.text == Key.Backspace) {
+                root.remove();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        clicked => { fs.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 8px;
+        Text {
+            text: root.text;
+            color: Theme.label;
+            font-size: Theme.fs-body;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: Theme.r-control;
+                background: x-ta.has-hover ? Theme.group-alt : transparent;
+                accessible-role: button;
+                accessible-label: Lang.t("Xoá", "Remove");
+                Text {
+                    text: "✕";
+                    color: Theme.label2;
+                    font-size: Theme.fs-sub;
+                }
+                x-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.remove(); }
+                }
+            }
+        }
+    }
+}
+
+export component EasyKeyListSheet {
+    in property <string> title;
+    in property <string> description;
+    in property <[string]> items;
+    in property <string> placeholder;
+    in property <string> count-text: Lang.t(root.items.length + " mục", root.items.length + (root.items.length == 1 ? " item" : " items"));
+    in property <string> empty-text: Lang.t("Chưa có mục nào", "Nothing here yet");
+    in property <string> hint: Lang.t("Enter để thêm · Delete xoá dòng đang chọn · Esc để đóng", "Enter adds · Delete removes the selected row · Esc closes");
+    in property <string> add-text: Lang.t("Thêm", "Add");
+    in property <string> done-text: Lang.t("Xong", "Done");
+    in property <string> error;
+    in property <string> highlight;
+
+    callback add(string);
+    callback remove(string);
+    callback close();
+    out property <bool> composition-active: input.composition-active;
+
+    width: 100%;
+    height: 100%;
+    accessible-role: AccessibleRole.region;
+    accessible-label: root.title;
+    init => { input.focus-input(); }
+
+    function submit-input() {
+        root.add(input.text);
+        if (root.error == "") {
+            input.text = "";
+        }
+    }
+
+    Rectangle { background: Theme.scrim; }
+    TouchArea { }
+
+    FocusScope {
+        width: root.width;
+        height: root.height;
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            width: min(480px, root.width - 48px);
+            height: min(560px, root.height - 48px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.glass-popup;
+            backdrop-blur: Theme.glass-blur-heavy;
+            border-radius: Theme.r-group;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: Theme.shadow;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.title;
+                        font-size: Theme.fs-title;
+                        font-weight: 700;
+                        color: Theme.label;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.count-text;
+                        font-size: Theme.fs-sub;
+                        color: Theme.label2;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.description != "": Text {
+                    text: root.description;
+                    font-size: Theme.fs-sub;
+                    color: Theme.label2;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    input := EasyKeyTextField {
+                        placeholder: root.placeholder;
+                        submit-on-enter: true;
+                        submit => { root.submit-input(); }
+                    }
+                    PillButton {
+                        text: root.add-text;
+                        primary: true;
+                        clicked => {
+                            root.submit-input();
+                            input.focus-input();
+                        }
+                    }
+                }
+                Text {
+                    text: root.error;
+                    height: root.error == "" ? 0px : self.preferred-height;
+                    visible: root.error != "";
+                    font-size: Theme.fs-sub;
+                    color: Theme.danger-text;
+                    wrap: word-wrap;
+                }
+
+                @children
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 120px;
+                    background: Theme.group-alt.with-alpha(0.5);
+                    border-radius: Theme.r-control;
+                    border-width: 1px;
+                    border-color: Theme.separator;
+                    clip: true;
+
+                    if root.items.length == 0: Text {
+                        text: root.empty-text;
+                        font-size: Theme.fs-body;
+                        color: Theme.label2;
+                    }
+                    list := Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: self.width;
+                        VerticalLayout {
+                            padding: 4px;
+                            alignment: start;
+                            for item in root.items: EasyKeyListItem {
+                                text: item;
+                                highlighted: item == root.highlight;
+                                remove => { root.remove(item); }
+                            }
+                        }
+                    }
+                    ScrollBar {
+                        x: parent.width - self.width - 2px;
+                        y: 4px;
+                        height: parent.height - 8px;
+                        viewport-y <=> list.content-y;
+                        viewport-height: list.content-height;
+                        visible-height: list.height;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.hint;
+                        font-size: Theme.fs-sub;
+                        color: Theme.label2;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    PillButton {
+                        text: root.done-text;
+                        primary: true;
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+        }
+    }
+}

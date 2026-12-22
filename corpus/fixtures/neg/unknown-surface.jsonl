@@ -1,0 +1,1 @@
+{"id": "neg-surface-001", "mode": "telex", "keys": ["a"], "expect_text": "a", "expect_state": null, "source": "decision:neg-fixture", "covers": "NEG surface", "surface": "wayland"}

@@ -1,0 +1,1 @@
+{"id": "neg-contra-001", "mode": "telex", "keys": ["h", "e", "l", "l", "o"], "expect_text": "WRONG", "expect_state": null, "source": "decision:neg-fixture", "covers": "NEG contradiction"}

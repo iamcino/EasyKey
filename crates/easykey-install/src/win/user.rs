@@ -1,0 +1,200 @@
+//! Per-user steps. They run as the person who started the installer, not
+//! as the administrator who approved it: the two can be different accounts.
+
+use super::{known_folder, quoted, registry, Handle, Wide};
+use crate::legacy::{run_value_points_to_legacy, LEGACY_RUN_VALUES};
+use crate::names::*;
+use std::io;
+use std::path::{Path, PathBuf};
+use windows::core::{s, w, BOOL, PCWSTR};
+use windows::Win32::Foundation::{HANDLE, HINSTANCE};
+use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
+};
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject, INFINITE,
+};
+use windows::Win32::UI::Shell::{
+    FOLDERID_LocalAppData, ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
+    SHELLEXECUTEINFOW,
+};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+/// `GUID_TFCAT_TIP_KEYBOARD`.
+const TIP_KEYBOARD_CATEGORY: &str = "{34745C63-B2F0-4784-8B67-5E12C8701A31}";
+
+pub fn user_data_dir() -> io::Result<PathBuf> {
+    Ok(known_folder(&FOLDERID_LocalAppData)?.join(USER_DATA_DIR))
+}
+
+/// Start with Windows, in the tray.
+pub fn set_autostart(shell: Option<&Path>) -> io::Result<()> {
+    match shell {
+        Some(shell) => {
+            let command = format!("{} {SHELL_TRAY_ARG}", quoted(shell));
+            if registry::text(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE).as_ref() == Some(&command) {
+                return Ok(());
+            }
+            registry::set(
+                HKEY_CURRENT_USER,
+                RUN_KEY,
+                &[(RUN_VALUE, registry::Value::Text(&command))],
+            )
+        }
+        None => registry::delete_value(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE),
+    }
+}
+
+/// Adds the Vietnamese profile to this user's keyboards, or removes it.
+/// The en-US profile stays available in Windows settings but is not added,
+/// so Win+Space gains one entry and not two.
+pub fn set_keyboard(enabled: bool) -> io::Result<()> {
+    type InstallLayoutOrTip = unsafe extern "system" fn(PCWSTR, u32) -> BOOL;
+    const ILOT_UNINSTALL: u32 = 1;
+    let profile = format!("0x{LANGID_VI:04X}:{}{}", guid(CLSID_TIP), guid(PROFILE_VI));
+    unsafe {
+        let library = LoadLibraryExW(w!("input.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
+        let function = GetProcAddress(library, s!("InstallLayoutOrTip"))
+            .ok_or_else(io::Error::last_os_error)?;
+        let install: InstallLayoutOrTip = std::mem::transmute(function);
+        let flags = if enabled { 0 } else { ILOT_UNINSTALL };
+        if !install(Wide::new(profile).ptr(), flags).as_bool() {
+            return Err(io::Error::other("InstallLayoutOrTip"));
+        }
+    }
+    if enabled {
+        Ok(())
+    } else {
+        forget_keyboard_order()
+    }
+}
+
+/// Windows keeps the removed keyboard in its list order. The entries are
+/// numbered from 0 and read until the first gap, so only the last one can
+/// go without hiding others. One in the middle is left.
+fn forget_keyboard_order() -> io::Result<()> {
+    let list = format!(
+        r"Software\Microsoft\CTF\SortOrder\AssemblyItem\0x{LANGID_VI:08x}\{TIP_KEYBOARD_CATEGORY}"
+    );
+    let item = |index: u32| format!(r"{list}\{index:08x}");
+    let count = (0..)
+        .take_while(|&index| registry::exists(HKEY_CURRENT_USER, &item(index)))
+        .count() as u32;
+    let Some(last) = count.checked_sub(1).map(item) else {
+        return Ok(());
+    };
+    match registry::text(HKEY_CURRENT_USER, &last, "CLSID") {
+        Some(clsid) if clsid.eq_ignore_ascii_case(&guid(CLSID_TIP)) => {
+            registry::delete_key(HKEY_CURRENT_USER, &last)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Settings, shortcuts, the private dictionary and backups. Only when the
+/// person asked for it.
+pub fn delete_user_data() -> io::Result<()> {
+    registry::delete_key(HKEY_CURRENT_USER, SETTINGS_KEY)?;
+    match std::fs::remove_dir_all(user_data_dir()?) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Turns typing off while `bad` is the version in use (R-UPD-4).
+pub fn stop_typing(bad: &str) -> io::Result<()> {
+    registry::set(
+        HKEY_CURRENT_USER,
+        SETTINGS_KEY,
+        &[
+            (PASS_THROUGH, registry::Value::Number(1)),
+            (PASS_THROUGH_FOR, registry::Value::Text(bad)),
+        ],
+    )
+}
+
+/// The version typing was stopped for. A switch someone set by hand has no
+/// version and is left alone.
+pub fn typing_stopped_for() -> Option<String> {
+    registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, PASS_THROUGH_FOR)
+}
+
+pub fn resume_typing() -> io::Result<()> {
+    registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, PASS_THROUGH)?;
+    registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, PASS_THROUGH_FOR)
+}
+
+fn legacy_autostart_names() -> impl Iterator<Item = &'static str> {
+    LEGACY_RUN_VALUES.into_iter().filter(|name| {
+        registry::text(HKEY_CURRENT_USER, RUN_KEY, name)
+            .is_some_and(|value| run_value_points_to_legacy(&value))
+    })
+}
+
+pub fn legacy_starts_with_windows() -> bool {
+    legacy_autostart_names().next().is_some()
+}
+
+/// The one Legacy value the installer may remove, and only on request
+/// (R-PKG-7).
+pub fn stop_legacy_autostart() -> io::Result<()> {
+    legacy_autostart_names()
+        .try_for_each(|name| registry::delete_value(HKEY_CURRENT_USER, RUN_KEY, name))
+}
+
+pub fn is_elevated() -> bool {
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let token = Handle(token);
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut size = 0;
+        GetTokenInformation(
+            token.0,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut size,
+        )
+        .is_ok()
+            && elevation.TokenIsElevated != 0
+    }
+}
+
+/// Runs `program` behind the UAC prompt and returns its exit code. The
+/// error is `ERROR_CANCELLED` when the person says no.
+pub fn run_elevated(program: &Path, arguments: &str) -> io::Result<u32> {
+    let (program, arguments) = (Wide::new(program), Wide::new(arguments));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        lpVerb: w!("runas"),
+        lpFile: program.ptr(),
+        lpParameters: arguments.ptr(),
+        nShow: SW_SHOWNORMAL.0,
+        hInstApp: HINSTANCE::default(),
+        ..Default::default()
+    };
+    unsafe {
+        ShellExecuteExW(&mut info).map_err(from_win32)?;
+        let process = Handle(info.hProcess);
+        WaitForSingleObject(process.0, INFINITE);
+        let mut code = 1;
+        GetExitCodeProcess(process.0, &mut code)?;
+        Ok(code)
+    }
+}
+
+/// `io::Error` with the plain Win32 code, so callers can compare it.
+fn from_win32(error: windows::core::Error) -> io::Error {
+    let code = error.code().0;
+    if code as u32 & 0xFFFF_0000 == 0x8007_0000 {
+        io::Error::from_raw_os_error(code & 0xFFFF)
+    } else {
+        error.into()
+    }
+}

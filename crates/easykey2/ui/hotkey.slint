@@ -1,0 +1,126 @@
+// Switch-key capture dialog. It is a separate top-level window so its focus
+// boundary cannot leak into the Settings page behind it.
+
+import {
+    Theme, Lang,
+    PillButton,
+    WindowFrame, AppLayout, WindowShell,
+} from "@cino-ui";
+import { EasyKeyTextField } from "controls.slint";
+
+export component HotkeyCaptureWindow inherits Window {
+    title: "EasyKey";
+    no-frame: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    preferred-width: 420px;
+    preferred-height: 250px;
+    min-width: 420px;
+    min-height: 250px;
+    max-width: 420px;
+    max-height: 250px;
+
+    in property <WindowFrame> frame: {
+        active: true, resizable: false, minimize: false, maximize: false,
+        radius: Theme.r-window, caption-height: 44px, button-width: 46px,
+    };
+    in-out property <string> hotkey-text: "Alt+Z";
+    in-out property <string> conflict-text: "";
+    callback close-window();
+    callback drag-window();
+    callback save-hotkey(string);
+    callback cancel();
+    out property <bool> composition-active: key-field.composition-active;
+    out property <bool> save-has-focus: save-button.has-focus;
+
+    WindowShell {
+        frame: root.frame;
+        maximized: false;
+        FocusScope {
+            width: 100%;
+            height: 100%;
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.cancel();
+                    return accept;
+                }
+                if ((event.modifiers.control || event.modifiers.alt || event.modifiers.meta)
+                    && event.text != Key.Control && event.text != Key.ControlR
+                    && event.text != Key.Alt && event.text != Key.AltGr
+                    && event.text != Key.Meta && event.text != Key.MetaR
+                    && event.text != Key.Shift && event.text != Key.ShiftR
+                    && event.text != Key.Return && event.text != Key.Tab && event.text != Key.Backtab) {
+                    root.hotkey-text =
+                        (event.modifiers.control ? "Ctrl+" : "")
+                        + (event.modifiers.alt ? "Alt+" : "")
+                        + (event.modifiers.shift ? "Shift+" : "")
+                        + (event.modifiers.meta ? "Win+" : "")
+                        + event.text;
+                    return accept;
+                }
+                reject
+            }
+        AppLayout {
+            width: 100%;
+            height: 100%;
+            frame: root.frame;
+            title: "EasyKey";
+            show-minimize: false;
+            show-maximize: false;
+            close => { root.cancel(); }
+            drag => { root.drag-window(); }
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                alignment: start;
+                VerticalLayout {
+                    spacing: 5px;
+                    Text {
+                        text: Lang.t("Đổi phím chuyển", "Change switch keys");
+                        color: Theme.label;
+                        font-size: Theme.fs-title;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: Lang.t("Nhập tổ hợp phím rồi Enter hoặc Lưu. Esc hoặc nút đóng giữ nguyên Alt + Z.", "Type the key combination, then Enter or Save. Esc or close keeps Alt + Z.");
+                        color: Theme.label2;
+                        font-size: Theme.fs-body;
+                        wrap: word-wrap;
+                    }
+                }
+                key-field := EasyKeyTextField {
+                    placeholder: "Alt+Z";
+                    text <=> root.hotkey-text;
+                    read-only: true;
+                    submit-on-enter: true;
+                    submit => { root.save-hotkey(root.hotkey-text); }
+                }
+                if root.conflict-text != "": Text {
+                    text: root.conflict-text;
+                    color: Theme.danger-text;
+                    font-size: Theme.fs-sub;
+                    line-height-factor: Theme.lh-sub;
+                    wrap: word-wrap;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    save-button := PillButton {
+                        text: Lang.t("Lưu", "Save");
+                        primary: true;
+                        clicked => { root.save-hotkey(root.hotkey-text); }
+                    }
+                    PillButton {
+                        text: Lang.t("Huỷ", "Cancel");
+                        clicked => { root.cancel(); }
+                    }
+                }
+            }
+        }
+        }
+    }
+
+    init => { key-field.focus-input(); }
+}

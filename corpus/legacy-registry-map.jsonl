@@ -1,0 +1,49 @@
+{"control": "Input method dropdown", "value": "vInputType", "type": "dword", "before": "0", "after": "2", "status": "OBSERVED", "sample": 1}
+{"control": "Input method dropdown", "value": "vInputType", "type": "dword", "before": "2", "after": "0", "status": "OBSERVED", "sample": 1}
+{"control": "Input method dropdown", "value": "vInputType", "type": "dword", "before": "0", "after": "2", "status": "OBSERVED", "sample": 2}
+{"control": "Input method dropdown", "value": "vInputType", "type": "dword", "before": "2", "after": "0", "status": "OBSERVED", "sample": 2}
+{"control": "Input method dropdown", "value": "vInputType", "type": "dword", "before": "0", "after": "2", "status": "OBSERVED", "sample": 3}
+{"control": "Input method dropdown", "value": "vInputType", "type": "dword", "before": "2", "after": "0", "status": "OBSERVED", "sample": 3}
+{"control": "Input method dropdown", "value": "vInputType", "type": "dword", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0, "note": "VNI vInputType value not observed (rule M0)"}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "0", "status": "OBSERVED", "sample": 1}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "0", "status": "OBSERVED", "sample": 2}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "0", "status": "OBSERVED", "sample": 3}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "1", "status": "OBSERVED", "sample": 1}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "1", "status": "OBSERVED", "sample": 2}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "1", "status": "OBSERVED", "sample": 3}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "2", "status": "OBSERVED", "sample": 1}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "2", "status": "OBSERVED", "sample": 2}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "2", "status": "OBSERVED", "sample": 3}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "3", "status": "OBSERVED", "sample": 1}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "3", "status": "OBSERVED", "sample": 2}
+{"control": "Character encoding dropdown", "value": "vCodeTable", "type": "dword", "before": "0", "after": "3", "status": "OBSERVED", "sample": 3}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('1', '0')", "status": "OBSERVED", "sample": 1}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('1', '0')", "status": "OBSERVED", "sample": 2}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('1', '0')", "status": "OBSERVED", "sample": 3}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('1', '1')", "status": "OBSERVED", "sample": 1}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('1', '1')", "status": "OBSERVED", "sample": 2}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('1', '1')", "status": "OBSERVED", "sample": 3}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('0', '1')", "status": "OBSERVED", "sample": 1}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('0', '1')", "status": "OBSERVED", "sample": 2}
+{"control": "Mode cycle (Alt+Z)", "value": "vLanguage/vMixedEnglish", "type": "dword pair", "before": "(1,0)", "after": "('0', '1')", "status": "OBSERVED", "sample": 3}
+{"control": "Free tone placement toggle", "value": "vFreeMark", "type": "dword (absent)", "before": "absent", "after": "absent", "status": "OBSERVED", "sample": 1}
+{"control": "Free tone placement toggle", "value": "vFreeMark", "type": "dword (absent)", "before": "absent", "after": "absent", "status": "OBSERVED", "sample": 2}
+{"control": "Free tone placement toggle", "value": "vFreeMark", "type": "dword (absent)", "before": "absent", "after": "absent", "status": "OBSERVED", "sample": 3}
+{"control": "Free tone placement toggle", "value": "vFreeMark", "type": "dword", "before": "0", "after": null, "status": "UNOBSERVED", "sample": 0, "note": "ON value not observed"}
+{"control": "Shortcut Add button", "value": "macroData", "type": "hex blob", "before": "absent", "after": "0100026B6F05006B686F6E67", "status": "UNOBSERVED", "sample": 1, "note": "only one known-content sample; format not pinned (needs 3)"}
+{"control": "Per-app mode memory", "value": "smartSwitchKey", "type": "hex blob", "before": "0200...", "after": "grew 2->6 entries", "status": "UNOBSERVED", "sample": 0, "note": "full layout not pinned"}
+{"control": "smart typing", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "Esc restore", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "modern marks", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "only-2-modes", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "quick typing", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "consonant rules", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "Alt+Z key", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "run as admin", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "start with Windows", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "warn other IME", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "auto-update", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "beep", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "switch notice", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "clipboard send", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}
+{"control": "game list", "value": "(unknown)", "type": "unknown", "before": null, "after": null, "status": "UNOBSERVED", "sample": 0}

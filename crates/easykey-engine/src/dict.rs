@@ -1,0 +1,189 @@
+//! Bundled dictionaries (spec.md section 4, R-DICT-*).
+//!
+//! The three data files are compiled in: read-only pages of the module,
+//! shared by every process that loads it, with nothing to open, map or
+//! fetch at runtime. Each file is sorted by UTF-8 bytes, one entry per
+//! line, so a lookup is a binary search that allocates nothing.
+//! `tools/build_dict.py` writes them.
+
+use crate::Tone;
+
+static VI_SYLLABLES: &str = include_str!("../data/vi-syllables.txt");
+static EN_WORDS: &str = include_str!("../data/en-words.txt");
+/// `keys \t reading \t language in V \t language in EV`.
+static PAIRS: &str = include_str!("../data/en-vi-pairs.tsv");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Vi,
+    En,
+}
+
+/// The line of `data` whose first tab-separated field is `key`.
+fn find_line<'a>(data: &'a str, key: &str) -> Option<&'a str> {
+    let bytes = data.as_bytes();
+    let (mut low, mut high) = (0, bytes.len());
+    while low < high {
+        // Widen the middle to the whole line around it.
+        let mid = low + (high - low) / 2;
+        let start = bytes[low..mid]
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(low, |i| low + i + 1);
+        let end = bytes[mid..high]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(high, |i| mid + i);
+        let line = &data[start..end];
+        let field = line.split('\t').next().unwrap_or(line);
+        match field.as_bytes().cmp(key.as_bytes()) {
+            std::cmp::Ordering::Equal => return Some(line),
+            std::cmp::Ordering::Less => low = end + 1,
+            std::cmp::Ordering::Greater => high = start,
+        }
+    }
+    None
+}
+
+/// Is this lower-case word in the English list?
+pub fn is_english(word: &str) -> bool {
+    !word.is_empty() && find_line(EN_WORDS, word).is_some()
+}
+
+/// Is this lower-case word a Vietnamese syllable, wherever its tone mark
+/// is placed (`hoà` and `hòa`)?
+pub fn is_vietnamese(word: &str) -> bool {
+    // Longest syllable: `nghiêng`, 8 bytes; 24 leaves room and keeps the
+    // key on the stack.
+    let mut key = [0u8; 24];
+    let mut len = 0;
+    let mut tone = None;
+    for c in word.chars() {
+        let c = match crate::split_tone(c) {
+            Some((base, t)) => {
+                if tone.replace(t).is_some() {
+                    return false;
+                }
+                base
+            }
+            None => c,
+        };
+        if len + c.len_utf8() > key.len() {
+            return false;
+        }
+        len += c.encode_utf8(&mut key[len..]).len();
+    }
+    let Ok(base) = std::str::from_utf8(&key[..len]) else {
+        return false;
+    };
+    if base.is_empty() || find_line(VI_SYLLABLES, base).is_none() {
+        return false;
+    }
+    // A stop final carries only sắc or nặng; `k` ends place names (`Đăk`).
+    let stop = base.ends_with(['c', 'p', 't']) || base.ends_with("ch");
+    !stop || matches!(tone, Some(Tone::Acute | Tone::Dot))
+}
+
+/// Pairs that EV mode reads as Vietnamese on their own, but whose
+/// Vietnamese reading hardly ever stands before an English word. When an
+/// English word follows, the pair was English too: `as far`. Words such as
+/// `sẽ`, `cả` or `tên` are not here, because `sẽ check` and `tên file` are
+/// ordinary Vietnamese sentences. Sorted.
+static ENGLISH_BEFORE_ENGLISH: &[&str] = &[
+    "as", "beef", "bees", "beets", "bets", "bins", "boar", "boas", "choir", "coats", "coax",
+    "docs", "doom", "dots", "gangs", "gaps", "goof", "gown", "gowns", "gums", "gus", "guts",
+    "hair", "hens", "hips", "hoax", "hoes", "hoops", "hops", "kits", "laps", "lawns", "lays",
+    "liar", "loops", "loots", "mans", "moans", "moms", "mums", "oats", "ops", "pair", "pins",
+    "pips", "poets", "pups", "queer", "quits", "rams", "reef", "reps", "rips", "roar", "sans",
+    "sis", "soaps", "soar", "suns", "thus", "traps", "trims", "vets", "vex", "vow", "vows",
+];
+
+pub fn is_english_before_english(keys: &str) -> bool {
+    ENGLISH_BEFORE_ENGLISH.binary_search(&keys).is_ok()
+}
+
+/// Pairs read as English on their own, whose Vietnamese reading is the
+/// likely one when a Vietnamese word follows: `its khi` is `ít khi`. Words
+/// that Vietnamese sentences borrow (`mix`, `list`, `bus`, `box`, `test`)
+/// are not here: `list này` stays. Sorted.
+static VIETNAMESE_BEFORE_VIETNAMESE: &[&str] = &[
+    "beer", "bits", "boo", "caps", "chair", "chaos", "chef", "chest", "cows", "cuts", "gays",
+    "has", "his", "hits", "how", "its", "last", "lots", "lungs", "lust", "mar", "mist", "must",
+    "nest", "noon", "nor", "own", "rats", "rays", "roof", "roots", "tar", "this", "tits", "toes",
+    "too", "tops", "ups", "vary",
+];
+
+pub fn is_vietnamese_before_vietnamese(keys: &str) -> bool {
+    VIETNAMESE_BEFORE_VIETNAMESE.binary_search(&keys).is_ok()
+}
+
+/// Reviewed choice for a key sequence that reads both ways, used when no
+/// word before it settles the language.
+pub fn pair_choice(keys: &str, mixed: bool) -> Option<Lang> {
+    let field = find_line(PAIRS, keys)?
+        .split('\t')
+        .nth(if mixed { 3 } else { 2 })?;
+    match field {
+        "en" => Some(Lang::En),
+        "vi" => Some(Lang::Vi),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_line_is_found_and_files_are_sorted() {
+        for data in [VI_SYLLABLES, EN_WORDS, PAIRS] {
+            assert!(!data.contains('\r'), "checked out with CRLF");
+            let mut previous = "";
+            for line in data.lines() {
+                let key = line.split('\t').next().unwrap();
+                assert!(previous.as_bytes() < key.as_bytes(), "{previous} {key}");
+                assert_eq!(find_line(data, key), Some(line));
+                previous = key;
+            }
+        }
+        for absent in ["", "a0", "zzzz", "tes", "ư0"] {
+            assert_eq!(find_line(EN_WORDS, absent), None, "{absent}");
+        }
+    }
+
+    #[test]
+    fn revisable_words_are_sorted_pairs() {
+        for list in [ENGLISH_BEFORE_ENGLISH, VIETNAMESE_BEFORE_VIETNAMESE] {
+            assert!(list.windows(2).all(|w| w[0] < w[1]));
+            for word in list {
+                assert!(pair_choice(word, true).is_some(), "{word}");
+            }
+        }
+    }
+
+    #[test]
+    fn vietnamese_syllables() {
+        for word in [
+            "tiếng", "việt", "nghiêng", "hoà", "hòa", "quý", "quí", "gì", "giếng", "đắk", "ừm",
+            "ạ", "tuýp", "quỳnh",
+        ] {
+            assert!(is_vietnamese(word), "{word}");
+        }
+        for word in ["mák", "tiêt", "bòt", "ngà̀", "cế", "test", "áe", "hello", ""] {
+            assert!(!is_vietnamese(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn pairs_agree_with_both_dictionaries() {
+        for line in PAIRS.lines() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            assert_eq!(fields.len(), 4, "{line}");
+            assert!(is_english(fields[0]), "{line}");
+            assert!(is_vietnamese(fields[1]), "{line}");
+            for choice in &fields[2..] {
+                assert!(matches!(*choice, "vi" | "en"), "{line}");
+            }
+        }
+    }
+}

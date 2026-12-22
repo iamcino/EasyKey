@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Build and sign one EasyKey 2.0 package on Windows (architecture.md §11.1).
+
+    python tools/package.py --cert <SHA-1 thumbprint in CurrentUser\\My> [--dev]
+
+Writes to dist/: the installer, SHA256SUMS.txt and easykey-update.json.
+The signer's SHA-256 thumbprint is compiled into the shell, which then
+accepts updates from that certificate only. Release notes and bad versions
+come from docs/release.json. `--also-trust` adds the next
+certificate, for a release made before the current one expires.
+"""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MANIFEST = "easykey-update.json"
+RELEASES = "https://github.com/iamcino/EasyKey/releases/download"
+FORBIDDEN = {"easykey.exe", "easykey.exe.sha256", "version.json"}
+
+
+def powershell(script, **values):
+    """Values travel in the environment, so none is parsed as code."""
+    env = {**os.environ, **{f"EK_{k}": str(v) for k, v in values.items()}}
+    # Set by PowerShell 7 for its own modules; Windows PowerShell fails on it.
+    # os.environ holds names in upper case on Windows.
+    env.pop("PSMODULEPATH", None)
+    script = "Import-Module Microsoft.PowerShell.Security;" + script
+    done = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+        env=env, capture_output=True, text=True,
+    )
+    if done.returncode:
+        raise SystemExit(done.stderr or done.stdout)
+    return done.stdout.strip()
+
+
+def certificate_sha256(cert):
+    raw = powershell(
+        r"$ErrorActionPreference='Stop';"
+        r"[Convert]::ToBase64String((Get-Item Cert:\CurrentUser\My\$env:EK_cert).RawData)",
+        cert=cert,
+    )
+    return hashlib.sha256(base64.b64decode(raw)).hexdigest()
+
+
+def sign(path, cert, timestamp):
+    status = powershell(
+        r"$ErrorActionPreference='Stop';"
+        r"$a=@{FilePath=$env:EK_path;Certificate=(Get-Item Cert:\CurrentUser\My\$env:EK_cert);HashAlgorithm='SHA256'};"
+        r"if($env:EK_timestamp){$a.TimestampServer=$env:EK_timestamp};"
+        r"$s=Set-AuthenticodeSignature @a; if(-not $s.SignerCertificate){throw $s.StatusMessage}; $s.Status",
+        path=path, cert=cert, timestamp=timestamp,
+    )
+    print(f"signed {path.name}: {status}")
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def workspace_version():
+    text = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    return re.search(r'^version = "([^"]+)"', text, re.M).group(1)
+
+
+def cargo(target, dev, env, *packages):
+    command = ["cargo", "build", "--locked"]
+    if not dev:
+        command.append("--release")
+    for package in packages:
+        command += ["-p", package]
+    subprocess.run(command, cwd=ROOT, env={**os.environ, **env}, check=True)
+    return target / ("debug" if dev else "release")
+
+
+def check_names(version, names):
+    """What an old 1.x updater would pick up must not exist (R-NAME-4)."""
+    assert version.startswith("2."), f"not a 2.x version: {version}"
+    clash = FORBIDDEN & {name.lower() for name in names}
+    assert not clash, f"names 1.x looks for: {clash}"
+    assert not (ROOT / "version.json").exists(), "version.json at the repository root"
+
+
+def manifest(version, installer, signer, info):
+    return {
+        "version": version,
+        "url": f"{RELEASES}/v{version}/{installer.name}",
+        "sha256": sha256(installer),
+        "size": installer.stat().st_size,
+        "signer_thumbprint": signer,
+        "bad_versions": info["bad_versions"],
+        "notes": info["notes"],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--cert", required=True)
+    parser.add_argument("--also-trust", action="append", default=[], metavar="SHA256")
+    parser.add_argument("--timestamp", default="", help="RFC 3161 server; needed for a release")
+    parser.add_argument("--tag", help="the release tag; must match the workspace version")
+    parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    parser.add_argument("--dev", action="store_true", help="unoptimised, for tests")
+    parser.add_argument("--package-version", help="tests only: relabel the same binaries")
+    parser.add_argument("--tip", type=Path, help="tests only: replace the text service")
+    args = parser.parse_args()
+
+    version = args.package_version or workspace_version()
+    if not args.dev:
+        assert args.timestamp, "a release needs --timestamp, or it stops verifying when the certificate expires"
+        assert not (args.package_version or args.tip), "test options"
+    assert args.tag in (None, f"v{version}"), f"tag {args.tag} is not version {version}"
+    signer = certificate_sha256(args.cert)
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
+    env = {"EASYKEY_SIGNER_SHA256": ",".join([signer, *args.also_trust])}
+
+    built = cargo(target, args.dev, env, "easykey2", "easykey-tip")
+    payload = target / "payload" / version
+    shutil.rmtree(payload, ignore_errors=True)
+    payload.mkdir(parents=True)
+    shutil.copy(built / "easykey2.exe", payload / "easykey2.exe")
+    shutil.copy(args.tip or built / "easykey2_tip.dll", payload / "easykey2-tip.dll")
+    sign(payload / "easykey2.exe", args.cert, args.timestamp)
+    if not args.tip:
+        sign(payload / "easykey2-tip.dll", args.cert, args.timestamp)
+
+    env |= {"EASYKEY_PAYLOAD_DIR": str(payload.resolve()), "EASYKEY_PACKAGE_VERSION": version}
+    built = cargo(target, args.dev, env, "easykey-setup")
+    args.out.mkdir(parents=True, exist_ok=True)
+    installer = args.out / f"EasyKey-Setup-{version}.exe"
+    shutil.copy(built / "easykey2-setup.exe", installer)
+    sign(installer, args.cert, args.timestamp)
+
+    info = json.loads((ROOT / "docs" / "release.json").read_text(encoding="utf-8"))
+    update = args.out / MANIFEST
+    update.write_text(
+        json.dumps(manifest(version, installer, signer, info), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    files = [installer, *sorted(payload.iterdir()), update]
+    check_names(version, [file.name for file in files])
+    (args.out / "SHA256SUMS.txt").write_text(
+        "".join(f"{sha256(file)}  {file.name}\n" for file in files), encoding="utf-8"
+    )
+    print(f"{installer} ({installer.stat().st_size / 1e6:.1f} MB)")
+
+
+if __name__ == "__main__":
+    main()

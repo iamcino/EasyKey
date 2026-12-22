@@ -1,0 +1,46 @@
+name: release
+# A v2.* tag builds, signs and uploads a DRAFT release. Publishing it is
+# Cino's step: until then no updater sees it.
+#
+# Secrets: EASYKEY_CERT_PFX (the house certificate with its RSA key, a
+# base64 .pfx) and EASYKEY_CERT_PASSWORD.
+on:
+  push:
+    tags: ["v2.*"]
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Signing certificate
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.EASYKEY_CERT_PFX }}
+          PASSWORD: ${{ secrets.EASYKEY_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:PFX) { throw "The secret EASYKEY_CERT_PFX is not set." }
+          $file = Join-Path $env:RUNNER_TEMP "signing.pfx"
+          [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:PFX))
+          $password = ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $file
+          "CERT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+      - name: Build and sign
+        run: python tools/package.py --cert $env:CERT --tag $env:GITHUB_REF_NAME --timestamp http://timestamp.digicert.com
+      - name: Attest
+        # GitHub offers attestations for public repositories.
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/*.exe
+      - name: Draft release
+        run: gh release create $env:GITHUB_REF_NAME --draft --verify-tag --generate-notes (Get-ChildItem dist).FullName

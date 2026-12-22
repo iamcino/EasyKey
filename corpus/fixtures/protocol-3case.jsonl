@@ -1,0 +1,3 @@
+{"id": "proto-a", "mode": "telex", "keys": ["p", "r", "o", "t", "o", "1"], "expect_text": "tiếng", "expect_state": null, "source": "decision:protocol-fixture", "covers": "protocol"}
+{"id": "proto-b", "mode": "telex", "keys": ["p", "r", "o", "t", "o", "2"], "expect_text": "mà", "expect_state": null, "source": "decision:protocol-fixture", "covers": "protocol"}
+{"id": "proto-c", "mode": "telex", "keys": ["p", "r", "o", "t", "o", "3"], "expect_text": "xin chào", "expect_state": null, "source": "decision:protocol-fixture", "covers": "protocol"}

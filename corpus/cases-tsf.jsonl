@@ -1,0 +1,1 @@
+{"id": "tsf-notepad-tieengs", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", " "], "expect_text": "tiếng ", "expect_state": null, "source": "observed:2.0 on Windows", "covers": "C-SURFACE tsf legacy-win32-edit", "surface": "tsf"}

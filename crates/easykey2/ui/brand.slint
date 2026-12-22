@@ -1,0 +1,21 @@
+import { Theme } from "@cino-ui";
+
+// The EasyKey mark is drawn locally from the clean-room design description:
+// an accent tile carrying a white V. It is not copied from 1.x source.
+export component EasyKeyMark inherits Rectangle {
+    in property <length> side: 24px;
+    width: root.side;
+    height: root.side;
+    border-radius: root.side * 0.24;
+    background: Theme.accent-fill;
+    Text {
+        width: 100%;
+        height: 100%;
+        text: "V";
+        color: Theme.on-accent;
+        font-size: root.side * 0.58;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

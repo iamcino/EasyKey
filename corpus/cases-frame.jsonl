@@ -1,0 +1,6 @@
+{"id": "macro-presence-001", "mode": "telex", "keys": [], "expect_text": null, "expect_state": null, "evidence_pending": true, "source": "placeholder:observed", "covers": "shortcuts"}
+{"id": "surface-mode-001", "mode": "telex", "keys": [], "expect_text": null, "expect_state": null, "evidence_pending": true, "source": "placeholder:observed", "covers": "surfaces"}
+{"id": "vni-defect-tie61ng1", "mode": "vni", "keys": ["t", "i", "e", "6", "1", "n", "g", "1"], "expect_text": "tiếng", "expect_state": null, "known_defect_1x": "tiêng1 (1.3.8)", "required_pass": "2.0", "source": "decision:2.0", "covers": "spec 3.1", "supersedes": "vni-final-tieng-circ-after-ng"}
+{"id": "game-mode-001", "mode": "telex", "keys": [], "expect_text": null, "expect_state": null, "evidence_pending": true, "source": "placeholder:observed", "covers": "spec 3.9"}
+{"id": "password-detect-001", "mode": "telex", "keys": [], "expect_text": null, "expect_state": null, "evidence_pending": true, "source": "placeholder:observed", "covers": "spec 3.10"}
+{"id": "mixed-ev-001", "mode": "telex", "keys": [], "expect_text": null, "expect_state": null, "evidence_pending": true, "source": "placeholder:observed", "covers": "spec 3.11"}

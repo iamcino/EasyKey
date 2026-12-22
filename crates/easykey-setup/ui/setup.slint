@@ -1,0 +1,217 @@
+import {
+    Theme, Lang, Checkbox, PillButton, NoticeStrip, NoticeKind, ProgressBar, ProgressState,
+    WindowFrame, AppLayout, WindowShell,
+} from "@cino-ui";
+
+export { Theme, Lang }
+
+export enum Step { ready, installing, installed, confirm-removal, removing, removed, failed }
+
+component Body inherits Text {
+    color: Theme.label2;
+    font-size: Theme.fs-body;
+    line-height-factor: Theme.lh-body;
+    wrap: word-wrap;
+}
+
+component Mark inherits Rectangle {
+    width: 40px;
+    height: 40px;
+    border-radius: 9.6px;
+    background: Theme.accent-fill;
+    Text {
+        text: "V";
+        color: Theme.on-accent;
+        font-size: 23px;
+        font-weight: 700;
+    }
+}
+
+export component SetupWindow inherits Window {
+    title: Lang.t("Bộ cài EasyKey 2.0", "EasyKey 2.0 Setup");
+    no-frame: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    preferred-width: 500px;
+    preferred-height: 420px;
+    min-width: 500px;
+    min-height: 420px;
+    max-width: 500px;
+    max-height: 420px;
+
+    in property <WindowFrame> frame: {
+        active: true, resizable: false, minimize: false, maximize: false,
+        radius: Theme.r-window, caption-height: 44px, button-width: 46px,
+    };
+    in property <Step> step;
+    in property <string> version;
+    in property <string> failure;
+    in property <bool> removal: false;
+    in property <bool> legacy-autostart;
+    in-out property <bool> stop-legacy: false;
+    in-out property <bool> delete-data: false;
+    callback install();
+    callback remove();
+    callback finished(int);
+    callback close-window();
+    callback drag-window();
+    out property <bool> main-has-focus: main.has-focus;
+
+    property <bool> busy: root.step == Step.installing || root.step == Step.removing;
+    property <bool> asks: root.step == Step.ready || root.step == Step.confirm-removal || root.step == Step.failed;
+    function act() {
+        if (!root.asks) {
+            root.close-window();
+        } else if (root.removal) {
+            root.remove();
+        } else {
+            root.install();
+        }
+    }
+    changed step => { if (!root.busy) { main.take-focus(); } }
+
+    WindowShell {
+        frame: root.frame;
+        maximized: false;
+        FocusScope {
+            width: 100%;
+            height: 100%;
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape && !root.busy) {
+                    root.close-window();
+                    return accept;
+                }
+                reject
+            }
+            AppLayout {
+                width: 100%;
+                height: 100%;
+                frame: root.frame;
+                title: root.title;
+                show-minimize: false;
+                show-maximize: false;
+                close => { if (!root.busy) { root.close-window(); } }
+                drag => { root.drag-window(); }
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 16px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Mark { }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: root.step == Step.ready ? Lang.t("Cài EasyKey 2.0", "Install EasyKey 2.0")
+                                    : root.step == Step.installing ? Lang.t("Đang cài…", "Installing…")
+                                    : root.step == Step.installed ? Lang.t("Đã cài xong", "EasyKey is installed")
+                                    : root.step == Step.confirm-removal ? Lang.t("Gỡ EasyKey 2.0?", "Remove EasyKey 2.0?")
+                                    : root.step == Step.removing ? Lang.t("Đang gỡ…", "Removing…")
+                                    : root.step == Step.removed ? Lang.t("Đã gỡ EasyKey", "EasyKey was removed")
+                                    : root.removal ? Lang.t("Chưa gỡ được", "EasyKey was not removed")
+                                    : Lang.t("Chưa cài được", "EasyKey was not installed");
+                                accessible-role: text;
+                                accessible-label: self.text;
+                                accessible-live-region: AccessibleLiveness.polite;
+                                color: Theme.label;
+                                font-size: Theme.fs-title;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                            }
+                            if root.version != "" && !root.removal: Text {
+                                text: Lang.t("Phiên bản ", "Version ") + root.version;
+                                color: Theme.label2;
+                                font-size: Theme.fs-sub;
+                            }
+                        }
+                    }
+
+                    if root.step == Step.ready: VerticalLayout {
+                        spacing: 12px;
+                        Body {
+                            text: Lang.t(
+                                "Windows sẽ hỏi quyền một lần để thêm bộ gõ cho máy này.",
+                                "Windows asks for permission once, to add the keyboard to this PC.");
+                        }
+                        NoticeStrip {
+                            text: Lang.t(
+                                "Windows sẽ ghi “nhà phát hành không xác định” vì EasyKey không mua chứng chỉ. Máy bật Smart App Control sẽ chặn EasyKey.",
+                                "Windows shows “unknown publisher” because EasyKey has no paid certificate. PCs with Smart App Control turned on block EasyKey.");
+                        }
+                        if root.legacy-autostart: VerticalLayout {
+                            Checkbox {
+                                text: Lang.t("Không cho EasyKey Legacy chạy cùng Windows nữa", "Stop EasyKey Legacy from starting with Windows");
+                                checked <=> root.stop-legacy;
+                            }
+                            Body {
+                                text: Lang.t(
+                                    "Khi EasyKey Legacy đang bật, EasyKey 2.0 tạm nghỉ để không gõ dấu hai lần. Cài đặt của bản Legacy vẫn giữ nguyên.",
+                                    "While EasyKey Legacy is on, EasyKey 2.0 stays idle so marks are not typed twice. Legacy settings stay as they are.");
+                                font-size: Theme.fs-sub;
+                            }
+                        }
+                    }
+                    if root.busy: VerticalLayout {
+                        padding-top: 8px;
+                        ProgressBar {
+                            state: ProgressState.indeterminate;
+                            label: root.removal ? Lang.t("Đang gỡ EasyKey", "Removing EasyKey") : Lang.t("Đang cài EasyKey", "Installing EasyKey");
+                        }
+                    }
+                    if root.step == Step.installed: Body {
+                        text: Lang.t(
+                            "EasyKey đang chạy ở khay hệ thống, cạnh đồng hồ. Bạn có thể gõ tiếng Việt ngay. Ứng dụng nào mở từ trước mà chưa gõ được thì mở lại.",
+                            "EasyKey is running in the notification area, next to the clock. You can type Vietnamese now. If an app that was already open does not respond, reopen it.");
+                    }
+                    if root.step == Step.confirm-removal: VerticalLayout {
+                        spacing: 12px;
+                        Body {
+                            text: Lang.t(
+                                "Bộ gõ sẽ được gỡ khỏi máy này cho mọi người dùng.",
+                                "The keyboard is removed from this PC for all users.");
+                        }
+                        Checkbox {
+                            text: Lang.t("Xoá cả dữ liệu của tôi", "Delete my data too");
+                            checked <=> root.delete-data;
+                        }
+                        Body {
+                            text: Lang.t(
+                                "Gồm cài đặt, bảng gõ tắt, từ điển riêng và bản sao lưu. Không lấy lại được.",
+                                "Settings, the shortcut list, the private dictionary and backups. This cannot be undone.");
+                            font-size: Theme.fs-sub;
+                        }
+                    }
+                    if root.step == Step.removed: Body {
+                        text: Lang.t(
+                            "Tệp nào còn được ứng dụng khác dùng sẽ tự xoá khi bạn khởi động lại máy.",
+                            "Any file another app still uses is deleted when you restart the PC.");
+                    }
+                    if root.step == Step.failed: NoticeStrip {
+                        kind: NoticeKind.danger;
+                        text: root.failure;
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        main := PillButton {
+                            primary: true;
+                            enabled: !root.busy;
+                            text: !root.asks && !root.busy ? Lang.t("Xong", "Done")
+                                : root.step == Step.failed ? Lang.t("Thử lại", "Try again")
+                                : root.removal ? Lang.t("Gỡ", "Remove")
+                                : Lang.t("Cài", "Install");
+                            clicked => { root.act(); }
+                        }
+                        if root.asks: PillButton {
+                            text: root.step == Step.failed ? Lang.t("Đóng", "Close") : Lang.t("Huỷ", "Cancel");
+                            clicked => { root.close-window(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    init => { main.take-focus(); }
+}

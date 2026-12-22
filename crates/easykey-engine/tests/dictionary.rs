@@ -1,0 +1,217 @@
+//! Bundled dictionaries at the word break (spec.md section 4.2).
+
+use easykey_engine::{Context, Engine, Key, Method, Mode};
+
+/// V mode with the dictionaries on.
+fn tsf() -> Context {
+    Context {
+        dictionary: true,
+        ..Context::default()
+    }
+}
+
+fn typed(mode: Mode, keys: &str) -> String {
+    typed_with(Context { mode, ..tsf() }, keys)
+}
+
+fn typed_with(ctx: Context, keys: &str) -> String {
+    let mut engine = Engine::new(ctx);
+    for c in keys.chars() {
+        engine.feed(if c == '\u{8}' {
+            Key::Back
+        } else {
+            Key::Char(c)
+        });
+    }
+    engine.text()
+}
+
+#[test]
+fn syllables_the_letter_rules_had_to_refuse() {
+    for (keys, text) in [
+        ("casc phast nafy casi ", "các phát này cái "),
+        ("Casc PHAST ", "Các PHÁT "),
+        ("bans hangf ", "bán hàng "),
+        ("ddawsk lawsk ", "đắk lắk "),
+        ("thuowr Thuowr ", "thuở Thuở "),
+    ] {
+        assert_eq!(typed(Mode::V, keys), text);
+    }
+}
+
+#[test]
+fn what_is_not_a_syllable_goes_back_to_the_keys() {
+    for word in [
+        "wow", "mask", "aeus", "aeos", "uaes", "status", "windows", "boost", "chasm",
+    ] {
+        let keys = format!("{word} ");
+        assert_eq!(typed(Mode::V, &keys), keys);
+        assert_eq!(typed(Mode::Ev, &keys), keys);
+    }
+}
+
+#[test]
+fn english_words_with_a_tone_letter_inside_keep_their_order() {
+    let words = "also because every system service party early support ";
+    assert_eq!(typed(Mode::V, words), words);
+    assert_eq!(typed(Mode::Ev, words), words);
+}
+
+#[test]
+fn shorthand_without_a_vowel_stays() {
+    assert_eq!(typed(Mode::V, "ddc ddt "), "đc đt ");
+}
+
+#[test]
+fn cancelled_tone_stays_cancelled() {
+    for (keys, text) in [("iss off ", "is of "), ("class boss ", "class boss ")] {
+        assert_eq!(typed(Mode::V, keys), text);
+    }
+    assert_eq!(typed(Mode::Ev, "off less "), "off less ");
+}
+
+#[test]
+fn the_word_before_settles_a_pair() {
+    for mode in [Mode::V, Mode::Ev] {
+        assert_eq!(typed(mode, "bánh test "), "bánh tét ");
+        assert_eq!(typed(mode, "banhs test "), "bánh tét ");
+        assert_eq!(typed(mode, "software test "), "software test ");
+        // A new sentence starts without a language.
+        assert_eq!(typed(mode, "banhs. test "), "bánh. test ");
+    }
+}
+
+#[test]
+fn a_pair_without_a_word_before_follows_the_reviewed_list() {
+    assert_eq!(typed(Mode::V, "test "), "test ");
+    assert_eq!(typed(Mode::V, "cast "), "cát ");
+    assert_eq!(typed(Mode::Ev, "cast "), "cast ");
+    assert_eq!(typed(Mode::V, "as "), "á ");
+    assert_eq!(typed(Mode::Ev, "as "), "á ");
+    assert_eq!(typed(Mode::Ev, "this is "), "this is ");
+}
+
+#[test]
+fn a_tone_typed_last_is_kept_after_an_english_word_in_v_mode() {
+    assert_eq!(typed(Mode::V, "software car "), "software cả ");
+    assert_eq!(typed(Mode::Ev, "software car "), "software car ");
+}
+
+#[test]
+fn english_mode_password_and_smart_typing_off_skip_the_dictionary() {
+    assert_eq!(typed(Mode::E, "casc "), "casc ");
+    let base = Context {
+        dictionary: true,
+        ..Context::default()
+    };
+    let password = Context {
+        password: true,
+        ..base
+    };
+    assert_eq!(typed_with(password, "casc "), "casc ");
+    let plain = Context {
+        smart_typing: false,
+        ..base
+    };
+    let without = Context {
+        dictionary: false,
+        ..plain
+    };
+    assert_eq!(typed_with(plain, "mask "), typed_with(without, "mask "));
+}
+
+#[test]
+fn vni_checks_syllables_but_never_english() {
+    let vni = Context {
+        method: Method::Vni,
+        dictionary: true,
+        ..Context::default()
+    };
+    assert_eq!(typed_with(vni, "tie61ng Vie65t "), "tiếng Việt ");
+    assert_eq!(typed_with(vni, "a1b "), "a1b ");
+}
+
+#[test]
+fn off_by_default() {
+    assert_eq!(typed_with(Context::default(), "casc "), "casc ");
+}
+
+#[test]
+fn an_english_word_gives_the_doubtful_word_before_its_keys_back() {
+    let ev = Context {
+        mode: Mode::Ev,
+        ..tsf()
+    };
+    for (keys, text) in [
+        ("as ", "á "),
+        ("as far as ", "as far as "),
+        ("As is the ", "As is the "),
+        ("hair dryer ", "hair dryer "),
+        ("choir as ", "choir as "),
+        // Vietnamese after it, or nothing clear: the guess stands.
+        ("as nhaf ", "á nhà "),
+        // These readings do stand before English words.
+        ("sex check ", "sẽ check "),
+        ("teen file ", "tên file "),
+        // Not next to each other any more.
+        ("as. The ", "á. The "),
+        ("as, the ", "á, the "),
+        ("as  the ", "á  the "),
+        ("as \u{8} the ", "á the "),
+    ] {
+        assert_eq!(typed_with(ev, keys), text, "{keys:?}");
+    }
+    // V mode is Vietnamese first and never goes back.
+    assert_eq!(typed_with(tsf(), "as far "), "á far ");
+}
+
+#[test]
+fn a_revision_is_reported_apart_and_counted_in_the_edit() {
+    let mut engine = Engine::new(Context {
+        mode: Mode::Ev,
+        ..tsf()
+    });
+    let mut shown = String::new();
+    for c in "as far ".chars() {
+        let edit = engine.feed(Key::Char(c));
+        let keep = shown.chars().count() - edit.replace;
+        shown = shown.chars().take(keep).collect::<String>() + &edit.insert;
+    }
+    assert_eq!(shown, "as far ");
+    let revision = engine.take_revision().unwrap();
+    assert_eq!((&*revision.before, &*revision.after), ("á ", "as "));
+    engine.feed(Key::Char('a'));
+    assert!(engine.take_revision().is_none());
+}
+
+#[test]
+fn a_vietnamese_word_corrects_the_english_guess_before_it() {
+    let ev = Context {
+        mode: Mode::Ev,
+        ..tsf()
+    };
+    for (keys, text) in [
+        ("its ", "its "),
+        ("its khi ", "\u{ed}t khi "),
+        ("Its cos ", "\u{cd}t c\u{f3} "),
+        ("own trowif ", "\u{1a1}n tr\u{1edd}i "),
+        ("this sinh ", "th\u{ed} sinh "),
+        ("has mieengj ", "h\u{e1} mi\u{1ec7}ng "),
+        // English after it, or nothing clear: the guess stands, and the
+        // word still counts as English further on.
+        ("its own ", "its own "),
+        ("this as ", "this as "),
+        ("this pair as ", "this pair as "),
+        ("has to as ", "has to as "),
+        ("how  as ", "how  as "),
+        // Borrowed words stay.
+        ("list nayf ", "list n\u{e0}y "),
+        ("mix ddoof ", "mix \u{111}\u{1ed3} "),
+        // Not next to each other any more.
+        ("its. Khi ", "its. Khi "),
+        ("its, khi ", "its, khi "),
+    ] {
+        assert_eq!(typed_with(ev, keys), text, "{keys:?}");
+    }
+    assert_eq!(typed_with(tsf(), "last nuwax "), "l\u{e1}t n\u{1eef}a ");
+}

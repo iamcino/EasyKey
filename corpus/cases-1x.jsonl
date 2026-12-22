@@ -1,0 +1,450 @@
+{"id": "pilot-ascii", "mode": "telex", "keys": ["h", "e", "l", "l", "o"], "expect_text": "hello", "expect_state": null, "source": "observed:1.3.8", "covers": "control"}
+{"id": "pilot-compose", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s"], "expect_text": "tiếng", "expect_state": null, "source": "observed:1.3.8", "covers": "control"}
+{"id": "pilot-multi", "mode": "telex", "keys": ["h", "e", "l", "l", "o", " ", "t", "i", "e", "e", "n", "g", "s", " "], "expect_text": "hello tiếng ", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "pilot-punct", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "."], "expect_text": "tiếng.", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "pilot-back", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{BACK}"], "expect_text": "tiến", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "pilot-esc", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{ESC}"], "expect_text": "tieengs", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "pilot-caps", "mode": "telex", "keys": ["T", "i", "e", "e", "n", "g", "s"], "expect_text": "Tiếng", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "pilot-capslock", "mode": "telex", "keys": ["{CAPSLOCK}", "t", "i", "e", "e", "n", "g", "s", "{CAPSLOCK}"], "expect_text": "TIẾNG", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "pilot-english", "mode": "telex", "keys": ["r", "e", "s", "e", "t", " "], "expect_text": "reset ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed"}
+{"id": "telex-ctrl-ascii", "mode": "telex", "keys": ["h", "e", "l", "l", "o"], "expect_text": "hello", "expect_state": null, "source": "observed:1.3.8", "covers": "control"}
+{"id": "telex-ctrl-nonsense", "mode": "telex", "keys": ["z", "z", "z", "q", "q", "q"], "expect_text": "zzzqqq", "expect_state": null, "source": "observed:1.3.8", "covers": "control"}
+{"id": "telex-ctrl-viet-ascii", "mode": "telex", "keys": ["n", "g", "u", "y", "e", "n"], "expect_text": "nguyen", "expect_state": null, "source": "observed:1.3.8", "covers": "control"}
+{"id": "telex-mod-aa", "mode": "telex", "keys": ["m", "a", "a"], "expect_text": "mâ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-ee", "mode": "telex", "keys": ["m", "e", "e"], "expect_text": "mê", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-oo", "mode": "telex", "keys": ["m", "o", "o"], "expect_text": "mô", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-aw", "mode": "telex", "keys": ["m", "a", "w"], "expect_text": "mă", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-ow", "mode": "telex", "keys": ["m", "o", "w"], "expect_text": "mơ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-uw", "mode": "telex", "keys": ["m", "u", "w"], "expect_text": "mư", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-dd", "mode": "telex", "keys": ["d", "d", "i"], "expect_text": "đi", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-aa-tone", "mode": "telex", "keys": ["m", "a", "a", "s"], "expect_text": "mấ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-aw-tone", "mode": "telex", "keys": ["m", "a", "w", "s"], "expect_text": "mắ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-ee-tone", "mode": "telex", "keys": ["m", "e", "e", "s"], "expect_text": "mế", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-oo-tone", "mode": "telex", "keys": ["m", "o", "o", "s"], "expect_text": "mố", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-ow-tone", "mode": "telex", "keys": ["m", "o", "w", "s"], "expect_text": "mớ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-uw-tone", "mode": "telex", "keys": ["m", "u", "w", "s"], "expect_text": "mứ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-word-tieng", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s"], "expect_text": "tiếng", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-word-viet", "mode": "telex", "keys": ["v", "i", "e", "e", "t", "s"], "expect_text": "viết", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-word-duong", "mode": "telex", "keys": ["d", "d", "u", "o", "w", "n", "g", "f"], "expect_text": "đường", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-word-truong", "mode": "telex", "keys": ["t", "r", "u", "w", "o", "w", "n", "g", "f"], "expect_text": "trường", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-word-dien", "mode": "telex", "keys": ["d", "d", "i", "e", "e", "n", "j"], "expect_text": "điện", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-word-quan", "mode": "telex", "keys": ["q", "u", "a", "n", "s"], "expect_text": "quán", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-word-khong", "mode": "telex", "keys": ["k", "h", "o", "o", "n", "g", "f"], "expect_text": "khồng", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-word-hoc", "mode": "telex", "keys": ["h", "o", "j", "c", "s"], "expect_text": "hojcs", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-order-e-s-e", "mode": "telex", "keys": ["m", "e", "s", "e"], "expect_text": "mese", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-order-a-s-a", "mode": "telex", "keys": ["m", "a", "s", "a"], "expect_text": "masa", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-order-o-s-o", "mode": "telex", "keys": ["m", "o", "s", "o"], "expect_text": "moso", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-mod-order-u-w-u", "mode": "telex", "keys": ["m", "u", "w", "u"], "expect_text": "mưu", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "telex-repeat-e3", "mode": "telex", "keys": ["m", "e", "e", "e"], "expect_text": "mee", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-a3", "mode": "telex", "keys": ["m", "a", "a", "a"], "expect_text": "maa", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-o3", "mode": "telex", "keys": ["m", "o", "o", "o"], "expect_text": "moo", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-aww", "mode": "telex", "keys": ["m", "a", "w", "w"], "expect_text": "maw", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-oww", "mode": "telex", "keys": ["m", "o", "w", "w"], "expect_text": "mow", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-d3", "mode": "telex", "keys": ["d", "d", "d", "i"], "expect_text": "ddi", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-d4", "mode": "telex", "keys": ["d", "d", "d", "d", "i"], "expect_text": "dđi", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-s2", "mode": "telex", "keys": ["m", "a", "s", "s"], "expect_text": "mas", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-f2", "mode": "telex", "keys": ["m", "a", "f", "f"], "expect_text": "maf", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-r2", "mode": "telex", "keys": ["m", "a", "r", "r"], "expect_text": "mar", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-x2", "mode": "telex", "keys": ["m", "a", "x", "x"], "expect_text": "max", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-j2", "mode": "telex", "keys": ["m", "a", "j", "j"], "expect_text": "maj", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-sf", "mode": "telex", "keys": ["m", "a", "s", "f"], "expect_text": "masf", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-fr", "mode": "telex", "keys": ["m", "a", "f", "r"], "expect_text": "mafr", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-rx", "mode": "telex", "keys": ["m", "a", "r", "x"], "expect_text": "marx", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-xj", "mode": "telex", "keys": ["m", "a", "x", "j"], "expect_text": "maxj", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-js", "mode": "telex", "keys": ["m", "a", "j", "s"], "expect_text": "majs", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-cancel-tone-z", "mode": "telex", "keys": ["m", "a", "s", "z"], "expect_text": "ma", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-cancel-circumflex-z", "mode": "telex", "keys": ["m", "e", "e", "z"], "expect_text": "mêz", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-cancel-dstroke-z", "mode": "telex", "keys": ["d", "d", "i", "z"], "expect_text": "điz", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-cancel-breve-z", "mode": "telex", "keys": ["m", "a", "w", "z"], "expect_text": "măz", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-z-unaccented", "mode": "telex", "keys": ["m", "a", "z"], "expect_text": "maz", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-repeat-z-double", "mode": "telex", "keys": ["m", "a", "z", "z"], "expect_text": "mazz", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "telex-tone-a-s", "mode": "telex", "keys": ["a", "s"], "expect_text": "á", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-a-f", "mode": "telex", "keys": ["a", "f"], "expect_text": "à", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-a-r", "mode": "telex", "keys": ["a", "r"], "expect_text": "ả", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-a-x", "mode": "telex", "keys": ["a", "x"], "expect_text": "ã", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-a-j", "mode": "telex", "keys": ["a", "j"], "expect_text": "ạ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-e-s", "mode": "telex", "keys": ["e", "s"], "expect_text": "é", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-e-f", "mode": "telex", "keys": ["e", "f"], "expect_text": "è", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-e-r", "mode": "telex", "keys": ["e", "r"], "expect_text": "ẻ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-e-x", "mode": "telex", "keys": ["e", "x"], "expect_text": "ẽ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-e-j", "mode": "telex", "keys": ["e", "j"], "expect_text": "ẹ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-i-s", "mode": "telex", "keys": ["i", "s"], "expect_text": "í", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-i-f", "mode": "telex", "keys": ["i", "f"], "expect_text": "ì", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-i-r", "mode": "telex", "keys": ["i", "r"], "expect_text": "ỉ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-i-x", "mode": "telex", "keys": ["i", "x"], "expect_text": "ĩ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-i-j", "mode": "telex", "keys": ["i", "j"], "expect_text": "ị", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-o-s", "mode": "telex", "keys": ["o", "s"], "expect_text": "ó", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-o-f", "mode": "telex", "keys": ["o", "f"], "expect_text": "ò", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-o-r", "mode": "telex", "keys": ["o", "r"], "expect_text": "ỏ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-o-x", "mode": "telex", "keys": ["o", "x"], "expect_text": "õ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-o-j", "mode": "telex", "keys": ["o", "j"], "expect_text": "ọ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-u-s", "mode": "telex", "keys": ["u", "s"], "expect_text": "ú", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-u-f", "mode": "telex", "keys": ["u", "f"], "expect_text": "ù", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-u-r", "mode": "telex", "keys": ["u", "r"], "expect_text": "ủ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-u-x", "mode": "telex", "keys": ["u", "x"], "expect_text": "ũ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-u-j", "mode": "telex", "keys": ["u", "j"], "expect_text": "ụ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-y-s", "mode": "telex", "keys": ["y", "s"], "expect_text": "ý", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-y-f", "mode": "telex", "keys": ["y", "f"], "expect_text": "ỳ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-y-r", "mode": "telex", "keys": ["y", "r"], "expect_text": "ỷ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-y-x", "mode": "telex", "keys": ["y", "x"], "expect_text": "ỹ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-tone-y-j", "mode": "telex", "keys": ["y", "j"], "expect_text": "ỵ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "telex-modtone-aa-s", "mode": "telex", "keys": ["m", "a", "a", "s"], "expect_text": "mấ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aa-f", "mode": "telex", "keys": ["m", "a", "a", "f"], "expect_text": "mầ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aa-r", "mode": "telex", "keys": ["m", "a", "a", "r"], "expect_text": "mẩ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aa-x", "mode": "telex", "keys": ["m", "a", "a", "x"], "expect_text": "mẫ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aa-j", "mode": "telex", "keys": ["m", "a", "a", "j"], "expect_text": "mậ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aw-s", "mode": "telex", "keys": ["m", "a", "w", "s"], "expect_text": "mắ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aw-f", "mode": "telex", "keys": ["m", "a", "w", "f"], "expect_text": "mằ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aw-r", "mode": "telex", "keys": ["m", "a", "w", "r"], "expect_text": "mẳ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aw-x", "mode": "telex", "keys": ["m", "a", "w", "x"], "expect_text": "mẵ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-aw-j", "mode": "telex", "keys": ["m", "a", "w", "j"], "expect_text": "mặ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ee-s", "mode": "telex", "keys": ["m", "e", "e", "s"], "expect_text": "mế", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ee-f", "mode": "telex", "keys": ["m", "e", "e", "f"], "expect_text": "mề", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ee-r", "mode": "telex", "keys": ["m", "e", "e", "r"], "expect_text": "mể", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ee-x", "mode": "telex", "keys": ["m", "e", "e", "x"], "expect_text": "mễ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ee-j", "mode": "telex", "keys": ["m", "e", "e", "j"], "expect_text": "mệ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-oo-s", "mode": "telex", "keys": ["m", "o", "o", "s"], "expect_text": "mố", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-oo-f", "mode": "telex", "keys": ["m", "o", "o", "f"], "expect_text": "mồ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-oo-r", "mode": "telex", "keys": ["m", "o", "o", "r"], "expect_text": "mổ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-oo-x", "mode": "telex", "keys": ["m", "o", "o", "x"], "expect_text": "mỗ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-oo-j", "mode": "telex", "keys": ["m", "o", "o", "j"], "expect_text": "mộ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ow-s", "mode": "telex", "keys": ["m", "o", "w", "s"], "expect_text": "mớ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ow-f", "mode": "telex", "keys": ["m", "o", "w", "f"], "expect_text": "mờ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ow-r", "mode": "telex", "keys": ["m", "o", "w", "r"], "expect_text": "mở", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ow-x", "mode": "telex", "keys": ["m", "o", "w", "x"], "expect_text": "mỡ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-ow-j", "mode": "telex", "keys": ["m", "o", "w", "j"], "expect_text": "mợ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-uw-s", "mode": "telex", "keys": ["m", "u", "w", "s"], "expect_text": "mứ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-uw-f", "mode": "telex", "keys": ["m", "u", "w", "f"], "expect_text": "mừ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-uw-r", "mode": "telex", "keys": ["m", "u", "w", "r"], "expect_text": "mử", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-uw-x", "mode": "telex", "keys": ["m", "u", "w", "x"], "expect_text": "mữ", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-modtone-uw-j", "mode": "telex", "keys": ["m", "u", "w", "j"], "expect_text": "mự", "expect_state": null, "source": "observed:1.3.8", "covers": "modified-tone"}
+{"id": "telex-place-ai-s", "mode": "telex", "keys": ["m", "a", "i", "s"], "expect_text": "mái", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ai-f", "mode": "telex", "keys": ["m", "a", "i", "f"], "expect_text": "mài", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ao-s", "mode": "telex", "keys": ["m", "a", "o", "s"], "expect_text": "máo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ao-f", "mode": "telex", "keys": ["m", "a", "o", "f"], "expect_text": "mào", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-au-s", "mode": "telex", "keys": ["m", "a", "u", "s"], "expect_text": "máu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-au-f", "mode": "telex", "keys": ["m", "a", "u", "f"], "expect_text": "màu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ay-s", "mode": "telex", "keys": ["m", "a", "y", "s"], "expect_text": "máy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ay-f", "mode": "telex", "keys": ["m", "a", "y", "f"], "expect_text": "mày", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-eo-s", "mode": "telex", "keys": ["m", "e", "o", "s"], "expect_text": "méo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-eo-f", "mode": "telex", "keys": ["m", "e", "o", "f"], "expect_text": "mèo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-eu-s", "mode": "telex", "keys": ["m", "e", "u", "s"], "expect_text": "méu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-eu-f", "mode": "telex", "keys": ["m", "e", "u", "f"], "expect_text": "mèu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ia-s", "mode": "telex", "keys": ["m", "i", "a", "s"], "expect_text": "mía", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ia-f", "mode": "telex", "keys": ["m", "i", "a", "f"], "expect_text": "mìa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ie-s", "mode": "telex", "keys": ["t", "i", "e", "s"], "expect_text": "tíe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ie-f", "mode": "telex", "keys": ["t", "i", "e", "f"], "expect_text": "tìe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-io-s", "mode": "telex", "keys": ["m", "i", "o", "s"], "expect_text": "mío", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-io-f", "mode": "telex", "keys": ["m", "i", "o", "f"], "expect_text": "mìo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-iu-s", "mode": "telex", "keys": ["m", "i", "u", "s"], "expect_text": "míu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-iu-f", "mode": "telex", "keys": ["m", "i", "u", "f"], "expect_text": "mìu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oa-s", "mode": "telex", "keys": ["h", "o", "a", "s"], "expect_text": "hóa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oa-f", "mode": "telex", "keys": ["h", "o", "a", "f"], "expect_text": "hòa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oe-s", "mode": "telex", "keys": ["h", "o", "e", "s"], "expect_text": "hóe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oe-f", "mode": "telex", "keys": ["h", "o", "e", "f"], "expect_text": "hòe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oi-s", "mode": "telex", "keys": ["h", "o", "i", "s"], "expect_text": "hói", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oi-f", "mode": "telex", "keys": ["h", "o", "i", "f"], "expect_text": "hòi", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ua-s", "mode": "telex", "keys": ["d", "u", "a", "s"], "expect_text": "dúa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ua-f", "mode": "telex", "keys": ["d", "u", "a", "f"], "expect_text": "dùa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ue-s", "mode": "telex", "keys": ["d", "u", "e", "s"], "expect_text": "dúe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ue-f", "mode": "telex", "keys": ["d", "u", "e", "f"], "expect_text": "dùe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ui-s", "mode": "telex", "keys": ["d", "u", "i", "s"], "expect_text": "dúi", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ui-f", "mode": "telex", "keys": ["d", "u", "i", "f"], "expect_text": "dùi", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uo-s", "mode": "telex", "keys": ["d", "u", "o", "s"], "expect_text": "dúo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uo-f", "mode": "telex", "keys": ["d", "u", "o", "f"], "expect_text": "dùo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uy-s", "mode": "telex", "keys": ["h", "u", "y", "s"], "expect_text": "húy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uy-f", "mode": "telex", "keys": ["h", "u", "y", "f"], "expect_text": "hùy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oa-closed-n-f", "mode": "telex", "keys": ["h", "o", "a", "n", "f"], "expect_text": "hoàn", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oa-closed-ng-s", "mode": "telex", "keys": ["h", "o", "a", "n", "g", "s"], "expect_text": "hoáng", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oa-closed-ng-f", "mode": "telex", "keys": ["h", "o", "a", "n", "g", "f"], "expect_text": "hoàng", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ua-closed-n-s", "mode": "telex", "keys": ["d", "u", "a", "n", "s"], "expect_text": "duán", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ua-closed-n-f", "mode": "telex", "keys": ["d", "u", "a", "n", "f"], "expect_text": "duàn", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uo-closed-ng-s", "mode": "telex", "keys": ["d", "u", "o", "n", "g", "s"], "expect_text": "duóng", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uo-closed-ng-f", "mode": "telex", "keys": ["d", "u", "o", "n", "g", "f"], "expect_text": "duòng", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ie-closed-n-s", "mode": "telex", "keys": ["t", "i", "e", "n", "s"], "expect_text": "tíen", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ie-closed-n-f", "mode": "telex", "keys": ["t", "i", "e", "n", "f"], "expect_text": "tìen", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ie-closed-n-mods", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "s"], "expect_text": "tiến", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ieu-s", "mode": "telex", "keys": ["t", "i", "e", "u", "s"], "expect_text": "tiéu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-ieu-f", "mode": "telex", "keys": ["t", "i", "e", "u", "f"], "expect_text": "tièu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uoi-s", "mode": "telex", "keys": ["m", "u", "o", "i", "s"], "expect_text": "muói", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uoi-f", "mode": "telex", "keys": ["m", "u", "o", "i", "f"], "expect_text": "muòi", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oai-s", "mode": "telex", "keys": ["h", "o", "a", "i", "s"], "expect_text": "hoái", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oai-f", "mode": "telex", "keys": ["h", "o", "a", "i", "f"], "expect_text": "hoài", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oay-s", "mode": "telex", "keys": ["h", "o", "a", "y", "s"], "expect_text": "hoáy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-oay-f", "mode": "telex", "keys": ["h", "o", "a", "y", "f"], "expect_text": "hoày", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uay-s", "mode": "telex", "keys": ["q", "u", "a", "y", "s"], "expect_text": "quáy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-place-uay-f", "mode": "telex", "keys": ["q", "u", "a", "y", "f"], "expect_text": "quày", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "telex-valid-valid-c-after", "mode": "telex", "keys": ["m", "a", "c", "s"], "expect_text": "mác", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-c-before", "mode": "telex", "keys": ["m", "a", "s", "c"], "expect_text": "masc", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-t-after", "mode": "telex", "keys": ["m", "a", "t", "s"], "expect_text": "mát", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-t-before", "mode": "telex", "keys": ["m", "a", "s", "t"], "expect_text": "mast", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-n-after", "mode": "telex", "keys": ["m", "a", "n", "s"], "expect_text": "mán", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-m-after", "mode": "telex", "keys": ["m", "a", "m", "s"], "expect_text": "mám", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-m-before", "mode": "telex", "keys": ["m", "a", "s", "m"], "expect_text": "masm", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-p-after", "mode": "telex", "keys": ["m", "a", "p", "s"], "expect_text": "máp", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-p-before", "mode": "telex", "keys": ["m", "a", "s", "p"], "expect_text": "masp", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-ng-after", "mode": "telex", "keys": ["m", "a", "n", "g", "s"], "expect_text": "máng", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-ng-before", "mode": "telex", "keys": ["m", "a", "s", "n", "g"], "expect_text": "masng", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-nh-before", "mode": "telex", "keys": ["m", "a", "s", "n", "h"], "expect_text": "masnh", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-valid-ch-after", "mode": "telex", "keys": ["m", "a", "c", "h", "s"], "expect_text": "mách", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-b", "mode": "telex", "keys": ["m", "a", "s", "b"], "expect_text": "masb", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-d", "mode": "telex", "keys": ["m", "a", "s", "d"], "expect_text": "masd", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-h", "mode": "telex", "keys": ["m", "a", "s", "h"], "expect_text": "mash", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-k", "mode": "telex", "keys": ["m", "a", "s", "k"], "expect_text": "mák", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-l", "mode": "telex", "keys": ["m", "a", "s", "l"], "expect_text": "masl", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-v", "mode": "telex", "keys": ["m", "a", "s", "v"], "expect_text": "masv", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-cluster-hojc", "mode": "telex", "keys": ["h", "o", "j", "c", "s"], "expect_text": "hojcs", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-cluster-aeu", "mode": "telex", "keys": ["a", "e", "u", "s"], "expect_text": "aéu", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-cluster-aeo", "mode": "telex", "keys": ["a", "e", "o", "s"], "expect_text": "aéo", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-invalid-cluster-uae", "mode": "telex", "keys": ["u", "a", "e", "s"], "expect_text": "uáe", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-initial-f", "mode": "telex", "keys": ["f", "a", "s"], "expect_text": "fá", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-initial-w", "mode": "telex", "keys": ["w", "a", "s"], "expect_text": "ứa", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-valid-initial-z", "mode": "telex", "keys": ["z", "a", "s"], "expect_text": "zas", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "telex-eng-01", "mode": "telex", "keys": ["r", "e", "s", "e", "t", " "], "expect_text": "reset ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-03", "mode": "telex", "keys": ["d", "o", "n", "'", "t", " "], "expect_text": "don't ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-04", "mode": "telex", "keys": ["o", "f", "f", "i", "c", "e", " "], "expect_text": "office ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-06", "mode": "telex", "keys": ["p", "a", "s", "s", "e", "s", " "], "expect_text": "passes ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-07", "mode": "telex", "keys": ["i", "n", "s", "e", "r", "t", " "], "expect_text": "insert ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-08", "mode": "telex", "keys": ["x", "m", "a", "s", " "], "expect_text": "xmas ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-09", "mode": "telex", "keys": ["m", "a", "j", "o", "r", " "], "expect_text": "major ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-10", "mode": "telex", "keys": ["f", "a", "s", "t", " "], "expect_text": "fast ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-11", "mode": "telex", "keys": ["f", "a", "s", "t", "e", "r", " "], "expect_text": "faster ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-12", "mode": "telex", "keys": ["t", "y", "p", "e", " "], "expect_text": "type ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-13", "mode": "telex", "keys": ["v", "i", "e", "t", "n", "a", "m", " "], "expect_text": "Vietnam ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-14", "mode": "telex", "keys": ["v", "i", "e", "t", "n", "a", "m", "e", "s", "e", " "], "expect_text": "Vietnamese ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-15", "mode": "telex", "keys": ["s", "y", "s", "t", "e", "m", " "], "expect_text": "system ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-16", "mode": "telex", "keys": ["p", "a", "s", "t", "e", " "], "expect_text": "paste ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-17", "mode": "telex", "keys": ["c", "a", "s", "e", " "], "expect_text": "case ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-18", "mode": "telex", "keys": ["e", "s", "s", "a", "y", " "], "expect_text": "essay ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-eng-19", "mode": "telex", "keys": ["g", "r", "a", "s", "s", " "], "expect_text": "grass ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "telex-bound-space", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", " "], "expect_text": "tiếng ", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-period", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "."], "expect_text": "tiếng.", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-comma", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", ","], "expect_text": "tiếng,", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-exclaim", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "!"], "expect_text": "tiếng!", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-question", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "?"], "expect_text": "tiếng?", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-colon", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", ":"], "expect_text": "tiếng:", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-semicolon", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", ";"], "expect_text": "tiếng;", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-open-paren", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "("], "expect_text": "tiếng(", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-close-paren", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", ")"], "expect_text": "tiếng)", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-hyphen", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "-"], "expect_text": "tiếng-", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-slash", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "/"], "expect_text": "tiếng/", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-enter", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{ENTER}"], "expect_text": "tiếng\r", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-tab", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{TAB}"], "expect_text": "tiếng\t", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-space-tone-newword", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", " ", "s"], "expect_text": "tiếng s", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-period-tone-newword", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", ".", "s"], "expect_text": "tiếng.s", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-comma-tone-newword", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", ",", "s"], "expect_text": "tiếng,s", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-bound-digit-then-tone", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "1", "s"], "expect_text": "tiếng1s", "expect_state": null, "source": "observed:1.3.8", "covers": "boundary"}
+{"id": "telex-digit-midword", "mode": "telex", "keys": ["a", "1", "b"], "expect_text": "a1b", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "telex-digit-ascii-digits", "mode": "telex", "keys": ["a", "b", "c", "1", "2", "3"], "expect_text": "abc123", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "telex-digit-year", "mode": "telex", "keys": ["2", "0", "2", "4"], "expect_text": "2024", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "telex-digit-after-tone", "mode": "telex", "keys": ["m", "a", "s", "2"], "expect_text": "má2", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "telex-digit-leading", "mode": "telex", "keys": ["2", "m", "a", "s"], "expect_text": "2má", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "telex-digit-compose-then-digit", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "1"], "expect_text": "tiếng1", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "telex-digit-decimal", "mode": "telex", "keys": ["a", "1", ".", "5"], "expect_text": "a1.5", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "telex-case-title", "mode": "telex", "keys": ["T", "i", "e", "e", "n", "g", "s"], "expect_text": "Tiếng", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-allcaps", "mode": "telex", "keys": ["T", "I", "E", "E", "N", "G", "S"], "expect_text": "TIẾNG", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-mixed-1", "mode": "telex", "keys": ["t", "I", "e", "E", "n", "G", "s"], "expect_text": "tIếnG", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-mixed-2", "mode": "telex", "keys": ["T", "i", "E", "e", "N", "g", "S"], "expect_text": "TiẾNg", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-mee-allcaps", "mode": "telex", "keys": ["M", "E", "E"], "expect_text": "MÊ", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-mee-title", "mode": "telex", "keys": ["M", "e", "e"], "expect_text": "Mê", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-mee-lastcaps", "mode": "telex", "keys": ["m", "E", "E"], "expect_text": "mÊ", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-tone-shift-s", "mode": "telex", "keys": ["m", "a", "S"], "expect_text": "má", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-tone-shift-f", "mode": "telex", "keys": ["M", "A", "F"], "expect_text": "MÀ", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-duong-title", "mode": "telex", "keys": ["D", "d", "u", "o", "w", "n", "g", "f"], "expect_text": "Đường", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-duong-ddcaps", "mode": "telex", "keys": ["D", "D", "u", "o", "w", "n", "g", "f"], "expect_text": "Đường", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-duong-midcaps", "mode": "telex", "keys": ["d", "d", "U", "O", "W", "N", "G", "F"], "expect_text": "đƯỜNG", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-case-capslock", "mode": "telex", "keys": ["{CAPSLOCK}", "t", "i", "e", "e", "n", "g", "s", "{CAPSLOCK}"], "expect_text": "TIẾNG", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "telex-edit-esc-composed", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{ESC}"], "expect_text": "tieengs", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-esc-raw-invalid", "mode": "telex", "keys": ["h", "o", "j", "c", "s", "{ESC}"], "expect_text": "hojcs", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-esc-english", "mode": "telex", "keys": ["h", "e", "l", "l", "o", "{ESC}"], "expect_text": "hello", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-back-after-compose", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{BACK}"], "expect_text": "tiến", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-back2-after-compose", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{BACK}", "{BACK}"], "expect_text": "tiế", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-back-mid-before-compose", "mode": "telex", "keys": ["t", "i", "e", "e", "{BACK}", "n", "g", "s"], "expect_text": "tings", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-left-tone-end", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{LEFT}", "s"], "expect_text": "tiếnsg", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-left2-tone", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{LEFT}", "{LEFT}", "s"], "expect_text": "tiếsng", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-left-backspace", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", "{LEFT}", "{BACK}"], "expect_text": "tiếg", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-committed-back-a", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", " ", "{BACK}", "a"], "expect_text": "tiếnga", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-committed-back-g", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s", " ", "{BACK}", "g"], "expect_text": "tiếngg", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-invalid-back-tone", "mode": "telex", "keys": ["h", "o", "j", "c", "s", "{BACK}", "s"], "expect_text": "hojcs", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edit-english-back-tone", "mode": "telex", "keys": ["r", "e", "s", "e", "t", " ", "{BACK}", "s"], "expect_text": "resets", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "telex-edge-long-ascii", "mode": "telex", "keys": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"], "expect_text": "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "telex-edge-long-invalid", "mode": "telex", "keys": ["a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "a", "b", "c", "d", "e", "s"], "expect_text": "abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdes", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "telex-edge-rapid-simple", "mode": "telex", "keys": ["t", "i", "e", "e", "n", "g", "s"], "expect_text": "tiếng", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "telex-edge-rapid-complex", "mode": "telex", "keys": ["d", "d", "u", "o", "w", "n", "g", "f"], "expect_text": "đường", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "telex-edge-many-tone-changes", "mode": "telex", "keys": ["m", "a", "s", "f", "r", "x", "j", "s", "f", "r", "x", "j"], "expect_text": "masfrxjsfrxj", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "telex-edge-empty-commit", "mode": "telex", "keys": [" ", "t", "i", "e", "e", "n", "g", "s"], "expect_text": " tiếng", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "vni-ctrl-ascii", "mode": "vni", "keys": ["h", "e", "l", "l", "o"], "expect_text": "hello", "expect_state": null, "source": "observed:1.3.8", "covers": "control"}
+{"id": "vni-ctrl-nonsense", "mode": "vni", "keys": ["z", "z", "z", "q", "q", "q"], "expect_text": "zzzqqq", "expect_state": null, "source": "observed:1.3.8", "covers": "control"}
+{"id": "vni-ctrl-viet-ascii", "mode": "vni", "keys": ["n", "g", "u", "y", "e", "n"], "expect_text": "nguyen", "expect_state": null, "source": "observed:1.3.8", "covers": "control"}
+{"id": "vni-tone-a-1", "mode": "vni", "keys": ["a", "1"], "expect_text": "á", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-a-2", "mode": "vni", "keys": ["a", "2"], "expect_text": "à", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-a-3", "mode": "vni", "keys": ["a", "3"], "expect_text": "ả", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-a-4", "mode": "vni", "keys": ["a", "4"], "expect_text": "ã", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-a-5", "mode": "vni", "keys": ["a", "5"], "expect_text": "ạ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-e-1", "mode": "vni", "keys": ["e", "1"], "expect_text": "é", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-e-2", "mode": "vni", "keys": ["e", "2"], "expect_text": "è", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-e-3", "mode": "vni", "keys": ["e", "3"], "expect_text": "ẻ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-e-4", "mode": "vni", "keys": ["e", "4"], "expect_text": "ẽ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-e-5", "mode": "vni", "keys": ["e", "5"], "expect_text": "ẹ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-i-1", "mode": "vni", "keys": ["i", "1"], "expect_text": "í", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-i-2", "mode": "vni", "keys": ["i", "2"], "expect_text": "ì", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-i-3", "mode": "vni", "keys": ["i", "3"], "expect_text": "ỉ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-i-4", "mode": "vni", "keys": ["i", "4"], "expect_text": "ĩ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-i-5", "mode": "vni", "keys": ["i", "5"], "expect_text": "ị", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-o-1", "mode": "vni", "keys": ["o", "1"], "expect_text": "ó", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-o-2", "mode": "vni", "keys": ["o", "2"], "expect_text": "ò", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-o-3", "mode": "vni", "keys": ["o", "3"], "expect_text": "ỏ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-o-4", "mode": "vni", "keys": ["o", "4"], "expect_text": "õ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-o-5", "mode": "vni", "keys": ["o", "5"], "expect_text": "ọ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-u-1", "mode": "vni", "keys": ["u", "1"], "expect_text": "ú", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-u-2", "mode": "vni", "keys": ["u", "2"], "expect_text": "ù", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-u-3", "mode": "vni", "keys": ["u", "3"], "expect_text": "ủ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-u-4", "mode": "vni", "keys": ["u", "4"], "expect_text": "ũ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-u-5", "mode": "vni", "keys": ["u", "5"], "expect_text": "ụ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-y-1", "mode": "vni", "keys": ["y", "1"], "expect_text": "ý", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-y-2", "mode": "vni", "keys": ["y", "2"], "expect_text": "ỳ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-y-3", "mode": "vni", "keys": ["y", "3"], "expect_text": "ỷ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-y-4", "mode": "vni", "keys": ["y", "4"], "expect_text": "ỹ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-tone-y-5", "mode": "vni", "keys": ["y", "5"], "expect_text": "ỵ", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-map"}
+{"id": "vni-mod-a6", "mode": "vni", "keys": ["m", "a", "6"], "expect_text": "mâ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-e6", "mode": "vni", "keys": ["m", "e", "6"], "expect_text": "mê", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-o6", "mode": "vni", "keys": ["m", "o", "6"], "expect_text": "mô", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-a8", "mode": "vni", "keys": ["m", "a", "8"], "expect_text": "mă", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-u7", "mode": "vni", "keys": ["m", "u", "7"], "expect_text": "mư", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-o7", "mode": "vni", "keys": ["m", "o", "7"], "expect_text": "mơ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-d9", "mode": "vni", "keys": ["d", "9", "i"], "expect_text": "đi", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-a6-tone", "mode": "vni", "keys": ["m", "a", "6", "1"], "expect_text": "mấ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-a8-tone", "mode": "vni", "keys": ["m", "a", "8", "1"], "expect_text": "mắ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-e6-tone", "mode": "vni", "keys": ["m", "e", "6", "1"], "expect_text": "mế", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-o6-tone", "mode": "vni", "keys": ["m", "o", "6", "1"], "expect_text": "mố", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-o7-tone", "mode": "vni", "keys": ["m", "o", "7", "1"], "expect_text": "mớ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-u7-tone", "mode": "vni", "keys": ["m", "u", "7", "1"], "expect_text": "mứ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-word-tieng", "mode": "vni", "keys": ["t", "i", "e", "6", "1", "n", "g", "1"], "expect_text": "tiêng1", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-word-viet", "mode": "vni", "keys": ["v", "i", "e", "6", "5", "t"], "expect_text": "việt", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-word-duong", "mode": "vni", "keys": ["d", "9", "u", "o", "7", "n", "g", "2"], "expect_text": "đường", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-word-khong", "mode": "vni", "keys": ["k", "h", "o", "6", "n", "g", "2"], "expect_text": "khồng", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-word-quan", "mode": "vni", "keys": ["q", "u", "a", "1", "n"], "expect_text": "quán", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-order-tone-before-mod", "mode": "vni", "keys": ["m", "a", "1", "6"], "expect_text": "mấ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-order-tone-after-mod", "mode": "vni", "keys": ["m", "a", "6", "1"], "expect_text": "mấ", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-order-horn-before-vowel", "mode": "vni", "keys": ["m", "7", "u"], "expect_text": "m7u", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-order-circumflex-before-vowel", "mode": "vni", "keys": ["m", "6", "o"], "expect_text": "m6o", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-mod-order-d-before-vowel", "mode": "vni", "keys": ["d", "9", "u"], "expect_text": "đu", "expect_state": null, "source": "observed:1.3.8", "covers": "keymap"}
+{"id": "vni-repeat-a66", "mode": "vni", "keys": ["m", "a", "6", "6"], "expect_text": "ma6", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-u77", "mode": "vni", "keys": ["m", "u", "7", "7"], "expect_text": "mu7", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-a88", "mode": "vni", "keys": ["m", "a", "8", "8"], "expect_text": "ma8", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-d99", "mode": "vni", "keys": ["d", "9", "9", "i"], "expect_text": "d9i", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone11", "mode": "vni", "keys": ["m", "a", "1", "1"], "expect_text": "ma1", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone22", "mode": "vni", "keys": ["m", "a", "2", "2"], "expect_text": "ma2", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone33", "mode": "vni", "keys": ["m", "a", "3", "3"], "expect_text": "ma3", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone44", "mode": "vni", "keys": ["m", "a", "4", "4"], "expect_text": "ma4", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone55", "mode": "vni", "keys": ["m", "a", "5", "5"], "expect_text": "ma5", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone12", "mode": "vni", "keys": ["m", "a", "1", "2"], "expect_text": "mà", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone21", "mode": "vni", "keys": ["m", "a", "2", "1"], "expect_text": "má", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone15", "mode": "vni", "keys": ["m", "a", "1", "5"], "expect_text": "mạ", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-tone51", "mode": "vni", "keys": ["m", "a", "5", "1"], "expect_text": "má", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-zero-after-tone", "mode": "vni", "keys": ["m", "a", "1", "0"], "expect_text": "ma", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-zero-after-circumflex", "mode": "vni", "keys": ["m", "a", "6", "0"], "expect_text": "mâ0", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-zero-after-dstroke", "mode": "vni", "keys": ["d", "9", "0", "i"], "expect_text": "đ0i", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-zero-unaccented", "mode": "vni", "keys": ["m", "a", "0"], "expect_text": "ma0", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-repeat-zero-only", "mode": "vni", "keys": ["0"], "expect_text": "0", "expect_state": null, "source": "observed:1.3.8", "covers": "double-cancel"}
+{"id": "vni-place-ai-1", "mode": "vni", "keys": ["m", "a", "i", "1"], "expect_text": "mái", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ai-2", "mode": "vni", "keys": ["m", "a", "i", "2"], "expect_text": "mài", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ao-1", "mode": "vni", "keys": ["m", "a", "o", "1"], "expect_text": "máo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ao-2", "mode": "vni", "keys": ["m", "a", "o", "2"], "expect_text": "mào", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-au-1", "mode": "vni", "keys": ["m", "a", "u", "1"], "expect_text": "máu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-au-2", "mode": "vni", "keys": ["m", "a", "u", "2"], "expect_text": "màu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ay-1", "mode": "vni", "keys": ["m", "a", "y", "1"], "expect_text": "máy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ay-2", "mode": "vni", "keys": ["m", "a", "y", "2"], "expect_text": "mày", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-eo-1", "mode": "vni", "keys": ["m", "e", "o", "1"], "expect_text": "méo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-eo-2", "mode": "vni", "keys": ["m", "e", "o", "2"], "expect_text": "mèo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-eu-1", "mode": "vni", "keys": ["m", "e", "u", "1"], "expect_text": "méu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-eu-2", "mode": "vni", "keys": ["m", "e", "u", "2"], "expect_text": "mèu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ia-1", "mode": "vni", "keys": ["m", "i", "a", "1"], "expect_text": "mía", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ia-2", "mode": "vni", "keys": ["m", "i", "a", "2"], "expect_text": "mìa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ie-1", "mode": "vni", "keys": ["t", "i", "e", "1"], "expect_text": "tíe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ie-2", "mode": "vni", "keys": ["t", "i", "e", "2"], "expect_text": "tìe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-io-1", "mode": "vni", "keys": ["m", "i", "o", "1"], "expect_text": "mío", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-io-2", "mode": "vni", "keys": ["m", "i", "o", "2"], "expect_text": "mìo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-iu-1", "mode": "vni", "keys": ["m", "i", "u", "1"], "expect_text": "míu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-iu-2", "mode": "vni", "keys": ["m", "i", "u", "2"], "expect_text": "mìu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oa-1", "mode": "vni", "keys": ["h", "o", "a", "1"], "expect_text": "hóa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oa-2", "mode": "vni", "keys": ["h", "o", "a", "2"], "expect_text": "hòa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oe-1", "mode": "vni", "keys": ["h", "o", "e", "1"], "expect_text": "hóe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oe-2", "mode": "vni", "keys": ["h", "o", "e", "2"], "expect_text": "hòe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oi-1", "mode": "vni", "keys": ["h", "o", "i", "1"], "expect_text": "hói", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oi-2", "mode": "vni", "keys": ["h", "o", "i", "2"], "expect_text": "hòi", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ua-1", "mode": "vni", "keys": ["d", "u", "a", "1"], "expect_text": "dúa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ua-2", "mode": "vni", "keys": ["d", "u", "a", "2"], "expect_text": "dùa", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ue-1", "mode": "vni", "keys": ["d", "u", "e", "1"], "expect_text": "dúe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ue-2", "mode": "vni", "keys": ["d", "u", "e", "2"], "expect_text": "dùe", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ui-1", "mode": "vni", "keys": ["d", "u", "i", "1"], "expect_text": "dúi", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ui-2", "mode": "vni", "keys": ["d", "u", "i", "2"], "expect_text": "dùi", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-uo-1", "mode": "vni", "keys": ["d", "u", "o", "1"], "expect_text": "dúo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-uo-2", "mode": "vni", "keys": ["d", "u", "o", "2"], "expect_text": "dùo", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-uy-1", "mode": "vni", "keys": ["h", "u", "y", "1"], "expect_text": "húy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-uy-2", "mode": "vni", "keys": ["h", "u", "y", "2"], "expect_text": "hùy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ieu-1", "mode": "vni", "keys": ["t", "i", "e", "u", "1"], "expect_text": "tiéu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-ieu-2", "mode": "vni", "keys": ["t", "i", "e", "u", "2"], "expect_text": "tièu", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-uoi-1", "mode": "vni", "keys": ["m", "u", "o", "i", "1"], "expect_text": "muói", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-uoi-2", "mode": "vni", "keys": ["m", "u", "o", "i", "2"], "expect_text": "muòi", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oai-1", "mode": "vni", "keys": ["h", "o", "a", "i", "1"], "expect_text": "hoái", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oay-1", "mode": "vni", "keys": ["h", "o", "a", "y", "1"], "expect_text": "hoáy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-oay-2", "mode": "vni", "keys": ["h", "o", "a", "y", "2"], "expect_text": "hoày", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-uay-1", "mode": "vni", "keys": ["q", "u", "a", "y", "1"], "expect_text": "quáy", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-place-uay-2", "mode": "vni", "keys": ["q", "u", "a", "y", "2"], "expect_text": "quày", "expect_state": null, "source": "observed:1.3.8", "covers": "tone-placement"}
+{"id": "vni-final-tone-before-c", "mode": "vni", "keys": ["m", "a", "1", "c"], "expect_text": "mác", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-after-c", "mode": "vni", "keys": ["m", "a", "c", "1"], "expect_text": "mác", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-before-t", "mode": "vni", "keys": ["m", "a", "1", "t"], "expect_text": "mát", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-after-t", "mode": "vni", "keys": ["m", "a", "t", "1"], "expect_text": "mát", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-before-n", "mode": "vni", "keys": ["m", "a", "1", "n"], "expect_text": "mán", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-after-n", "mode": "vni", "keys": ["m", "a", "n", "1"], "expect_text": "mán", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-before-m", "mode": "vni", "keys": ["m", "a", "1", "m"], "expect_text": "mám", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-after-m", "mode": "vni", "keys": ["m", "a", "m", "1"], "expect_text": "mám", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-before-p", "mode": "vni", "keys": ["m", "a", "1", "p"], "expect_text": "máp", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-after-p", "mode": "vni", "keys": ["m", "a", "p", "1"], "expect_text": "máp", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-before-ng", "mode": "vni", "keys": ["m", "a", "1", "n", "g"], "expect_text": "máng", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-after-ng", "mode": "vni", "keys": ["m", "a", "n", "g", "1"], "expect_text": "máng", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-before-nh", "mode": "vni", "keys": ["m", "a", "1", "n", "h"], "expect_text": "mánh", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-after-nh", "mode": "vni", "keys": ["m", "a", "n", "h", "1"], "expect_text": "mánh", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-before-ch", "mode": "vni", "keys": ["m", "a", "1", "c", "h"], "expect_text": "mách", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tone-after-ch", "mode": "vni", "keys": ["m", "a", "c", "h", "1"], "expect_text": "mách", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tieng-plain-after-ng", "mode": "vni", "keys": ["t", "i", "e", "n", "g", "1"], "expect_text": "tíeng", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tieng-circ-after-ng", "mode": "vni", "keys": ["t", "i", "e", "6", "1", "n", "g", "1"], "expect_text": "tiêng1", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-tieng-circ-after-ng-2", "mode": "vni", "keys": ["t", "i", "e", "6", "1", "n", "g", "2"], "expect_text": "tiềng", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-viet-tone-before-t", "mode": "vni", "keys": ["v", "i", "e", "6", "5", "t"], "expect_text": "việt", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-viet-tone-after-t", "mode": "vni", "keys": ["v", "i", "e", "6", "t", "5"], "expect_text": "việt", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-duong-after-ng", "mode": "vni", "keys": ["d", "9", "u", "o", "7", "n", "g", "2"], "expect_text": "đường", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-duong-nang", "mode": "vni", "keys": ["d", "9", "u", "o", "7", "n", "g", "5"], "expect_text": "đượng", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-invalid-hojc", "mode": "vni", "keys": ["h", "o", "j", "1", "c"], "expect_text": "hoj1c", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-final-invalid-masb", "mode": "vni", "keys": ["m", "a", "1", "b"], "expect_text": "máb", "expect_state": null, "source": "observed:1.3.8", "covers": "validity"}
+{"id": "vni-digit-single-1", "mode": "vni", "keys": ["1"], "expect_text": "1", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-single-12", "mode": "vni", "keys": ["1", "2"], "expect_text": "12", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-year", "mode": "vni", "keys": ["2", "0", "2", "4"], "expect_text": "2024", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-ascii-digits", "mode": "vni", "keys": ["a", "b", "c", "1", "2", "3"], "expect_text": "abc123", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-midword-a1b", "mode": "vni", "keys": ["a", "1", "b"], "expect_text": "áb", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-tone-then-letter", "mode": "vni", "keys": ["m", "a", "1", "b"], "expect_text": "máb", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-leading-digit-letter", "mode": "vni", "keys": ["1", "a"], "expect_text": "1a", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-zero-one", "mode": "vni", "keys": ["a", "0", "1"], "expect_text": "a01", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-m1a", "mode": "vni", "keys": ["m", "1", "a"], "expect_text": "m1a", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-zero-digit", "mode": "vni", "keys": ["0"], "expect_text": "0", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-digit-decimal", "mode": "vni", "keys": ["a", "1", ".", "5"], "expect_text": "á.5", "expect_state": null, "source": "observed:1.3.8", "covers": "digits"}
+{"id": "vni-eng-01", "mode": "vni", "keys": ["t", "e", "s", "t", " "], "expect_text": "test ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "vni-eng-02", "mode": "vni", "keys": ["r", "e", "s", "e", "t", " "], "expect_text": "reset ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "vni-eng-03", "mode": "vni", "keys": ["d", "o", "n", "'", "t", " "], "expect_text": "don't ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "vni-eng-04", "mode": "vni", "keys": ["o", "f", "f", "i", "c", "e", " "], "expect_text": "office ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "vni-eng-05", "mode": "vni", "keys": ["c", "l", "a", "s", "s", " "], "expect_text": "class ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "vni-eng-06", "mode": "vni", "keys": ["v", "i", "e", "t", "n", "a", "m", "e", "s", "e", " "], "expect_text": "Vietnamese ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "vni-eng-07", "mode": "vni", "keys": ["b", "u", "s", "i", "n", "e", "s", "s", " "], "expect_text": "business ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "vni-eng-08", "mode": "vni", "keys": ["s", "y", "s", "t", "e", "m", " "], "expect_text": "system ", "expect_state": null, "source": "observed:1.3.8", "covers": "mixed-english"}
+{"id": "vni-case-title", "mode": "vni", "keys": ["T", "i", "e", "6", "1", "n", "g", "1"], "expect_text": "Tiêng1", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "vni-case-allcaps", "mode": "vni", "keys": ["T", "I", "E", "6", "1", "N", "G", "1"], "expect_text": "TIÊNG1", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "vni-case-mixed", "mode": "vni", "keys": ["T", "i", "E", "6", "1", "n", "G", "1"], "expect_text": "TiÊnG1", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "vni-case-mod-allcaps", "mode": "vni", "keys": ["M", "A", "6", "1"], "expect_text": "MẤ", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "vni-case-tone-shift-digit", "mode": "vni", "keys": ["M", "A", "1"], "expect_text": "MÁ", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "vni-case-duong-title", "mode": "vni", "keys": ["D", "9", "u", "o", "7", "n", "g", "2"], "expect_text": "Đường", "expect_state": null, "source": "observed:1.3.8", "covers": "case"}
+{"id": "vni-edit-esc-composed", "mode": "vni", "keys": ["v", "i", "e", "6", "5", "t", "{ESC}"], "expect_text": "vie65t", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "vni-edit-back-after-compose", "mode": "vni", "keys": ["v", "i", "e", "6", "5", "t", "{BACK}"], "expect_text": "việ", "expect_state": null, "source": "observed:1.3.8", "covers": "editing"}
+{"id": "vni-edge-rapid-simple", "mode": "vni", "keys": ["v", "i", "e", "6", "5", "t"], "expect_text": "việt", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "vni-edge-rapid-complex", "mode": "vni", "keys": ["d", "9", "u", "o", "7", "n", "g", "2"], "expect_text": "đường", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "vni-edge-long-ascii", "mode": "vni", "keys": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"], "expect_text": "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}
+{"id": "vni-edge-many-tone-changes", "mode": "vni", "keys": ["m", "a", "1", "2", "3", "4", "5", "1", "2", "3", "4", "5"], "expect_text": "mạ", "expect_state": null, "source": "observed:1.3.8", "covers": "edge"}

@@ -1,0 +1,46 @@
+name: perf
+# C-PERF gate: the release engine must replay
+# the corpus under 50 us/key p99. The ek-bench exit code fails this
+# job when the bar is exceeded; criterion tracks per-path latency.
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  engine-perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release bins
+        run: cargo build --release -p easykey-engine --bins
+      - name: Engine unit tests
+        run: cargo test -p easykey-engine
+      - name: Corpus correctness on the timed binary
+        run: >
+          python3 corpus/checker.py --engine target/release/ek-replay
+          corpus/cases-1x.jsonl corpus/cases-2x.jsonl corpus/cases-frame.jsonl
+          corpus/cases-dict.jsonl
+      - name: English-Vietnamese pair list matches the engine
+        run: python3 tools/build_dict.py pairs target/release/ek-pairs --check
+      - name: C-PERF bar - replay p99 under 50 us/key
+        run: >
+          ./target/release/ek-bench
+          corpus/cases-1x.jsonl corpus/cases-2x.jsonl
+          corpus/cases-frame.jsonl corpus/cases-probe.jsonl corpus/cases-dict.jsonl
+      - name: ek-replay end-to-end replay timing
+        run: |
+          start=$(date +%s%N)
+          cat corpus/cases-1x.jsonl corpus/cases-2x.jsonl corpus/cases-frame.jsonl corpus/cases-probe.jsonl | ./target/release/ek-replay > /dev/null
+          end=$(date +%s%N)
+          python3 -c "print('replay wall seconds: %.3f' % (($end - $start) / 1e9))"
+      - name: Criterion micro-benchmarks
+        run: cargo bench -p easykey-engine

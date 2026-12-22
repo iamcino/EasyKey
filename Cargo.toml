@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/easykey-engine", "crates/easykey-install", "crates/easykey-setup", "crates/easykey-tip", "crates/easykey2"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+rust-version = "1.95"
+authors = ["Cino"]
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

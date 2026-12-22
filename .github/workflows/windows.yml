@@ -1,0 +1,66 @@
+name: windows
+# The shell and the TIP only run on Windows, so their tests and the
+# release build run on a Windows runner.
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    paths:
+      - "crates/easykey2/**"
+      - "crates/easykey-tip/**"
+      - "crates/easykey-engine/**"
+      - "crates/easykey-install/**"
+      - "crates/easykey-setup/**"
+      - "tools/package.py"
+      - "tools/test_installer.py"
+      - "Cargo.*"
+      - ".github/workflows/windows.yml"
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Engine, shell and TIP tests
+        run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip
+      - name: Password probe against real windows
+        run: cargo test --locked -p easykey2 --lib live_probe -- --ignored --nocapture
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Throwaway signing certificate
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=EasyKey test" -KeyAlgorithm RSA -KeyLength 3072 -CertStoreLocation Cert:\CurrentUser\My
+          "CERT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          "EASYKEY_TEST_SIGNER=$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($cert.RawData)).ToLower())" >> $env:GITHUB_ENV
+      - name: Two versions, and one with a broken text service
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          "not a DLL" | Set-Content broken.dll
+          python tools/package.py --dev --cert $env:CERT
+          python tools/package.py --dev --cert $env:CERT --package-version 2.0.1
+          python tools/package.py --dev --cert $env:CERT --package-version 2.0.2 --tip broken.dll
+      - name: Signature and download checks
+        env:
+          EASYKEY_TEST_SIGNED: ${{ github.workspace }}\dist\EasyKey-Setup-2.0.0.exe
+        run: cargo test --locked -p easykey-install -- --include-ignored
+      - name: Install, update, remove
+        run: python tools/test_installer.py dist/EasyKey-Setup-2.0.0.exe dist/EasyKey-Setup-2.0.1.exe dist/EasyKey-Setup-2.0.2.exe

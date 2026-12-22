@@ -1,0 +1,3 @@
+# Compiled into the engine and searched line by line: a CRLF checkout on
+# Windows would make every lookup fail.
+crates/easykey-engine/data/* text eol=lf

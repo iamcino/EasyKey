@@ -1,0 +1,633 @@
+//! Windows edge for the hook fallback (thin adapter).
+//!
+//! Installs `WH_KEYBOARD_LL`, translates keystrokes to [`HookKey`],
+//! feeds the [`HookDriver`], and executes [`OutputPlan`] as
+//! backspace x N + `SendInput` (`KEYEVENTF_UNICODE`). All composition
+//! policy lives in `hook`/`selector`/`legacy_guard`; this module only
+//! adapts the OS.
+//!
+//! Feedback loop: injected input carries `INJECTED_MAGIC` in
+//! `dwExtraInfo` and the callback ignores it, so our own `SendInput`
+//! never re-enters the driver. `CapsLock` is passed through without
+//! an engine feed: `ToUnicodeEx` already reflects the OS caps state
+//! in the translated char, so feeding it would double-toggle the
+//! engine's case latch. System keys (`WM_SYSKEYDOWN`, i.e. Alt
+//! combinations) and Ctrl/Win chords pass through untouched.
+//!
+//! Clean-room: written from `docs/architecture.md` sections 2 and 4.
+//! 1.x source was not opened.
+
+#![cfg(windows)]
+
+use crate::hook::{is_password_control, HookDriver, HookKey, OutputPlan, SwitchChord};
+use crate::password::{Answer, PasswordGate};
+use crate::selector::{LatchedPath, SelectorInputs};
+use crate::settings::Settings;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, INPUT, INPUT_0,
+    INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC_EX, VK_BACK,
+    VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
+    GetWindowThreadProcessId, SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx,
+    GUITHREADINFO, GWL_STYLE, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN, WM_RBUTTONDOWN,
+    WM_SYSKEYDOWN, WM_XBUTTONDOWN,
+};
+
+/// Marker placed in `dwExtraInfo` on our own injected input so the
+/// low-level callback can tell it apart from physical keystrokes.
+pub const INJECTED_MAGIC: usize = 0xE45_AFE_002;
+
+/// Translates one low-level key event to a [`HookKey`]. Returns `None`
+/// for key-up events and injected echoes (handled by the caller).
+pub fn translate_hook_key(vk: u32, scan: u32, down: bool) -> HookKey {
+    if !down {
+        return HookKey::Other;
+    }
+    if vk == VK_BACK as u32 {
+        return HookKey::Back;
+    }
+    if vk == VK_CAPITAL as u32 || vk == VK_MENU as u32 {
+        return HookKey::Other;
+    }
+    // Ctrl/Win chords are shortcuts, not text: pass through. AltGr
+    // (Ctrl+Alt) still produces text via ToUnicodeEx, so it stays.
+    let ctrl = modifier_down(VK_CONTROL);
+    let alt = modifier_down(VK_MENU);
+    let win = modifier_down(VK_LWIN) || modifier_down(VK_RWIN);
+    // Alt-only chords (menu accelerators, Alt+Z) are commands, never
+    // text: testing on Windows saw Alt+Z type 'z'.
+    if win || (ctrl && !alt) || (alt && !ctrl) {
+        return HookKey::Other;
+    }
+    match to_unicode_char(vk, scan) {
+        Some('\u{08}') => HookKey::Back,
+        Some('\u{1B}') => HookKey::Esc,
+        Some('\r') => HookKey::Enter,
+        Some('\t') => HookKey::Tab,
+        Some(c) if !c.is_control() => HookKey::Char(c),
+        _ => HookKey::Other,
+    }
+}
+
+fn modifier_down(vk: u16) -> bool {
+    unsafe { GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0 }
+}
+
+fn to_unicode_char(vk: u32, scan: u32) -> Option<char> {
+    unsafe {
+        let mut state = [0u8; 256];
+        // GetKeyboardState equivalent via individual queries is
+        // racy; GetKeyState reads the thread state synchronously.
+        // Ashmem: fill from GetAsyncKeyState high bits instead.
+        for (index, slot) in state.iter_mut().enumerate() {
+            if GetAsyncKeyState(index as i32) as u16 & 0x8000 != 0 {
+                *slot = 0x80;
+            }
+        }
+        let scan = if scan == 0 {
+            MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX)
+        } else {
+            scan
+        };
+        let layout = GetKeyboardLayout(0);
+        let mut buffer = [0u16; 4];
+        let produced = ToUnicodeEx(
+            vk,
+            scan,
+            state.as_ptr(),
+            buffer.as_mut_ptr(),
+            buffer.len() as i32,
+            0,
+            layout,
+        );
+        if produced == 1 {
+            char::from_u32(buffer[0] as u32)
+        } else {
+            None
+        }
+    }
+}
+
+/// Execute one [`OutputPlan`]: `backspaces` x Backspace key taps,
+/// then the plan text as Unicode `SendInput` events, then the
+/// trailing virtual-key tap (Return/Tab/arrows) when present. Every
+/// injected event carries [`INJECTED_MAGIC`] so the hook callback
+/// ignores it.
+pub fn send_output_plan(plan: &OutputPlan) {
+    if plan.is_noop() {
+        return;
+    }
+    unsafe {
+        let mut inputs: Vec<INPUT> =
+            Vec::with_capacity(plan.backspaces * 2 + plan.text.encode_utf16().count() * 2 + 2);
+        for _ in 0..plan.backspaces {
+            push_vk_tap(&mut inputs, VK_BACK);
+        }
+        for unit in plan.text.encode_utf16() {
+            push_unicode_char(&mut inputs, unit, false);
+            push_unicode_char(&mut inputs, unit, true);
+        }
+        if let Some(vk) = plan.tap_vk {
+            push_vk_tap(&mut inputs, vk);
+        }
+        if !inputs.is_empty() {
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
+    }
+}
+
+fn push_vk_tap(inputs: &mut Vec<INPUT>, vk: u16) {
+    inputs.push(keybd_input(vk, 0, 0));
+    inputs.push(keybd_input(vk, 0, KEYEVENTF_KEYUP));
+}
+
+fn push_unicode_char(inputs: &mut Vec<INPUT>, unit: u16, key_up: bool) {
+    let flags = KEYEVENTF_UNICODE | if key_up { KEYEVENTF_KEYUP } else { 0 };
+    inputs.push(keybd_input(0, unit, flags));
+}
+
+fn keybd_input(vk: u16, scan: u16, flags: u32) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: INJECTED_MAGIC,
+            },
+        },
+    }
+}
+
+/// Returns true when a low-level hook event is our own injected
+/// input and must be passed through without driver handling. Only
+/// the magic marker counts: the OS `LLKHF_INJECTED` flag alone also
+/// covers other senders (accessibility tools, the OSK), which must
+/// still compose normally.
+pub fn is_injected_echo(extra_info: usize, _flags: u32) -> bool {
+    extra_info == INJECTED_MAGIC
+}
+
+/// Runtime state behind the `WH_KEYBOARD_LL` callback: the driver,
+/// the path-ownership flag from the selector latch, and the hook
+/// handle. `enabled` mirrors `LatchedPath` for the current
+/// composition: while false the callback passes everything through
+/// (TIP owns input, or the Legacy guard holds).
+pub struct HookRuntime {
+    pub driver: Mutex<HookDriver>,
+    pub enabled: AtomicBool,
+    handle: AtomicUsize,
+    mouse_handle: AtomicUsize,
+    /// Set by the mouse hook on any button press: the caret may have
+    /// moved, so the next keystroke starts a fresh word.
+    reset_pending: AtomicBool,
+    /// Focused control seen on the previous keystroke (raw HWND).
+    last_focus: AtomicUsize,
+    /// Cached Win32 password verdict for `last_focus`.
+    focus_is_password: AtomicBool,
+    /// UI Automation verdict for fields without a window of their own.
+    password_gate: Mutex<PasswordGate>,
+    /// Setting "Auto-raw in password fields".
+    raw_password: AtomicBool,
+    /// Legacy guard holds: the switch chord and input belong to Legacy.
+    legacy_hold: AtomicBool,
+    /// This version is marked bad (R-UPD-4): keys go through untouched.
+    pass_through: AtomicBool,
+    switch_chord: Mutex<Option<SwitchChord>>,
+}
+
+impl HookRuntime {
+    pub fn new(driver: HookDriver) -> Self {
+        HookRuntime {
+            driver: Mutex::new(driver),
+            enabled: AtomicBool::new(false),
+            handle: AtomicUsize::new(0),
+            mouse_handle: AtomicUsize::new(0),
+            reset_pending: AtomicBool::new(false),
+            last_focus: AtomicUsize::new(0),
+            focus_is_password: AtomicBool::new(false),
+            password_gate: Mutex::new(PasswordGate::default()),
+            raw_password: AtomicBool::new(true),
+            legacy_hold: AtomicBool::new(false),
+            pass_through: AtomicBool::new(false),
+            switch_chord: Mutex::new(None),
+        }
+    }
+
+    /// Apply current settings: engine context, shortcuts, switch chord.
+    pub fn refresh(&self, settings: &Settings) {
+        if let Ok(mut driver) = self.driver.lock() {
+            driver.refresh(settings);
+        }
+        self.raw_password
+            .store(settings.raw_password, Ordering::SeqCst);
+        if let Ok(mut chord) = self.switch_chord.lock() {
+            *chord = SwitchChord::parse(&settings.switch_keys);
+        }
+    }
+
+    /// Legacy guard verdict changed: hold or release the hook. The
+    /// composition state is dropped either way.
+    pub fn set_legacy_hold(&self, hold: bool, enabled: bool) {
+        self.legacy_hold.store(hold, Ordering::SeqCst);
+        self.enabled.store(enabled && !hold, Ordering::SeqCst);
+        if let Ok(mut driver) = self.driver.lock() {
+            driver.reset();
+        }
+    }
+
+    /// Initialize the `enabled` flag from a latched path decision so
+    /// the hook starts active only when the selector chose Hook.
+    pub fn from_latch(driver: HookDriver, latch: &LatchedPath, inputs: SelectorInputs) -> Self {
+        let runtime = Self::new(driver);
+        runtime
+            .enabled
+            .store(latch.hook_enabled(inputs), Ordering::SeqCst);
+        runtime
+    }
+
+    pub fn init_from_latch(&self, latch: &LatchedPath, inputs: SelectorInputs) {
+        self.enabled
+            .store(latch.hook_enabled(inputs), Ordering::SeqCst);
+    }
+
+    /// Install the low-level hook for this process. The runtime must
+    /// be shared (leaked `Arc`) before calling: see
+    /// `install_for_shared`.
+    pub fn install(&self) -> bool {
+        unsafe {
+            let installed = SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(low_level_proc),
+                std::ptr::null_mut(),
+                0,
+            );
+            if installed.is_null() {
+                return false;
+            }
+            self.handle.store(installed as usize, Ordering::SeqCst);
+            let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), std::ptr::null_mut(), 0);
+            self.mouse_handle.store(mouse as usize, Ordering::SeqCst);
+            true
+        }
+    }
+
+    pub fn uninstall(&self) {
+        for slot in [&self.handle, &self.mouse_handle] {
+            let handle = slot.swap(0, Ordering::SeqCst) as HHOOK;
+            if !handle.is_null() {
+                unsafe {
+                    UnhookWindowsHookEx(handle);
+                }
+            }
+        }
+    }
+
+    fn reset_driver(&self) {
+        if let Ok(mut driver) = self.driver.lock() {
+            driver.reset();
+        }
+    }
+
+    /// Switch chord check on the raw key-down, before translation.
+    fn take_switch_chord(&self, vk: u32) -> bool {
+        let Ok(chord) = self.switch_chord.lock() else {
+            return false;
+        };
+        let Some(chord) = *chord else {
+            return false;
+        };
+        chord.matches(
+            vk,
+            modifier_down(VK_CONTROL),
+            modifier_down(VK_MENU),
+            modifier_down(VK_SHIFT),
+            modifier_down(VK_LWIN) || modifier_down(VK_RWIN),
+        )
+    }
+
+    /// Track the focused control. A focus change resets the engine
+    /// (the old word is gone) and re-probes the password verdict.
+    fn observe_focus(&self) {
+        let focus = focused_control();
+        if self.last_focus.swap(focus as usize, Ordering::SeqCst) != focus as usize {
+            self.reset_driver();
+            self.focus_is_password
+                .store(control_is_password(focus), Ordering::SeqCst);
+        }
+        if self.reset_pending.swap(false, Ordering::SeqCst) {
+            self.reset_driver();
+        }
+        let stale = self
+            .password_gate
+            .lock()
+            .is_ok_and(|gate| gate.is_stale_for(focus as usize));
+        if stale {
+            self.focus_may_move();
+        }
+    }
+
+    /// Probing costs the focused app some work, so ask only while the
+    /// hook is the path that types and the setting is on.
+    fn password_check_on(&self) -> bool {
+        self.enabled.load(Ordering::SeqCst) && self.raw_password.load(Ordering::SeqCst)
+    }
+
+    /// Focus moved or is about to: drop the old verdict, ask again.
+    fn focus_may_move(&self) {
+        if !self.password_check_on() {
+            return;
+        }
+        if let Ok(mut gate) = self.password_gate.lock() {
+            gate.invalidate(now_ms());
+        }
+        crate::password_win::request();
+    }
+
+    /// Password fields never compose: raw keys reach the host.
+    fn in_password_field(&self) -> bool {
+        self.raw_password.load(Ordering::SeqCst)
+            && (self.focus_is_password.load(Ordering::SeqCst)
+                || self
+                    .password_gate
+                    .lock()
+                    .map_or(true, |gate| gate.holds_raw(now_ms())))
+    }
+
+    fn on_hook_event(&self, vk: u32, scan: u32, down: bool, extra_info: usize, flags: u32) -> bool {
+        // Swallow only owned keystrokes the driver consumes.
+        // Everything else (ups, our own echoes, pass-through path,
+        // keys the engine never sees) flows to CallNextHookEx.
+        if !down || is_injected_echo(extra_info, flags) {
+            return false;
+        }
+        if !self.legacy_hold.load(Ordering::SeqCst) && self.take_switch_chord(vk) {
+            self.reset_driver();
+            let next = self.driver.lock().map(|driver| driver.context().mode).ok();
+            if let (Some(mode), Some(handler)) = (next, SWITCH_HANDLER.get()) {
+                handler(crate::hook::next_mode(shell_mode(mode)));
+            }
+            return true;
+        }
+        if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
+            return false;
+        }
+        self.observe_focus();
+        let raw = self.in_password_field();
+        if vk == VK_TAB as u32 {
+            self.focus_may_move();
+        }
+        if raw {
+            self.reset_driver();
+            return false;
+        }
+        let key = translate_hook_key(vk, scan, down);
+        if key.as_engine_key().is_none() {
+            return false;
+        }
+        let plan = match self.driver.lock() {
+            Ok(mut driver) => driver.feed(key).1,
+            Err(_) => return false,
+        };
+        if !plan.suppressed {
+            return false;
+        }
+        send_output_plan(&plan);
+        true
+    }
+}
+
+static SHARED_RUNTIME: AtomicUsize = AtomicUsize::new(0);
+
+type SwitchHandler = Box<dyn Fn(crate::settings::Mode) + Send + Sync>;
+static SWITCH_HANDLER: OnceLock<SwitchHandler> = OnceLock::new();
+
+/// Register the shell callback run when the switch chord fires. It
+/// receives the next mode; the shell persists it and calls
+/// [`refresh_shared`], which feeds the new mode back to the driver.
+pub fn set_switch_handler(handler: SwitchHandler) {
+    let _ = SWITCH_HANDLER.set(handler);
+}
+
+fn shell_mode(mode: easykey_engine::Mode) -> crate::settings::Mode {
+    use crate::settings::Mode;
+    match mode {
+        easykey_engine::Mode::V => Mode::Vietnamese,
+        easykey_engine::Mode::Ev => Mode::Mixed,
+        easykey_engine::Mode::E => Mode::English,
+    }
+}
+
+fn shared() -> Option<&'static HookRuntime> {
+    let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
+    // SAFETY: the pointer comes from an `Arc` the shell keeps alive
+    // for its whole lifetime (see `install_for_shared`).
+    unsafe { ptr.as_ref() }
+}
+
+/// The kill switch, for the hook path. The TIP reads the registry itself.
+pub fn set_pass_through_shared(on: bool) {
+    if let Some(runtime) = shared() {
+        runtime.pass_through.store(on, Ordering::SeqCst);
+        runtime.reset_driver();
+    }
+}
+
+/// Push settings to the installed hook (no-op before install). Called
+/// from every settings write path so tray/Settings/switch-chord mode
+/// changes reach the hook engine.
+pub fn refresh_shared(settings: &Settings) {
+    if let Some(runtime) = shared() {
+        runtime.refresh(settings);
+    }
+}
+
+/// What the password worker should look at: the current question and the
+/// focused window. `None` while no check is wanted.
+pub(crate) fn password_question() -> Option<(u32, usize)> {
+    let runtime = shared()?;
+    if !runtime.password_check_on() {
+        return None;
+    }
+    let generation = runtime.password_gate.lock().ok()?.generation();
+    Some((generation, focused_control() as usize))
+}
+
+pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer) {
+    if let Some(runtime) = shared() {
+        if let Ok(mut gate) = runtime.password_gate.lock() {
+            gate.resolve(generation, window, answer);
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    unsafe { GetTickCount64() }
+}
+
+fn focused_control() -> HWND {
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.is_null() {
+            return foreground;
+        }
+        let thread = GetWindowThreadProcessId(foreground, std::ptr::null_mut());
+        let mut info: GUITHREADINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if GetGUIThreadInfo(thread, &mut info) != 0 && !info.hwndFocus.is_null() {
+            info.hwndFocus
+        } else {
+            foreground
+        }
+    }
+}
+
+fn control_is_password(hwnd: HWND) -> bool {
+    const EM_GETPASSWORDCHAR: u32 = 0x00D2;
+    if hwnd.is_null() {
+        return false;
+    }
+    unsafe {
+        let mut class = [0u16; 128];
+        let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+        if len <= 0 {
+            return false;
+        }
+        let class = String::from_utf16_lossy(&class[..len as usize]);
+        if !class.to_ascii_lowercase().contains("edit") {
+            return false;
+        }
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        let mut password_char: usize = 0;
+        // Bounded cross-process query: a hung host cannot stall the
+        // low-level hook past 30 ms.
+        SendMessageTimeoutW(
+            hwnd,
+            EM_GETPASSWORDCHAR,
+            0,
+            0,
+            SMTO_ABORTIFHUNG,
+            30,
+            &mut password_char,
+        );
+        is_password_control(&class, style, password_char as u32)
+    }
+}
+
+unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32
+        && matches!(
+            wparam as u32,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_NCLBUTTONDOWN
+        )
+    {
+        if let Some(runtime) = shared() {
+            runtime.reset_pending.store(true, Ordering::SeqCst);
+            runtime.focus_may_move();
+        }
+    }
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+/// Share the runtime with the hook callback, then install. The
+/// caller keeps the `Arc` alive for the shell lifetime; the atomic
+/// carries a raw pointer that is never dereferenced after drop
+/// because `uninstall` runs before the shell exits.
+pub fn install_for_shared(runtime: &std::sync::Arc<HookRuntime>) -> bool {
+    SHARED_RUNTIME.store(std::sync::Arc::as_ptr(runtime) as usize, Ordering::SeqCst);
+    crate::password_win::start();
+    runtime.install()
+}
+
+unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let swallow = if code == HC_ACTION as i32 {
+        let event = &*(lparam as *const KBDLLHOOKSTRUCT);
+        let down = wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN;
+        let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
+        if !ptr.is_null() && down {
+            (*ptr).on_hook_event(
+                event.vkCode,
+                event.scanCode,
+                down,
+                event.dwExtraInfo,
+                event.flags,
+            )
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if swallow {
+        1 as LRESULT
+    } else {
+        CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hook::HookDriver;
+    use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
+    use crate::settings::Settings;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn latch_init_sets_enabled_correctly() {
+        let inputs = SelectorInputs {
+            tip_active: Some(false),
+            legacy_running: false,
+            secure_desktop: false,
+        };
+        let mut latch = LatchedPath::new();
+        let decision = latch.begin(inputs);
+        let runtime =
+            HookRuntime::from_latch(HookDriver::new(&Settings::default()), &latch, inputs);
+        assert_eq!(
+            runtime.enabled.load(Ordering::SeqCst),
+            decision.path == ActivePath::Hook
+        );
+        // TIP active -> idle
+        let tip_inputs = SelectorInputs {
+            tip_active: Some(true),
+            legacy_running: false,
+            secure_desktop: false,
+        };
+        let mut tip_latch = LatchedPath::new();
+        tip_latch.begin(tip_inputs);
+        let tip_runtime = HookRuntime::from_latch(
+            HookDriver::new(&Settings::default()),
+            &tip_latch,
+            tip_inputs,
+        );
+        assert!(!tip_runtime.enabled.load(Ordering::SeqCst));
+        // Legacy running -> inactive
+        let legacy_inputs = SelectorInputs {
+            tip_active: Some(false),
+            legacy_running: true,
+            secure_desktop: false,
+        };
+        let mut legacy_latch = LatchedPath::new();
+        legacy_latch.begin(legacy_inputs);
+        let legacy_runtime = HookRuntime::from_latch(
+            HookDriver::new(&Settings::default()),
+            &legacy_latch,
+            legacy_inputs,
+        );
+        assert!(!legacy_runtime.enabled.load(Ordering::SeqCst));
+    }
+}
