@@ -4,6 +4,7 @@
 //! The shell is the single writer; TIPs receive snapshots over IPC rather
 //! than opening the root themselves.
 
+use crate::apps::{AppChoice, MAX_APP_CHOICES};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fmt;
@@ -83,7 +84,6 @@ setting_enum!(AccentPreset, AccentPreset::Windows,
     Coral => "coral",
     Pink => "pink",
     Mocha => "mocha",
-    Custom => "custom",
 );
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +98,9 @@ pub struct Settings {
     pub mode: Mode,
     pub input_method: InputMethod,
     pub encoding: Encoding,
+    pub default_mode: Mode,
+    pub default_encoding: Encoding,
+    pub app_choices: Vec<AppChoice>,
     pub free_mark: bool,
     pub shortcuts: Vec<ShortcutEntry>,
     pub shortcuts_enabled: bool,
@@ -109,26 +112,21 @@ pub struct Settings {
     pub sentence_caps: bool,
     pub smart_typing: bool,
     pub esc_restore: bool,
-    pub raw_password: bool,
+    pub correct_previous: bool,
+    pub private_words: bool,
+    pub learn_corrections: bool,
     pub per_app_mode: bool,
-    pub per_app_encoding: bool,
-    pub clipboard_fallback: bool,
     pub switch_notice: bool,
     pub switch_beep: bool,
     pub ui_language: UiLanguage,
     pub color_mode: ColorMode,
     pub accent_preset: AccentPreset,
-    pub accent_light: String,
-    pub accent_dark: String,
-    pub accent_auto_dark: bool,
     pub start_with_windows: bool,
-    pub desktop_shortcut: bool,
     pub run_as_admin: bool,
     pub warn_other_ime: bool,
     pub auto_update: bool,
     pub modern_marks: bool,
     pub only_two_modes: bool,
-    pub method_keys: bool,
     pub switch_keys: String,
     pub game_mode_apps: Vec<String>,
     pub onboarding_completed: bool,
@@ -142,6 +140,9 @@ impl Default for Settings {
             mode: Mode::Vietnamese,
             input_method: InputMethod::Telex,
             encoding: Encoding::Unicode,
+            default_mode: Mode::Vietnamese,
+            default_encoding: Encoding::Unicode,
+            app_choices: Vec::new(),
             free_mark: false,
             shortcuts: Vec::new(),
             shortcuts_enabled: true,
@@ -153,26 +154,21 @@ impl Default for Settings {
             sentence_caps: false,
             smart_typing: true,
             esc_restore: true,
-            raw_password: true,
+            correct_previous: true,
+            private_words: false,
+            learn_corrections: false,
             per_app_mode: true,
-            per_app_encoding: true,
-            clipboard_fallback: false,
             switch_notice: true,
             switch_beep: false,
             ui_language: UiLanguage::Windows,
             color_mode: ColorMode::Windows,
             accent_preset: AccentPreset::Windows,
-            accent_light: "#005FB8".into(),
-            accent_dark: "#0078D4".into(),
-            accent_auto_dark: true,
             start_with_windows: true,
-            desktop_shortcut: true,
             run_as_admin: false,
             warn_other_ime: true,
             auto_update: true,
             modern_marks: false,
             only_two_modes: false,
-            method_keys: false,
             switch_keys: "Alt+Z".into(),
             game_mode_apps: Vec::new(),
             onboarding_completed: false,
@@ -296,31 +292,6 @@ fn obj_enum<T>(
     }
 }
 
-fn valid_hex_color(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
-}
-
-fn obj_color(
-    obj: &Map<String, Value>,
-    key: &'static str,
-    default: &str,
-    repairs: &mut Vec<SettingsRepair>,
-) -> String {
-    match obj.get(key) {
-        None => default.to_string(),
-        Some(Value::String(value)) if valid_hex_color(value) => value.to_ascii_uppercase(),
-        Some(Value::String(_)) => {
-            repair(key, "out-of-range", repairs);
-            default.to_string()
-        }
-        Some(_) => {
-            repair(key, "wrong-type", repairs);
-            default.to_string()
-        }
-    }
-}
-
 fn obj_shortcuts(
     obj: &Map<String, Value>,
     key: &'static str,
@@ -365,6 +336,30 @@ fn obj_shortcuts(
     if dropped {
         repair(key, "invalid-entry", repairs);
     }
+    out
+}
+
+fn obj_app_choices(
+    obj: &Map<String, Value>,
+    key: &'static str,
+    repairs: &mut Vec<SettingsRepair>,
+) -> Vec<AppChoice> {
+    let Some(value) = obj.get(key) else {
+        return Vec::new();
+    };
+    let Some(rows) = value.as_array() else {
+        repair(key, "wrong-type", repairs);
+        return Vec::new();
+    };
+    let mut out: Vec<AppChoice> = rows
+        .iter()
+        .filter_map(|row| serde_json::from_value(row.clone()).ok())
+        .filter(|choice: &AppChoice| !choice.app.is_empty() && choice.app.len() <= 260)
+        .collect();
+    if out.len() != rows.len() {
+        repair(key, "invalid-entry", repairs);
+    }
+    out.drain(..out.len().saturating_sub(MAX_APP_CHOICES));
     out
 }
 
@@ -421,21 +416,32 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             None => repair("schema_version", "wrong-type", &mut repairs),
         }
     }
+    let mode = obj_enum(obj, "mode", defaults.mode, Mode::parse_wire, &mut repairs);
+    let encoding = obj_enum(
+        obj,
+        "encoding",
+        defaults.encoding,
+        Encoding::parse_wire,
+        &mut repairs,
+    );
     let settings = Settings {
         schema_version: SETTINGS_SCHEMA_VERSION,
-        mode: obj_enum(obj, "mode", defaults.mode, Mode::parse_wire, &mut repairs),
+        mode,
+        encoding,
+        default_mode: obj_enum(obj, "default_mode", mode, Mode::parse_wire, &mut repairs),
+        default_encoding: obj_enum(
+            obj,
+            "default_encoding",
+            encoding,
+            Encoding::parse_wire,
+            &mut repairs,
+        ),
+        app_choices: obj_app_choices(obj, "app_choices", &mut repairs),
         input_method: obj_enum(
             obj,
             "input_method",
             defaults.input_method,
             InputMethod::parse_wire,
-            &mut repairs,
-        ),
-        encoding: obj_enum(
-            obj,
-            "encoding",
-            defaults.encoding,
-            Encoding::parse_wire,
             &mut repairs,
         ),
         free_mark: obj_bool(obj, "free_mark", defaults.free_mark, &mut repairs),
@@ -474,20 +480,20 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
         sentence_caps: obj_bool(obj, "sentence_caps", defaults.sentence_caps, &mut repairs),
         smart_typing: obj_bool(obj, "smart_typing", defaults.smart_typing, &mut repairs),
         esc_restore: obj_bool(obj, "esc_restore", defaults.esc_restore, &mut repairs),
-        raw_password: obj_bool(obj, "raw_password", defaults.raw_password, &mut repairs),
+        correct_previous: obj_bool(
+            obj,
+            "correct_previous",
+            defaults.correct_previous,
+            &mut repairs,
+        ),
+        private_words: obj_bool(obj, "private_words", defaults.private_words, &mut repairs),
+        learn_corrections: obj_bool(
+            obj,
+            "learn_corrections",
+            defaults.learn_corrections,
+            &mut repairs,
+        ),
         per_app_mode: obj_bool(obj, "per_app_mode", defaults.per_app_mode, &mut repairs),
-        per_app_encoding: obj_bool(
-            obj,
-            "per_app_encoding",
-            defaults.per_app_encoding,
-            &mut repairs,
-        ),
-        clipboard_fallback: obj_bool(
-            obj,
-            "clipboard_fallback",
-            defaults.clipboard_fallback,
-            &mut repairs,
-        ),
         switch_notice: obj_bool(obj, "switch_notice", defaults.switch_notice, &mut repairs),
         switch_beep: obj_bool(obj, "switch_beep", defaults.switch_beep, &mut repairs),
         ui_language: obj_enum(
@@ -511,24 +517,10 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             AccentPreset::parse_wire,
             &mut repairs,
         ),
-        accent_light: obj_color(obj, "accent_light", &defaults.accent_light, &mut repairs),
-        accent_dark: obj_color(obj, "accent_dark", &defaults.accent_dark, &mut repairs),
-        accent_auto_dark: obj_bool(
-            obj,
-            "accent_auto_dark",
-            defaults.accent_auto_dark,
-            &mut repairs,
-        ),
         start_with_windows: obj_bool(
             obj,
             "start_with_windows",
             defaults.start_with_windows,
-            &mut repairs,
-        ),
-        desktop_shortcut: obj_bool(
-            obj,
-            "desktop_shortcut",
-            defaults.desktop_shortcut,
             &mut repairs,
         ),
         run_as_admin: obj_bool(obj, "run_as_admin", defaults.run_as_admin, &mut repairs),
@@ -536,7 +528,6 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
         auto_update: obj_bool(obj, "auto_update", defaults.auto_update, &mut repairs),
         modern_marks: obj_bool(obj, "modern_marks", defaults.modern_marks, &mut repairs),
         only_two_modes: obj_bool(obj, "only_two_modes", defaults.only_two_modes, &mut repairs),
-        method_keys: obj_bool(obj, "method_keys", defaults.method_keys, &mut repairs),
         switch_keys: obj_string(obj, "switch_keys", &defaults.switch_keys, &mut repairs),
         game_mode_apps: obj_string_list(obj, "game_mode_apps", &mut repairs),
         onboarding_completed: obj_bool(
@@ -794,9 +785,7 @@ mod tests {
         assert!(s.shortcuts.is_empty());
         assert!(s.smart_typing);
         assert!(s.esc_restore);
-        assert!(s.raw_password);
         assert!(s.per_app_mode);
-        assert!(s.per_app_encoding);
         assert!(s.auto_update);
         assert!(s.start_with_windows);
         assert!(s.warn_other_ime);
@@ -839,19 +828,18 @@ mod tests {
         let raw = r#"{
             "schema_version": 1,
             "mode": "not-a-mode",
+            "accent_preset": "no-such-color",
             "input_method": "vni",
             "smart_typing": false,
-            "accent_light": "red",
             "switch_notice": false
         }"#;
         let loaded = parse_settings_json(raw);
         assert_eq!(loaded.settings.mode, Mode::Vietnamese);
         assert_eq!(loaded.settings.input_method, InputMethod::Vni);
         assert!(!loaded.settings.smart_typing);
-        assert_eq!(loaded.settings.accent_light, "#005FB8");
         assert!(!loaded.settings.switch_notice);
         assert!(loaded.repairs.iter().any(|r| r.field == "mode"));
-        assert!(loaded.repairs.iter().any(|r| r.field == "accent_light"));
+        assert!(loaded.repairs.iter().any(|r| r.field == "accent_preset"));
     }
 
     #[cfg(windows)]

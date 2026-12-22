@@ -64,6 +64,32 @@ pub fn legacy_running(image_paths: &[&str], run_value_points_to_legacy: bool) ->
     }
 }
 
+/// Other Vietnamese keyboards, by the names of their programs. Two of them
+/// at once type every mark twice.
+const OTHER_KEYBOARDS: [(&str, &str); 10] = [
+    ("unikeynt.exe", "UniKey"),
+    ("unikey.exe", "UniKey"),
+    ("evkey.exe", "EVKey"),
+    ("evkey32.exe", "EVKey"),
+    ("evkey64.exe", "EVKey"),
+    ("openkey.exe", "OpenKey"),
+    ("openkey64.exe", "OpenKey"),
+    ("gotiengviet.exe", "GoTiengViet"),
+    ("vietkey.exe", "Vietkey"),
+    ("vknt.exe", "Vietkey"),
+];
+
+/// The first other Vietnamese keyboard among the running programs.
+pub fn other_keyboard(image_paths: &[&str]) -> Option<&'static str> {
+    image_paths.iter().find_map(|path| {
+        let name = path.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
+        OTHER_KEYBOARDS
+            .iter()
+            .find(|(program, _)| *program == name)
+            .map(|(_, shown)| *shown)
+    })
+}
+
 /// Image string used for matching one process: the full path when
 /// the OS resolved it, else the bare Toolhelp file name (which never
 /// matches [`is_legacy_image`] by design: no install dir to check).
@@ -83,11 +109,16 @@ mod platform {
     /// `%LOCALAPPDATA%\Programs\EasyKey\`, or an `HKCU\...\Run\EasyKey`
     /// value pointing there. Never writes.
     pub fn detect_legacy_running() -> LegacyDetection {
+        detect_keyboards().0
+    }
+
+    /// Legacy, and any other Vietnamese keyboard, in one sweep.
+    pub fn detect_keyboards() -> (LegacyDetection, Option<&'static str>) {
         let images = running_process_images();
-        let run_legacy = legacy_run_value_points_to_legacy();
-        legacy_running(
-            &images.iter().map(String::as_str).collect::<Vec<_>>(),
-            run_legacy,
+        let images: Vec<&str> = images.iter().map(String::as_str).collect();
+        (
+            legacy_running(&images, legacy_run_value_points_to_legacy()),
+            other_keyboard(&images),
         )
     }
 
@@ -220,7 +251,7 @@ mod platform {
 }
 
 #[cfg(windows)]
-pub use platform::detect_legacy_running;
+pub use platform::{detect_keyboards, detect_legacy_running};
 
 #[cfg(test)]
 mod tests {
@@ -309,6 +340,18 @@ mod tests {
         assert_eq!(resolved.notice(), Some(LEGACY_RUNNING_NOTICE));
         assert_eq!(process_image(None, "EasyKey.exe".into()), "EasyKey.exe");
         assert_eq!(process_image(Some(String::new()), "x.exe".into()), "x.exe");
+    }
+
+    #[test]
+    fn other_keyboards_are_known_by_program_name() {
+        let running = [r"C:\Windows\explorer.exe", r"D:\Tools\UniKeyNT.exe"];
+        assert_eq!(other_keyboard(&running), Some("UniKey"));
+        assert_eq!(other_keyboard(&["EVKey64.exe"]), Some("EVKey"));
+        let ours = [
+            r"C:\Program Files\EasyKey2\2.0.0\easykey2.exe",
+            "keyboard.exe",
+        ];
+        assert_eq!(other_keyboard(&ours), None);
     }
 
     #[test]

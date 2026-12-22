@@ -1,12 +1,13 @@
 //! Shell IPC server: the per-user named pipe `\\.\pipe\EasyKey2.<user-sid>`
-//! carrying newline-delimited JSON at schema 1.1.0 (`docs/ipc-schema.json`,
+//! carrying newline-delimited JSON at schema 1.4.0 (`docs/ipc-schema.json`,
 //! defined in `easykey-tip/src/ipc.rs`).
 //!
 //! The shell is the single writer: each TIP connection gets the current
 //! settings snapshot on connect and a fresh line on every
-//! [`IpcClient::publish_settings`]. TIPs report `tip_activation` lines
-//! back; [`ShellIpc::tip_active`] feeds the path selector so the hook
-//! idles while a TIP owns composition (R-ARCH-2). The pipe DACL grants
+//! [`IpcClient::publish_settings`]. TIPs say with `tip_focus` lines
+//! whether the text they serve has the focus; [`ShellIpc::tip_active`]
+//! feeds the path selector so the hook idles then, and only then
+//! (R-ARCH-2). The pipe DACL grants
 //! only the current user and SYSTEM, with a medium-integrity mandatory
 //! label, so no other user (and no low-integrity process) can squat or
 //! read settings.
@@ -17,11 +18,12 @@
 //! detached rather than failing shell startup.
 
 use crate::settings::Settings;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use easykey_engine::private::PrivateWords;
+use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Wire schema version (`docs/ipc-schema.json`); same-major peers only.
-pub const IPC_SCHEMA_VERSION: &str = "1.1.0";
+pub const IPC_SCHEMA_VERSION: &str = "1.4.0";
 /// Pipe name prefix; the current user's SID string completes the name.
 pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
 
@@ -53,19 +55,84 @@ pub trait IpcClient {
     fn drain_events(&self) -> Vec<ShellIpcEvent>;
 }
 
+type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
+type FocusHandler = Box<dyn Fn(Option<bool>) + Send + Sync>;
+
+/// One `tip_focus` line: thread `tid` of process `pid` gained or lost the
+/// focus of a text the TIP can write to. Each comes on a connection of its
+/// own, so `seq` tells the newer of two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TipFocus {
+    pid: u32,
+    tid: u32,
+    seq: u64,
+    owns: bool,
+}
+
+/// Where a TIP is ready to type.
+#[derive(Default)]
+struct TipOwners {
+    /// A TIP has reported at least once: "no" is an answer from then on.
+    heard: bool,
+    threads: HashMap<(u32, u32), (u64, bool)>,
+}
+
+impl TipOwners {
+    fn note(&mut self, focus: TipFocus) {
+        self.heard = true;
+        let last = self.threads.entry((focus.pid, focus.tid)).or_default();
+        if focus.seq >= last.0 {
+            *last = (focus.seq, focus.owns);
+        }
+    }
+
+    /// The process is gone, or its TIP lost the shell and will say it all
+    /// again.
+    fn forget(&mut self, pid: u32) {
+        self.threads.retain(|thread, _| thread.0 != pid);
+    }
+
+    fn pids(&self) -> impl Iterator<Item = u32> + '_ {
+        let owning = self.threads.iter().filter(|(_, (_, owns))| *owns);
+        owning.map(|((pid, _), _)| *pid)
+    }
+
+    /// `None` while no TIP has said anything.
+    fn active(&self) -> Option<bool> {
+        self.heard.then(|| self.pids().next().is_some())
+    }
+}
+
 struct Shared {
     state: Mutex<SettingsSnapshot>,
+    /// The user's own words and their revision; writers wait on `state`
+    /// for both.
+    words: Mutex<(u64, Arc<PrivateWords>)>,
+    /// Told about every word a TIP reports as taken back with Esc.
+    on_restored: Mutex<Option<RestoredHandler>>,
     /// Signalled on publish and on connection close; writer threads
     /// wait here for a revision newer than the last one they sent.
     changed: Condvar,
     events: Mutex<Vec<ShellIpcEvent>>,
-    /// True once any valid `tip_activation` report has arrived, so
-    /// `tip_active` can distinguish "unknown" from "reported inactive".
-    tip_seen: AtomicBool,
-    /// Connections currently reporting active. Per-connection reports
-    /// are deduplicated by the reader thread, and a disconnect without
-    /// an inactive report still decrements.
-    tip_active_count: AtomicUsize,
+    tip_owners: Mutex<TipOwners>,
+    /// Told the new [`ShellIpc::tip_active`] after every report.
+    on_tip_focus: Mutex<Option<FocusHandler>>,
+}
+
+impl Shared {
+    fn change_owners(&self, change: impl FnOnce(&mut TipOwners)) {
+        // The handler runs inside the lock: two reports at once must not
+        // leave the older answer behind.
+        let Ok(mut owners) = self.tip_owners.lock() else {
+            return;
+        };
+        change(&mut owners);
+        if let Ok(handler) = self.on_tip_focus.lock() {
+            if let Some(handler) = handler.as_ref() {
+                handler(owners.active());
+            }
+        }
+    }
 }
 
 /// Settings publisher plus (on Windows) the named-pipe server TIPs
@@ -104,10 +171,12 @@ impl ShellIpc {
                     revision: 0,
                     settings,
                 }),
+                words: Mutex::new((0, Arc::default())),
+                on_restored: Mutex::new(None),
                 changed: Condvar::new(),
                 events: Mutex::new(Vec::new()),
-                tip_seen: AtomicBool::new(false),
-                tip_active_count: AtomicUsize::new(0),
+                tip_owners: Mutex::default(),
+                on_tip_focus: Mutex::new(None),
             }),
         }
     }
@@ -123,13 +192,46 @@ impl ShellIpc {
         ipc
     }
 
-    /// TIP activation for the path selector: `None` until the first
-    /// valid report, then whether any TIP connection reports active.
+    /// Send the user's own words to every TIP, now and on connect.
+    pub fn publish_words(&self, words: Arc<PrivateWords>) {
+        // `state` is what the writers wait with, so none can miss this.
+        let Ok(_state) = self.shared.state.lock() else {
+            return;
+        };
+        if let Ok(mut current) = self.shared.words.lock() {
+            if current.1 != words {
+                *current = (current.0 + 1, words);
+            }
+        }
+        self.shared.changed.notify_all();
+    }
+
+    /// `handler` runs on a pipe thread.
+    pub fn on_restored(&self, handler: impl Fn(String) + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.shared.on_restored.lock() {
+            *slot = Some(Box::new(handler));
+        }
+    }
+
+    /// For the path selector: does a TIP serve the text that has the
+    /// focus? `None` until the first report.
     pub fn tip_active(&self) -> Option<bool> {
-        if self.shared.tip_seen.load(Ordering::SeqCst) {
-            Some(self.shared.tip_active_count.load(Ordering::SeqCst) > 0)
-        } else {
-            None
+        self.shared.tip_owners.lock().ok()?.active()
+    }
+
+    /// Does a TIP inside process `pid` serve the text that has the focus?
+    pub fn tip_owns(&self, pid: u32) -> bool {
+        self.shared
+            .tip_owners
+            .lock()
+            .is_ok_and(|owners| owners.pids().any(|owner| owner == pid))
+    }
+
+    /// `handler` runs on a pipe thread and must not call back into the
+    /// owner queries.
+    pub fn on_tip_focus(&self, handler: impl Fn(Option<bool>) + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.shared.on_tip_focus.lock() {
+            *slot = Some(Box::new(handler));
         }
     }
 
@@ -175,7 +277,7 @@ impl IpcClient for ShellIpc {
     }
 }
 
-/// One NDJSON `settings` line at schema 1.1.0. The shell has no
+/// One NDJSON `settings` line at the current schema. The shell has no
 /// enabled/pass-through setting of its own: the TIP is enabled and the
 /// kill switch stays the registry flag the TIP reads itself, so both
 /// wire fields are constant here.
@@ -191,29 +293,86 @@ fn settings_wire_line(settings: &Settings) -> String {
         "modern_marks": settings.modern_marks,
         "code_table": settings.encoding.as_wire(),
         "pass_through": false,
-        "raw_password": settings.raw_password,
+        // Always: older text services still ask.
+        "raw_password": true,
+        "correct_previous": settings.correct_previous,
+        "learn_corrections": settings.learn_corrections,
+        "esc_restore": settings.esc_restore,
+        "quick_typing": settings.quick_typing,
+        "first_consonants": settings.first_consonants,
+        "last_consonants": settings.last_consonants,
+        "sentence_caps": settings.sentence_caps,
+        "match_shortcut_case": settings.match_shortcut_case,
+        "shortcuts_in_english": settings.shortcuts_in_english,
     })
     .to_string()
 }
 
-/// Parse one `tip_activation` line, major-gated: a peer on another
-/// schema major is refused, never guessed. Returns the `active` bit.
-fn parse_tip_activation(line: &str) -> Option<bool> {
+/// One `shortcuts` line: the whole table, empty while shortcuts are off.
+fn shortcuts_wire_line(shortcuts: &[(String, String)]) -> String {
+    serde_json::json!({
+        "type": "shortcuts",
+        "schema_version": IPC_SCHEMA_VERSION,
+        "entries": shortcuts,
+    })
+    .to_string()
+}
+
+/// One `private_dict` line: hashes and kinds, never a word (R-PDICT-5).
+fn words_wire_line(words: &PrivateWords) -> String {
+    let [a, b] = words.key();
+    let entries: Vec<_> = words
+        .entries()
+        .iter()
+        .map(|(hash, rule)| (format!("{hash:016x}"), rule.as_wire()))
+        .collect();
+    serde_json::json!({
+        "type": "private_dict",
+        "schema_version": IPC_SCHEMA_VERSION,
+        "key": format!("{a:016x}{b:016x}"),
+        "entries": entries,
+    })
+    .to_string()
+}
+
+/// One message of type `kind` from a TIP, major-gated: a peer on another
+/// schema major is refused, never guessed.
+fn parse_tip_message(line: &str, kind: &str) -> Option<serde_json::Value> {
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
-    if value.get("type")?.as_str()? != "tip_activation" {
+    if value.get("type")?.as_str()? != kind {
         return None;
     }
     let version = value.get("schema_version")?.as_str()?;
-    if version.split('.').next() != IPC_SCHEMA_VERSION.split('.').next() {
-        return None;
-    }
-    value.get("active")?.as_bool()
+    (version.split('.').next() == IPC_SCHEMA_VERSION.split('.').next()).then_some(value)
+}
+
+/// The process that says hello with a `tip_activation` line.
+fn parse_tip_activation(line: &str) -> Option<u32> {
+    let value = parse_tip_message(line, "tip_activation")?;
+    value.get("pid")?.as_u64()?.try_into().ok()
+}
+
+fn parse_tip_focus(line: &str) -> Option<TipFocus> {
+    let value = parse_tip_message(line, "tip_focus")?;
+    let number = |key: &str| value.get(key)?.as_u64();
+    Some(TipFocus {
+        pid: number("pid")?.try_into().ok()?,
+        tid: number("tid")?.try_into().ok()?,
+        seq: number("seq")?,
+        owns: value.get("owns")?.as_bool()?,
+    })
+}
+
+fn parse_word_restored(line: &str) -> Option<String> {
+    let value = parse_tip_message(line, "word_restored")?;
+    Some(value.get("word")?.as_str()?.to_owned())
 }
 
 #[cfg(windows)]
 mod win {
     use super::*;
     use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use windows_sys::core::PWSTR;
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, LocalFree, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE,
@@ -463,8 +622,8 @@ mod win {
     }
 
     /// One TIP connection: a writer thread pushes the snapshot on
-    /// connect and on every publish; this thread reads activation
-    /// reports until the TIP disconnects.
+    /// connect and on every publish; this thread reads what the TIP
+    /// reports until it disconnects.
     fn connection(shared: Arc<Shared>, handle: HANDLE) {
         let closed = Arc::new(AtomicBool::new(false));
         {
@@ -474,7 +633,8 @@ mod win {
             std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed));
         }
 
-        let mut reported_active = false;
+        // The host process, on the connection its TIP keeps open.
+        let mut host = None;
         let mut pending = String::new();
         let mut buf = [0u8; 4096];
         while let Some(n) = overlapped_read(handle, &mut buf) {
@@ -484,20 +644,21 @@ mod win {
             }
             while let Some(pos) = pending.find('\n') {
                 let line: String = pending.drain(..=pos).collect();
-                if let Some(active) = parse_tip_activation(line.trim()) {
-                    shared.tip_seen.store(true, Ordering::SeqCst);
-                    if active && !reported_active {
-                        shared.tip_active_count.fetch_add(1, Ordering::SeqCst);
-                        reported_active = true;
-                    } else if !active && reported_active {
-                        shared.tip_active_count.fetch_sub(1, Ordering::SeqCst);
-                        reported_active = false;
+                if let Some(pid) = parse_tip_activation(line.trim()) {
+                    host = Some(pid);
+                } else if let Some(focus) = parse_tip_focus(line.trim()) {
+                    shared.change_owners(|owners| owners.note(focus));
+                } else if let Some(word) = parse_word_restored(line.trim()) {
+                    if let Ok(handler) = shared.on_restored.lock() {
+                        if let Some(handler) = handler.as_ref() {
+                            handler(word);
+                        }
                     }
                 }
             }
         }
-        if reported_active {
-            shared.tip_active_count.fetch_sub(1, Ordering::SeqCst);
+        if let Some(pid) = host {
+            shared.change_owners(|owners| owners.forget(pid));
         }
         closed.store(true, Ordering::SeqCst);
         shared.changed.notify_all();
@@ -509,8 +670,12 @@ mod win {
 
     fn writer(shared: Arc<Shared>, handle: HANDLE, closed: Arc<AtomicBool>) {
         let mut last_sent: Option<u64> = None;
+        // Revision 0 is "no words", which is how a TIP starts.
+        let mut words_sent = 0;
+        // An empty table is how a TIP starts, too.
+        let mut shortcuts_sent = Vec::new();
         loop {
-            let (line, revision) = {
+            let line = {
                 let Ok(mut state) = shared.state.lock() else {
                     return;
                 };
@@ -519,7 +684,19 @@ mod win {
                         return;
                     }
                     if last_sent != Some(state.revision) {
-                        break (settings_wire_line(&state.settings), state.revision);
+                        last_sent = Some(state.revision);
+                        break settings_wire_line(&state.settings);
+                    }
+                    let shortcuts = crate::hook::active_shortcuts(&state.settings);
+                    if shortcuts != shortcuts_sent {
+                        shortcuts_sent = shortcuts;
+                        break shortcuts_wire_line(&shortcuts_sent);
+                    }
+                    if let Ok(words) = shared.words.lock() {
+                        if words_sent != words.0 {
+                            words_sent = words.0;
+                            break words_wire_line(&words.1);
+                        }
                     }
                     let Ok(next) = shared.changed.wait(state) else {
                         return;
@@ -532,7 +709,6 @@ mod win {
             if !overlapped_write(handle, &bytes) {
                 break;
             }
-            last_sent = Some(revision);
         }
         // Write side is dead: disconnect so the reader thread's
         // blocking read fails instead of leaking the connection.
@@ -587,13 +763,12 @@ mod tests {
             free_mark: true,
             smart_typing: false,
             modern_marks: true,
-            raw_password: false,
             ..Settings::default()
         };
         let value: serde_json::Value =
             serde_json::from_str(&settings_wire_line(&settings)).unwrap();
         assert_eq!(value["type"], "settings");
-        assert_eq!(value["schema_version"], "1.1.0");
+        assert_eq!(value["schema_version"], "1.4.0");
         assert_eq!(value["enabled"], true);
         assert_eq!(value["method"], "simple-telex");
         assert_eq!(value["mode"], "ev");
@@ -602,7 +777,40 @@ mod tests {
         assert_eq!(value["modern_marks"], true);
         assert_eq!(value["code_table"], "tcvn3");
         assert_eq!(value["pass_through"], false);
-        assert_eq!(value["raw_password"], false);
+        assert_eq!(value["raw_password"], true);
+        assert_eq!(value["correct_previous"], true);
+        assert_eq!(value["learn_corrections"], false);
+    }
+
+    #[test]
+    fn shortcuts_go_out_as_pairs() {
+        assert_eq!(
+            shortcuts_wire_line(&[("ko".into(), "không".into())]),
+            r#"{"entries":[["ko","không"]],"schema_version":"1.4.0","type":"shortcuts"}"#
+        );
+    }
+
+    #[test]
+    fn own_words_go_out_as_hashes_only() {
+        use easykey_engine::private::WordRule;
+        let words = PrivateWords::from_words([1, 2], [("bimat", WordRule::Keep)]);
+        let line = words_wire_line(&words);
+        assert!(!line.contains("bimat"), "{line}");
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["type"], "private_dict");
+        assert_eq!(value["key"], "00000000000000010000000000000002");
+        assert_eq!(value["entries"][0][0].as_str().unwrap().len(), 16);
+        assert_eq!(value["entries"][0][1], "keep");
+    }
+
+    #[test]
+    fn word_restored_parse_is_major_gated() {
+        let line = |version: &str| {
+            format!(r#"{{"type":"word_restored","schema_version":"{version}","word":"banr"}}"#)
+        };
+        assert_eq!(parse_word_restored(&line("1.3.0")).as_deref(), Some("banr"));
+        assert_eq!(parse_word_restored(&line("2.0.0")), None);
+        assert_eq!(parse_tip_activation(&line("1.3.0")), None);
     }
 
     #[test]
@@ -612,8 +820,8 @@ mod tests {
                 r#"{{"type":"tip_activation","schema_version":"{version}","pid":7,"active":{active},"profile_langid":1066}}"#
             )
         };
-        assert_eq!(parse_tip_activation(&line("1.0.0", true)), Some(true));
-        assert_eq!(parse_tip_activation(&line("1.9.9", false)), Some(false));
+        assert_eq!(parse_tip_activation(&line("1.0.0", true)), Some(7));
+        assert_eq!(parse_tip_activation(&line("1.9.9", false)), Some(7));
         assert_eq!(parse_tip_activation(&line("2.0.0", true)), None);
         assert_eq!(parse_tip_activation(&line("", true)), None);
         assert_eq!(
@@ -621,6 +829,51 @@ mod tests {
             None
         );
         assert_eq!(parse_tip_activation("not json"), None);
+    }
+
+    #[test]
+    fn the_hook_yields_only_where_a_tip_has_the_focus() {
+        let focus = |pid, seq, owns| TipFocus {
+            pid,
+            tid: pid + 1,
+            seq,
+            owns,
+        };
+        let mut owners = TipOwners::default();
+        assert_eq!(owners.active(), None);
+        owners.note(focus(10, 1, true));
+        assert_eq!(owners.active(), Some(true));
+        // On to an app without a TIP: the hook types there.
+        owners.note(focus(10, 2, false));
+        assert_eq!(owners.active(), Some(false));
+        // From one TIP to another, the "lost" line coming late.
+        owners.note(focus(10, 3, true));
+        owners.note(focus(20, 1, true));
+        owners.note(focus(10, 4, false));
+        assert_eq!(owners.pids().collect::<Vec<_>>(), [20]);
+        // A line overtaken by a newer one of the same thread is ignored.
+        owners.note(focus(20, 3, false));
+        owners.note(focus(20, 2, true));
+        assert_eq!(owners.active(), Some(false));
+        // An app that crashes with the focus gives it up.
+        owners.note(focus(20, 4, true));
+        owners.forget(20);
+        assert_eq!(owners.active(), Some(false));
+    }
+
+    #[test]
+    fn tip_focus_parses_whole_or_not_at_all() {
+        let line =
+            r#"{"type":"tip_focus","schema_version":"1.4.0","pid":7,"tid":8,"seq":9,"owns":true}"#;
+        let expected = TipFocus {
+            pid: 7,
+            tid: 8,
+            seq: 9,
+            owns: true,
+        };
+        assert_eq!(parse_tip_focus(line), Some(expected));
+        assert_eq!(parse_tip_focus(&line.replace("1.4.0", "2.0.0")), None);
+        assert_eq!(parse_tip_focus(&line.replace("7", "-7")), None);
     }
 
     #[cfg(windows)]
@@ -660,9 +913,15 @@ mod tests {
         assert_eq!(value["method"], "telex");
         assert_eq!(ipc.tip_active(), None);
 
-        // Activation report flips tip_active.
+        // The host says hello, then that its text has the focus.
         file.write_all(
-            b"{\"type\":\"tip_activation\",\"schema_version\":\"1.0.0\",\"pid\":7,\"active\":true,\"profile_langid\":1066}\n",
+            concat!(
+                r#"{"type":"tip_activation","schema_version":"1.0.0","pid":7,"active":true,"profile_langid":1066}"#,
+                "\n",
+                r#"{"type":"tip_focus","schema_version":"1.4.0","pid":7,"tid":8,"seq":1,"owns":true}"#,
+                "\n",
+            )
+            .as_bytes(),
         )
         .unwrap();
         file.flush().unwrap();
@@ -689,5 +948,79 @@ mod tests {
         assert_eq!(value["mode"], "e");
         assert_eq!(value["method"], "vni");
         assert_eq!(value["code_table"], "vni-windows");
+
+        // A new shortcut brings the settings and then the table.
+        let entry = |trigger: &str| crate::settings::ShortcutEntry {
+            trigger: trigger.into(),
+            replacement: "không".into(),
+        };
+        ipc.publish_settings(Settings {
+            shortcuts_enabled: true,
+            shortcuts: vec![entry("ko")],
+            ..Settings::default()
+        })
+        .unwrap();
+        for kind in ["settings", "shortcuts"] {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(value["type"], kind);
+        }
+        assert!(line.contains(r#"["ko","không"]"#), "{line}");
+
+        // Own words follow as a line of their own.
+        ipc.publish_words(Arc::new(PrivateWords::from_words(
+            [1, 2],
+            [("as", easykey_engine::private::WordRule::Keep)],
+        )));
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(
+            line.trim_end(),
+            words_wire_line(&ipc.shared.words.lock().unwrap().1)
+        );
+
+        // A word taken back comes in on a short connection, the way the
+        // TIP sends it: write, flush until read, close.
+        let (sender, restored) = std::sync::mpsc::channel();
+        ipc.on_restored(move |word| {
+            let _ = sender.send(word);
+        });
+        let mut short = loop {
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&name)
+            {
+                Ok(file) => break file,
+                Err(_) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(err) => panic!("second connection to {name}: {err}"),
+            }
+        };
+        writeln!(
+            short,
+            r#"{{"type":"word_restored","schema_version":"1.3.0","word":"banr"}}"#
+        )
+        .unwrap();
+        short.sync_all().unwrap();
+        drop(short);
+        assert_eq!(
+            restored.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok("banr".to_string())
+        );
+        assert!(ipc.tip_owns(7) && !ipc.tip_owns(8));
+
+        // The host goes away without a word.
+        let (sender, active) = std::sync::mpsc::channel();
+        ipc.on_tip_focus(move |tip| {
+            let _ = sender.send(tip);
+        });
+        drop((reader, file));
+        assert_eq!(
+            active.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(Some(false))
+        );
     }
 }

@@ -28,7 +28,7 @@ component Mark inherits Rectangle {
 }
 
 export component SetupWindow inherits Window {
-    title: Lang.t("Bộ cài EasyKey 2.0", "EasyKey 2.0 Setup");
+    title: Lang.t("Bộ cài EasyKey", "EasyKey Setup");
     no-frame: true;
     background: transparent;
     default-font-family: Theme.font;
@@ -101,10 +101,10 @@ export component SetupWindow inherits Window {
                         VerticalLayout {
                             alignment: center;
                             Text {
-                                text: root.step == Step.ready ? Lang.t("Cài EasyKey 2.0", "Install EasyKey 2.0")
+                                text: root.step == Step.ready ? Lang.t("Cài EasyKey", "Install EasyKey")
                                     : root.step == Step.installing ? Lang.t("Đang cài…", "Installing…")
                                     : root.step == Step.installed ? Lang.t("Đã cài xong", "EasyKey is installed")
-                                    : root.step == Step.confirm-removal ? Lang.t("Gỡ EasyKey 2.0?", "Remove EasyKey 2.0?")
+                                    : root.step == Step.confirm-removal ? Lang.t("Gỡ EasyKey?", "Remove EasyKey?")
                                     : root.step == Step.removing ? Lang.t("Đang gỡ…", "Removing…")
                                     : root.step == Step.removed ? Lang.t("Đã gỡ EasyKey", "EasyKey was removed")
                                     : root.removal ? Lang.t("Chưa gỡ được", "EasyKey was not removed")
@@ -144,8 +144,8 @@ export component SetupWindow inherits Window {
                             }
                             Body {
                                 text: Lang.t(
-                                    "Khi EasyKey Legacy đang bật, EasyKey 2.0 tạm nghỉ để không gõ dấu hai lần. Cài đặt của bản Legacy vẫn giữ nguyên.",
-                                    "While EasyKey Legacy is on, EasyKey 2.0 stays idle so marks are not typed twice. Legacy settings stay as they are.");
+                                    "Khi EasyKey Legacy đang bật, EasyKey tạm nghỉ để không gõ dấu hai lần. Cài đặt của bản Legacy vẫn giữ nguyên.",
+                                    "While EasyKey Legacy is on, EasyKey stays idle so marks are not typed twice. Legacy settings stay as they are.");
                                 font-size: Theme.fs-sub;
                             }
                         }

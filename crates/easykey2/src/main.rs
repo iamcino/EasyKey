@@ -1,11 +1,12 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
-use easykey2::settings::{InputMethod, Settings, UiLanguage};
+use easykey2::settings::{InputMethod, UiLanguage};
 use easykey2::tray::TrayAction;
 use easykey2::{
-    apply_settings_to_onboarding, apply_settings_to_window, apply_theme_to_component,
-    bind_frame_for, bind_native_frame, bind_onboarding_native_frame, wire_settings_window,
-    wire_window_chrome, HotkeyCaptureWindow, OnboardingWindow, SettingsWindow, ShellState,
+    apply_front_to_window, apply_settings_to_onboarding, apply_settings_to_window,
+    apply_theme_to_component, bind_frame_for, bind_native_frame, bind_onboarding_native_frame,
+    switch_key_names, wire_settings_window, wire_window_chrome, HotkeyCaptureWindow,
+    OnboardingWindow, SettingsWindow, ShellState,
 };
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -16,6 +17,11 @@ struct HeldHotkeyDialog {
     _frame_timer: Option<slint::Timer>,
     _motion_timer: slint::Timer,
 }
+
+#[cfg(windows)]
+type Shell = ShellState<easykey2::settings::registry::RegistrySettingsStore>;
+#[cfg(windows)]
+type TrayCell = Rc<RefCell<Option<easykey2::tray::native::TrayController>>>;
 
 fn canonical_hotkey(text: &str) -> Option<String> {
     let mut control = false;
@@ -71,6 +77,17 @@ fn main() -> Result<(), slint::PlatformError> {
     let store = Rc::new(easykey2::settings::registry::RegistrySettingsStore::production());
     #[cfg(not(windows))]
     let store = Rc::new(easykey2::settings::MemorySettingsStore::new());
+
+    #[cfg(windows)]
+    {
+        use easykey2::settings::SettingsStore;
+        let run_as_admin = store
+            .load()
+            .is_ok_and(|loaded| loaded.settings.run_as_admin);
+        if !smoke && easykey2::system_win::handed_over(run_as_admin) {
+            return Ok(());
+        }
+    }
 
     // One shell per session. A second start shows the first one's Settings.
     #[cfg(windows)]
@@ -136,7 +153,20 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     #[cfg(windows)]
+    let notice_window = Rc::new(easykey2::notice_win::SwitchNotice::default());
+    #[cfg(windows)]
     wire_tray(&ui, shell.clone(), tray_cell.clone());
+    #[cfg(windows)]
+    {
+        let notice_window = notice_window.clone();
+        let weak = ui.as_weak();
+        easykey2::system_win::wire_admin_switch(&ui, shell.clone(), move |text| {
+            let dark = weak
+                .upgrade()
+                .is_some_and(|ui| ui.global::<easykey2::Theme>().get_dark());
+            notice_window.tell(text, dark);
+        });
+    }
 
     let hotkey_dialog = Rc::new(RefCell::new(None::<HeldHotkeyDialog>));
     #[cfg(windows)]
@@ -162,72 +192,115 @@ fn main() -> Result<(), slint::PlatformError> {
         runtime.set_legacy_hold(legacy_detection.running, latch.hook_enabled(inputs));
         easykey2::hook_win::install_for_shared(&runtime);
 
-        // Switch chord (Alt+Z by default): the hook hands the next mode
-        // to the event loop, which persists it like the tray does.
+        // The switch keys (Alt+Z by default): the hook hands them to the
+        // event loop, which knows the mode in use and stores the next one.
         {
             let weak = std::sync::Mutex::new(ui.as_weak());
-            easykey2::hook_win::set_switch_handler(Box::new(move |mode| {
+            easykey2::hook_win::set_switch_handler(Box::new(move || {
                 let Ok(weak) = weak.lock() else { return };
-                let weak = weak.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.invoke_tray_action(TrayAction::SetMode(mode).as_i32());
-                    }
-                });
+                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_switched_by_keys());
             }));
+            let shell = shell.clone();
+            let tray_cell = tray_cell.clone();
+            let weak = ui.as_weak();
+            let notice_window = notice_window.clone();
+            ui.on_switched_by_keys(move || {
+                use easykey2::{apps, notice};
+                shell.change_for_front(|settings, front| {
+                    let next = apps::next_mode(settings.mode, settings.only_two_modes);
+                    settings.choose_mode(front, next);
+                });
+                let Some(ui) = weak.upgrade() else { return };
+                show_state(&ui, &shell, &tray_cell);
+                let settings = shell.settings.borrow();
+                if settings.switch_notice {
+                    let text = notice::mode_text(&settings);
+                    notice_window.show(text, ui.global::<easykey2::Theme>().get_dark());
+                }
+                if settings.switch_beep {
+                    easykey2::notice_win::beep();
+                }
+            });
         }
 
-        // Path selection is live, not startup-only: Legacy can start
-        // or exit while 2.0 runs, and a TIP can
-        // activate or deactivate at any focus change. Poll TIP
-        // activation over IPC every 500 ms; the process sweep for
-        // Legacy runs every 6th tick (3 s). On either change, move
-        // hook state (idle while the TIP owns composition) and the
-        // tray notice together.
-        let legacy_timer = slint::Timer::default();
+        // Words taken back with Esc come from the hook and from the TIPs;
+        // both hand them to the event loop, which owns the list.
+        easykey2::hook_win::set_words_shared(shell.words_snapshot());
         {
+            let weak = std::sync::Arc::new(std::sync::Mutex::new(ui.as_weak()));
+            let hand_over = move |word: String| {
+                let Ok(weak) = weak.lock() else { return };
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.invoke_word_restored(word.into());
+                });
+            };
+            easykey2::hook_win::set_restored_handler(Box::new(hand_over.clone()));
+            shell.ipc.on_restored(hand_over);
+        }
+
+        // Who types is settled when the focus moves (R-ARCH-2), and only
+        // then: nothing polls (R-PERF-3). A TIP says over IPC when its text
+        // gains or loses the focus. Legacy can start or exit while EasyKey
+        // runs; it is looked for each time another app
+        // comes to the front.
+        shell.legacy_running.set(legacy_detection.running);
+        {
+            let weak = std::sync::Mutex::new(ui.as_weak());
+            shell.ipc.on_tip_focus(move |tip_active| {
+                easykey2::hook_win::set_tip_active_shared(tip_active);
+                let Ok(weak) = weak.lock() else { return };
+                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_tip_focus_changed());
+            });
+            let shell = shell.clone();
+            let weak = ui.as_weak();
+            ui.on_tip_focus_changed(move || {
+                shell.tip_focus_changed();
+                if let Some(ui) = weak.upgrade() {
+                    apply_front_to_window(&ui, &shell);
+                }
+            });
+        }
+        // A TIP may have spoken between the check above and the handler.
+        runtime.set_tip_active(shell.ipc.tip_active());
+        let focus_watch = {
             let runtime = runtime.clone();
             let shell = shell.clone();
             let tray_cell = tray_cell.clone();
-            let last = std::cell::Cell::new((legacy_detection.running, shell.ipc.tip_active()));
-            let tick = std::cell::Cell::new(0u32);
-            legacy_timer.start(
-                slint::TimerMode::Repeated,
-                std::time::Duration::from_millis(500),
-                move || {
-                    let tick_now = tick.get() + 1;
-                    tick.set(tick_now);
-                    let detection =
-                        (tick_now % 6 == 0).then(easykey2::legacy_guard::detect_legacy_running);
-                    let legacy_running = detection
-                        .as_ref()
-                        .map_or(last.get().0, |detection| detection.running);
-                    let tip_active = shell.ipc.tip_active();
-                    if (legacy_running, tip_active) == last.get() {
-                        return;
+            let weak = ui.as_weak();
+            easykey2::focus_win::watch(move |app| {
+                let (detection, other) = easykey2::legacy_guard::detect_keyboards();
+                if shell.other_keyboard.replace(other) != other {
+                    let settings = shell.settings.borrow();
+                    if let (Some(name), true, Some(ui)) =
+                        (other, settings.warn_other_ime, weak.upgrade())
+                    {
+                        notice_window.tell(
+                            &easykey2::other_keyboard_text(&settings, name),
+                            ui.global::<easykey2::Theme>().get_dark(),
+                        );
                     }
-                    let legacy_changed = legacy_running != last.get().0;
-                    last.set((legacy_running, tip_active));
+                }
+                if shell.legacy_running.replace(detection.running) != detection.running {
                     let inputs = SelectorInputs {
-                        tip_active,
-                        legacy_running,
+                        tip_active: shell.ipc.tip_active(),
+                        legacy_running: detection.running,
                         secure_desktop: false,
                     };
                     let mut latch = LatchedPath::new();
                     latch.begin(inputs);
-                    runtime.set_legacy_hold(legacy_running, latch.hook_enabled(inputs));
-                    if legacy_changed {
-                        if let (Some(detection), Some(tray)) =
-                            (&detection, tray_cell.borrow_mut().as_mut())
-                        {
-                            tray.set_legacy_notice(detection.notice(), &shell.settings.borrow());
-                        }
+                    runtime.set_legacy_hold(detection.running, latch.hook_enabled(inputs));
+                    if let Some(tray) = tray_cell.borrow_mut().as_mut() {
+                        tray.set_legacy_notice(detection.notice(), &shell.settings.borrow());
                     }
-                    tracing::info!(legacy_running, ?tip_active, "path selector inputs changed");
-                },
-            );
-        }
-        (runtime, legacy_timer)
+                    tracing::info!(legacy_running = detection.running, "Legacy guard changed");
+                }
+                shell.app_in_front(app);
+                if let Some(ui) = weak.upgrade() {
+                    show_state(&ui, &shell, &tray_cell);
+                }
+            })
+        };
+        (runtime, focus_watch)
     };
 
     let onboarding_complete = shell.settings.borrow().onboarding_completed;
@@ -296,7 +369,14 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    slint::run_event_loop_until_quit()
+    let result = slint::run_event_loop_until_quit();
+    #[cfg(windows)]
+    {
+        // The next shell can only start once this one has given up its place.
+        drop(_instance);
+        easykey2::system_win::start_next();
+    }
+    result
 }
 
 /// Runs on the listener thread, possibly before the window exists.
@@ -349,21 +429,29 @@ fn legacy_settings_root_exists() -> bool {
 #[cfg(windows)]
 fn sync_tray(
     tray_cell: &Rc<RefCell<Option<easykey2::tray::native::TrayController>>>,
-    settings: &Settings,
+    shell: &Shell,
     dark: bool,
 ) {
     if let Some(tray) = tray_cell.borrow_mut().as_mut() {
-        tray.sync(settings, dark);
+        tray.sync(
+            &shell.settings.borrow(),
+            shell.front.borrow().as_ref(),
+            dark,
+        );
     }
-    easykey2::hook_win::refresh_shared(settings);
+    easykey2::hook_win::refresh_shared(&shell.hook_settings());
+}
+
+/// Show what is in use now, everywhere: Settings, the tray and the hook.
+#[cfg(windows)]
+fn show_state(ui: &SettingsWindow, shell: &Shell, tray_cell: &TrayCell) {
+    apply_settings_to_window(ui, &shell.settings.borrow());
+    apply_front_to_window(ui, shell);
+    sync_tray(tray_cell, shell, ui.global::<easykey2::Theme>().get_dark());
 }
 
 #[cfg(windows)]
-fn wire_tray(
-    ui: &SettingsWindow,
-    shell: Rc<ShellState<easykey2::settings::registry::RegistrySettingsStore>>,
-    tray_cell: Rc<RefCell<Option<easykey2::tray::native::TrayController>>>,
-) {
+fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
     // Keep the native menu in step after Settings writes. No polling timer is
     // involved: this is a direct callback from the write path.
     {
@@ -372,8 +460,9 @@ fn wire_tray(
         let weak = ui.as_weak();
         ui.on_settings_applied(move || {
             if let Some(ui) = weak.upgrade() {
+                apply_front_to_window(&ui, &shell);
                 let dark = ui.global::<easykey2::Theme>().get_dark();
-                sync_tray(&tray_cell, &shell.settings.borrow(), dark);
+                sync_tray(&tray_cell, &shell, dark);
                 if easykey2::update_win::is_installed() {
                     easykey2::update_win::sync_autostart(&shell.settings.borrow());
                 }
@@ -385,6 +474,7 @@ fn wire_tray(
         let shell = shell.clone();
         let tray_cell = tray_cell.clone();
         let weak = ui.as_weak();
+        let convert_cell = Rc::new(RefCell::new(None));
         ui.on_tray_action(move |raw| {
             let action = TrayAction::from_i32(raw);
             let mut changed = false;
@@ -402,7 +492,11 @@ fn wire_tray(
                     }
                 }
                 TrayAction::SetMode(mode) => {
-                    shell.settings.borrow_mut().mode = mode;
+                    let front = shell.front.borrow();
+                    shell
+                        .settings
+                        .borrow_mut()
+                        .choose_mode(front.as_ref(), mode);
                     changed = true;
                 }
                 TrayAction::SetInputMethod(method) => {
@@ -410,14 +504,18 @@ fn wire_tray(
                     changed = true;
                 }
                 TrayAction::SetEncoding(encoding) => {
-                    shell.settings.borrow_mut().encoding = encoding;
+                    let front = shell.front.borrow();
+                    let mut settings = shell.settings.borrow_mut();
+                    settings.choose_encoding(front.as_ref(), encoding);
                     changed = true;
                 }
-                TrayAction::ConvertText => {
-                    tracing::warn!(
-                        "convert text action has no U7 surface; no conversion was started"
-                    );
+                TrayAction::ToggleGame => {
+                    if let Some(app) = shell.front.borrow().as_ref() {
+                        shell.settings.borrow_mut().toggle_game(app);
+                        changed = true;
+                    }
                 }
+                TrayAction::ConvertText => open_convert(&shell, &convert_cell),
                 TrayAction::CheckUpdates => {
                     if let Some(ui) = weak.upgrade() {
                         ui.set_page(4);
@@ -433,9 +531,7 @@ fn wire_tray(
             if changed {
                 shell.save_and_publish();
                 if let Some(ui) = weak.upgrade() {
-                    apply_settings_to_window(&ui, &shell.settings.borrow());
-                    let dark = ui.global::<easykey2::Theme>().get_dark();
-                    sync_tray(&tray_cell, &shell.settings.borrow(), dark);
+                    show_state(&ui, &shell, &tray_cell);
                 }
             }
         });
@@ -488,6 +584,66 @@ fn spawn_tray_event_threads(weak: slint::Weak<SettingsWindow>) {
             });
         }
     });
+}
+
+#[cfg(windows)]
+struct HeldConvertWindow {
+    window: easykey2::ConvertWindow,
+    _frame_timer: slint::Timer,
+    _motion_timer: slint::Timer,
+}
+
+/// "Convert text". The window and its text are gone once it is closed.
+#[cfg(windows)]
+fn open_convert(shell: &Shell, cell: &Rc<RefCell<Option<HeldConvertWindow>>>) {
+    if let Some(held) = cell.borrow().as_ref() {
+        cino_ui::window::bring_to_front(held.window.window());
+        return;
+    }
+    let Ok(window) = easykey2::ConvertWindow::new() else {
+        return;
+    };
+    apply_theme_to_component(&window, &shell.settings.borrow());
+    easykey2::apply_windows_motion_preference(&window);
+    easykey2::convert::wire(&window);
+    let weak = window.as_weak();
+    window.on_drag_window(move || {
+        if let Some(window) = weak.upgrade() {
+            cino_ui::window::drag(window.window());
+        }
+    });
+    let weak = window.as_weak();
+    let held = cell.clone();
+    window.on_close_window(move || {
+        if let Some(window) = weak.upgrade() {
+            let _ = window.hide();
+        }
+        // Not from inside the window's own callback.
+        let held = held.clone();
+        slint::Timer::single_shot(std::time::Duration::from_millis(1), move || {
+            held.borrow_mut().take();
+        });
+    });
+    // Alt+F4 as well.
+    let weak = window.as_weak();
+    window.window().on_close_requested(move || {
+        if let Some(window) = weak.upgrade() {
+            window.invoke_close_window();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+    if window.show().is_ok() {
+        let frame_timer = bind_frame_for(&window, false, false, |window, frame| {
+            window.set_frame(frame);
+        });
+        let motion_timer = easykey2::watch_windows_motion_preference(&window);
+        cino_ui::window::bring_to_front(window.window());
+        *cell.borrow_mut() = Some(HeldConvertWindow {
+            window,
+            _frame_timer: frame_timer,
+            _motion_timer: motion_timer,
+        });
+    }
 }
 
 #[cfg(windows)]
@@ -571,11 +727,13 @@ fn wire_hotkey_capture(
     let weak_settings = settings_window.as_weak();
     settings_window.on_change_switch_keys(move || {
         let weak_settings = weak_settings.clone();
+        let saved = shell.clone();
         open_hotkey_capture(
             shell.clone(),
             cell.clone(),
             Rc::new(move || {
                 if let Some(settings_ui) = weak_settings.upgrade() {
+                    settings_ui.set_switch_keys(switch_key_names(&saved.settings.borrow()));
                     cino_ui::window::bring_to_front(settings_ui.window());
                 }
             }),
@@ -597,20 +755,38 @@ fn wire_onboarding(
             cino_ui::window::drag(ui.window());
         }
     });
-    onboarding.on_close_window(move || {
-        let _ = slint::quit_event_loop();
-    });
+    // Closing is not "stop typing": EasyKey stays in the tray, and this
+    // window comes back at the next start by hand.
+    {
+        let weak = onboarding.as_weak();
+        let tray_cell = tray_cell.clone();
+        onboarding.on_close_window(move || {
+            if tray_cell.borrow().is_none() {
+                let _ = slint::quit_event_loop();
+            } else if let Some(ui) = weak.upgrade() {
+                let _ = ui.hide();
+            }
+        });
+    }
 
     {
         let shell = shell.clone();
         let weak_onboarding = onboarding.as_weak();
+        let weak_settings = settings_window.as_weak();
         onboarding.on_change_switch_keys(move || {
             let weak_onboarding = weak_onboarding.clone();
+            let weak_settings = weak_settings.clone();
+            let saved = shell.clone();
             open_hotkey_capture(
                 shell.clone(),
                 hotkey_cell.clone(),
                 Rc::new(move || {
+                    let keys = switch_key_names(&saved.settings.borrow());
+                    if let Some(settings_ui) = weak_settings.upgrade() {
+                        settings_ui.set_switch_keys(keys.clone());
+                    }
                     if let Some(onboarding) = weak_onboarding.upgrade() {
+                        onboarding.set_switch_keys(keys);
                         cino_ui::window::bring_to_front(onboarding.window());
                     }
                 }),
@@ -620,7 +796,7 @@ fn wire_onboarding(
 
     let weak_onboarding = onboarding.as_weak();
     let weak_settings = settings_window.as_weak();
-    onboarding.on_start_onboarding(move || {
+    let finish = Rc::new(move |open_settings: bool| {
         let Some(ob) = weak_onboarding.upgrade() else {
             return;
         };
@@ -643,11 +819,18 @@ fn wire_onboarding(
         let _ = ob.hide();
         if let Some(settings_ui) = weak_settings.upgrade() {
             apply_settings_to_window(&settings_ui, &shell.settings.borrow());
-            let dark = settings_ui.global::<easykey2::Theme>().get_dark();
-            sync_tray(&tray_cell, &shell.settings.borrow(), dark);
-            cino_ui::window::bring_to_front(settings_ui.window());
+            settings_ui.invoke_settings_applied();
+            // With no tray icon this window is the only way to EasyKey.
+            if open_settings || tray_cell.borrow().is_none() {
+                cino_ui::window::bring_to_front(settings_ui.window());
+            }
         }
     });
+    onboarding.on_open_settings({
+        let finish = finish.clone();
+        move || finish(true)
+    });
+    onboarding.on_start_onboarding(move || finish(false));
 }
 
 fn init_tracing() {

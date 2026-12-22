@@ -21,8 +21,8 @@ pub const PASS_THROUGH_FOR: &str = "PassThroughFor";
 /// `%LOCALAPPDATA%\EasyKey2`.
 pub const USER_DATA_DIR: &str = "EasyKey2";
 
-/// "EasyKey" is not used before 2.0 is stable (R-NAME-2).
-pub const DISPLAY_NAME: &str = "EasyKey 2.0";
+/// Without a version (R-NAME-2); 1.x is EasyKey Legacy.
+pub const DISPLAY_NAME: &str = "EasyKey";
 pub const PUBLISHER: &str = "Cino";
 
 /// The text service, as `easykey-tip` registers it.
@@ -35,6 +35,13 @@ pub const LANGID_EN: u16 = 0x0409;
 pub const SHELL_MUTEX: &str = r"Local\EasyKey2-Shell";
 pub const SHELL_SHOW_EVENT: &str = r"Local\EasyKey2-Show";
 pub const SHELL_QUIT_EVENT: &str = r"Local\EasyKey2-Quit";
+/// Followed by the user's SID, as each user decides for themselves.
+pub const ADMIN_TASK_PREFIX: &str = "EasyKey2-";
+/// For the elevated setup program, followed by the SID of who asked.
+pub const ADMIN_START_ARG: &str = "--machine-admin-start";
+pub const NORMAL_START_ARG: &str = "--machine-normal-start";
+/// The shell was started by that task.
+pub const SHELL_BY_TASK_ARG: &str = "--by-task";
 /// Start in the tray without opening Settings.
 pub const SHELL_TRAY_ARG: &str = "--tray";
 

@@ -10,7 +10,6 @@ use crate::{
     ShellState, UpdateErrorWindow, UpdateNoticeWindow,
 };
 use easykey_install::manifest::{pinned_thumbprints, Manifest, RELEASES_PAGE};
-use easykey_install::names::SETUP_EXE;
 use easykey_install::package::{check, is_genuine, Check, CheckError, PackageError, Update};
 use easykey_install::win::fetch::WinHttp;
 use easykey_install::win::signature::Authenticode;
@@ -104,7 +103,6 @@ impl Updater {
                 }
             }
         });
-        ui.on_remove_app(remove_app);
         for (timer, mode, delay) in [
             (&updater.timers[0], TimerMode::SingleShot, AFTER_START),
             (&updater.timers[1], TimerMode::Repeated, EVERY),
@@ -383,21 +381,6 @@ fn package_dir() -> std::io::Result<PathBuf> {
 
 fn open_releases() {
     let _ = Command::new("explorer.exe").arg(RELEASES_PAGE).spawn();
-}
-
-/// The uninstaller asks once more, with the choice to delete data.
-fn remove_app() {
-    let setup = std::env::current_exe()
-        .ok()
-        .and_then(|shell| Some(shell.parent()?.join(SETUP_EXE)))
-        .filter(|setup| setup.exists());
-    let Some(setup) = setup else {
-        tracing::warn!("remove requested, but this copy was not installed");
-        return;
-    };
-    if let Err(error) = Command::new(setup).arg("--uninstall").spawn() {
-        tracing::error!(%error, "uninstaller did not start");
-    }
 }
 
 fn local_time() -> String {

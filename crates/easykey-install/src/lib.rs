@@ -6,6 +6,9 @@ pub mod legacy;
 pub mod manifest;
 pub mod names;
 pub mod package;
+mod task;
+
+pub use task::task_xml;
 
 #[cfg(windows)]
 pub mod win;

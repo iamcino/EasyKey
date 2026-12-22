@@ -1,20 +1,21 @@
-// EasyKey 2.0 shell surfaces on cino-ui.
+// EasyKey shell surfaces on cino-ui.
 
 import {
     Theme, Lang, Motion, InputModality, Cino, IconData,
     Sidebar, SidebarBrand, SidebarItem, Page,
-    WindowFrame, AppLayout, WindowShell, ResizeFrame,
+    WindowFrame, AppLayout, WindowShell, ResizeFrame, Segmented,
 } from "@cino-ui";
 
 export { Theme, Lang, Motion, InputModality } from "@cino-ui";
 export { OnboardingWindow } from "onboarding.slint";
 export { UpdateNoticeWindow, UpdateErrorWindow } from "updates.slint";
 export { HotkeyCaptureWindow } from "hotkey.slint";
+export { ConvertWindow } from "convert.slint";
 
 import { EasyKeyMark } from "brand.slint";
 import { EasyKeyConfirmSheet, EasyKeyListSheet } from "controls.slint";
 import {
-    TypingPage, ShortcutsPage, AppsPage, AppearancePage, SystemPage, AdvancedPage, AboutPage,
+    TypingPage, WordsPage, ShortcutsPage, AppsPage, AppearancePage, SystemPage, AdvancedPage, AboutPage,
 } from "settings_pages.slint";
 
 // Sidebar status. This is a UIA live status surface, not an action.
@@ -90,28 +91,53 @@ export component SettingsWindow inherits Window {
     callback resize-window(int);
     callback bool-setting-changed(string, bool);
     callback int-setting-changed(string, int);
-    callback string-setting-changed(string, string);
     callback settings-applied();
     callback tray-action(int);
+    in property <[string]> switch-keys: ["Alt", "Z"];
     callback change-switch-keys();
+    // From the hook and the TIPs, handled on the event loop.
+    callback switched-by-keys();
+    callback tip-focus-changed();
+    // "Run as administrator" asks Windows, then answers with the wish and
+    // whether it came true.
+    callback admin-start-changed(bool);
+    callback admin-start-done(bool, bool);
     callback open-shortcut-list();
     callback open-game-list();
     callback shortcut-add(string);
     callback shortcut-remove(string);
     callback game-add(string);
     callback game-remove(string);
+    callback word-add(string, int);
+    callback word-remove(string);
+    callback learned-remove(string);
+    callback reload-words();
+    callback word-restored(string);
+    callback open-word-folder();
     callback encoding-clicked();
     callback open-spelling();
     callback check-updates();
     callback reset-settings();
-    callback remove-app();
 
     in-out property <int> page: 0;
     in-out property <int> mode: 0;
     in-out property <int> input-method: 0;
     in-out property <bool> smart-typing: true;
     in-out property <bool> esc-restore: true;
-    in-out property <bool> raw-password: true;
+    in-out property <bool> correct-previous: true;
+    in-out property <bool> private-words: false;
+    in-out property <bool> learn-corrections: false;
+    in-out property <string> word-count: "0";
+    in-out property <string> learned-count: "0";
+    in-out property <string> word-problem: "";
+    in property <[string]> word-items: [];
+    in property <[string]> learned-items: [];
+    in-out property <bool> word-sheet-open: false;
+    in-out property <bool> learned-sheet-open: false;
+    in-out property <string> word-error: "";
+    in-out property <string> word-highlight: "";
+    // 0: as typed, 1: Vietnamese.
+    in-out property <int> word-kind: 0;
     in-out property <bool> shortcuts-enabled: true;
     in-out property <bool> match-shortcut-case: false;
     in-out property <bool> shortcuts-in-english: false;
@@ -120,17 +146,12 @@ export component SettingsWindow inherits Window {
     in-out property <bool> last-consonants: false;
     in-out property <bool> sentence-caps: false;
     in-out property <bool> per-app-mode: true;
-    in-out property <bool> clipboard-fallback: false;
     in-out property <bool> switch-notice: true;
     in-out property <bool> switch-beep: false;
     in-out property <int> ui-language: 0;
     in-out property <int> color-mode: 0;
     in-out property <int> accent-preset: 0;
-    in-out property <string> accent-light: "#005FB8";
-    in-out property <string> accent-dark: "#0078D4";
-    in-out property <bool> accent-auto-dark: true;
     in-out property <bool> start-with-windows: true;
-    in-out property <bool> desktop-shortcut: true;
     in-out property <bool> run-as-admin: false;
     in-out property <bool> warn-other-ime: true;
     in-out property <bool> auto-update: true;
@@ -140,8 +161,6 @@ export component SettingsWindow inherits Window {
     in-out property <bool> modern-marks: false;
     in-out property <bool> free-mark: false;
     in-out property <bool> only-two-modes: false;
-    in-out property <bool> method-keys: false;
-    in-out property <bool> encoding-per-app: true;
     in-out property <string> shortcut-count: "0";
     in-out property <string> game-count: "0";
     in-out property <string> encoding-value: "Unicode";
@@ -150,18 +169,16 @@ export component SettingsWindow inherits Window {
     in-out property <bool> shortcut-sheet-open: false;
     in-out property <bool> game-sheet-open: false;
     in-out property <bool> reset-confirm-open: false;
-    in-out property <bool> remove-confirm-open: false;
     in-out property <string> shortcut-error: "";
     in-out property <string> shortcut-highlight: "";
     in-out property <string> game-error: "";
     in-out property <string> game-highlight: "";
-    in-out property <string> accent-error: "";
     in-out property <string> status-mode: Lang.t("Tiếng Việt", "Vietnamese");
     in-out property <string> status-method: "Telex · Unicode";
     in-out property <string> status-badge: "V";
-    in-out property <string> active-app-name: "Google Chrome";
-    in-out property <string> input-path: "TSF";
-    in-out property <string> input-path-reason: Lang.t("Gửi chữ qua TSF, cách chuẩn của Windows", "Sends text through TSF, the standard Windows way");
+    in-out property <string> active-app-name;
+    in-out property <string> input-path;
+    in-out property <string> input-path-reason;
 
     property <[{title: string, icon: IconData}]> pages: [
         { title: Lang.t("Gõ", "Typing"), icon: Cino.pack-bolt },
@@ -211,6 +228,12 @@ export component SettingsWindow inherits Window {
                     }
                     Rectangle { height: 8px; }
                     SidebarItem {
+                        text: Lang.t("Từ riêng", "Words");
+                        icon: Cino.documents;
+                        selected: root.page == 7;
+                        clicked => { root.page = 7; root.reload-words(); }
+                    }
+                    SidebarItem {
                         text: Lang.t("Nâng cao", "Advanced");
                         icon: Cino.shapes;
                         selected: root.page == 5;
@@ -239,10 +262,10 @@ export component SettingsWindow inherits Window {
                             input-method <=> root.input-method;
                             smart-typing <=> root.smart-typing;
                             esc-restore <=> root.esc-restore;
-                            raw-password <=> root.raw-password;
                             mixed-visible: !root.only-two-modes;
                             int-setting-changed(k, v) => { root.int-setting-changed(k, v); }
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
+                            switch-keys: root.switch-keys;
                             change-switch-keys => { root.change-switch-keys(); }
                         }
                     }
@@ -265,7 +288,6 @@ export component SettingsWindow inherits Window {
                         title: Lang.t("Ứng dụng", "Apps");
                         AppsPage {
                             per-app-mode <=> root.per-app-mode;
-                            clipboard-fallback <=> root.clipboard-fallback;
                             switch-notice <=> root.switch-notice;
                             switch-beep <=> root.switch-beep;
                             game-count: root.game-count;
@@ -282,20 +304,14 @@ export component SettingsWindow inherits Window {
                             ui-language <=> root.ui-language;
                             color-mode <=> root.color-mode;
                             accent-preset <=> root.accent-preset;
-                            accent-light <=> root.accent-light;
-                            accent-dark <=> root.accent-dark;
-                            accent-auto-dark <=> root.accent-auto-dark;
-                            accent-error: root.accent-error;
                             int-setting-changed(k, v) => { root.int-setting-changed(k, v); }
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
-                            string-setting-changed(k, v) => { root.string-setting-changed(k, v); }
                         }
                     }
                     if root.page == 4: Page {
                         title: Lang.t("Hệ thống", "System");
                         SystemPage {
                             start-with-windows <=> root.start-with-windows;
-                            desktop-shortcut <=> root.desktop-shortcut;
                             run-as-admin <=> root.run-as-admin;
                             warn-other-ime <=> root.warn-other-ime;
                             auto-update <=> root.auto-update;
@@ -305,7 +321,6 @@ export component SettingsWindow inherits Window {
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
                             check-updates => { root.check-updates(); }
                             request-reset-settings => { root.reset-confirm-open = true; }
-                            request-remove-app => { root.remove-confirm-open = true; }
                         }
                     }
                     if root.page == 5: Page {
@@ -314,12 +329,25 @@ export component SettingsWindow inherits Window {
                             modern-marks <=> root.modern-marks;
                             free-mark <=> root.free-mark;
                             only-two-modes <=> root.only-two-modes;
-                            method-keys <=> root.method-keys;
-                            encoding-per-app <=> root.encoding-per-app;
                             encoding-value: root.encoding-value;
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
                             encoding-clicked => { root.encoding-clicked(); }
                             open-spelling => { root.open-spelling(); }
+                        }
+                    }
+                    if root.page == 7: Page {
+                        title: Lang.t("Từ riêng", "Words");
+                        WordsPage {
+                            correct-previous <=> root.correct-previous;
+                            private-words <=> root.private-words;
+                            learn-corrections <=> root.learn-corrections;
+                            word-count: root.word-count;
+                            learned-count: root.learned-count;
+                            problem: root.word-problem;
+                            bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
+                            open-word-list => { root.word-sheet-open = true; }
+                            open-learned-list => { root.learned-sheet-open = true; }
+                            open-word-folder => { root.open-word-folder(); }
                         }
                     }
                     if root.page == 6: Page {
@@ -347,6 +375,33 @@ export component SettingsWindow inherits Window {
         remove(t) => { root.shortcut-remove(t); }
         close => { root.shortcut-sheet-open = false; root.shortcut-error = ""; }
     }
+    if root.word-sheet-open: EasyKeyListSheet {
+        title: Lang.t("Danh sách từ riêng", "Your own word list");
+        description: root.word-kind == 0
+            ? Lang.t("Từ này luôn giữ đúng các phím bạn gõ, ví dụ: iphone, mask.", "This word always stays as you type it, for example: iphone, mask.")
+            : Lang.t("Từ này luôn ra tiếng Việt. Nhập từ có dấu, ví dụ: đắk, ít.", "This word is always Vietnamese. Enter it with its marks, for example: đắk, ít.");
+        items: root.word-items;
+        placeholder: root.word-kind == 0 ? "iphone" : "đắk";
+        error: root.word-error;
+        highlight: root.word-highlight;
+        add(t) => { root.word-add(t, root.word-kind); }
+        remove(t) => { root.word-remove(t); }
+        close => { root.word-sheet-open = false; root.word-error = ""; }
+        Segmented {
+            options: [Lang.t("Giữ như gõ", "As typed"), Lang.t("Tiếng Việt", "Vietnamese")];
+            current <=> root.word-kind;
+        }
+    }
+    if root.learned-sheet-open: EasyKeyListSheet {
+        title: Lang.t("Từ đã nhớ", "Remembered words");
+        description: Lang.t("EasyKey nghiêng về tiếng Anh cho các từ này, trừ khi từ trước là tiếng Việt. Thêm từ theo phím gõ, ví dụ: its.", "EasyKey leans to English for these words unless the word before is Vietnamese. Add a word as typed, for example: its.");
+        items: root.learned-items;
+        placeholder: "its";
+        error: root.word-error;
+        add(t) => { root.word-add(t, 2); }
+        remove(t) => { root.learned-remove(t); }
+        close => { root.learned-sheet-open = false; root.word-error = ""; }
+    }
     if root.game-sheet-open: EasyKeyListSheet {
         title: Lang.t("Chế độ game", "Game mode");
         description: Lang.t("Thêm tên hoặc đường dẫn exe của game.", "Add a game exe name or path.");
@@ -364,12 +419,5 @@ export component SettingsWindow inherits Window {
         confirm-text: Lang.t("Đặt lại", "Reset");
         confirmed => { root.reset-confirm-open = false; root.reset-settings(); }
         cancelled => { root.reset-confirm-open = false; }
-    }
-    if root.remove-confirm-open: EasyKeyConfirmSheet {
-        heading: Lang.t("Gỡ EasyKey khỏi Windows?", "Remove EasyKey from Windows?");
-        body: Lang.t("EasyKey chỉ tiếp tục bước gỡ sau khi bạn chọn Gỡ. Chọn Huỷ để giữ EasyKey nguyên trạng.", "EasyKey continues removal only after you choose Remove. Choose Cancel to leave EasyKey unchanged.");
-        confirm-text: Lang.t("Gỡ", "Remove");
-        confirmed => { root.remove-confirm-open = false; root.remove-app(); }
-        cancelled => { root.remove-confirm-open = false; }
     }
 }

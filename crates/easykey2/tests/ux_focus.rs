@@ -39,10 +39,10 @@ fn keyboard_tab_enters_keyboard_modality_and_focus_rings_are_present() {
         "accent swatch hit regions are at least 28x28"
     );
     assert!(
-        ElementHandle::find_by_accessible_label(&ui, "Màu của Windows")
+        ElementHandle::find_by_accessible_label(&ui, "Tự động")
             .next()
             .is_some(),
-        "the Windows accent swatch exposes a Vietnamese accessible name"
+        "the swatch that follows Windows has a Vietnamese accessible name"
     );
 }
 
@@ -63,7 +63,7 @@ fn every_settings_page_keeps_its_controls_inside_the_r2_viewport() {
     ];
 
     let mut offenders = Vec::new();
-    for page in 0..7 {
+    for page in 0..8 {
         ui.set_page(page);
         for type_name in control_types {
             for element in ElementHandle::find_by_element_type_name(&ui, type_name) {

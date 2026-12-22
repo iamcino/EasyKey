@@ -1,7 +1,9 @@
 //! The Windows side: registry, files, processes.
 
+pub mod admin_start;
 pub mod fetch;
 pub mod instance;
+mod link;
 pub mod machine;
 pub mod signature;
 pub mod user;

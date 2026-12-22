@@ -3,7 +3,6 @@ use easykey2::{wire_settings_window, SettingsWindow, ShellState};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::ComponentHandle;
-use std::cell::Cell;
 use std::rc::Rc;
 
 fn click_at(element: &ElementHandle, window: &slint::Window, x_fraction: f32, y_fraction: f32) {
@@ -35,7 +34,10 @@ fn shell_with_memory_store() -> (
 ) {
     i_slint_backend_testing::init_no_event_loop();
     let store = Rc::new(MemorySettingsStore::new());
-    let shell = Rc::new(ShellState::load(store.clone()));
+    let shell = Rc::new(ShellState::load_with_words(
+        store.clone(),
+        easykey2::words::WordStore::in_memory(),
+    ));
     let ui = SettingsWindow::new().unwrap();
     wire_settings_window(&ui, shell.clone());
     (ui, shell, store)
@@ -204,49 +206,6 @@ fn reset_requires_confirmation_and_escape_takes_the_no_choice_route() {
 }
 
 #[test]
-fn remove_requires_confirmation_before_emitting_remove_intent() {
-    i_slint_backend_testing::init_no_event_loop();
-    let ui = SettingsWindow::new().unwrap();
-    ui.show().unwrap();
-    let removed = Rc::new(Cell::new(false));
-    ui.on_remove_app({
-        let removed = removed.clone();
-        move || removed.set(true)
-    });
-    ui.set_page(4);
-
-    let remove_buttons = ElementHandle::find_by_accessible_label(&ui, "Gỡ")
-        .filter(|element| element.type_name().as_deref() == Some("PillButton"))
-        .collect::<Vec<_>>();
-    assert_eq!(remove_buttons.len(), 1);
-    click_at(&remove_buttons[0], ui.window(), 0.5, 0.5);
-    assert!(ui.get_remove_confirm_open());
-    assert!(
-        !removed.get(),
-        "opening the confirmation emits no remove intent"
-    );
-    assert!(
-        ElementHandle::find_by_accessible_label(&ui, "Gỡ EasyKey khỏi Windows?")
-            .next()
-            .is_some(),
-        "the remove confirmation is exposed by its question"
-    );
-
-    press_key(ui.window(), slint::platform::Key::Escape);
-    assert!(!ui.get_remove_confirm_open());
-    assert!(!removed.get(), "Esc keeps the no-choice route");
-
-    click_at(&remove_buttons[0], ui.window(), 0.5, 0.5);
-    press_key(ui.window(), slint::platform::Key::Tab);
-    press_key(ui.window(), slint::platform::Key::Return);
-    assert!(!ui.get_remove_confirm_open());
-    assert!(
-        removed.get(),
-        "only the confirmed choice emits remove intent"
-    );
-}
-
-#[test]
 fn mode_rows_are_named_radio_controls_and_write_the_mode_setting() {
     let (ui, shell, _store) = shell_with_memory_store();
     ui.show().unwrap();
@@ -313,38 +272,34 @@ fn accent_presets_are_named_radio_controls_with_mouse_and_accessible_activation(
 }
 
 #[test]
-fn custom_accent_errors_preserve_typed_text_and_auto_dark_is_contrast_checked() {
-    let (ui, shell, store) = shell_with_memory_store();
+fn own_words_are_added_checked_and_removed_through_settings() {
+    let (ui, shell, _store) = shell_with_memory_store();
+    ui.invoke_word_add(" IPhone ".into(), 0);
+    ui.invoke_word_add("đắk".into(), 1);
+    assert_eq!(shell.words.borrow().entries().len(), 2);
+    assert_eq!(ui.get_word_highlight(), "đắk › tiếng Việt");
+    ui.invoke_word_add("iphone".into(), 1);
+    assert!(!ui.get_word_error().is_empty(), "a second entry is refused");
+    // The list is off until the user turns it on.
+    assert!(shell.words_snapshot().is_empty());
+    ui.invoke_bool_setting_changed("private_words".into(), true);
+    assert_eq!(shell.words_snapshot().entries().len(), 2);
+    ui.invoke_word_remove("iphone › giữ như gõ".into());
+    assert_eq!(shell.words_snapshot().entries().len(), 1);
+}
 
-    ui.set_accent_light("red".into());
-    ui.invoke_string_setting_changed("accent_light".into(), "red".into());
-    assert_eq!(
-        ui.get_accent_light(),
-        "red",
-        "the malformed typed text stays in the field"
-    );
-    assert!(!ui.get_accent_error().is_empty());
-    assert_eq!(shell.settings.borrow().accent_light, "#005FB8");
-    assert_eq!(store.load().unwrap().settings.accent_light, "#005FB8");
-
-    ui.set_accent_light("#FFFF00".into());
-    ui.invoke_string_setting_changed("accent_light".into(), "#FFFF00".into());
-    assert_eq!(
-        ui.get_accent_light(),
-        "#FFFF00",
-        "a contrast failure also preserves the typed text"
-    );
-    assert!(!ui.get_accent_error().is_empty());
-    assert_eq!(shell.settings.borrow().accent_light, "#005FB8");
-
-    ui.set_accent_light("#005fb8".into());
-    ui.invoke_string_setting_changed("accent_light".into(), "#005fb8".into());
-    assert!(ui.get_accent_error().is_empty());
-    assert_eq!(shell.settings.borrow().accent_light, "#005FB8");
-    assert_eq!(
-        shell.settings.borrow().accent_dark,
-        "#2677C3",
-        "auto dark derives the nearest step that passes both white-text and dark-card contrast"
-    );
-    assert_eq!(store.load().unwrap().settings.accent_dark, "#2677C3");
+#[test]
+fn words_taken_back_are_remembered_only_when_allowed() {
+    let (ui, shell, _store) = shell_with_memory_store();
+    ui.invoke_word_restored("its".into());
+    assert!(shell.words.borrow().learned().is_empty());
+    ui.invoke_bool_setting_changed("learn_corrections".into(), true);
+    ui.invoke_word_restored("its".into());
+    ui.invoke_word_restored("its".into());
+    assert_eq!(shell.words.borrow().learned(), [("its".to_string(), 2)]);
+    assert_eq!(shell.words_snapshot().entries().len(), 1);
+    ui.invoke_bool_setting_changed("learn_corrections".into(), false);
+    assert!(shell.words_snapshot().is_empty());
+    ui.invoke_learned_remove("its › 2 lần".into());
+    assert!(shell.words.borrow().learned().is_empty());
 }

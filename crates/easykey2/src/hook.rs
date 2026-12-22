@@ -21,12 +21,17 @@
 //!   reset (architecture.md section 4).
 
 use crate::settings::{Encoding, InputMethod, Mode, Settings};
-use easykey_engine::{CodeTable, Context, Edit, Engine, Key, Method, Mode as EngineMode, Surface};
+use easykey_engine::private::PrivateWords;
+use easykey_engine::{
+    convert_code_table, CodeTable, Context, Edit, Engine, Key, Method, Mode as EngineMode, Surface,
+};
+use std::sync::Arc;
 
 /// One keystroke as the hook sees it, after the Windows edge has
 /// translated virtual-key + modifiers. Keys that never compose
-/// (arrows beyond Left/Right, function keys, pure modifiers) arrive
-/// as `Other` and always pass through untouched.
+/// always reach the host: `Other` is a pure modifier and leaves the
+/// word alone, `Command` (Home, Delete, function keys, Ctrl+V...) may
+/// move the caret or change the text, so the word is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HookKey {
     Char(char),
@@ -37,6 +42,7 @@ pub enum HookKey {
     Left,
     Right,
     CapsLock,
+    Command,
     Other,
 }
 
@@ -55,7 +61,7 @@ impl HookKey {
             HookKey::Tab => Some(Key::Tab),
             HookKey::Left => Some(Key::Left),
             HookKey::Right => Some(Key::Right),
-            HookKey::CapsLock | HookKey::Other => None,
+            HookKey::CapsLock | HookKey::Command | HookKey::Other => None,
         }
     }
 
@@ -191,6 +197,27 @@ impl SwitchChord {
     }
 }
 
+/// "Ctrl+Alt+Shift+Win+Z", the form [`SwitchChord::parse`] reads.
+impl std::fmt::Display for SwitchChord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (held, name) in [
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+            (self.win, "Win+"),
+        ] {
+            if held {
+                f.write_str(name)?;
+            }
+        }
+        match self.vk {
+            0x20 => f.write_str("Space"),
+            vk @ 0x70..=0x87 => write!(f, "F{}", vk - 0x70 + 1),
+            vk => write!(f, "{}", char::from_u32(vk).unwrap_or('?')),
+        }
+    }
+}
+
 fn key_vk(name: &str) -> Option<u32> {
     let mut chars = name.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
@@ -204,16 +231,6 @@ fn key_vk(name: &str) -> Option<u32> {
     }
     let number: u32 = name.strip_prefix('f')?.parse().ok()?;
     (1..=24).contains(&number).then_some(0x70 + number - 1)
-}
-
-/// Next shell mode for the switch chord: V -> EV -> E -> V, the same
-/// cycle as the engine's `cycle_mode`.
-pub fn next_mode(mode: Mode) -> Mode {
-    match mode {
-        Mode::Vietnamese => Mode::Mixed,
-        Mode::Mixed => Mode::English,
-        Mode::English => Mode::Vietnamese,
-    }
 }
 
 /// True when a focused control is a password field: an Edit-class
@@ -254,6 +271,13 @@ pub fn hook_context(settings: &Settings) -> Context {
         },
         shortcuts_in_english: settings.shortcuts_in_english,
         dictionary: true,
+        correct_previous: settings.correct_previous,
+        esc_restore: settings.esc_restore,
+        quick_typing: settings.quick_typing,
+        first_consonants: settings.first_consonants,
+        last_consonants: settings.last_consonants,
+        sentence_caps: settings.sentence_caps,
+        match_shortcut_case: settings.match_shortcut_case,
     }
 }
 
@@ -269,11 +293,13 @@ pub struct HookDriver {
     engine: Engine,
     ctx: Context,
     shortcuts: Vec<(String, String)>,
+    words: Arc<PrivateWords>,
+    learn: bool,
 }
 
-/// User shortcut table for the hook engine: the persisted entries
+/// User shortcut table for both engines: the persisted entries
 /// when shortcuts are enabled, else empty.
-pub fn hook_shortcuts(settings: &Settings) -> Vec<(String, String)> {
+pub fn active_shortcuts(settings: &Settings) -> Vec<(String, String)> {
     if settings.shortcuts_enabled {
         settings
             .shortcuts
@@ -291,14 +317,28 @@ impl HookDriver {
     /// "ko" never expanded until a later refresh that never came).
     pub fn new(settings: &Settings) -> Self {
         let ctx = hook_context(settings);
-        let shortcuts = hook_shortcuts(settings);
+        let shortcuts = active_shortcuts(settings);
         let mut engine = Engine::new(ctx);
         engine.set_shortcuts(shortcuts.clone());
         HookDriver {
             engine,
             ctx,
             shortcuts,
+            words: Arc::default(),
+            learn: settings.learn_corrections,
         }
+    }
+
+    /// Install the user's own words.
+    pub fn set_words(&mut self, words: Arc<PrivateWords>) {
+        self.engine.set_private_words(words.clone());
+        self.words = words;
+    }
+
+    /// The word the last key took back with Esc, while the user lets
+    /// EasyKey remember those.
+    pub fn take_restored(&mut self) -> Option<String> {
+        self.engine.take_restored().filter(|_| self.learn)
     }
 
     /// Rebuild the engine context from current settings. Safe to
@@ -306,7 +346,8 @@ impl HookDriver {
     /// next keystroke, matching the engine's own context semantics.
     pub fn refresh(&mut self, settings: &Settings) {
         self.ctx = hook_context(settings);
-        self.shortcuts = hook_shortcuts(settings);
+        self.shortcuts = active_shortcuts(settings);
+        self.learn = settings.learn_corrections;
         self.engine.set_context(self.ctx);
         self.engine.set_shortcuts(self.shortcuts.clone());
     }
@@ -320,6 +361,7 @@ impl HookDriver {
     pub fn reset(&mut self) {
         let mut engine = Engine::new(self.ctx);
         engine.set_shortcuts(self.shortcuts.clone());
+        engine.set_private_words(self.words.clone());
         self.engine = engine;
     }
 
@@ -331,15 +373,45 @@ impl HookDriver {
     /// Feed one hook keystroke. Returns the engine edit and the
     /// output plan for the Windows edge. `HookKey::Other` and
     /// `HookKey::CapsLock` never reach the engine and yield a
-    /// pass-through plan. Arrow keys feed the engine (so the word
+    /// pass-through plan; `HookKey::Command` also ends the word.
+    /// Backspace and Esc go to the host when the engine has nothing
+    /// to delete or restore. Arrow keys feed the engine (so the word
     /// commits) but are reproduced as key taps: the host must move
     /// its own caret, which injected text alone cannot do.
     pub fn feed(&mut self, key: HookKey) -> (Edit, OutputPlan) {
         let Some(engine_key) = key.as_engine_key() else {
+            if key == HookKey::Command {
+                self.reset();
+            }
             return (Edit::default(), OutputPlan::pass_through());
         };
+        // English is not EasyKey's to type: the app gets the real key, as
+        // games and remote desktops need it.
+        if self.ctx.mode == EngineMode::E && !self.ctx.shortcuts_in_english {
+            return (Edit::default(), OutputPlan::pass_through());
+        }
+        if key == HookKey::Esc && !self.engine.esc_restores() {
+            self.reset();
+            return (Edit::default(), OutputPlan::pass_through());
+        }
+        // What the edit may delete, as long as it is still there: two words
+        // at most.
+        let before = (self.ctx.code_table != CodeTable::Unicode)
+            .then(|| self.engine.before_caret(256).to_vec());
         let edit = self.engine.feed(engine_key);
+        if key == HookKey::Back && edit == Edit::default() {
+            self.reset();
+            return (edit, OutputPlan::pass_through());
+        }
         let mut plan = OutputPlan::from_edit(&edit);
+        if let Some(before) = before {
+            // One letter may be several characters in an old code table.
+            let table = self.ctx.code_table;
+            let kept = before.len().saturating_sub(edit.replace);
+            let deleted: String = before[kept..].iter().collect();
+            plan.backspaces = convert_code_table(&deleted, table).chars().count();
+            plan.text = convert_code_table(&plan.text, table);
+        }
         plan.tap_vk = match key {
             HookKey::Left => Some(VK_LEFT_CODE),
             HookKey::Right => Some(VK_RIGHT_CODE),
@@ -444,6 +516,29 @@ mod tests {
             host = host.chars().take(keep).collect::<String>() + &plan.text;
         }
         assert_eq!(host, "as far ", "rewritten from \u{e1} at the next word");
+    }
+
+    #[test]
+    fn own_words_and_esc_work_on_the_hook_path() {
+        use easykey_engine::private::WordRule;
+        let mut driver = HookDriver::new(&telex_settings());
+        driver.set_words(Arc::new(PrivateWords::from_words(
+            [1, 2],
+            [("as", WordRule::Keep)],
+        )));
+        driver.reset();
+        feed_text(&mut driver, "as ");
+        assert_eq!(driver.text(), "as ");
+        for learn in [false, true] {
+            driver.refresh(&Settings {
+                learn_corrections: learn,
+                ..telex_settings()
+            });
+            feed_text(&mut driver, "banr");
+            driver.feed(HookKey::Esc);
+            assert_eq!(driver.take_restored(), learn.then(|| "banr".to_string()));
+            driver.reset();
+        }
     }
 
     #[test]
@@ -582,10 +677,18 @@ mod tests {
     }
 
     #[test]
-    fn next_mode_cycles_like_engine() {
-        assert_eq!(next_mode(Mode::Vietnamese), Mode::Mixed);
-        assert_eq!(next_mode(Mode::Mixed), Mode::English);
-        assert_eq!(next_mode(Mode::English), Mode::Vietnamese);
+    fn english_mode_leaves_every_key_to_the_app() {
+        let mut settings = Settings {
+            mode: Mode::English,
+            ..telex_settings()
+        };
+        let mut driver = HookDriver::new(&settings);
+        for key in [HookKey::Char('w'), HookKey::Char(' '), HookKey::Enter] {
+            assert_eq!(driver.feed(key).1, OutputPlan::pass_through(), "{key:?}");
+        }
+        settings.shortcuts_in_english = true;
+        driver.refresh(&settings);
+        assert!(driver.feed(HookKey::Char('w')).1.suppressed);
     }
 
     #[test]
@@ -617,6 +720,89 @@ mod tests {
     }
 
     #[test]
+    fn hook_backspace_and_esc_reach_the_host_when_there_is_no_word() {
+        let mut driver = HookDriver::new(&telex_settings());
+        for key in [HookKey::Back, HookKey::Esc] {
+            assert_eq!(driver.feed(key).1, OutputPlan::pass_through(), "{key:?}");
+        }
+        // Esc with nothing to put back closes the dialog, not the word.
+        feed_text(&mut driver, "nam");
+        assert_eq!(driver.feed(HookKey::Esc).1, OutputPlan::pass_through());
+        assert_eq!(driver.text(), "");
+    }
+
+    /// What the focused app shows after these keys: `<` Backspace, `~` Esc.
+    fn typed(settings: &Settings, keys: &str) -> String {
+        let mut driver = HookDriver::new(settings);
+        let mut app: Vec<char> = Vec::new();
+        for c in keys.chars() {
+            let key = match c {
+                '<' => HookKey::Back,
+                '~' => HookKey::Esc,
+                c => HookKey::Char(c),
+            };
+            let (_edit, plan) = driver.feed(key);
+            if !plan.suppressed && c == '<' {
+                app.pop();
+            }
+            app.truncate(app.len().saturating_sub(plan.backspaces));
+            app.extend(plan.text.chars());
+        }
+        app.into_iter().collect()
+    }
+
+    #[test]
+    fn hook_types_in_the_chosen_code_table() {
+        for encoding in [Encoding::Unicode, Encoding::Tcvn3, Encoding::VniWindows] {
+            let settings = Settings {
+                encoding,
+                ..telex_settings()
+            };
+            let table = hook_context(&settings).code_table;
+            for (keys, text) in [
+                ("tieengs vieetj ", "tiếng việt "),
+                ("dduwowngf <", "đường"),
+                ("dduwowngf <<<", "đườ"),
+                ("dduwowngf ~", "dduwowngf "),
+                ("ra dduwowngf <<<<<<<", "ra"),
+            ] {
+                assert_eq!(
+                    typed(&settings, keys),
+                    convert_code_table(text, table),
+                    "{encoding:?} {keys}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hook_follows_the_typing_options() {
+        let mut settings = shortcut_settings();
+        assert_eq!(typed(&settings, "Ko fair cca. xin "), "Ko fair cca. xin ");
+        settings.match_shortcut_case = true;
+        settings.first_consonants = true;
+        settings.quick_typing = true;
+        settings.last_consonants = true;
+        settings.sentence_caps = true;
+        assert_eq!(
+            typed(&settings, "Ko fair cca dag. xin "),
+            "Kh\u{f4}ng ph\u{1ea3}i cha dang. Xin "
+        );
+        settings.esc_restore = false;
+        assert_eq!(typed(&settings, "vieetj~ "), "vi\u{1ec7}t ");
+    }
+
+    #[test]
+    fn hook_command_key_ends_the_word() {
+        let mut driver = HookDriver::new(&telex_settings());
+        feed_text(&mut driver, "tieng");
+        assert_eq!(driver.feed(HookKey::Command).1, OutputPlan::pass_through());
+        // After Home, "s" must not rewrite the word it left.
+        let (_edit, plan) = driver.feed(HookKey::Char('s'));
+        assert_eq!((plan.backspaces, plan.text.as_str()), (0, "s"));
+    }
+
+    #[test]
     fn hook_backspace_edits_visible_word() {
         let mut driver = HookDriver::new(&telex_settings());
         feed_text(&mut driver, "tieengs");
@@ -631,7 +817,7 @@ mod tests {
         settings.mode = Mode::English;
         let mut driver = HookDriver::new(&settings);
         let (_edit, plan) = feed_text(&mut driver, "tieengs");
-        assert_eq!(driver.text(), "tieengs");
-        assert!(plan.suppressed, "hook owns the keystroke even in E mode");
+        assert_eq!(plan, OutputPlan::pass_through());
+        assert_eq!(driver.text(), "");
     }
 }

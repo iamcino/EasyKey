@@ -22,13 +22,15 @@ use windows::Win32::System::Registry::{
     REG_SZ, RRF_RT_REG_DWORD,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardState, ToUnicode, VK_BACK, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_TAB,
+    GetKeyState, GetKeyboardState, ToUnicode, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL,
+    VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RCONTROL,
+    VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
 
 use crate::{
-    guard, is_password_scope, kill_switch_active, Session, SessionAction, DISPLAY_NAME,
+    guard, is_password_scope, kill_switch_active, KeyPlan, Session, SessionAction, DISPLAY_NAME,
     LANGID_EN_US, LANGID_VI_VN,
 };
 
@@ -105,13 +107,25 @@ fn read_kill_switch() -> bool {
 
 // ---------------------------------------------------------------- TIP object
 
-#[implement(ITfTextInputProcessorEx, ITfKeyEventSink, ITfCompositionSink)]
+#[implement(
+    ITfTextInputProcessorEx,
+    ITfKeyEventSink,
+    ITfCompositionSink,
+    ITfThreadMgrEventSink,
+    ITfThreadFocusSink
+)]
 struct Tip {
     client_id: Cell<u32>,
     session: RefCell<Session>,
     composition: RefCell<Option<ITfComposition>>,
     dead: Cell<bool>,
     kill_switch: Cell<bool>,
+    /// Set from activation to deactivation, with the sinks to take back.
+    thread_mgr: RefCell<Option<(ITfThreadMgr, [u32; 2])>>,
+    /// This thread's window is the one the keys go to...
+    has_focus: Cell<bool>,
+    /// ...and what is focused there is a text TSF can write to.
+    has_text: Cell<bool>,
 }
 
 /// Process-wide settings feed filled by the pipe client thread.
@@ -128,6 +142,46 @@ impl Tip {
             composition: RefCell::new(None),
             dead: Cell::new(false),
             kill_switch: Cell::new(true),
+            thread_mgr: RefCell::new(None),
+            has_focus: Cell::new(false),
+            has_text: Cell::new(false),
+        }
+    }
+
+    /// Tell the shell who types here: this TIP or the keyboard hook.
+    fn report_focus(&self) {
+        crate::ipc::report_focus(self.has_focus.get() && self.has_text.get());
+    }
+
+    fn look_at_document(&self, document: Option<&ITfDocumentMgr>) {
+        self.has_text
+            .set(document.is_some_and(|document| unsafe { document.GetTop() }.is_ok()));
+        self.report_focus();
+    }
+
+    /// The contexts of some document changed; look at the focused one again.
+    fn look_again(&self) {
+        let document = self
+            .thread_mgr
+            .borrow()
+            .as_ref()
+            .and_then(|(manager, _)| unsafe { manager.GetFocus() }.ok());
+        self.look_at_document(document.as_ref());
+    }
+
+    fn take_back_sinks(&self) {
+        let Some((manager, cookies)) = self.thread_mgr.borrow_mut().take() else {
+            return;
+        };
+        unsafe {
+            if let Ok(source) = manager.cast::<ITfSource>() {
+                for cookie in cookies.into_iter().filter(|c| *c != TF_INVALID_COOKIE) {
+                    let _ = source.UnadviseSink(cookie);
+                }
+            }
+            if let Ok(keys) = manager.cast::<ITfKeystrokeMgr>() {
+                let _ = keys.UnadviseKeyEventSink(self.client_id.get());
+            }
         }
     }
 
@@ -139,12 +193,22 @@ impl Tip {
         if let Some(snap) = settings_feed().latest() {
             if let Ok(mut s) = self.session.try_borrow_mut() {
                 s.apply_settings(&snap, self.kill_switch.get());
+                s.set_words(settings_feed().words());
+                s.set_shortcuts(settings_feed().shortcuts());
             }
+        } else if let Ok(mut s) = self.session.try_borrow_mut() {
+            s.pass_through = self.kill_switch.get() || settings_feed().refused();
         }
     }
 }
 
 impl Tip_Impl {
+    fn at_word_start(&self) -> bool {
+        self.session
+            .try_borrow()
+            .is_ok_and(|s| s.visible().is_empty())
+    }
+
     /// Is the caret in a password field (spec section 3.10)? Asked at the
     /// start of a word only: a composition never spans two fields. `None`
     /// means the host refused to say.
@@ -186,6 +250,21 @@ impl Tip_Impl {
         let km: ITfKeystrokeMgr = ptim.cast()?;
         let sink: ITfKeyEventSink = self.to_interface();
         unsafe { km.AdviseKeyEventSink(tid, &sink, true) }?;
+        // A host that refuses these still gets its text composed.
+        let source: ITfSource = ptim.cast()?;
+        let documents: ITfThreadMgrEventSink = self.to_interface();
+        let focus: ITfThreadFocusSink = self.to_interface();
+        let cookies = unsafe {
+            [
+                source.AdviseSink(&ITfThreadMgrEventSink::IID, &documents),
+                source.AdviseSink(&ITfThreadFocusSink::IID, &focus),
+            ]
+        }
+        .map(|cookie| cookie.unwrap_or(TF_INVALID_COOKIE));
+        *self.thread_mgr.borrow_mut() = Some((ptim.clone(), cookies));
+        self.has_focus
+            .set(unsafe { ptim.IsThreadFocus() }.is_ok_and(|focus| focus.as_bool()));
+        self.look_again();
         Ok(())
     }
 }
@@ -198,6 +277,13 @@ impl ITfTextInputProcessor_Impl for Tip_Impl {
         }
     }
     fn Deactivate(&self) -> Result<()> {
+        self.take_back_sinks();
+        self.has_focus.set(false);
+        self.report_focus();
+        *self.composition.borrow_mut() = None;
+        if let Ok(mut session) = self.session.try_borrow_mut() {
+            session.reset();
+        }
         Ok(())
     }
 }
@@ -223,25 +309,32 @@ struct ApplySession {
 impl ITfEditSession_Impl for ApplySession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
         unsafe {
+            if let SessionAction::Replace(revision) = &self.action {
+                let caret = selection(&self.context, ec)?;
+                if !extend_back_over(ec, &caret, &revision.before)? {
+                    return Err(E_FAIL.into());
+                }
+                let new: Vec<u16> = revision.after.encode_utf16().collect();
+                caret.SetText(ec, 0, &new)?;
+                caret.Collapse(ec, TF_ANCHOR_END)?;
+                select(&self.context, ec, &caret);
+                return Ok(());
+            }
             let (text, commit) = match &self.action {
                 SessionAction::Update(t) => (t.clone(), false),
                 SessionAction::Commit(t) => (t.clone(), true),
                 SessionAction::CommitAndRevise(t, _) => (t.clone(), true),
-                SessionAction::PassThrough => return Ok(()),
+                SessionAction::Reopen { word, .. } => (word.clone(), false),
+                SessionAction::Replace(_) | SessionAction::PassThrough => return Ok(()),
             };
             let mut comp_slot = self.composition.borrow_mut();
             if comp_slot.is_none() {
-                let mut sel = [TF_SELECTION::default()];
-                let mut fetched: u32 = 0;
-                self.context
-                    .GetSelection(ec, TF_DEFAULT_SELECTION, &mut sel, &mut fetched)?;
-                if fetched == 0 {
-                    return Err(E_FAIL.into());
+                let range = selection(&self.context, ec)?;
+                if let SessionAction::Reopen { before, .. } = &self.action {
+                    if !extend_back_over(ec, &range, before)? {
+                        return Err(E_FAIL.into());
+                    }
                 }
-                let range: ITfRange = match &*sel[0].range {
-                    Some(r) => r.clone(),
-                    None => return Err(E_FAIL.into()),
-                };
                 let cc: ITfContextComposition = self.context.cast()?;
                 *comp_slot = Some(cc.StartComposition(ec, &range, &self.sink)?);
             }
@@ -249,16 +342,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
             let range = comp.GetRange()?;
             let wide_text: Vec<u16> = text.encode_utf16().collect();
             range.SetText(ec, 0, &wide_text)?;
-            // Collapse selection to the end of the composition.
-            let mut sel = TF_SELECTION {
-                range: std::mem::ManuallyDrop::new(Some(range.clone())),
-                style: TF_SELECTIONSTYLE {
-                    ase: TF_AE_END,
-                    fInterimChar: BOOL(0),
-                },
-            };
-            let _ = self.context.SetSelection(ec, std::slice::from_ref(&sel));
-            std::mem::ManuallyDrop::drop(&mut sel.range);
+            select(&self.context, ec, &range);
             if commit {
                 let word = range.Clone();
                 comp.EndComposition(ec)?;
@@ -275,22 +359,53 @@ impl ITfEditSession_Impl for ApplySession_Impl {
     }
 }
 
+/// The selected range, or the caret.
+unsafe fn selection(context: &ITfContext, ec: u32) -> Result<ITfRange> {
+    let mut sel = [TF_SELECTION::default()];
+    let mut fetched = 0u32;
+    context.GetSelection(ec, TF_DEFAULT_SELECTION, &mut sel, &mut fetched)?;
+    // Take the range out so its reference is released once.
+    std::mem::ManuallyDrop::take(&mut sel[0].range).ok_or(E_FAIL.into())
+}
+
+/// Select `range`, with the caret at its end.
+unsafe fn select(context: &ITfContext, ec: u32, range: &ITfRange) {
+    let mut sel = TF_SELECTION {
+        range: std::mem::ManuallyDrop::new(Some(range.clone())),
+        style: TF_SELECTIONSTYLE {
+            ase: TF_AE_END,
+            fInterimChar: BOOL(0),
+        },
+    };
+    let _ = context.SetSelection(ec, std::slice::from_ref(&sel));
+    std::mem::ManuallyDrop::drop(&mut sel.range);
+}
+
 /// Changes the text just before `word`, only if it still reads as the
 /// engine left it: the person or the host may have edited it since.
 unsafe fn revise_before(ec: u32, word: &ITfRange, revision: &Revision) -> Result<()> {
-    let old: Vec<u16> = revision.before.encode_utf16().collect();
     let new: Vec<u16> = revision.after.encode_utf16().collect();
     word.Collapse(ec, TF_ANCHOR_START)?;
-    let mut moved = 0;
-    word.ShiftStart(ec, -(old.len() as i32), &mut moved, std::ptr::null())?;
-    // Two spare units: a longer answer is a mismatch as well.
-    let mut found = vec![0u16; old.len() + 2];
-    let mut count = 0;
-    word.GetText(ec, 0, &mut found, &mut count)?;
-    if moved == -(old.len() as i32) && found[..count as usize] == old[..] {
+    if extend_back_over(ec, word, &revision.before)? {
         word.SetText(ec, 0, &new)?;
     }
     Ok(())
+}
+
+/// Moves the start of an empty range back over `text`. False if anything
+/// else stands there, or if text is selected: Backspace deletes that.
+unsafe fn extend_back_over(ec: u32, range: &ITfRange, text: &str) -> Result<bool> {
+    if !range.IsEmpty(ec)?.as_bool() {
+        return Ok(false);
+    }
+    let want: Vec<u16> = text.encode_utf16().collect();
+    let mut moved = 0;
+    range.ShiftStart(ec, -(want.len() as i32), &mut moved, std::ptr::null())?;
+    // Two spare units: a longer answer is a mismatch as well.
+    let mut found = vec![0u16; want.len() + 2];
+    let mut count = 0;
+    range.GetText(ec, 0, &mut found, &mut count)?;
+    Ok(moved == -(want.len() as i32) && found[..count as usize] == want[..])
 }
 
 /// Read-only edit session: the input scopes at the selection. Stays
@@ -311,11 +426,7 @@ impl ITfEditSession_Impl for ScopeSession_Impl {
 }
 
 unsafe fn input_scopes(context: &ITfContext, ec: u32) -> Result<Vec<i32>> {
-    let mut sel = [TF_SELECTION::default()];
-    let mut fetched = 0u32;
-    context.GetSelection(ec, TF_DEFAULT_SELECTION, &mut sel, &mut fetched)?;
-    // Take the range out so its reference is released on return.
-    let range = std::mem::ManuallyDrop::take(&mut sel[0].range).ok_or(E_FAIL)?;
+    let range = selection(context, ec)?;
     let property = context.GetAppProperty(&GUID_PROP_INPUTSCOPE)?;
     let value = property.GetValue(ec, &range)?;
     let scope: ITfInputScope = windows::core::IUnknown::try_from(&value)?.cast()?;
@@ -352,8 +463,59 @@ fn view_is_password_edit(context: &ITfContext) -> bool {
     }
 }
 
+/// Has the host switched keyboards off for this context, or marked it as
+/// a place without text?
+fn takes_no_text(context: &ITfContext) -> bool {
+    let is_set = |key: &GUID| unsafe {
+        let value = context
+            .cast::<ITfCompartmentMgr>()?
+            .GetCompartment(key)?
+            .GetValue()?;
+        i32::try_from(&value)
+    };
+    [
+        &GUID_COMPARTMENT_KEYBOARD_DISABLED,
+        &GUID_COMPARTMENT_EMPTYCONTEXT,
+    ]
+    .into_iter()
+    .any(|key| is_set(key).is_ok_and(|value| value != 0))
+}
+
+/// Keys that only change what another key means. They end no word.
+fn is_modifier_key(vk: usize) -> bool {
+    [
+        VK_SHIFT,
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_CONTROL,
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_MENU,
+        VK_LMENU,
+        VK_RMENU,
+        VK_LWIN,
+        VK_RWIN,
+        VK_CAPITAL,
+        VK_NUMLOCK,
+        VK_SCROLL,
+    ]
+    .iter()
+    .any(|key| key.0 as usize == vk)
+}
+
+/// Ctrl, Alt or Win held: a command, not text. Ctrl and Alt together are
+/// AltGr, which types characters on many layouts.
+fn is_chord() -> bool {
+    let down = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0 as i32) } < 0;
+    down(VK_LWIN) || down(VK_RWIN) || down(VK_CONTROL) != down(VK_MENU)
+}
+
+/// `None` for a key that is not text.
 fn vk_to_key(vk: usize) -> Option<easykey_engine::Key> {
     use easykey_engine::Key;
+    if is_chord() {
+        return None;
+    }
     match vk as u16 {
         v if v == VK_BACK.0 => Some(Key::Back),
         v if v == VK_ESCAPE.0 => Some(Key::Esc),
@@ -368,7 +530,9 @@ fn vk_to_key(vk: usize) -> Option<easykey_engine::Key> {
                 if GetKeyboardState(&mut state).is_err() {
                     return None;
                 }
-                ToUnicode(vk as u32, 0, Some(&state), &mut buf, 0)
+                // 4: leave the layout's dead-key state alone, the host
+                // translates the same key again.
+                ToUnicode(vk as u32, 0, Some(&state), &mut buf, 4)
             };
             if n == 1 {
                 char::from_u32(buf[0] as u32)
@@ -381,91 +545,153 @@ fn vk_to_key(vk: usize) -> Option<easykey_engine::Key> {
     }
 }
 
+impl Tip_Impl {
+    /// One key-down, probed or real. A key the host must handle itself is
+    /// never eaten, so `OnKeyDown` may not follow the probe: a word in
+    /// progress therefore ends in the probe already. Doing that twice is
+    /// harmless, the second time there is no word.
+    fn key_down(&self, pic: Ref<ITfContext>, vk: usize, probe: bool) -> bool {
+        self.refresh_settings();
+        if is_modifier_key(vk) {
+            return false;
+        }
+        let key = vk_to_key(vk);
+        // TSF can re-enter while the session is borrowed.
+        let Ok(plan) = self.session.try_borrow().map(|s| s.plan(key)) else {
+            return false;
+        };
+        let Some(context) = pic.as_ref() else {
+            return probe && plan == KeyPlan::Eat;
+        };
+        match plan {
+            KeyPlan::Pass => {
+                // Once per key: the probe may be all we see of it.
+                if probe {
+                    if let Ok(mut session) = self.session.try_borrow_mut() {
+                        session.pass(key);
+                    }
+                }
+                false
+            }
+            KeyPlan::FinishThenPass => {
+                let action = self.session.borrow_mut().finish(key);
+                self.apply(context, action);
+                false
+            }
+            // The web page, not a text field, has the focus: "j" and "k"
+            // are its shortcuts.
+            KeyPlan::Eat if self.at_word_start() && takes_no_text(context) => false,
+            KeyPlan::Eat => {
+                let secret = self.in_password_field(context);
+                if probe {
+                    // A refusal is not an answer at the probe stage; the
+                    // real key asks again and stays raw if it is repeated.
+                    return secret != Some(true);
+                }
+                if secret != Some(false) {
+                    // Raw, and the engine never sees the key.
+                    self.session.borrow_mut().reset();
+                    return false;
+                }
+                let Some(key) = key else {
+                    return false;
+                };
+                let action = self.session.borrow_mut().feed(key);
+                if let Some(word) = self.session.borrow_mut().take_restored() {
+                    crate::ipc::report_restored(word);
+                }
+                action != SessionAction::PassThrough && self.apply(context, action)
+            }
+        }
+    }
+
+    /// Write one action into the host's document. Synchronous: the
+    /// composition must be exact before the next key (async
+    /// refused in Edge). If the host refuses, the word is given up, or the
+    /// next key would write it a second time.
+    fn apply(&self, context: &ITfContext, action: SessionAction) -> bool {
+        let session: ITfEditSession = ApplySession {
+            context: context.clone(),
+            sink: self.to_interface(),
+            action,
+            composition: RefCell::new(self.composition.borrow().clone()),
+        }
+        .into();
+        let done = unsafe {
+            context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READWRITE)
+        }
+        .is_ok_and(|hr| hr.is_ok());
+        if done {
+            // Adopt the composition the session created or ended.
+            let apply: &ApplySession = unsafe { session.as_impl() };
+            *self.composition.borrow_mut() = apply.composition.borrow().clone();
+        } else {
+            *self.composition.borrow_mut() = None;
+            self.session.borrow_mut().reset();
+        }
+        done
+    }
+
+    fn guarded_key_down(&self, pic: Ref<ITfContext>, vk: usize, probe: bool) -> BOOL {
+        let mut dead = self.dead.get();
+        let eaten = guard(&mut dead, false, || self.key_down(pic, vk, probe));
+        self.dead.set(dead);
+        BOOL::from(eaten)
+    }
+}
+
 impl ITfKeyEventSink_Impl for Tip_Impl {
     fn OnSetFocus(&self, _fg: BOOL) -> Result<()> {
         Ok(())
     }
     fn OnTestKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, _l: LPARAM) -> Result<BOOL> {
-        // Eat only keys the engine consumes. Refreshing settings is
-        // idempotent and must happen here too: a live flip to
-        // pass-through has to stop eating keys at the test stage.
-        // TSF can re-enter while a session is borrowed. Never panic in a probe.
-        self.refresh_settings();
-        let enabled = !self.dead.get()
-            && self
-                .session
-                .try_borrow()
-                .is_ok_and(|s| !s.pass_through && !s.dead);
-        if !enabled || vk_to_key(wparam.0).is_none() {
-            return Ok(BOOL(0));
-        }
-        // A refusal is not an answer at the probe stage; OnKeyDown asks
-        // again and stays raw if the host still refuses.
-        let mut dead = false;
-        let secret = guard(&mut dead, true, || {
-            pic.as_ref()
-                .is_some_and(|context| self.in_password_field(context) == Some(true))
-        });
-        Ok(BOOL::from(!secret))
+        Ok(self.guarded_key_down(pic, wparam.0, true))
     }
     fn OnTestKeyUp(&self, _pic: Ref<ITfContext>, _w: WPARAM, _l: LPARAM) -> Result<BOOL> {
         Ok(BOOL(0))
     }
     fn OnKeyDown(&self, pic: Ref<ITfContext>, wparam: WPARAM, _l: LPARAM) -> Result<BOOL> {
-        let mut dead = self.dead.get();
-        let eaten = guard(&mut dead, false, || {
-            self.refresh_settings();
-            let key = match vk_to_key(wparam.0) {
-                Some(k) => k,
-                None => return false,
-            };
-            let context = match pic.as_ref() {
-                Some(c) => c.clone(),
-                None => return false,
-            };
-            if self.in_password_field(&context) != Some(false) {
-                // Raw, and the engine never sees the key.
-                self.session.borrow_mut().reset();
-                return false;
-            }
-            let action = self.session.borrow_mut().feed(key);
-            if action == SessionAction::PassThrough {
-                return false;
-            }
-            let session: ITfEditSession = ApplySession {
-                context: context.clone(),
-                sink: self.to_interface(),
-                action,
-                composition: RefCell::new(self.composition.borrow().clone()),
-            }
-            .into();
-            // Synchronous read/write: composition state must be exact
-            // before the next key (async refused in Edge,
-            // sync is the production choice; refusal -> pass-through).
-            match unsafe {
-                context.RequestEditSession(
-                    self.client_id.get(),
-                    &session,
-                    TF_ES_SYNC | TF_ES_READWRITE,
-                )
-            } {
-                Ok(hr) if hr.is_ok() => {
-                    // Adopt composition handle the session created/ended.
-                    let apply: &ApplySession = unsafe { session.as_impl() };
-                    *self.composition.borrow_mut() = apply.composition.borrow().clone();
-                    true
-                }
-                _ => false,
-            }
-        });
-        self.dead.set(dead);
-        Ok(BOOL(if eaten { 1 } else { 0 }))
+        Ok(self.guarded_key_down(pic, wparam.0, false))
     }
     fn OnKeyUp(&self, _pic: Ref<ITfContext>, _w: WPARAM, _l: LPARAM) -> Result<BOOL> {
         Ok(BOOL(0))
     }
     fn OnPreservedKey(&self, _pic: Ref<ITfContext>, _g: *const GUID) -> Result<BOOL> {
         Ok(BOOL(0))
+    }
+}
+
+impl ITfThreadFocusSink_Impl for Tip_Impl {
+    fn OnSetThreadFocus(&self) -> Result<()> {
+        self.has_focus.set(true);
+        self.look_again();
+        Ok(())
+    }
+    fn OnKillThreadFocus(&self) -> Result<()> {
+        self.has_focus.set(false);
+        self.report_focus();
+        Ok(())
+    }
+}
+
+impl ITfThreadMgrEventSink_Impl for Tip_Impl {
+    fn OnInitDocumentMgr(&self, _document: Ref<ITfDocumentMgr>) -> Result<()> {
+        Ok(())
+    }
+    fn OnUninitDocumentMgr(&self, _document: Ref<ITfDocumentMgr>) -> Result<()> {
+        Ok(())
+    }
+    fn OnSetFocus(&self, now: Ref<ITfDocumentMgr>, _before: Ref<ITfDocumentMgr>) -> Result<()> {
+        self.look_at_document(now.as_ref());
+        Ok(())
+    }
+    fn OnPushContext(&self, _context: Ref<ITfContext>) -> Result<()> {
+        self.look_again();
+        Ok(())
+    }
+    fn OnPopContext(&self, _context: Ref<ITfContext>) -> Result<()> {
+        self.look_again();
+        Ok(())
     }
 }
 
@@ -828,7 +1054,8 @@ mod tests {
                 .as_bool()
         };
         assert!(!probe(), "pass-through must leave spaces to the host");
-        tip.session.borrow_mut().pass_through = false;
+        // As activation does with no kill switch set.
+        tip.kill_switch.set(false);
         assert!(probe());
         {
             let busy = tip.session.borrow_mut();

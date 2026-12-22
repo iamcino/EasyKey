@@ -4,9 +4,12 @@
 //! contract the hook, the UI and the private dictionary build against.
 //! Breaking changes bump the major number of `IPC_SCHEMA_VERSION`.
 
+use easykey_engine::private::{PrivateWords, WordRule};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
-pub const IPC_SCHEMA_VERSION: &str = "1.1.0";
+pub const IPC_SCHEMA_VERSION: &str = "1.4.0";
 pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
 
 /// Settings snapshot the shell (single writer) pushes to TIPs.
@@ -22,11 +25,32 @@ pub struct SettingsSnapshot {
     pub code_table: String,
     pub pass_through: bool,
     /// Added in 1.1.0. A 1.0 shell does not send it: stay raw.
-    #[serde(default = "raw_password_default")]
+    #[serde(default = "on")]
     pub raw_password: bool,
+    /// Added in 1.2.0. The next word may correct the one before it.
+    #[serde(default = "on")]
+    pub correct_previous: bool,
+    /// Added in 1.2.0. Report words taken back with Esc.
+    #[serde(default)]
+    pub learn_corrections: bool,
+    /// Added in 1.3.0, all of them typing options of the engine `Context`.
+    #[serde(default = "on")]
+    pub esc_restore: bool,
+    #[serde(default)]
+    pub quick_typing: bool,
+    #[serde(default)]
+    pub first_consonants: bool,
+    #[serde(default)]
+    pub last_consonants: bool,
+    #[serde(default)]
+    pub sentence_caps: bool,
+    #[serde(default)]
+    pub match_shortcut_case: bool,
+    #[serde(default)]
+    pub shortcuts_in_english: bool,
 }
 
-fn raw_password_default() -> bool {
+fn on() -> bool {
     true
 }
 
@@ -43,18 +67,63 @@ impl Default for SettingsSnapshot {
             code_table: "unicode".into(),
             pass_through: false,
             raw_password: true,
+            correct_previous: true,
+            learn_corrections: false,
+            esc_restore: true,
+            quick_typing: false,
+            first_consonants: false,
+            last_consonants: false,
+            sentence_caps: false,
+            match_shortcut_case: false,
+            shortcuts_in_english: false,
         }
     }
 }
 
-/// Keyed-hash private-dictionary snapshot for TIPs (architecture §6.3).
-/// Never carries plaintext words.
+/// Keyed-hash snapshot of the user's own words (architecture §6.3). Never
+/// carries plaintext words.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PrivateDictSnapshot {
     pub schema_version: String,
-    pub key_id: String,
-    /// (siphash24 hex, kind) pairs; kind: keep | expand | block.
+    /// Hash key of this shell run, 32 hex digits.
+    pub key: String,
+    /// (siphash24 hex, kind) pairs; kind: keep | vi | en | lean.
     pub entries: Vec<(String, String)>,
+}
+
+impl PrivateDictSnapshot {
+    /// `None` on another major or a bad key. An entry of an unknown kind
+    /// is left out.
+    pub fn to_words(&self) -> Option<PrivateWords> {
+        if !version_compatible(&self.schema_version) || !self.key.is_ascii() {
+            return None;
+        }
+        let hex = |text: &str| u64::from_str_radix(text, 16).ok();
+        let key = [hex(self.key.get(..16)?)?, hex(self.key.get(16..32)?)?];
+        let entries = self
+            .entries
+            .iter()
+            .filter_map(|(hash, kind)| Some((hex(hash)?, WordRule::parse_wire(kind)?)))
+            .collect();
+        Some(PrivateWords::from_hashes(key, entries))
+    }
+}
+
+/// The user's shortcut table, empty while shortcuts are off (since 1.3.0).
+/// Plain text: the text service has to type the replacement itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShortcutsSnapshot {
+    pub schema_version: String,
+    /// (trigger, replacement) pairs.
+    pub entries: Vec<(String, String)>,
+}
+
+/// TIP -> shell, only while `learn_corrections` is on: the user took this
+/// word back with Esc. Never sent from a password field.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WordRestored {
+    pub schema_version: String,
+    pub word: String,
 }
 
 /// TIP -> shell activation report (architecture §2 path selection).
@@ -66,12 +135,27 @@ pub struct TipActivation {
     pub profile_langid: u16,
 }
 
+/// TIP -> shell: the text this thread's TIP can write to gained or lost
+/// the focus. The hook stays away while one has it (R-ARCH-2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TipFocus {
+    pub schema_version: String,
+    pub pid: u32,
+    pub tid: u32,
+    /// Grows with every report of this process.
+    pub seq: u64,
+    pub owns: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum IpcMessage {
     Settings(SettingsSnapshot),
     PrivateDict(PrivateDictSnapshot),
+    Shortcuts(ShortcutsSnapshot),
     TipActivation(TipActivation),
+    TipFocus(TipFocus),
+    WordRestored(WordRestored),
     Ping { schema_version: String },
 }
 
@@ -105,13 +189,18 @@ pub fn snapshot_usable(s: &SettingsSnapshot) -> bool {
         )
 }
 
+type ShortcutTable = Arc<Vec<(String, String)>>;
+
 /// Latest settings pushed by the shell, shared between the pipe client
 /// thread (writer) and every Session in this host process (readers).
 /// `None` until the shell first connects: Sessions then keep the
 /// default Context plus the registry kill switch, as before IPC.
 #[derive(Clone, Default)]
 pub struct SettingsFeed {
-    inner: std::sync::Arc<std::sync::Mutex<Option<SettingsSnapshot>>>,
+    inner: Arc<Mutex<Option<SettingsSnapshot>>>,
+    words: Arc<Mutex<Arc<PrivateWords>>>,
+    shortcuts: Arc<Mutex<ShortcutTable>>,
+    refused: Arc<AtomicBool>,
 }
 
 impl SettingsFeed {
@@ -121,6 +210,35 @@ impl SettingsFeed {
 
     pub fn latest(&self) -> Option<SettingsSnapshot> {
         self.inner.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// Windows does not let this process open the pipe: a Store app or
+    /// another sandbox. The shell cannot be heard here, nor told that this
+    /// TIP types, so the hook does the typing and the TIP stands aside.
+    pub fn refused(&self) -> bool {
+        self.refused.load(Ordering::SeqCst)
+    }
+
+    /// The user's own words; empty until the shell sends some.
+    pub fn words(&self) -> Arc<PrivateWords> {
+        self.words.lock().map(|w| w.clone()).unwrap_or_default()
+    }
+
+    pub fn store_words(&self, words: PrivateWords) {
+        if let Ok(mut guard) = self.words.lock() {
+            *guard = Arc::new(words);
+        }
+    }
+
+    /// The shortcut table; empty until the shell sends one.
+    pub fn shortcuts(&self) -> ShortcutTable {
+        self.shortcuts.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    pub fn store_shortcuts(&self, entries: Vec<(String, String)>) {
+        if let Ok(mut guard) = self.shortcuts.lock() {
+            *guard = Arc::new(entries);
+        }
     }
 
     /// Store a pushed snapshot. Returns true when it was usable and
@@ -142,10 +260,17 @@ impl SettingsFeed {
 #[cfg(windows)]
 mod client {
     use super::*;
+    use std::collections::HashMap;
     use std::io::{BufRead, BufReader, Write};
-    use std::sync::Once;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::mpsc::{channel, Sender};
+    use std::sync::{Once, OnceLock};
+    use std::time::Duration;
 
     static STARTED: Once = Once::new();
+    /// What each thread of this process last said about its focus.
+    static FOCUS: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
+    static FOCUS_SEQ: AtomicU64 = AtomicU64::new(1);
 
     /// Start the per-process pipe client exactly once. It reconnects
     /// with backoff forever: the shell may start after the host, and a
@@ -183,7 +308,11 @@ mod client {
         loop {
             match connect_once(&feed) {
                 Ok(()) => log("pipe closed by shell; reconnecting"),
-                Err(e) => log(&format!("pipe connect/read failed: {e}; retrying")),
+                Err(e) => {
+                    let refused = e.kind() == std::io::ErrorKind::PermissionDenied;
+                    feed.refused.store(refused, Ordering::SeqCst);
+                    log(&format!("pipe connect/read failed: {e}; retrying"));
+                }
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
@@ -198,9 +327,10 @@ mod client {
             .read(true)
             .write(true)
             .open(&name)?;
+        feed.refused.store(false, Ordering::SeqCst);
         log(&format!("connected {name}"));
-        // Report activation so the shell selector idles its hook while
-        // this TIP owns composition (R-ARCH-2, no double composition).
+        // Say which process this is: when the connection ends, so does what
+        // its threads said about the focus.
         let mut writer = file.try_clone()?;
         let activation = IpcMessage::TipActivation(TipActivation {
             schema_version: IPC_SCHEMA_VERSION.into(),
@@ -211,6 +341,17 @@ mod client {
         if let Ok(line) = encode(&activation) {
             let _ = writeln!(writer, "{line}");
             let _ = writer.flush();
+        }
+        // A shell that has just started knows nothing of the focus yet.
+        let owning: Vec<u32> = FOCUS.lock().map_or(Vec::new(), |focus| {
+            let threads = focus.iter().flatten();
+            threads
+                .filter(|(_, owns)| **owns)
+                .map(|(t, _)| *t)
+                .collect()
+        });
+        for tid in owning {
+            send_focus(tid, true);
         }
         let reader = BufReader::new(file);
         for line in reader.lines() {
@@ -227,11 +368,107 @@ mod client {
                         log(&format!("ignored (unusable or unchanged) {desc}"));
                     }
                 }
+                Ok(IpcMessage::PrivateDict(d)) => {
+                    // Counts only: no word and no hash in the log.
+                    match d.to_words() {
+                        Some(words) => {
+                            log(&format!("applied {} own words", words.entries().len()));
+                            feed.store_words(words);
+                        }
+                        None => log("ignored own words (unusable)"),
+                    }
+                }
+                Ok(IpcMessage::Shortcuts(s)) if version_compatible(&s.schema_version) => {
+                    // The count only, never the text.
+                    log(&format!("applied {} shortcuts", s.entries.len()));
+                    feed.store_shortcuts(s.entries);
+                }
                 Ok(_) => {}
                 Err(e) => log(&format!("ignored undecodable line: {e}")),
             }
         }
         Ok(())
+    }
+
+    /// Tell the shell about a word taken back with Esc.
+    pub fn report_restored(word: String) {
+        send(IpcMessage::WordRestored(WordRestored {
+            schema_version: IPC_SCHEMA_VERSION.into(),
+            word,
+        }));
+    }
+
+    /// Tell the shell whether the text of the calling thread's TIP has the
+    /// focus, if that is news.
+    pub fn report_focus(owns: bool) {
+        let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+        let news = FOCUS.lock().is_ok_and(|mut focus| {
+            let last = focus.get_or_insert_default().insert(tid, owns);
+            last.unwrap_or(false) != owns
+        });
+        if news {
+            send_focus(tid, owns);
+        }
+    }
+
+    fn send_focus(tid: u32, owns: bool) {
+        send(IpcMessage::TipFocus(TipFocus {
+            schema_version: IPC_SCHEMA_VERSION.into(),
+            pid: std::process::id(),
+            tid,
+            seq: FOCUS_SEQ.fetch_add(1, Ordering::SeqCst),
+            owns,
+        }));
+    }
+
+    /// Send from a thread of its own, in order; the host never waits.
+    fn send(message: IpcMessage) {
+        static OUT: OnceLock<Option<Sender<IpcMessage>>> = OnceLock::new();
+        let out = OUT.get_or_init(|| {
+            let (sender, messages) = channel::<IpcMessage>();
+            std::thread::Builder::new()
+                .name("easykey2-tip-send".into())
+                .spawn(move || {
+                    for message in messages {
+                        let _ = send_now(&message);
+                    }
+                })
+                .ok()
+                .map(|_| sender)
+        });
+        if let Some(out) = out {
+            let _ = out.send(message);
+        }
+    }
+
+    /// One message on a connection of its own: the main one is synchronous
+    /// and always inside a read, so a write there would wait for the
+    /// shell's next message.
+    fn send_now(message: &IpcMessage) -> std::io::Result<()> {
+        const ERROR_PIPE_BUSY: i32 = 231;
+        let Some(sid) = current_user_sid() else {
+            return Ok(());
+        };
+        let line = encode(message)?;
+        let name = pipe_name_for_sid(&sid);
+        let mut tries = 0;
+        let mut pipe = loop {
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&name)
+            {
+                // Between two connections the shell opens the next instance.
+                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 100 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                opened => break opened?,
+            }
+        };
+        writeln!(pipe, "{line}")?;
+        // Returns once the shell has read it; closing earlier could drop it.
+        pipe.sync_all()
     }
 
     /// String SID of the current process token user.
@@ -276,7 +513,7 @@ mod client {
 }
 
 #[cfg(windows)]
-pub use client::spawn as spawn_pipe_client;
+pub use client::{report_focus, report_restored, spawn as spawn_pipe_client};
 
 #[cfg(test)]
 mod tests {
@@ -302,6 +539,33 @@ mod tests {
             IpcMessage::Settings(s) => assert!(s.raw_password),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn own_words_arrive_as_hashes() {
+        let key = [0x0123_4567_89ab_cdef, 2];
+        let words =
+            PrivateWords::from_words(key, [("mask", WordRule::Keep), ("đắk", WordRule::Vi)]);
+        let mut snapshot = PrivateDictSnapshot {
+            schema_version: IPC_SCHEMA_VERSION.into(),
+            key: format!("{:016x}{:016x}", key[0], key[1]),
+            entries: words
+                .entries()
+                .iter()
+                .map(|(hash, rule)| (format!("{hash:016x}"), rule.as_wire().into()))
+                .collect(),
+        };
+        let line = encode(&IpcMessage::PrivateDict(snapshot.clone())).unwrap();
+        assert!(!line.contains("mask") && !line.contains("đắk"));
+        let IpcMessage::PrivateDict(back) = decode(&line).unwrap() else {
+            panic!("{line}");
+        };
+        assert_eq!(back.to_words(), Some(words));
+
+        snapshot.key = "short".into();
+        assert_eq!(snapshot.to_words(), None);
+        snapshot.schema_version = "2.0.0".into();
+        assert_eq!(snapshot.to_words(), None);
     }
 
     #[test]

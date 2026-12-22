@@ -26,7 +26,7 @@ PROGRAMS = Path(os.environ["ProgramFiles"])
 ROOT = PROGRAMS / "EasyKey2"
 ASIDE = PROGRAMS / "EasyKey2.old"
 DATA = Path(os.environ["LOCALAPPDATA"]) / "EasyKey2"
-LINK = Path(os.environ["ProgramData"]) / r"Microsoft\Windows\Start Menu\Programs\EasyKey 2.0.lnk"
+LINK = Path(os.environ["ProgramData"]) / r"Microsoft\Windows\Start Menu\Programs\EasyKey.lnk"
 
 failures = []
 
@@ -102,6 +102,17 @@ def wait_for(condition, seconds=30):
     return False
 
 
+def user_sid():
+    out = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True)
+    return out.stdout.strip().split(",")[-1].strip('"')
+
+
+def admin_task():
+    """The task behind "Run as administrator", as XML; empty when there is none."""
+    out = subprocess.run(["schtasks", "/query", "/xml", "/tn", f"EasyKey2-{user_sid()}"], capture_output=True, text=True)
+    return out.stdout if out.returncode == 0 else ""
+
+
 def expect_installed(version):
     folder = ROOT / version
     check(f"{version}: class points at this version", value(HKLM, SERVER) == str(folder / "easykey2-tip.dll"), value(HKLM, SERVER))
@@ -143,6 +154,15 @@ def main():
     # A second start hands over to the first one and ends.
     check("second start ends by itself", run(ROOT / "2.0.0" / "easykey2.exe", "--tray") == 0)
 
+    print("\n== run as administrator")
+    setup = ROOT / "2.0.0" / "easykey2-setup.exe"
+    check("no task before it is asked for", not admin_task())
+    check("refused for another account", run(setup, "--machine-admin-start", "S-1-5-21-1-1-1-1001") != 0)
+    check("switched on", run(setup, "--machine-admin-start", user_sid()) == 0)
+    check("the task starts this version", str(ROOT / "2.0.0" / "easykey2.exe") in admin_task(), admin_task())
+    check("switched off", run(setup, "--machine-normal-start", user_sid()) == 0 and not admin_task())
+    check("switched on again", run(setup, "--machine-admin-start", user_sid()) == 0)
+
     print("\n== update while an app holds the old text service")
     held = ctypes.WinDLL(str(ROOT / "2.0.0" / "easykey2-tip.dll"))
     code = run(second, "--update")
@@ -151,6 +171,7 @@ def main():
     check("the new shell replaced the old one", wait_for(lambda: shell_paths() == [new_shell]), shell_paths())
     wait_for(lambda: "2.0.1" in (value(HKCU, RUN, "EasyKey2") or ""))
     expect_installed("2.0.1")
+    check("the administrator task starts the new version", new_shell in admin_task(), admin_task())
     pending = value(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations") or []
     parked = [str(path) for path in ASIDE.iterdir()] if ASIDE.exists() else []
     check("the held file is parked", bool(parked))
@@ -169,6 +190,7 @@ def main():
     expect_absent()
     check("shell ended", wait_for(lambda: not shell_running()))
     check("start menu entry gone", not LINK.exists())
+    check("administrator task gone", not admin_task())
     check("does not start with Windows", value(HKCU, RUN, "EasyKey2") is None)
     check("the person's data stays", (DATA / "private-dictionary.tsv").exists())
     left = [m for key in (r"Control Panel\International", r"Software\Microsoft\CTF", r"Keyboard Layout") for m in mentions(HKCU, key, CLSID)]

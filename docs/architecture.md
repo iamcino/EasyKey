@@ -37,11 +37,20 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 
 ## 2. Path selection
 
-- At focus change or composition start the shell asks: does the
-  focused context have an active EasyKey TIP? The TIP reports its
-  activation over IPC.
-- If yes, the TSF path owns input, and the hook passes keys through
-  for that thread.
+- A TIP reports over IPC (`tip_focus`) each time the text it can write
+  to gains or loses the focus: its thread's window has the focus, and
+  what is focused there is a TSF document with a context.
+- While one does, the TSF path owns input and the hook passes keys
+  through. Everywhere else the hook types, also while other apps have an
+  active TIP in the background.
+- A host process that Windows does not let open the pipe (Store apps,
+  other sandboxes) can neither get settings nor report. Its TIP stands
+  aside and the hook types there.
+- The TIP leaves keys alone in a context whose host has switched
+  keyboards off or marked it as empty (a web page outside its text
+  fields).
+- Nothing polls. The app in front comes from a Windows event, and EasyKey
+  Legacy is looked for each time another app comes to the front.
 - If no TIP is active (no text store, elevated without TIP, console
   hosts that refuse TIPs, raw-input games), the hook path composes.
 - The decision is latched per composition and never flips
@@ -65,8 +74,14 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 ## 4. Hook fallback
 
 - WH_KEYBOARD_LL in the shell process at medium IL.
-- An "Run as administrator" setting (observed in 1.x) runs the shell
-  elevated so that elevated windows can be reached.
+- A "Run as administrator" setting (observed in 1.x) runs the shell
+  elevated so that elevated windows can be reached. The setup program,
+  elevated once through UAC, registers a scheduled task
+  `EasyKey2-<user SID>` that starts the installed shell with the user's
+  highest rights and has no trigger. The normal start stays as it is: a
+  shell without the rights runs the task and ends. An update points the
+  task at the new version, and uninstalling deletes it. A missing task
+  only means EasyKey runs without the rights.
 - The bundled dictionaries work on the engine word buffer, which starts
   again at every click or focus change (R-DICT-4). The private
   dictionary applies best effort on the engine word buffer
@@ -103,17 +118,22 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 
 ### 6.3 Private dictionary snapshot
 - The shell owns the plaintext file (§7). It parses the file and builds
-  two forms:
-  - a plaintext snapshot for its own hook-path engine;
-  - a **keyed-hash snapshot** for TIPs: SipHash-2-4 with a per-user
-    128-bit key, plus the entry kind.
+  one form:
+  - a **keyed-hash snapshot**, the same for its own hook-path engine and
+    for TIPs: SipHash-2-4 with a random 128-bit key made at every shell
+    start and never stored, plus the entry kind.
 - TIPs receive only the hashed form over IPC. A host crash dump
   therefore never holds the word list (R-PDICT-5).
 - Lookup happens once per word boundary, is allocation-free, and stays
   inside C-PERF at 50 000 entries.
-- On a file change the shell rebuilds and pushes the snapshot. On a
+- The shell reads the files at start and whenever the Words page opens.
+  Nothing polls them (R-PERF-3). On a
   parse error it keeps the last good snapshot. When the feature is
   turned off, the snapshot is unloaded everywhere.
+
+- Words taken back with Esc (R-PDICT-9) reach the shell from its own hook,
+  or from a TIP as one `word_restored` line on a short pipe connection.
+  They go into `learned-words.tsv` and into the same snapshot, as `lean`.
 
 ## 7. Identifiers and storage locations
 
@@ -133,7 +153,7 @@ Proposals. The owner may rename them before the first release
 | Migration state | — | `HKCU\Software\EasyKey2\Migration` (`State`, `Backup`, `AppliedAt`, `SourceVersion`, `Items`) |
 | Per-user data dir | — | `%LOCALAPPDATA%\EasyKey2\` (never `%APPDATA%`, which roams) |
 | Migration backups | — | `%LOCALAPPDATA%\EasyKey2\migration\backup-<UTC>.json` (newest kept) |
-| Private dictionary | — | `%LOCALAPPDATA%\EasyKey2\private-dictionary.tsv` + `.bak`; hash key under `HKCU\Software\EasyKey2\PrivateDictionary` |
+| Private dictionary | — | `%LOCALAPPDATA%\EasyKey2\private-dictionary.tsv` + `.bak`, `learned-words.tsv`; the hash key is not stored |
 
 The names stay `EasyKey2` even after the stable rename to "EasyKey",
 because display name and internal identifier are separate. This keeps
@@ -282,10 +302,11 @@ command line), `tools/package.py` (build and sign).
 | Keystrokes and the composition buffer | TIP or hook memory, per composition | engine | logged, persisted, sent |
 | Settings | `HKCU\Software\EasyKey2` | shell (writer), TIP (snapshot) | sent |
 | Per-app memory (image names) | 2.0 settings root | shell, TIP snapshot | sent, logged by name |
-| Shortcut list | 2.0 settings root | shell, engine | logged by content, sent |
+| Shortcut list | 2.0 settings root; while shortcuts are on also in the memory of every app the TIP is loaded in, as plain text, because the TIP types the replacement there | shell, engine | logged by content, sent |
 | Migration backup | `%LOCALAPPDATA%\EasyKey2\migration\` | shell | sent; written to Legacy |
 | Legacy settings | `HKCU\Software\EasyKey` (Legacy's) | migrator, read-only, on opt-in only | written, renamed, deleted |
 | Private dictionary | `%LOCALAPPDATA%\EasyKey2\private-dictionary.tsv` | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged |
+| Words taken back with Esc | `%LOCALAPPDATA%\EasyKey2\learned-words.tsv`: the word and a count | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged; taken from a password field |
 | Bundled dictionaries | install dir, read-only | TIP, engine | — (public data) |
 | Update manifest/package | network | updater | carries any user content |
 

@@ -1,0 +1,261 @@
+//! Types into real text boxes on a machine where EasyKey 2.0 is installed
+//! and compares what the boxes then hold.
+//!
+//!     cargo test -p easykey-tip --test typing -- --ignored --nocapture --test-threads=1
+//!
+//! `through_the_text_service` types with the EasyKey keyboard selected,
+//! `through_the_hook` with the US keyboard, where the shell's fallback
+//! types. Both need a desktop nobody else is typing on.
+#![cfg(windows)]
+
+use std::time::{Duration, Instant};
+
+use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
+use windows::core::{w, Interface, GUID, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::System::LibraryLoader::LoadLibraryW;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::TextServices::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// Keys, the text afterwards, and how many Esc presses the box received.
+/// `<` Backspace, `~` Esc, `\n` Enter, `\t` Tab, `{` Left, `^` Home,
+/// `@` Ctrl+A. Everything else is a key of the US layout without Shift.
+const CASES: &[(&str, &str, usize)] = &[
+    ("tieengs vieetj ", "tiếng việt ", 0),
+    ("dduwowngf, 1 2", "đường, 1 2", 0),
+    ("tieengs\nvieetj\n", "tiếng\nviệt\n", 0),
+    ("\n\n", "\n\n", 0),
+    ("a\tb", "a\tb", 0),
+    ("tieengs\tb", "tiếng\tb", 0),
+    ("tieengs <", "tiếng", 0),
+    ("tieengs <<<", "tiế", 0),
+    ("ab <<<c", "c", 0),
+    ("ab <<<<c", "c", 0),
+    ("tieengs~ ", "tieengs ", 0),
+    ("nam~", "nam", 1),
+    ("~", "", 1),
+    ("tieng^s", "stieng", 0),
+    ("tieengs{x", "tiếnxg", 0),
+    ("tieengs @<", "", 0),
+    ("tieengs@b", "b", 0),
+];
+
+/// Handles messages until none came for `quiet`. A box that never stops
+/// sending itself messages must not hold the test for ever.
+fn pump(quiet: Duration, escapes: &mut usize) {
+    let limit = Instant::now() + quiet + Duration::from_secs(5);
+    let mut end = Instant::now() + quiet;
+    let mut msg = MSG::default();
+    while Instant::now() < end {
+        while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+            if msg.message == WM_KEYDOWN && msg.wParam.0 == VK_ESCAPE.0 as usize {
+                *escapes += 1;
+            }
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            end = Instant::now() + quiet;
+            assert!(
+                end < limit,
+                "message {:#x} keeps coming to {:?}",
+                msg.message,
+                msg.hwnd
+            );
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn press(vk: VIRTUAL_KEY, up: bool) {
+    let mut flags = KEYBD_EVENT_FLAGS(0);
+    if up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    if [VK_LEFT, VK_HOME].contains(&vk) {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: unsafe { MapVirtualKeyW(vk.0 as u32, MAPVK_VK_TO_VSC) } as u16,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    let sent = unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
+    assert_eq!(sent, 1, "SendInput is blocked");
+}
+
+fn type_keys(keys: &str) -> usize {
+    let mut escapes = 0;
+    for c in keys.chars() {
+        let (ctrl, vk) = match c {
+            '<' => (false, VK_BACK),
+            '~' => (false, VK_ESCAPE),
+            '\n' => (false, VK_RETURN),
+            '\t' => (false, VK_TAB),
+            '{' => (false, VK_LEFT),
+            '^' => (false, VK_HOME),
+            '@' => (true, VK_A),
+            ' ' => (false, VK_SPACE),
+            ',' => (false, VK_OEM_COMMA),
+            c => (false, VIRTUAL_KEY(c.to_ascii_uppercase() as u16)),
+        };
+        if ctrl {
+            press(VK_CONTROL, false);
+        }
+        press(vk, false);
+        press(vk, true);
+        if ctrl {
+            press(VK_CONTROL, true);
+        }
+        pump(Duration::from_millis(30), &mut escapes);
+    }
+    pump(Duration::from_millis(80), &mut escapes);
+    escapes
+}
+
+fn text_of(edit: HWND) -> String {
+    let mut buffer = [0u16; 256];
+    let len = unsafe {
+        SendMessageW(
+            edit,
+            WM_GETTEXT,
+            Some(WPARAM(buffer.len())),
+            Some(LPARAM(buffer.as_mut_ptr() as isize)),
+        )
+    };
+    String::from_utf16_lossy(&buffer[..len.0 as usize])
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+}
+
+fn text_box(class: PCWSTR) -> (HWND, HWND) {
+    unsafe {
+        let window = CreateWindowExW(
+            WS_EX_TOPMOST,
+            w!("STATIC"),
+            w!("EasyKey typing test"),
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            100,
+            100,
+            500,
+            300,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("window");
+        let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE((ES_MULTILINE | ES_WANTRETURN) as u32);
+        let edit = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            class,
+            PCWSTR::null(),
+            style,
+            0,
+            0,
+            480,
+            260,
+            Some(window),
+            None,
+            None,
+            None,
+        )
+        .expect("text box");
+        // Windows lets a process take the foreground after a key press.
+        press(VK_MENU, false);
+        press(VK_MENU, true);
+        let _ = SetForegroundWindow(window);
+        let _ = SetFocus(Some(edit));
+        pump(Duration::from_millis(500), &mut 0);
+        assert_eq!(GetForegroundWindow(), window, "no foreground window here");
+        (window, edit)
+    }
+}
+
+fn run_cases(path: &str) {
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
+    let mut wrong = 0;
+    for (name, class) in [("Edit", w!("EDIT")), ("RichEdit", w!("RICHEDIT50W"))] {
+        for &(keys, expected, escapes) in CASES {
+            let (window, edit) = text_box(class);
+            let got_escapes = type_keys(keys);
+            let got = text_of(edit);
+            let ok = got == expected && got_escapes == escapes;
+            wrong += usize::from(!ok);
+            println!(
+                "{} {path} {name} {keys:?}: {got:?} esc={got_escapes}{}",
+                if ok { "ok  " } else { "FAIL" },
+                if ok {
+                    String::new()
+                } else {
+                    format!(", expected {expected:?} esc={escapes}")
+                }
+            );
+            unsafe {
+                let _ = DestroyWindow(window);
+            }
+            pump(Duration::from_millis(50), &mut 0);
+        }
+    }
+    assert_eq!(wrong, 0, "{wrong} wrong");
+}
+
+fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: HKL) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let profiles: ITfInputProcessorProfiles =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)
+                .expect("input profiles");
+        profiles
+            .cast::<ITfInputProcessorProfileMgr>()
+            .expect("profile manager")
+            .ActivateProfile(
+                kind,
+                langid,
+                &class,
+                &profile,
+                layout,
+                TF_IPPMF_FORSESSION
+                    | TF_IPPMF_ENABLEPROFILE
+                    | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+            )
+            .expect("keyboard selected");
+    }
+    pump(Duration::from_millis(1500), &mut 0);
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn through_the_text_service() {
+    select_keyboard(
+        TF_PROFILETYPE_INPUTPROCESSOR,
+        LANGID_VI_VN,
+        CLSID_TIP,
+        PROFILE_VI,
+        HKL::default(),
+    );
+    run_cases("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn through_the_hook() {
+    select_keyboard(
+        TF_PROFILETYPE_KEYBOARDLAYOUT,
+        0x0409,
+        GUID::zeroed(),
+        GUID::zeroed(),
+        HKL(0x0409_0409 as *mut _),
+    );
+    run_cases("hook");
+}

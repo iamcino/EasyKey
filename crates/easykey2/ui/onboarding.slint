@@ -1,11 +1,11 @@
-// EasyKey 2.0 onboarding.
+// EasyKey onboarding.
 
 import {
     Theme, Lang, Cino, IconData,
     GroupBox, RowSeparator, Segmented, PillButton, Badge, BadgeTone,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
-import { EasyKeyTextField, EasyKeyToggleRow, EasyKeyRow } from "controls.slint";
+import { EasyKeyTextField, EasyKeyToggleRow, EasyKeyRow, KeycapPlus } from "controls.slint";
 import { EasyKeyMark } from "brand.slint";
 
 export component OnboardingWindow inherits Window {
@@ -14,11 +14,15 @@ export component OnboardingWindow inherits Window {
     background: transparent;
     default-font-family: Theme.font;
     preferred-width: 640px;
-    preferred-height: 520px;
+    preferred-height: root.fitted;
     min-width: 640px;
-    min-height: 520px;
+    min-height: root.fitted;
     max-width: 640px;
-    max-height: 520px;
+    max-height: root.fitted;
+    // As tall as the content. Written out, because the layout's own minimum
+    // counts every text as wrapped to its narrowest.
+    property <length> fitted: root.frame.caption-height
+        + (root.show-legacy-import ? 356px : 307px) * max(1, Theme.fs-body / 14px);
 
     in property <WindowFrame> frame: {
         active: true, resizable: false, minimize: false, maximize: false,
@@ -31,12 +35,16 @@ export component OnboardingWindow inherits Window {
     callback input-method-changed(int);
     callback change-switch-keys();
     callback start-onboarding();
+    // Same as start, then the Settings window.
+    callback open-settings();
 
     in-out property <int> ui-language: 0;
     in-out property <int> input-method: 0;
     in property <bool> show-legacy-import: false;
     in-out property <bool> legacy-import: false;
-    in-out property <string> try-text: "Xin chào, tiếng Việt";
+    in-out property <string> try-text;
+    in property <[string]> switch-keys: ["Alt", "Z"];
+    in property <string> app-version: "2.0.0";
     out property <bool> try-composition-active: try-field.composition-active;
     out property <bool> start-has-focus: start-button.has-focus;
 
@@ -65,29 +73,22 @@ export component OnboardingWindow inherits Window {
 
             VerticalLayout {
                 padding: 32px;
-                padding-top: 24px;
+                padding-top: 12px;
                 spacing: 18px;
                 alignment: start;
 
                 HorizontalLayout {
                     spacing: 12px;
-                    height: 48px;
+                    height: 40px;
                     EasyKeyMark { side: 40px; }
                     VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
-                        spacing: 2px;
                         Text {
-                            text: Lang.t("Chào mừng đến với EasyKey 2.0", "Welcome to EasyKey 2.0");
+                            text: Lang.t("Chào mừng đến với EasyKey", "Welcome to EasyKey");
                             color: Theme.label;
                             font-size: Theme.fs-title;
                             font-weight: 600;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: Lang.t("Chọn hai thứ rồi gõ thử. Còn lại để mặc định.", "Pick two things, then try it. Everything else works on defaults.");
-                            color: Theme.label2;
-                            font-size: Theme.fs-body;
                             wrap: word-wrap;
                         }
                     }
@@ -105,7 +106,6 @@ export component OnboardingWindow inherits Window {
                 }
 
                 GroupBox {
-                    title: Lang.t("Bắt đầu", "Setup");
                     EasyKeyRow {
                         title: Lang.t("Kiểu gõ", "Input method");
                         Segmented {
@@ -120,9 +120,11 @@ export component OnboardingWindow inherits Window {
                     EasyKeyRow {
                         title: Lang.t("Phím chuyển", "Switch keys");
                         subtitle: Lang.t("Đổi Tiếng Việt, Anh-Việt, Tiếng Anh", "Changes Vietnamese, Mixed, English");
-                        Badge { text: "Alt"; color: Theme.label; tone: BadgeTone.neutral; }
-                        Text { text: "+"; color: Theme.label2; font-size: Theme.fs-sub; vertical-alignment: center; }
-                        Badge { text: "Z"; color: Theme.label; tone: BadgeTone.neutral; }
+                        for key[i] in root.switch-keys: HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            if i > 0: KeycapPlus { }
+                            Badge { text: key; color: Theme.label; tone: BadgeTone.neutral; }
+                        }
                         PillButton {
                             text: Lang.t("Đổi", "Change");
                             clicked => { root.change-switch-keys(); }
@@ -136,38 +138,28 @@ export component OnboardingWindow inherits Window {
                     }
                 }
 
-                GroupBox {
-                    title: Lang.t("Gõ thử", "Try it");
-                    Rectangle {
-                        height: 92px;
-                        VerticalLayout {
-                            padding: 10px;
-                            spacing: 8px;
-                            try-field := EasyKeyTextField {
-                                placeholder: Lang.t("Gõ thử ở đây", "Try typing here");
-                                text <=> root.try-text;
-                                submit-on-enter: true;
-                                submit => { root.start-onboarding(); }
-                            }
-                            Text {
-                                text: "Telex: xin chaof, tieesng Vieejt";
-                                color: Theme.label2;
-                                font-size: Theme.fs-sub;
-                                wrap: word-wrap;
-                            }
-                        }
-                    }
+                try-field := EasyKeyTextField {
+                    placeholder: Lang.t("Gõ thử: ", "Try it: ")
+                        + (root.input-method == 1 ? "xin chao2, tie6ng1 Vie6t5" : "xin chaof, tieengs Vieetj");
+                    text <=> root.try-text;
+                    submit-on-enter: true;
+                    submit => { root.start-onboarding(); }
                 }
 
                 HorizontalLayout {
                     height: 36px;
+                    spacing: Theme.sp-2;
                     Text {
-                        text: Lang.t("Đang gõ Tiếng Việt · đổi bằng Alt + Z", "Typing Vietnamese · switch with Alt + Z");
+                        horizontal-stretch: 1;
+                        text: Lang.t("Phiên bản ", "Version ") + root.app-version + " · © 2026 Cino";
                         color: Theme.label2;
                         font-size: Theme.fs-sub;
                         vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
+                        overflow: elide;
+                    }
+                    PillButton {
+                        text: Lang.t("Cài đặt", "Settings");
+                        clicked => { root.open-settings(); }
                     }
                     start-button := PillButton {
                         text: Lang.t("Bắt đầu gõ", "Start typing");

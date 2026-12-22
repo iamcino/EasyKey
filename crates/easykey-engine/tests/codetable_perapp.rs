@@ -1,6 +1,6 @@
 //! code tables (spec.md 3.7), per-app memory (3.6),
 //! macro Enter/password rows (3.4/3.10).
-use easykey_engine::{convert_code_table, CodeTable, Context, Engine, Key, Mode, PerAppMemory};
+use easykey_engine::{convert_code_table, CodeTable, Context, Engine, Key};
 
 #[test]
 fn codetbl_pinned_rows() {
@@ -46,34 +46,6 @@ fn codetbl_pinned_rows() {
 }
 
 #[test]
-fn perapp_restores_mode_and_table() {
-    // Observed: A=EV/TCVN3, B=E/VNI Windows across focus switches;
-    // first-seen B starts at defaults V/Unicode.
-    let mut mem = PerAppMemory::new(true, true);
-    let (mode, table) = mem.focus("GapAppA.exe", Mode::V, CodeTable::Unicode);
-    assert_eq!((mode, table), (Mode::V, CodeTable::Unicode));
-    mem.record("GapAppA.exe", Mode::Ev, CodeTable::Tcvn3);
-    let (mode, table) = mem.focus("GapAppB.exe", Mode::Ev, CodeTable::Tcvn3);
-    assert_eq!((mode, table), (Mode::V, CodeTable::Unicode));
-    mem.record("GapAppB.exe", Mode::E, CodeTable::VniWindows);
-    assert_eq!(
-        mem.focus("GapAppA.exe", Mode::E, CodeTable::VniWindows),
-        (Mode::Ev, CodeTable::Tcvn3)
-    );
-    assert_eq!(
-        mem.focus("GapAppB.exe", Mode::Ev, CodeTable::Tcvn3),
-        (Mode::E, CodeTable::VniWindows)
-    );
-    // Toggles OFF: focus keeps the current global values.
-    let mut off = PerAppMemory::new(false, false);
-    off.record("GapAppA.exe", Mode::E, CodeTable::Tcvn3);
-    assert_eq!(
-        off.focus("GapAppA.exe", Mode::V, CodeTable::Unicode),
-        (Mode::V, CodeTable::Unicode)
-    );
-}
-
-#[test]
 fn macro_enter_expands_and_password_never() {
     let mut engine = Engine::new(Context::default());
     engine.set_shortcuts(vec![("ko".to_string(), "khong".to_string())]);
@@ -107,4 +79,15 @@ fn output_text_converts_at_shell_edge() {
     }
     assert_eq!(engine.text(), "tiếng");
     assert_eq!(engine.output_text(), "ti\u{d5}ng");
+}
+
+/// The published VNI Windows set writes i with a tone and y with a dot as one
+/// code, and gives every form of ă its own mark.
+#[test]
+fn vni_windows_has_a_code_of_its_own_for_every_letter() {
+    let vni = |text| convert_code_table(text, CodeTable::VniWindows);
+    assert_eq!(vni("ăắằẳẵặ"), "aêaéaèaúaüaë");
+    assert_eq!(vni("íìỉĩị"), "íìæóò");
+    assert_eq!(vni("ÍÌỈĨỊ"), "ÍÌÆÓÒ");
+    assert_eq!(vni("ỵỴ"), "îÎ");
 }

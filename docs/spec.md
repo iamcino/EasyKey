@@ -89,6 +89,19 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
 - Esc during composition restores the raw keys:
   `tieengs{ESC} → tieengs`. Esc on raw or English text does
   nothing. The "Esc puts back keys" setting (default ON) controls this.
+- Esc right after the space or sign that ended a word takes that word
+  back too: `vieetj␠{ESC} → vieetj␠`. Once, only if the word changed, and
+  only while that text still stands before the caret. Otherwise Esc is
+  the host's.
+- Deleting a whole word with Backspace ends it: what is typed next
+  composes again (`c⌫chaof → chào`).
+- **The host gets every key EasyKey has no use for.** Backspace and Esc
+  with nothing to delete or restore, Enter and Tab (after the word is
+  settled), arrows, Home, Delete, function keys and Ctrl, Alt or Win
+  chords. Any of them but a bare modifier ends the word, which stays as
+  it is shown; only Enter and Tab count as a word break. Backspace right
+  after `tiếng␠` deletes the space and opens the word again, provided
+  the host still has that text before an empty selection.
 - **Re-edit after a committed boundary** (137 rows), starting from `tieengs␠⌫` (`tiếng`):
   - `s` → `tiêngs`, then space → raw `tieengs ` (same tone repeated →
     raw).
@@ -202,9 +215,36 @@ Simple Telex = Telex in the engine.
 - Active in V and EV modes. In E mode it is active only when "Also use
   shortcuts in English mode" is ON (default OFF).
 - Example: `ko␠ → khong␠` (the table entry was `ko → khong`).
-- UNOBSERVED: Delete, Import and Export in the table UI; the "Match
-  capitalization" toggle behavior; the quick-typing rules (`cc → ch`,
-  `f → ph`, `g → ng`), which are known only as settings labels.
+- "Match capitalization" (default OFF): `Ko␠ → Không␠`, `KO␠ → KHÔNG␠`;
+  `kO` stays literal. An entry that is written with capitals itself wins.
+- UNOBSERVED: Delete, Import and Export in the table UI.
+
+#### 3.4.1 Abbreviated consonants
+Three settings, default OFF, for Telex and VNI.
+- **Quick typing:** `cc gg kk nn pp qq tt` for `ch gi kh ng ph qu th`
+  before the vowel, `nn cc` for `ng ch` after it.
+- **First consonants:** `f j w` for `ph gi qu`.
+- **Last consonants:** `g h k` for `ng nh ch`.
+- The full form is used only if it is a real Vietnamese syllable, and
+  each letter keeps the capital of the key that stands for it.
+- An English word stays as typed (`dog`, `book`, `accept`, `inn`). With a
+  tone key it can be both (`fair`, `phải`): V mode reads Vietnamese
+  unless the word before is English, EV mode reads English unless the
+  word before is Vietnamese.
+- This is settled at the word break. A doubled first consonant shows its
+  full form as soon as a vowel follows.
+- Legacy, run on the same keys, also writes `achept`, `bing`, `bôch`,
+  `och`: 2.0 differs there on purpose.
+
+#### 3.4.2 A capital at the start of a sentence
+One setting, default OFF.
+- After `.`, `?` or `!` and a space, and after a line break. Opening
+  quotes and brackets may stand in between.
+- Not after an abbreviation (`v.v.`, `tp.`, `ths.` and others in the
+  engine), not in a word that has capitals of its own (`iPhone`),
+  not where EasyKey has seen no text yet.
+- Deleting the capital and typing the letter again keeps it small, and
+  Esc takes the capital back with the word.
 
 ### 3.5 Modes V / EV / E
 - Alt+Z cycles V → EV → E → V. The mode persists across restart.
@@ -216,14 +256,25 @@ Simple Telex = Telex in the engine.
   UNOBSERVED. 2.0 EV behavior is therefore defined by §4 and pinned
   by 2.0 cases.
 - "Only 2 modes" removes EV from the cycle, the tray and Settings.
-  The UI label is observed. The 2-mode cycle behavior is UNOBSERVED
-  and is a probe before gate.
+  The UI label is observed, the 1.x cycle is UNOBSERVED. In 2.0 the
+  switch keys go V → E → V, and an app or default left on EV becomes V.
+- After the switch keys, not after the tray menu, a short notice names
+  the new mode near the bottom of the screen in use (on by
+  default) and Windows beeps (off by default). The notice never takes the
+  focus or a click.
 
 ### 3.6 Per-app memory
 - With "Remember per app" ON, each app restores its own mode on focus.
   Observed: A=EV and B=E restore across focus switches.
-- With "Remember encoding per app" ON, each app restores its code
-  table. Observed: A=TCVN3, B=VNI Windows.
+- The code table is remembered by the same switch (1.x had a second
+  one). Observed: A=TCVN3, B=VNI Windows.
+- The switch keys and the tray menu choose for the app in front. The
+  Settings window chooses the default: for every app without a choice of
+  its own, and for the app the person came from. A first-seen app starts
+  from the default (V, Unicode until changed).
+- With the switch OFF, every app uses the default.
+- EasyKey's own windows, the taskbar and the task switcher are not apps:
+  the app that was in front before them stays "in front".
 - 2.0 keys app identity by executable image name, with the same
   semantics. 2.0 stores this in its own root. The 1.x byte encoding
   (V=0x21, EV=0x61, E=0x60) is **not** reused (R-NAME-5).
@@ -232,7 +283,11 @@ Simple Telex = Telex in the engine.
 - Output tables: Unicode (default), TCVN3 ABC, VNI Windows, Unicode
   combining.
 - The per-table codepoints are pinned in `cases-probe.jsonl` (76 rows),
-  gate C-CODETBL.
+  gate C-CODETBL. The rows cover only some letters. For the others VNI
+  Windows follows the published set: ẳ ẵ ặ are `aú aü aë`, í ì ỉ ĩ ị
+  are `í ì æ ó ò`, ỵ is `î`.
+- "Convert text" in the tray turns text between the tables. It
+  recognises the old table by which reading gives Vietnamese words.
 - The engine produces Unicode NFC. Conversion to the table is a pure
   function at the shell edge.
 - The TSF path sends non-Unicode tables as the same code units that
@@ -247,13 +302,17 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
   candidates, Browse .exe and saved games; Settings Apps "Game mode"
   value row ("Keys go straight to the game; chat still types
   Vietnamese").
-- The button interaction is **UNOBSERVED**.
-- 2.0 contract until it is probed: for a listed game exe, the hook
-  path does not rewrite keys, and the TSF path is unaffected because
-  games rarely host a TSF store. The "chat still types Vietnamese"
-  promise needs proof before ship (gate C-GAME).
-- The port brings the owner's 1.x logic for list matching. Its
-  behavior is pinned by the app-compat matrix.
+- The 1.x button interaction is **UNOBSERVED**.
+- 2.0 contract: a listed game starts in English each time it comes to
+  the front, and nothing of EasyKey touches a key then, on either path.
+  The switch keys turn Vietnamese on for the chat and off again; that
+  choice is not remembered. EasyKey does not guess whether a chat box is
+  open, and does not promise to.
+- A list entry is an exe name, or a full path for that one file. The tray
+  menu "Game mode" turns it on or off for the app in front.
+- Written new for 2.0; no 1.x code was ported for it.
+- In English mode outside games the hook also leaves every key alone,
+  unless shortcuts are on in English mode.
 
 ### 3.10 Password fields (ported, R-LIC-2, R-PRIV-2)
 - Observed: a native Win32 `Edit` with `ES_PASSWORD` auto-raws
@@ -269,13 +328,11 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     `IsPassword`. It reads no name, value or text.
   - While that answer is on its way, keys stay raw for at most 250 ms.
     An app that gives no answer then types normally.
-  - On uncertain detection, 2.0 fails safe to **raw** ("Auto-raw in
-    password fields", default ON).
+  - On uncertain detection, 2.0 fails safe to **raw**. There is no
+    setting that turns this off.
 - Known 2.0 difference to name: 2.0 *will* raw the WinForms case that
   1.x composed. This is a deliberate fail-safe change, pinned as a
   2.0 case.
-- With the toggle OFF, both paths compose in password fields and the
-  hook asks UI Automation nothing.
 - The TSF path asks at the start of each word. A host that refuses the
   question gets raw keys.
 - UNOBSERVED in 1.x: browser password fields; behavior with the toggle
@@ -331,6 +388,8 @@ smart typing is on, outside E mode and password fields.
     follows after one space: `its khi → ít khi`. This too is a short
     reviewed list (`VIETNAMESE_BEFORE_VIETNAMESE`), because Vietnamese
     sentences borrow words such as `list` and `mix`.
+  - The setting "Correct the word before once it is clear" (default on)
+    turns both directions off.
 - (d) A tone typed before the final (§2.2) is accepted for every
   syllable, including the clusters §2.2 leaves literal: `casc → các`,
   `phast → phát`, `nafy → này`.
@@ -370,10 +429,15 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
 - **Kinds:**
   - `keep`: always as typed, in V and EV. Matches the raw key word.
   - `vi`: accept as Vietnamese. Matches the composed word.
-  - `en`: English in EV only. Matches the raw key word.
+  - `en`: English in EV only. Matches the raw key word. Only in the file;
+    the Settings page offers the other two.
+- **Words taken back with Esc** (R-PDICT-9, its own setting, off by
+  default) act as `lean`: when the keys read both ways, English, unless the
+  word before is Vietnamese.
 - **Precedence at a boundary:** password raw > E mode > private
   dictionary > §4.2 rules (a)-(c) > syllable gate.
-- **Matching:** whole word, NFC, case-insensitive. The typed case
+- **Matching:** whole word, NFC, case-insensitive, and the place
+  of the tone mark does not count (`hoà`, `hòa`). The typed case
   propagates on output (§2.6).
 - **Surfaces:** full on TSF. On the hook fallback it is best effort on
   the engine word buffer, a named limitation.
@@ -393,7 +457,7 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
 - Defaults are the observed 1.x baseline from the registry: mode V, method Telex, code table Unicode, free-mark OFF,
   macro table empty.
 - Defaults of 2.0: smart typing ON, Esc
-  restore ON, raw-password ON, per-app mode ON, per-app encoding ON,
+  restore ON, per-app choices ON,
   auto-update ON (startup + 6 h), start with Windows ON, warn on other
   IME ON, modern marks OFF, only-2-modes OFF, shortcuts-in-English
   OFF.
@@ -432,7 +496,12 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
 - **Tray:** native Win32 menu with 12 items (13 while the private
   dictionary is on: "Keep last word as typed", §4.5). Line 1 is the status
   ("Chrome · gửi chữ qua TSF"). The tray icon letter is V/EV/E.
-- **Onboarding:** input method, switch keys, and a "Gõ thử" try field.
+- **Onboarding:** input method, switch keys, and a "Gõ thử" try field,
+  with the version and copyright at the bottom. It opens when EasyKey is
+  started by hand and has not been set up yet; never on a start with
+  Windows, a silent install or an update. "Start typing" leaves EasyKey
+  in the tray, "Settings" does the same and opens Settings, closing the
+  window keeps EasyKey running and onboarding for the next start by hand.
   When a Legacy settings root is detected, onboarding also shows the
   "Bring settings from EasyKey Legacy" toggle, off by default (§5.2).
 - **Update notice and update error.**

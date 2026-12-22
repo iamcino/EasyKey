@@ -61,7 +61,10 @@ fn type_text(window: &slint::Window, text: &str) {
 fn composition_confirming_enter_does_not_add_a_shortcut_row() {
     i_slint_backend_testing::init_no_event_loop();
     let store = Rc::new(MemorySettingsStore::new());
-    let shell = Rc::new(ShellState::load(store.clone()));
+    let shell = Rc::new(ShellState::load_with_words(
+        store.clone(),
+        easykey2::words::WordStore::in_memory(),
+    ));
     let ui = SettingsWindow::new().unwrap();
     wire_settings_window(&ui, shell.clone());
     ui.show().unwrap();
