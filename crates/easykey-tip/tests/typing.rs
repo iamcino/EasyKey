@@ -324,6 +324,25 @@ fn visible_windows() -> Vec<HWND> {
     list
 }
 
+/// A click brings a window forward where Windows refuses a program that asks.
+fn click_into(window: HWND) {
+    unsafe {
+        let _ = SetWindowPos(
+            window,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            700,
+            500,
+            SWP_SHOWWINDOW | SWP_NOACTIVATE,
+        );
+        pump(Duration::from_millis(300), &mut 0);
+        let _ = SetCursorPos(200, 250);
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    }
+}
+
 /// Types into Notepad and reads the file it saves.
 fn run_in_notepad(path: &str) {
     let file = std::env::temp_dir().join(format!("easykey-{}.txt", std::process::id()));
@@ -344,10 +363,7 @@ fn run_in_notepad(path: &str) {
             windows.iter().map(|w| title_of(*w)).collect::<Vec<_>>()
         );
         if let Some(window) = windows.iter().find(|w| title_of(**w).contains(&name)) {
-            // Windows lets a process take the foreground after a key press.
-            press(VK_MENU, false);
-            press(VK_MENU, true);
-            let _ = unsafe { SetForegroundWindow(*window) };
+            click_into(*window);
         }
         pump(Duration::from_millis(500), &mut 0);
     }
