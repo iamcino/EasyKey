@@ -102,6 +102,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
+          # The tests choose the keyboard themselves, except the last one.
+          $null = New-Item -Force HKCU:\Software\EasyKey2
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{"choose_keyboard":false}'
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=EasyKey test" -KeyAlgorithm RSA -KeyLength 3072 -CertStoreLocation Cert:\CurrentUser\My
           python tools/package.py --dev --cert $cert.Thumbprint
           # Not -Wait: that waits for the shell too, which setup starts and
@@ -160,6 +163,23 @@ jobs:
         timeout-minutes: 4
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact beside_the_keyboard_of_windows
+      - name: Start EasyKey as a new user has it
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shell = Get-Process easykey2
+          $path = $shell.Path
+          $shell | Stop-Process
+          $shell | Wait-Process
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{}'
+          Start-Process $path -ArgumentList "--tray"
+          Start-Sleep 5
+          Get-Process easykey2 | Format-List Path
+      - name: Type without choosing a keyboard
+        timeout-minutes: 4
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact chooses_itself
       # To try by hand what was just typed with.
       - name: Keep the installer
         uses: actions/upload-artifact@v4
@@ -189,7 +209,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           # Two shortcuts for the typing test, saved as Settings saves them.
-          $settings = '{"shortcuts":[{"trigger":"dc","replacement":"\u0111\u01b0\u1ee3c"},{"trigger":"vn","replacement":"Vi\u1ec7t Nam"}]}'
+          $settings = '{"choose_keyboard":false,"shortcuts":[{"trigger":"dc","replacement":"\u0111\u01b0\u1ee3c"},{"trigger":"vn","replacement":"Vi\u1ec7t Nam"}]}'
           $null = New-Item -Force HKCU:\Software\EasyKey2
           Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson $settings
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=EasyKey test" -KeyAlgorithm RSA -KeyLength 3072 -CertStoreLocation Cert:\CurrentUser\My
@@ -273,7 +293,7 @@ jobs:
           $path = $shell.Path
           $shell | Stop-Process
           $shell | Wait-Process
-          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{"shortcuts":[]}'
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{"choose_keyboard":false}'
           Start-Process $path -ArgumentList "--tray"
           Start-Sleep 5
           Get-Process easykey2 | Format-List Path

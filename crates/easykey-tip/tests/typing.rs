@@ -1181,6 +1181,47 @@ fn beside_the_keyboard_of_windows() {
     score.finish();
 }
 
+/// Nobody has to press Win+Space: EasyKey chooses itself, but not again once
+/// the person chose another keyboard.
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed with choose_keyboard on"]
+fn chooses_itself() {
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
+    let mut score = Score::default();
+    let mut check = |when: &str, by_text_service: bool| {
+        score.judge(when, || {
+            let (window, edit) = text_box(w!("RICHEDIT50W"), true);
+            pump(Duration::from_millis(1500), &mut 0);
+            type_keys("vie");
+            let composing = is_composing();
+            type_keys("etj ");
+            let got = text_of(edit);
+            close(window);
+            (
+                got == "việt " && composing == by_text_service,
+                format!("{got:?}, text service: {composing}"),
+            )
+        });
+    };
+    check("at first", true);
+    check("the next window", true);
+    // As Win+Space does while a window of ours is in front.
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    select_us();
+    close(window);
+    check("after choosing the US keyboard", false);
+    check("and in the next window", false);
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    press(VK_MENU, false);
+    press(VK_Z, false);
+    press(VK_Z, true);
+    press(VK_MENU, true);
+    pump(Duration::from_millis(1500), &mut 0);
+    close(window);
+    check("after the switch keys", true);
+    score.finish();
+}
+
 const STORE_APP: PCWSTR = w!("EasyKey store app");
 const STORE_APP_COMPOSING: PCWSTR = w!("EasyKey store app, composing");
 

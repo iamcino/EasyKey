@@ -8,6 +8,7 @@ pub mod hook;
 #[cfg(windows)]
 pub mod hook_win;
 pub mod ipc;
+pub mod keyboard;
 pub mod legacy_guard;
 pub mod notice;
 #[cfg(windows)]
@@ -773,6 +774,7 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     ui.set_start_with_windows(settings.start_with_windows);
     ui.set_run_as_admin(settings.run_as_admin);
     ui.set_warn_other_ime(settings.warn_other_ime);
+    ui.set_choose_keyboard(settings.choose_keyboard);
     ui.set_auto_update(settings.auto_update);
     ui.set_modern_marks(settings.modern_marks);
     ui.set_free_mark(settings.free_mark);
@@ -1054,6 +1056,7 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                     "switch_beep" => settings.switch_beep = value,
                     "start_with_windows" => settings.start_with_windows = value,
                     "warn_other_ime" => settings.warn_other_ime = value,
+                    "choose_keyboard" => settings.choose_keyboard = value,
                     "auto_update" => settings.auto_update = value,
                     "modern_marks" => settings.modern_marks = value,
                     "free_mark" => settings.free_mark = value,

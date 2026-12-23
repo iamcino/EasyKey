@@ -95,6 +95,7 @@ Design:
 | R-ARCH-3 | One **pure Rust engine crate** with no OS calls, shared by both shells. Corpus cases run against the engine directly. The shells are thin OS adapters. |
 | R-ARCH-4 | **Double-composition guard:** 2.0 refuses to compose while a Legacy process runs, detected by the name of its program, in any folder. It shows a notice instead. |
 | R-ARCH-5 | **Ported owner-code features** inside the 2.0 architecture: game mode, password-field detection, mixed E-V (R-LIC-2). Their 2.0 behavior is pinned by observed cases (`spec.md` §3.9-3.11). |
+| R-ARCH-6 | **EasyKey chooses itself:** the text service only types while EasyKey is the keyboard chosen in Windows, so the shell chooses it, for apps that were open before too. A keyboard the person chooses by hand stays, and so does one for Chinese, Japanese or Korean. A setting turns this off. |
 
 ## 7. Dictionaries (EN / VI / EN-VI, on-device)
 

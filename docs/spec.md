@@ -509,7 +509,11 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
   restore ON, per-app choices ON,
   auto-update ON (startup + 6 h), start with Windows ON, warn on other
   IME ON, modern marks OFF, only-2-modes OFF, shortcuts-in-English
-  OFF.
+  OFF, choose EasyKey as the keyboard ON.
+- "Choose EasyKey as the keyboard" (R-ARCH-6): when an app comes to the
+  front, and when the switch keys lead to Vietnamese or Mixed. Not in games
+  nor where EasyKey is off. After the person leaves EasyKey for another
+  keyboard, only they, or the switch keys, bring it back.
 - Changes apply immediately over IPC. No restart is needed.
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.
 

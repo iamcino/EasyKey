@@ -132,6 +132,8 @@ pub struct Settings {
     pub start_with_windows: bool,
     pub run_as_admin: bool,
     pub warn_other_ime: bool,
+    /// Choose EasyKey among the keyboards of Windows (`keyboard.rs`).
+    pub choose_keyboard: bool,
     pub auto_update: bool,
     pub modern_marks: bool,
     pub only_two_modes: bool,
@@ -181,6 +183,7 @@ impl Default for Settings {
             start_with_windows: true,
             run_as_admin: false,
             warn_other_ime: true,
+            choose_keyboard: true,
             auto_update: true,
             modern_marks: false,
             only_two_modes: false,
@@ -566,6 +569,12 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
         ),
         run_as_admin: obj_bool(obj, "run_as_admin", defaults.run_as_admin, &mut repairs),
         warn_other_ime: obj_bool(obj, "warn_other_ime", defaults.warn_other_ime, &mut repairs),
+        choose_keyboard: obj_bool(
+            obj,
+            "choose_keyboard",
+            defaults.choose_keyboard,
+            &mut repairs,
+        ),
         auto_update: obj_bool(obj, "auto_update", defaults.auto_update, &mut repairs),
         modern_marks: obj_bool(obj, "modern_marks", defaults.modern_marks, &mut repairs),
         only_two_modes: obj_bool(obj, "only_two_modes", defaults.only_two_modes, &mut repairs),
@@ -837,6 +846,7 @@ mod tests {
         assert!(s.auto_update);
         assert!(s.start_with_windows);
         assert!(s.warn_other_ime);
+        assert!(s.choose_keyboard);
         assert!(!s.modern_marks);
         assert!(!s.only_two_modes);
         assert!(!s.shortcuts_in_english);
