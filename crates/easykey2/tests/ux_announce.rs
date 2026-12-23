@@ -3,30 +3,10 @@ use i_slint_backend_testing::{AccessibleLiveness, ElementHandle};
 use slint::ComponentHandle;
 
 #[test]
-fn status_card_and_typing_in_row_are_polite_live_status_regions() {
+fn the_typing_in_row_is_a_polite_live_status_region() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = SettingsWindow::new().unwrap();
     ui.show().unwrap();
-    // On the first page the tiles say it.
-    ui.set_page(1);
-
-    let status = ElementHandle::find_by_accessible_label(&ui, "Tiếng Việt · Telex · Unicode")
-        .next()
-        .expect("status card is exposed by its mode and method");
-    assert_eq!(
-        status.accessible_live_region(),
-        Some(AccessibleLiveness::Polite)
-    );
-
-    ui.set_status_mode("Anh-Việt".into());
-    ui.set_status_method("VNI · Unicode".into());
-    assert!(
-        ElementHandle::find_by_accessible_label(&ui, "Anh-Việt · VNI · Unicode")
-            .next()
-            .is_some(),
-        "the live status label tracks mode and method changes"
-    );
-
     ui.set_page(2);
     ui.set_active_app_name("Google Chrome".into());
     ui.set_input_path("TSF".into());

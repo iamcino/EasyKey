@@ -261,15 +261,15 @@ One setting, default OFF.
   EV keeps as English in 1.x, beyond the observed set, is
   UNOBSERVED. 2.0 EV behavior is therefore defined by §4 and pinned
   by 2.0 cases.
-- "Only 2 modes" removes EV from the cycle, the tray and Settings.
+- "Only 2 modes" removes EV from the cycle and the window.
   The UI label is observed, the 1.x cycle is UNOBSERVED. In 2.0 the
   switch keys go V → E → V, and an app or default left on EV becomes V.
 - The switch keys are one to four modifiers and a key (`Alt+Z`), or two
   modifiers or more alone (`Ctrl+Alt+Shift`). Those count when the first is
   let go, and only if no other key, mouse button or wheel was used meanwhile.
-- After the switch keys, not after the tray menu, a short notice names
-  the new mode near the bottom of the screen in use (on by
-  default) and Windows beeps (off by default). The notice never takes the
+- After the switch keys a short notice names
+  the new mode, the input method and the encoding near the bottom of the
+  screen in use (on by default; in English mode it names the way back) and Windows beeps (off by default). The notice never takes the
   focus or a click.
 
 ### 3.6 Per-app memory
@@ -277,9 +277,9 @@ One setting, default OFF.
   Observed: A=EV and B=E restore across focus switches.
 - The code table is remembered by the same switch (1.x had a second
   one). Observed: A=TCVN3, B=VNI Windows.
-- The switch keys and the tray menu choose for the app in front. The
-  Settings window chooses the default: for every app without a choice of
-  its own, and for the app the person came from. A first-seen app starts
+- The switch keys, and "Encoding here" on the Apps page, choose for the
+  app in front. The first page chooses the default: for every app without
+  a choice of its own, and for the app the person came from. A first-seen app starts
   from the default (V, Unicode until changed).
 - With the switch OFF, every app uses the default.
 - EasyKey's own windows, the taskbar and the task switcher are not apps:
@@ -295,7 +295,7 @@ One setting, default OFF.
   gate C-CODETBL. The rows cover only some letters. For the others VNI
   Windows follows the published set: ẳ ẵ ặ are `aú aü aë`, í ì ỉ ĩ ị
   are `í ì æ ó ò`, ỵ is `î`.
-- "Convert text" in the tray turns text between the tables. It
+- "Convert text" turns text between the tables. It
   recognises the old table by which reading gives Vietnamese words.
 - The engine produces Unicode NFC. Conversion to the table is a pure
   function at the shell edge.
@@ -317,8 +317,8 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
   The switch keys turn Vietnamese on for the chat and off again; that
   choice is not remembered. EasyKey does not guess whether a chat box is
   open, and does not promise to.
-- A list entry is an exe name, or a full path for that one file. The tray
-  menu "Game mode" turns it on or off for the app in front.
+- A list entry is an exe name, or a full path for that one file. "Treat as
+  a game" on the Apps page turns it on or off for the app in front.
 - Written new for 2.0; no 1.x code was ported for it.
 - In English mode outside games the hook also leaves every key alone,
   unless shortcuts are on in English mode.
@@ -514,11 +514,14 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
 ## 6. Tray and UI surfaces
 
 ### 6.1 Surfaces
-- **Settings:** Typing, Shortcuts, Apps, Appearance, System, Advanced,
-  plus a sidebar status card.
-- **Tray:** native Win32 menu with 12 items (13 while the private
-  dictionary is on: "Keep last word as typed", §4.5). Line 1 is the status
-  ("Chrome · gửi chữ qua TSF"). The tray icon letter is V/EV/E.
+- **Window:** 480 wide, no sidebar. The first page shows and changes the
+  mode, the input method, the encoding and the switch keys, and leads to
+  Shortcuts, Words, Convert text and Settings (Typing, Apps, Appearance,
+  System, About). Esc goes back, and closes the window on the first page.
+- **Tray:** a click on the icon opens the window beside it. The menu has
+  two rows, open (the default) and exit. The icon is a filled V for
+  Vietnamese, an outlined V for Mixed and a grey E for English; the
+  tooltip names the mode, the input method and the encoding.
 - **Onboarding:** input method, switch keys, and a "Gõ thử" try field,
   with the version and copyright at the bottom. It opens when EasyKey is
   started by hand and has not been set up yet; never on a start with

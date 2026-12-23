@@ -6,6 +6,7 @@ import {
     PillButton,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
+import { GlassBackdrop } from "brand.slint";
 import { EasyKeyTextField } from "controls.slint";
 
 export component HotkeyCaptureWindow inherits Window {
@@ -36,6 +37,7 @@ export component HotkeyCaptureWindow inherits Window {
     WindowShell {
         frame: root.frame;
         maximized: false;
+        GlassBackdrop { }
         FocusScope {
             width: 100%;
             height: 100%;

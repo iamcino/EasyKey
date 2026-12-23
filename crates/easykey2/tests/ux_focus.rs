@@ -47,7 +47,7 @@ fn keyboard_tab_enters_keyboard_modality_and_focus_rings_are_present() {
 }
 
 #[test]
-fn every_settings_page_keeps_its_controls_inside_the_r2_viewport() {
+fn the_pages_fit_the_small_window() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = SettingsWindow::new().unwrap();
     ui.show().unwrap();
@@ -60,22 +60,28 @@ fn every_settings_page_keeps_its_controls_inside_the_r2_viewport() {
         "PillButton",
         "EasyKeyTextField",
         "GroupBox",
+        "Launcher",
     ];
 
+    // Only the first page has to fit its height: the others scroll.
+    const WIDTH: f32 = 480.0;
+    const HEIGHT: f32 = 416.0;
+    ui.set_app_known(true);
+
     let mut offenders = Vec::new();
-    for page in 0..8 {
+    for page in [0, 1, 2, 3, 4, 5, 6, 7, 9] {
         ui.set_page(page);
         for type_name in control_types {
             for element in ElementHandle::find_by_element_type_name(&ui, type_name) {
                 let bottom = element.absolute_position().y + element.size().height;
-                if bottom > 636.0 {
+                let right = element.absolute_position().x + element.size().width;
+                if right > WIDTH || (page == 0 && bottom > HEIGHT) {
                     offenders.push(format!(
-                        "page {page}: {} '{}' y={:.1} bottom={:.1} h={:.1}",
+                        "page {page}: {} '{}' y={:.1} bottom={:.1} right={right:.1}",
                         type_name,
                         element.accessible_label().unwrap_or_default(),
                         element.absolute_position().y,
                         bottom,
-                        element.size().height,
                     ));
                 }
             }
@@ -83,7 +89,7 @@ fn every_settings_page_keeps_its_controls_inside_the_r2_viewport() {
     }
     assert!(
         offenders.is_empty(),
-        "settings pages violate the y<=636 rule: {}",
+        "controls outside the window: {}",
         offenders.join("; "),
     );
 }

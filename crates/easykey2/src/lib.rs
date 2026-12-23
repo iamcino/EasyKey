@@ -27,7 +27,8 @@ slint::include_modules!();
 use crate::apps::FrontApp;
 use crate::ipc::{IpcClient, ShellIpc};
 use crate::settings::{
-    AccentPreset, ColorMode, Encoding, InputMethod, Mode, Settings, SettingsStore, UiLanguage,
+    AccentPreset, ColorMode, Encoding, InputMethod, Mode, Settings, SettingsStore, Style,
+    UiLanguage,
 };
 use crate::words::{WordStore, WordsError};
 use easykey_engine::private::{PrivateWords, WordRule};
@@ -42,7 +43,7 @@ pub struct ShellState<S: SettingsStore> {
     pub ipc: Rc<ShellIpc>,
     pub words: RefCell<WordStore>,
     /// The app in front, EasyKey's own windows and the taskbar left out:
-    /// opening Settings or the tray menu does not change it.
+    /// opening Settings does not change it.
     pub front: RefCell<Option<FrontApp>>,
     /// A TIP has typed or could type in that app since it came to the front.
     front_by_tip: Cell<bool>,
@@ -251,6 +252,8 @@ pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &Shel
         }
         _ => reason,
     };
+    ui.set_app_known(front.is_some());
+    ui.set_app_is_game(front.as_ref().is_some_and(|app| settings.is_game(app)));
     ui.set_active_app_name(title.into());
     ui.set_input_path(path.into());
     ui.set_input_path_reason(reason.into());
@@ -268,6 +271,73 @@ fn shared_string_model(
 
 fn shortcut_display(trigger: &str, replacement: &str) -> String {
     format!("{trigger} › {replacement}")
+}
+
+/// Add a pair to the shortcut list, or change the one shown as `old`.
+fn put_shortcut(
+    ui: &SettingsWindow,
+    shell: &ShellState<impl settings::SettingsStore + 'static>,
+    old: Option<&str>,
+    trigger: &str,
+    replacement: &str,
+) {
+    // Matching is lowercase.
+    let trigger = trigger.trim().to_lowercase();
+    let replacement = replacement.trim().to_owned();
+    let invalid = trigger.is_empty()
+        || trigger.len() > 256
+        || replacement.is_empty()
+        || replacement.len() > 4096
+        || trigger.chars().any(char::is_whitespace);
+    let (at, taken) = {
+        let settings = shell.settings.borrow();
+        let at = old.and_then(|old| {
+            settings
+                .shortcuts
+                .iter()
+                .position(|entry| shortcut_display(&entry.trigger, &entry.replacement) == old)
+        });
+        let taken = settings
+            .shortcuts
+            .iter()
+            .enumerate()
+            .any(|(index, entry)| entry.trigger == trigger && Some(index) != at);
+        (at, taken)
+    };
+    let problem = if invalid {
+        Some((
+            "Nhập đủ hai ô. Chữ tắt không có dấu cách.",
+            "Fill in both fields. The short form has no spaces.",
+        ))
+    } else if taken {
+        Some((
+            "Chữ tắt này đã có trong bảng.",
+            "This short form is already in the list.",
+        ))
+    } else {
+        None
+    };
+    if let Some((vi, en)) = problem {
+        ui.set_shortcut_error(localized(&shell.settings.borrow(), vi, en).into());
+        return;
+    }
+    let display = shortcut_display(&trigger, &replacement);
+    let entry = crate::settings::ShortcutEntry {
+        trigger,
+        replacement,
+    };
+    {
+        let mut settings = shell.settings.borrow_mut();
+        match at {
+            Some(at) => settings.shortcuts[at] = entry,
+            None => settings.shortcuts.push(entry),
+        }
+    }
+    shell.save_and_publish();
+    apply_settings_to_window(ui, &shell.settings.borrow());
+    ui.set_shortcut_error("".into());
+    ui.set_shortcut_highlight(display.into());
+    ui.invoke_settings_applied();
 }
 
 fn word_display(word: &str, rule: WordRule, vi: bool) -> String {
@@ -436,14 +506,6 @@ fn count_text(count: usize, vi: bool, vi_unit: &str, en_unit: &str) -> String {
     }
 }
 
-fn encoding_label(encoding: Encoding) -> &'static str {
-    match encoding {
-        Encoding::Unicode => "Unicode",
-        Encoding::Tcvn3 => "TCVN3",
-        Encoding::VniWindows => "VNI Windows",
-    }
-}
-
 fn preset_accent(preset: AccentPreset) -> Option<&'static str> {
     match preset {
         AccentPreset::Windows => None,
@@ -526,6 +588,10 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
         ColorMode::Light => 1,
         ColorMode::Dark => 2,
     });
+    ui.set_look(match settings.style {
+        Style::Glass => 0,
+        Style::Cinder => 1,
+    });
     ui.set_accent_preset(match settings.accent_preset {
         AccentPreset::Windows => 0,
         AccentPreset::Indigo => 1,
@@ -547,28 +613,29 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
             .iter()
             .map(|entry| shortcut_display(&entry.trigger, &entry.replacement)),
     ));
+    let pairs: Vec<ListPair> = settings
+        .shortcuts
+        .iter()
+        .map(|entry| ListPair {
+            short: entry.trigger.as_str().into(),
+            full: entry.replacement.as_str().into(),
+        })
+        .collect();
+    ui.set_shortcut_pairs(slint::ModelRc::new(slint::VecModel::from(pairs)));
     ui.set_game_items(shared_string_model(settings.game_mode_apps.iter().cloned()));
     ui.set_encoding(match settings.encoding {
         Encoding::Unicode => 0,
         Encoding::Tcvn3 => 1,
         Encoding::VniWindows => 2,
     });
-    ui.set_status_badge(
-        match settings.mode {
-            Mode::Vietnamese => "V",
-            Mode::Mixed => "EV",
-            Mode::English => "E",
-        }
-        .into(),
-    );
-    ui.set_status_mode(notice::mode_text(settings).into());
-    let method = notice::method_text(settings);
-    ui.set_status_method(format!("{method} · {}", encoding_label(settings.encoding)).into());
 
-    let theme = ui.global::<Theme>();
+    ui.global::<Lang>().set_english(english);
+    apply_theme(&ui.global::<Theme>(), settings);
+}
+
+fn apply_theme(theme: &Theme, settings: &Settings) {
     #[cfg(windows)]
     theme.set_text_scale(cino_ui::windows::text_scale_factor());
-    ui.global::<Lang>().set_english(english);
     theme.set_dark(match settings.color_mode {
         ColorMode::Dark => true,
         ColorMode::Light => false,
@@ -577,7 +644,10 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     if let Some(accent) = cino_ui::color::parse_slint(&accent_hex(settings, theme.get_dark())) {
         theme.set_accent(accent);
     }
-    theme.set_family(0);
+    theme.set_family(match settings.style {
+        Style::Glass => 1,
+        Style::Cinder => 0,
+    });
 }
 
 #[cfg(windows)]
@@ -718,6 +788,22 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
+        ui.on_game_here(move |on| {
+            shell.change_for_front(|settings, front| {
+                if let Some(app) = front.filter(|app| settings.is_game(app) != on) {
+                    settings.toggle_game(app);
+                }
+            });
+            if let Some(ui) = weak.upgrade() {
+                apply_settings_to_window(&ui, &shell.settings.borrow());
+                apply_front_to_window(&ui, &shell);
+                ui.invoke_settings_applied();
+            }
+        });
+    }
+    {
+        let shell = shell.clone();
+        let weak = ui.as_weak();
         ui.on_bool_setting_changed(move |key, value| {
             // Windows has to agree first; see `system_win`.
             if key == "run_as_admin" {
@@ -794,13 +880,18 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                             _ => InputMethod::Telex,
                         };
                     }
-                    "encoding" => {
+                    "encoding" | "encoding_here" => {
                         let encoding = match value {
                             1 => Encoding::Tcvn3,
                             2 => Encoding::VniWindows,
                             _ => Encoding::Unicode,
                         };
-                        settings.choose_default_encoding(shell.front.borrow().as_ref(), encoding);
+                        let front = shell.front.borrow();
+                        if key == "encoding" {
+                            settings.choose_default_encoding(front.as_ref(), encoding);
+                        } else {
+                            settings.choose_encoding(front.as_ref(), encoding);
+                        }
                     }
                     "ui_language" => {
                         settings.ui_language = match value {
@@ -814,6 +905,13 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                             1 => ColorMode::Light,
                             2 => ColorMode::Dark,
                             _ => ColorMode::Windows,
+                        };
+                    }
+                    "style" => {
+                        settings.style = if value == 1 {
+                            Style::Cinder
+                        } else {
+                            Style::Glass
                         };
                     }
                     "accent_preset" => {
@@ -846,60 +944,24 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
         let shell = shell.clone();
         let weak = ui.as_weak();
         ui.on_shortcut_add(move |trigger, replacement| {
-            // Matching is lowercase.
-            let trigger = trigger.trim().to_lowercase();
-            let replacement = replacement.trim().to_owned();
-            let invalid = trigger.is_empty()
-                || trigger.len() > 256
-                || replacement.is_empty()
-                || replacement.len() > 4096
-                || trigger.chars().any(char::is_whitespace);
-            if invalid {
-                if let Some(ui) = weak.upgrade() {
-                    let message = localized(
-                        &shell.settings.borrow(),
-                        "Nhập đủ hai ô. Chữ tắt không có dấu cách.",
-                        "Fill in both fields. The short form has no spaces.",
-                    );
-                    ui.set_shortcut_error(message.into());
-                }
-                return;
-            }
-            if shell
-                .settings
-                .borrow()
-                .shortcuts
-                .iter()
-                .any(|entry| entry.trigger == trigger)
-            {
-                if let Some(ui) = weak.upgrade() {
-                    let message = localized(
-                        &shell.settings.borrow(),
-                        "Chữ tắt này đã có trong bảng.",
-                        "This short form is already in the list.",
-                    );
-                    ui.set_shortcut_error(message.into());
-                }
-                return;
-            }
-            let display = shortcut_display(&trigger, &replacement);
-            shell
-                .settings
-                .borrow_mut()
-                .shortcuts
-                .push(crate::settings::ShortcutEntry {
-                    trigger,
-                    replacement,
-                });
-            shell.save_and_publish();
             if let Some(ui) = weak.upgrade() {
-                apply_settings_to_window(&ui, &shell.settings.borrow());
-                ui.set_shortcut_error("".into());
-                ui.set_shortcut_highlight(display.into());
-                ui.invoke_settings_applied();
+                put_shortcut(&ui, &shell, None, &trigger, &replacement);
             }
         });
     }
+    {
+        let shell = shell.clone();
+        let weak = ui.as_weak();
+        ui.on_shortcut_edit(move |old, trigger, replacement| {
+            if let Some(ui) = weak.upgrade() {
+                put_shortcut(&ui, &shell, Some(&old), &trigger, &replacement);
+            }
+        });
+    }
+    ui.on_list_found(|item, query| {
+        item.to_lowercase()
+            .contains(query.trim().to_lowercase().as_str())
+    });
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
@@ -1039,18 +1101,7 @@ where
 {
     ui.global::<Lang>()
         .set_english(matches!(settings.ui_language, UiLanguage::English));
-    let theme = ui.global::<Theme>();
-    #[cfg(windows)]
-    theme.set_text_scale(cino_ui::windows::text_scale_factor());
-    theme.set_dark(match settings.color_mode {
-        ColorMode::Dark => true,
-        ColorMode::Light => false,
-        ColorMode::Windows => windows_dark_mode().unwrap_or(true),
-    });
-    if let Some(accent) = cino_ui::color::parse_slint(&accent_hex(settings, theme.get_dark())) {
-        theme.set_accent(accent);
-    }
-    theme.set_family(0);
+    apply_theme(&ui.global::<Theme>(), settings);
 }
 
 pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) {
@@ -1067,18 +1118,7 @@ pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) 
     });
     ui.global::<Lang>()
         .set_english(matches!(settings.ui_language, UiLanguage::English));
-    let theme = ui.global::<Theme>();
-    #[cfg(windows)]
-    theme.set_text_scale(cino_ui::windows::text_scale_factor());
-    theme.set_dark(match settings.color_mode {
-        ColorMode::Dark => true,
-        ColorMode::Light => false,
-        ColorMode::Windows => windows_dark_mode().unwrap_or(true),
-    });
-    if let Some(accent) = cino_ui::color::parse_slint(&accent_hex(settings, theme.get_dark())) {
-        theme.set_accent(accent);
-    }
-    theme.set_family(0);
+    apply_theme(&ui.global::<Theme>(), settings);
 }
 
 #[cfg(windows)]

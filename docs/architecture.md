@@ -66,7 +66,7 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - The decision is latched per composition and never flips
   mid-composition (R-ARCH-2).
 - The shell exposes `active_path`, `active_app` and `path_reason` to
-  the tray status line and the Settings Apps "Typing in now" row.
+  the "Typing in now" row on the Apps page.
 
 ## 3. TIP
 
@@ -104,7 +104,7 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - Legacy is one file that runs from any folder. While a program named
   `EasyKey.exe` runs, or `EasyKey (1).exe` and the like, both paths go
   pass-through. That it starts with Windows does not count.
-- The tray, Settings and a notice say that EasyKey Legacy is running.
+- The tray tooltip, the window and a notice say that EasyKey Legacy is running.
 - Detection is read-only (R-ARCH-4, R-NAME-6).
 
 ---

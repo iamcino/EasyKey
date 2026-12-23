@@ -6,7 +6,7 @@ import {
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
 import { EasyKeyTextField, EasyKeyToggleRow, EasyKeyRow, KeycapPlus } from "controls.slint";
-import { EasyKeyMark } from "brand.slint";
+import { EasyKeyMark, GlassBackdrop } from "brand.slint";
 
 export component OnboardingWindow inherits Window {
     title: "EasyKey";
@@ -51,6 +51,7 @@ export component OnboardingWindow inherits Window {
     WindowShell {
         frame: root.frame;
         maximized: false;
+        GlassBackdrop { }
         FocusScope {
             width: 100%;
             height: 100%;

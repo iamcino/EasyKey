@@ -79,7 +79,7 @@ Design:
 
 | ID | Requirement |
 |---|---|
-| R-UPD-1 | Checks the 2.0 release manifest at startup and every 6 hours while the user setting is on (default on). It can also check on demand from tray and Settings. |
+| R-UPD-1 | Checks the 2.0 release manifest at startup and every 6 hours while the user setting is on (default on). It can also check on demand from Settings. |
 | R-UPD-2 | Nothing installs without the user's click ("Chưa bấm thì chưa có gì được cài"). |
 | R-UPD-3 | Before install, verify sha256 against the manifest and the Authenticode signer against the pinned self-signed thumbprint. On failure: delete the file, show the error state, offer no install action, and change nothing. |
 | R-UPD-4 | Bad-version flag: if the manifest marks the running version bad, the shell sets the per-user **pass-through** kill switch, so the TIP stops composing, and it offers the fixed version. Recovery is fix-forward only. There is no downgrade path. |
@@ -117,7 +117,7 @@ Design:
 | R-PDICT-1 | An optional, user-owned word list with kinds `keep` (always as typed), `vi` (accept as Vietnamese) and `en` (English in EV). It is **off by default**. While it is off, no file exists and behavior equals the bundled dictionaries alone. |
 | R-PDICT-2 | **On-device only.** It is stored in `%LOCALAPPDATA%` (never Roaming), never synced, uploaded or sent in any request, and never included in telemetry, which does not exist (R-PRIV-1). |
 | R-PDICT-3 | **User-owned:** a plain UTF-8 v1 text file the user can read, edit, export, import and delete. EasyKey writes it atomically and keeps one backup generation. A bad file keeps the last good snapshot and never disables typing. |
-| R-PDICT-4 | Entries are added **only by explicit user action**: in Settings, by import, or by the confirmed tray quick add. The only thing EasyKey records by itself is R-PDICT-9, in a file of its own. |
+| R-PDICT-4 | Entries are added **only by explicit user action**: in Settings, by import, or by a confirmed quick add. The only thing EasyKey records by itself is R-PDICT-9, in a file of its own. |
 | R-PDICT-5 | **Privacy boundary:** plaintext lives only in the file and the shell process. TIPs in host processes receive a keyed-hash snapshot, so host crash dumps carry no word list. No word or entry appears in any EasyKey log. |
 | R-PDICT-6 | **Precedence:** password-field raw and E mode come first, then the private dictionary, then the bundled dictionaries, then the syllable gate. Matching is whole-word, NFC and case-insensitive. It is full on the TSF path and best-effort on the hook fallback (named). |
 | R-PDICT-7 | **Import/export** in the v1 format through the standard file dialogs only, with a preview, Merge (default) or Replace all (confirmed, backed up), and invalid lines reported. |
@@ -149,7 +149,7 @@ resource use**, in that order. **No size budget.**
 
 | ID | Requirement |
 |---|---|
-| R-UI-1 | Solid dark/light shell for Settings, onboarding and dialogs, in Rust + Slint, reusing the cino-ui kit. The layout is EasyKey's own. The tray uses the native Win32 popup menu themed by the kit. |
+| R-UI-1 | Solid dark/light shell for Settings, onboarding and dialogs, in Rust + Slint, reusing the cino-ui kit. The layout is EasyKey's own: one small window that shows what is in use, for people who set it once and forget it. A click on the tray icon opens it there; the native menu only opens the window and exits. |
 | R-UI-2 | Vietnamese and English for every string, using 1.x shipped vocabulary. The copy inventory IDs are stable. |
 | R-UI-3 | The UX rules UX-IME-01, UX-DIALOG-01, UX-FOCUS-01, UX-ANNOUNCE-01 and UX-MOTION-01 are behavior tests. Screenshots do not close them. |
 | R-UI-4 | The 1.x UI is unchanged by 2.0. The 1.6.0 transition dialog is Legacy work using the 1.x theme helper. |
