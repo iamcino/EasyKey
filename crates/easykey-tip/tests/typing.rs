@@ -413,7 +413,27 @@ fn run_box_through_the_hook() {
     run_in_the_run_box("hook");
 }
 
-/// Types into Notepad and reads the file it saves.
+/// The text box of Notepad, if that is where the keys go.
+fn focused_box() -> Option<HWND> {
+    unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        GetGUIThreadInfo(thread, &mut info).ok()?;
+        let mut class = [0u16; 128];
+        let len = GetClassNameW(info.hwndFocus, &mut class) as usize;
+        let class = String::from_utf16_lossy(&class[..len]);
+        if class != "RichEditD2DPT" {
+            println!("{class:?} has the focus");
+            return None;
+        }
+        Some(info.hwndFocus)
+    }
+}
+
+/// Types into Notepad and reads the box.
 fn run_in_notepad(path: &str, langid: u16) {
     let file = std::env::temp_dir().join(format!("easykey-{}.txt", std::process::id()));
     std::fs::write(&file, "").unwrap();
@@ -520,27 +540,21 @@ fn run_in_notepad(path: &str, langid: u16) {
                 unsafe { ResumeThread(ui) };
                 pump(Duration::from_millis(200), &mut 0);
             }
-            let written = || std::fs::metadata(&file).unwrap().modified().unwrap();
-            let before = written();
-            // An answer means that it has read the keys.
-            unsafe { SendMessageW(GetForegroundWindow(), WM_NULL, None, None) };
-            pump(Duration::from_millis(200), &mut 0);
-            type_keys("$");
-            // Notepad writes the file in its own time.
-            for _ in 0..30 {
-                pump(Duration::from_millis(100), &mut 0);
-                if written() != before {
-                    break;
+            // Read from the box itself: Notepad does not save every time.
+            let limit = Instant::now() + Duration::from_secs(2);
+            let got = loop {
+                pump(Duration::from_millis(200), &mut 0);
+                let text = focused_box().map(text_of);
+                if text.as_deref() == Some(expected) || Instant::now() > limit {
+                    break text;
                 }
-            }
-            pump(Duration::from_millis(200), &mut 0);
+            };
             if !title().contains(&name) {
                 println!("again: {:?} took the keyboard", title());
                 continue;
             }
             done += 1;
-            let got = saved();
-            let ok = got == expected;
+            let ok = got.as_deref() == Some(expected);
             wrong += usize::from(!ok);
             println!(
                 "{} {path} {} {keys:?}: {got:?}",
@@ -553,6 +567,8 @@ fn run_in_notepad(path: &str, langid: u16) {
             switch();
         }
     }
+    type_keys("$");
+    pump(Duration::from_millis(500), &mut 0);
     let _ = notepad.kill();
     let _ = notepad.wait();
     assert_eq!(wrong, 0, "{wrong} wrong");
