@@ -132,9 +132,9 @@ resource use**, in that order. **No size budget.**
 | ID | Requirement |
 |---|---|
 | R-PERF-1 | Speed first. Per-keystroke engine work is bounded and allocation-free on the hot path. Composition latency is measured in CI (`spec.md` §7 gate C-PERF). Dictionary lookups are in-memory, with no disk I/O per keystroke. |
-| R-PERF-2 | Memory safety second. The engine and the shell logic are safe Rust. `unsafe` is confined to the thin Win32/COM FFI boundary, and each block carries a safety comment. A panic must never cross FFI into a host process: the TIP catches it and goes pass-through. |
+| R-PERF-2 | Memory safety second. The engine and the shell logic are safe Rust. `unsafe` is confined to the thin Win32/COM FFI boundary, and each block carries a safety comment. A panic must never cross FFI into a host process: the TIP catches it and goes pass-through, and so do the keyboard and mouse hooks. The engine forbids `unsafe`, and `random_keys.rs` types nonsense at it in every setting. |
 | R-PERF-3 | Low resource third. No polling loops (event-driven only). The idle tray process wakes zero times per second while idle. The TIP holds no per-host memory beyond composition state and a shared read-only dictionary mapping. |
-| R-PERF-4 | **No size budget.** Binary, installer and dictionary size are never traded against R-PERF-1..3. A size reduction that costs speed, safety or resource use is rejected. |
+| R-PERF-4 | **No size budget.** Binary, installer and dictionary size are never traded against R-PERF-1..3. A size reduction that costs speed, safety or resource use is rejected. What costs none of them is taken: the Asian word lists of a text library are left out (`tools/trim_icu_data.py`), and the installer holds its files compressed with what Windows has built in. |
 
 ## 9. Behavior compatibility
 

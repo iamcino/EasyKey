@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
@@ -6,6 +6,9 @@ fn main() {
         // The installer runs from the Downloads folder: load Windows DLLs
         // from System32 only, never from beside it.
         println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+        if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
+            println!("cargo:rustc-link-arg-bins=/CETCOMPAT");
+        }
     } else if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-arg-bins=-Wl,--stack,8388608");
     }
@@ -25,14 +28,19 @@ fn write_package() {
     println!("cargo:rerun-if-env-changed=EASYKEY_PACKAGE_VERSION");
     let version = std::env::var("EASYKEY_PACKAGE_VERSION")
         .unwrap_or_else(|_| std::env::var("CARGO_PKG_VERSION").unwrap());
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let package = match std::env::var_os("EASYKEY_PAYLOAD_DIR") {
         Some(dir) => {
             let dir = PathBuf::from(dir);
             let bytes = |name: &str| {
-                let path = std::path::absolute(dir.join(name)).unwrap();
-                assert!(Path::new(&path).is_file(), "missing {}", path.display());
+                let path = dir.join(name);
                 println!("cargo:rerun-if-changed={}", path.display());
-                format!("include_bytes!({path:?})")
+                let file = std::fs::read(&path)
+                    .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+                let packed = out.join(name).with_extension("packed");
+                std::fs::write(&packed, pack(&file)).unwrap();
+                let size = file.len();
+                format!("Packed {{ bytes: include_bytes!({packed:?}), size: {size} }}")
             };
             format!(
                 "Some(Package {{ version: {version:?}, shell: {}, tip: {} }})",
@@ -42,12 +50,21 @@ fn write_package() {
         }
         None => "None".to_string(),
     };
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("package.rs");
     std::fs::write(
-        out,
+        out.join("package.rs"),
         format!("const PACKAGE: Option<Package<'static>> = {package};\n"),
     )
     .unwrap();
+}
+
+#[cfg(windows)]
+fn pack(file: &[u8]) -> Vec<u8> {
+    easykey_install::win::packed::pack(file).expect("the compression in Windows")
+}
+
+#[cfg(not(windows))]
+fn pack(_: &[u8]) -> Vec<u8> {
+    panic!("an installer is built on Windows")
 }
 
 /// The icon and the names that Windows shows for the file.

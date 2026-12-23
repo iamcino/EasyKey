@@ -882,8 +882,34 @@ fn control_is_password(hwnd: HWND) -> Option<bool> {
     }
 }
 
+/// A fault in here must not end the program: the key or click goes on to the
+/// app, and the next word starts afresh.
+fn guarded(callback: impl FnOnce() -> bool) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(callback)).unwrap_or_else(|_| {
+        tracing::error!("a fault while handling a key or click");
+        if let Some(runtime) = shared() {
+            runtime.driver.clear_poison();
+            runtime.password_gate.clear_poison();
+            runtime.modifier_tap.clear_poison();
+            runtime.chat.clear_poison();
+            runtime.switch_chord.clear_poison();
+            runtime.convert_chord.clear_poison();
+            runtime.reset_pending.store(true, Ordering::SeqCst);
+        }
+        false
+    })
+}
+
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 && wparam as u32 != WM_MOUSEMOVE {
+    guarded(|| {
+        on_mouse_event(code, wparam as u32);
+        false
+    });
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+fn on_mouse_event(code: i32, message: u32) {
+    if code == HC_ACTION as i32 && message != WM_MOUSEMOVE {
         if let Some(runtime) = shared() {
             if let Ok(mut tap) = runtime.modifier_tap.lock() {
                 tap.spoil();
@@ -892,7 +918,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     }
     if code == HC_ACTION as i32
         && matches!(
-            wparam as u32,
+            message,
             WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_NCLBUTTONDOWN
         )
     {
@@ -904,7 +930,6 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             runtime.focus_may_move(false);
         }
     }
-    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
 }
 
 /// Share the runtime with the hook callbacks, then install them. Returns
@@ -976,13 +1001,15 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
         let down = wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN;
         let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
         if !ptr.is_null() {
-            (*ptr).on_hook_event(
-                event.vkCode,
-                event.scanCode,
-                down,
-                event.dwExtraInfo,
-                event.flags,
-            )
+            guarded(|| {
+                (*ptr).on_hook_event(
+                    event.vkCode,
+                    event.scanCode,
+                    down,
+                    event.dwExtraInfo,
+                    event.flags,
+                )
+            })
         } else {
             false
         }

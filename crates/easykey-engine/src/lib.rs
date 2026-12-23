@@ -8,6 +8,8 @@
 //! Clean-room: written only from `docs/` and the corpus in this
 //! repository. No 1.x code is in here (R-LIC-2).
 
+#![forbid(unsafe_code)]
+
 pub mod dict;
 pub mod private;
 mod quick;

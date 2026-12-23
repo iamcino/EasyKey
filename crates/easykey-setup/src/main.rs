@@ -27,6 +27,8 @@ mod app {
     use easykey_install::names::{ADMIN_START_ARG, NORMAL_START_ARG};
     use easykey_install::win::instance::quit_shell;
     use easykey_install::win::machine::{self, Failure, Package};
+    #[allow(unused_imports)] // Without a package there is nothing to unpack.
+    use easykey_install::win::packed::Packed;
     use easykey_install::win::{admin_start, user};
     use easykey_setup::{Lang, SetupWindow, Step, Theme};
     use slint::ComponentHandle;

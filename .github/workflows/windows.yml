@@ -90,6 +90,18 @@ jobs:
           if ($setup.ExitCode) { throw "Installer ended with $($setup.ExitCode)" }
       - name: Build the typing test
         run: cargo test --locked -p easykey-tip --test typing --no-run
+      # A keyboard runs all day: at rest it must use no processor time.
+      - name: What EasyKey uses at rest
+        shell: pwsh
+        run: |
+          Start-Sleep 15
+          $before = Get-Process easykey2
+          Start-Sleep 20
+          $after = Get-Process easykey2
+          $busy = ($after.TotalProcessorTime - $before.TotalProcessorTime).TotalMilliseconds
+          "{0:n1} MB private, {1:n1} MB in memory, {2} threads, {3} handles, {4} ms of 20 s busy" -f ($after.PrivateMemorySize64 / 1MB), ($after.WorkingSet64 / 1MB), $after.Threads.Count, $after.HandleCount, $busy
+          Get-Item dist/EasyKey-Setup-*.exe | ForEach-Object { "{0}: {1:n1} MB" -f $_.Name, ($_.Length / 1MB) }
+          if ($busy -gt 200) { throw "EasyKey is busy at rest" }
       # One process each: the text service stays loaded in the first.
       - name: Type through the hook
         timeout-minutes: 8

@@ -5,6 +5,7 @@ pub mod fetch;
 pub mod instance;
 mod link;
 pub mod machine;
+pub mod packed;
 pub mod signature;
 pub mod user;
 

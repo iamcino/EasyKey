@@ -1,4 +1,10 @@
 fn main() {
+    // Apps with Windows' shadow stack on may refuse a DLL without this.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+        && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+    {
+        println!("cargo:rustc-cdylib-link-arg=/CETCOMPAT");
+    }
     describe_file();
 }
 
