@@ -87,7 +87,7 @@ fn mode_arrows_follow_visible_choices_and_move_focus() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = easykey2::SettingsWindow::new().unwrap();
     ui.show().unwrap();
-    let first = ElementHandle::find_by_element_type_name(&ui, "EasyKeyRadioRow")
+    let first = ElementHandle::find_by_element_type_name(&ui, "EasyKeyTile")
         .next()
         .unwrap();
     ui.set_mode(2);

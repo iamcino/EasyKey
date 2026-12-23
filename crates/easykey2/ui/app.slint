@@ -114,7 +114,6 @@ export component SettingsWindow inherits Window {
     callback reload-words();
     callback word-restored(string);
     callback open-word-folder();
-    callback encoding-clicked();
     callback open-spelling();
     callback check-updates();
     callback reset-settings();
@@ -163,7 +162,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> only-two-modes: false;
     in-out property <string> shortcut-count: "0";
     in-out property <string> game-count: "0";
-    in-out property <string> encoding-value: "Unicode";
+    in-out property <int> encoding: 0;
     in property <[string]> shortcut-items: [];
     in property <[string]> game-items: [];
     in-out property <bool> shortcut-sheet-open: false;
@@ -240,7 +239,8 @@ export component SettingsWindow inherits Window {
                         clicked => { root.page = 5; }
                     }
                     Rectangle { }
-                    StatusCard {
+                    // The first page shows the same, larger.
+                    if root.page != 0: StatusCard {
                         badge: root.status-badge;
                         mode: root.status-mode;
                         method: root.status-method;
@@ -260,6 +260,7 @@ export component SettingsWindow inherits Window {
                         TypingPage {
                             mode <=> root.mode;
                             input-method <=> root.input-method;
+                            encoding <=> root.encoding;
                             smart-typing <=> root.smart-typing;
                             esc-restore <=> root.esc-restore;
                             mixed-visible: !root.only-two-modes;
@@ -329,9 +330,7 @@ export component SettingsWindow inherits Window {
                             modern-marks <=> root.modern-marks;
                             free-mark <=> root.free-mark;
                             only-two-modes <=> root.only-two-modes;
-                            encoding-value: root.encoding-value;
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
-                            encoding-clicked => { root.encoding-clicked(); }
                             open-spelling => { root.open-spelling(); }
                         }
                     }

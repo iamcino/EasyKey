@@ -264,6 +264,9 @@ One setting, default OFF.
 - "Only 2 modes" removes EV from the cycle, the tray and Settings.
   The UI label is observed, the 1.x cycle is UNOBSERVED. In 2.0 the
   switch keys go V → E → V, and an app or default left on EV becomes V.
+- The switch keys are one to four modifiers and a key (`Alt+Z`), or two
+  modifiers or more alone (`Ctrl+Alt+Shift`). Those count when the first is
+  let go, and only if no other key, mouse button or wheel was used meanwhile.
 - After the switch keys, not after the tray menu, a short notice names
   the new mode near the bottom of the screen in use (on by
   default) and Windows beeps (off by default). The notice never takes the

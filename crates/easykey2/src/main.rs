@@ -24,46 +24,7 @@ type Shell = ShellState<easykey2::settings::registry::RegistrySettingsStore>;
 type TrayCell = Rc<RefCell<Option<easykey2::tray::native::TrayController>>>;
 
 fn canonical_hotkey(text: &str) -> Option<String> {
-    let mut control = false;
-    let mut alt = false;
-    let mut shift = false;
-    let mut win = false;
-    let mut key = None::<String>;
-    for part in text.split('+') {
-        match part.trim().to_ascii_lowercase().as_str() {
-            "ctrl" | "control" => control = true,
-            "alt" => alt = true,
-            "shift" => shift = true,
-            "win" | "meta" => win = true,
-            "" => {}
-            other => {
-                if key.replace(other.to_owned()).is_some() {
-                    return None;
-                }
-            }
-        }
-    }
-    let mut key = key?;
-    if key.chars().count() == 1 {
-        key = key.to_ascii_uppercase();
-    }
-    if !(control || alt || shift || win) {
-        return None;
-    }
-    let mut out = String::new();
-    for (enabled, name) in [
-        (control, "Ctrl"),
-        (alt, "Alt"),
-        (shift, "Shift"),
-        (win, "Win"),
-    ] {
-        if enabled {
-            out.push_str(name);
-            out.push('+');
-        }
-    }
-    out.push_str(&key);
-    Some(out)
+    easykey2::hook::SwitchChord::parse(text).map(|chord| chord.to_string())
 }
 
 fn main() -> Result<(), slint::PlatformError> {

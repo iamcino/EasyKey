@@ -55,7 +55,7 @@ fn every_settings_page_keeps_its_controls_inside_the_r2_viewport() {
         "EasyKeyRow",
         "EasyKeyToggleRow",
         "ValueRow",
-        "EasyKeyRadioRow",
+        "EasyKeyTile",
         "AccentChoice",
         "PillButton",
         "EasyKeyTextField",

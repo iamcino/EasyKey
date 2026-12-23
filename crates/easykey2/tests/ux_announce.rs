@@ -7,6 +7,8 @@ fn status_card_and_typing_in_row_are_polite_live_status_regions() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = SettingsWindow::new().unwrap();
     ui.show().unwrap();
+    // On the first page the tiles say it.
+    ui.set_page(1);
 
     let status = ElementHandle::find_by_accessible_label(&ui, "Tiếng Việt · Telex · Unicode")
         .next()

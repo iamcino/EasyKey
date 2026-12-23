@@ -206,21 +206,16 @@ fn reset_requires_confirmation_and_escape_takes_the_no_choice_route() {
 }
 
 #[test]
-fn mode_rows_are_named_radio_controls_and_write_the_mode_setting() {
+fn mode_tiles_are_named_radio_controls_and_write_the_mode_setting() {
     let (ui, shell, _store) = shell_with_memory_store();
     ui.show().unwrap();
 
     let mixed = ElementHandle::find_by_accessible_label(&ui, "Anh-Việt")
-        .find(|element| element.type_name().as_deref() == Some("EasyKeyRadioRow"))
-        .expect("the Mixed mode row exposes its mode name");
+        .find(|element| element.type_name().as_deref() == Some("EasyKeyTile"))
+        .expect("the Mixed mode tile exposes its mode name");
     assert_eq!(mixed.accessible_role(), Some(AccessibleRole::RadioButton));
     assert_eq!(mixed.accessible_checkable(), Some(true));
     assert_eq!(mixed.accessible_checked(), Some(false));
-    assert_eq!(
-        mixed.size().height,
-        46.0,
-        "mode rows keep the 46 px geometry"
-    );
 
     click_at(&mixed, ui.window(), 0.08, 0.5);
     assert!(matches!(
@@ -230,8 +225,8 @@ fn mode_rows_are_named_radio_controls_and_write_the_mode_setting() {
     assert_eq!(mixed.accessible_checked(), Some(true));
 
     let english = ElementHandle::find_by_accessible_label(&ui, "Tiếng Anh")
-        .find(|element| element.type_name().as_deref() == Some("EasyKeyRadioRow"))
-        .expect("the English mode row exposes its mode name");
+        .find(|element| element.type_name().as_deref() == Some("EasyKeyTile"))
+        .expect("the English mode tile exposes its mode name");
     english.invoke_accessible_default_action();
     assert!(matches!(
         shell.settings.borrow().mode,

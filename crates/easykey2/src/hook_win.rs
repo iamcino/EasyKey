@@ -19,7 +19,9 @@
 
 #![cfg(windows)]
 
-use crate::hook::{is_password_control, HookDriver, HookKey, OutputPlan, SwitchChord};
+use crate::hook::{
+    is_password_control, modifier_bit, HookDriver, HookKey, ModifierTap, OutputPlan, SwitchChord,
+};
 use crate::password::{Answer, PasswordGate};
 use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
 use crate::settings::Settings;
@@ -41,8 +43,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
     GetWindowLongW, GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SetWindowsHookExW,
     GUITHREADINFO, GWL_STYLE, HC_ACTION, KBDLLHOOKSTRUCT, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN,
-    WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
+    WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE,
+    WM_NCLBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 
 /// Marker placed in `dwExtraInfo` on our own injected input so the
@@ -130,12 +132,21 @@ fn unicode_char_in(layout: HKL, vk: u32, scan: u32) -> Option<char> {
     const KEEP_STATE: u32 = 4;
     unsafe {
         let mut state = [0u8; 256];
-        // GetKeyboardState equivalent via individual queries is
-        // racy; GetKeyState reads the thread state synchronously.
-        // Ashmem: fill from GetAsyncKeyState high bits instead.
-        for (index, slot) in state.iter_mut().enumerate() {
-            if GetAsyncKeyState(index as i32) as u16 & 0x8000 != 0 {
-                *slot = 0x80;
+        // Only these change which character a key gives. Each question costs
+        // a call into Windows while the key waits, so ask no more.
+        for key in [
+            VK_SHIFT,
+            VK_LSHIFT,
+            VK_RSHIFT,
+            VK_CONTROL,
+            VK_LCONTROL,
+            VK_RCONTROL,
+            VK_MENU,
+            VK_LMENU,
+            VK_RMENU,
+        ] {
+            if modifier_down(key) {
+                state[key as usize] = 0x80;
             }
         }
         state[VK_CAPITAL as usize] |= (GetKeyState(VK_CAPITAL as i32) & 1) as u8;
@@ -314,6 +325,7 @@ pub struct HookRuntime {
     /// This version is marked bad (R-UPD-4): keys go through untouched.
     pass_through: AtomicBool,
     switch_chord: Mutex<Option<SwitchChord>>,
+    modifier_tap: Mutex<ModifierTap>,
 }
 
 impl HookRuntime {
@@ -329,6 +341,7 @@ impl HookRuntime {
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
             switch_chord: Mutex::new(None),
+            modifier_tap: Mutex::default(),
         }
     }
 
@@ -403,6 +416,27 @@ impl HookRuntime {
         )
     }
 
+    /// The same for a chord of modifiers alone, which counts on release.
+    fn take_modifier_chord(&self, vk: u32, down: bool) -> bool {
+        let held = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .filter(|vk| modifier_down(*vk))
+            .filter_map(|vk| modifier_bit(vk.into()))
+            .fold(0, |all, bit| all | bit);
+        let chord = self.switch_chord.lock().ok().and_then(|chord| *chord);
+        self.modifier_tap
+            .lock()
+            .is_ok_and(|mut tap| tap.key(vk, down, held, chord.as_ref()))
+    }
+
+    fn switch_mode(&self) {
+        self.reset_driver();
+        hide_the_chord();
+        if let Some(handler) = SWITCH_HANDLER.get() {
+            handler();
+        }
+    }
+
     /// Track the focused control. A focus change resets the engine
     /// (the old word is gone) and re-probes the password verdict.
     fn observe_focus(&self) {
@@ -448,18 +482,19 @@ impl HookRuntime {
         // Swallow only owned keystrokes the driver consumes.
         // Everything else (ups, our own echoes, pass-through path,
         // keys the engine never sees) flows to CallNextHookEx.
-        if !down || is_injected_echo(extra_info, flags) {
+        if is_injected_echo(extra_info, flags) {
             return false;
         }
-        if !self.legacy_hold.load(Ordering::SeqCst) {
-            if self.take_switch_chord(vk) {
-                self.reset_driver();
-                hide_the_chord();
-                if let Some(handler) = SWITCH_HANDLER.get() {
-                    handler();
-                }
-                return true;
-            }
+        let legacy = self.legacy_hold.load(Ordering::SeqCst);
+        if self.take_modifier_chord(vk, down) && !legacy {
+            self.switch_mode();
+        }
+        if !down {
+            return false;
+        }
+        if !legacy && self.take_switch_chord(vk) {
+            self.switch_mode();
+            return true;
         }
         if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
             return false;
@@ -693,6 +728,13 @@ fn control_is_password(hwnd: HWND) -> Option<bool> {
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && wparam as u32 != WM_MOUSEMOVE {
+        if let Some(runtime) = shared() {
+            if let Ok(mut tap) = runtime.modifier_tap.lock() {
+                tap.spoil();
+            }
+        }
+    }
     if code == HC_ACTION as i32
         && matches!(
             wparam as u32,
@@ -741,7 +783,7 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
         let event = &*(lparam as *const KBDLLHOOKSTRUCT);
         let down = wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN;
         let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
-        if !ptr.is_null() && down {
+        if !ptr.is_null() {
             (*ptr).on_hook_event(
                 event.vkCode,
                 event.scanCode,
@@ -803,6 +845,33 @@ mod tests {
         let took = moves.join().unwrap();
         println!("20 moves took {took:?}");
         assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+
+        // Nor does a key wait long for its marks. `SendInput` returns after
+        // the hooks have.
+        runtime.enabled.store(true, Ordering::SeqCst);
+        let mut times = Vec::new();
+        for key in "TIEENGS VIEETJ RAATS NHANH ".repeat(20).bytes() {
+            let question = password_question().unwrap();
+            password_answer(question.generation, question.window, Answer::NotPassword);
+            for flags in [0, KEYEVENTF_KEYUP] {
+                let mut input = keybd_input(key.into(), 0, flags);
+                input.Anonymous.ki.dwExtraInfo = 0;
+                let size = std::mem::size_of::<INPUT>() as i32;
+                let started = std::time::Instant::now();
+                assert_eq!(unsafe { SendInput(1, &input, size) }, 1);
+                if flags == 0 {
+                    times.push(started.elapsed());
+                }
+            }
+        }
+        runtime.enabled.store(false, Ordering::SeqCst);
+        times.sort();
+        let (middle, slow) = (times[times.len() / 2], times[times.len() * 95 / 100]);
+        println!(
+            "a key took {middle:?}, 1 of 20 {slow:?} or more, at most {:?}",
+            times.last()
+        );
+        assert!(middle < std::time::Duration::from_millis(5), "{middle:?}");
     }
 
     #[test]

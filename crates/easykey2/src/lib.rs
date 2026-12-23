@@ -548,7 +548,11 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
             .map(|entry| shortcut_display(&entry.trigger, &entry.replacement)),
     ));
     ui.set_game_items(shared_string_model(settings.game_mode_apps.iter().cloned()));
-    ui.set_encoding_value(encoding_label(settings.encoding).into());
+    ui.set_encoding(match settings.encoding {
+        Encoding::Unicode => 0,
+        Encoding::Tcvn3 => 1,
+        Encoding::VniWindows => 2,
+    });
     ui.set_status_badge(
         match settings.mode {
             Mode::Vietnamese => "V",
@@ -790,6 +794,14 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                             _ => InputMethod::Telex,
                         };
                     }
+                    "encoding" => {
+                        let encoding = match value {
+                            1 => Encoding::Tcvn3,
+                            2 => Encoding::VniWindows,
+                            _ => Encoding::Unicode,
+                        };
+                        settings.choose_default_encoding(shell.front.borrow().as_ref(), encoding);
+                    }
                     "ui_language" => {
                         settings.ui_language = match value {
                             1 => UiLanguage::Vietnamese,
@@ -826,26 +838,6 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
             if let Some(ui) = weak.upgrade() {
                 apply_settings_to_window(&ui, &shell.settings.borrow());
                 apply_words_to_window(&ui, &shell);
-                ui.invoke_settings_applied();
-            }
-        });
-    }
-    {
-        let shell = shell.clone();
-        let weak = ui.as_weak();
-        ui.on_encoding_clicked(move || {
-            {
-                let mut settings = shell.settings.borrow_mut();
-                let next = match settings.encoding {
-                    Encoding::Unicode => Encoding::Tcvn3,
-                    Encoding::Tcvn3 => Encoding::VniWindows,
-                    Encoding::VniWindows => Encoding::Unicode,
-                };
-                settings.choose_default_encoding(shell.front.borrow().as_ref(), next);
-            }
-            shell.save_and_publish();
-            if let Some(ui) = weak.upgrade() {
-                apply_settings_to_window(&ui, &shell.settings.borrow());
                 ui.invoke_settings_applied();
             }
         });
