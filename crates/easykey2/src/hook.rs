@@ -163,7 +163,8 @@ pub struct SwitchChord {
 impl SwitchChord {
     /// Parse "Ctrl+Shift+Z" style text. A chord needs at least one
     /// modifier and exactly one key: an ASCII letter or digit, Space,
-    /// or F1-F24. Anything else yields `None` (no hook-side switch).
+    /// or F1-F24. Two modifiers or more do without a key ("Ctrl+Shift",
+    /// `vk` is 0). Anything else yields `None` (no hook-side switch).
     pub fn parse(text: &str) -> Option<Self> {
         let mut chord = SwitchChord {
             ctrl: false,
@@ -189,12 +190,22 @@ impl SwitchChord {
                 }
             }
         }
-        chord.vk = key?;
-        (chord.ctrl || chord.alt || chord.shift || chord.win).then_some(chord)
+        chord.vk = key.unwrap_or(0);
+        let needed = if key.is_some() { 1 } else { 2 };
+        (chord.modifiers().count_ones() >= needed).then_some(chord)
+    }
+
+    /// The modifiers as the bits [`modifier_bit`] gives.
+    fn modifiers(&self) -> u8 {
+        u8::from(self.ctrl)
+            | u8::from(self.alt) << 1
+            | u8::from(self.shift) << 2
+            | u8::from(self.win) << 3
     }
 
     pub fn matches(&self, vk: u32, ctrl: bool, alt: bool, shift: bool, win: bool) -> bool {
-        self.vk == vk
+        self.vk != 0
+            && self.vk == vk
             && self.ctrl == ctrl
             && self.alt == alt
             && self.shift == shift
@@ -205,21 +216,73 @@ impl SwitchChord {
 /// "Ctrl+Alt+Shift+Win+Z", the form [`SwitchChord::parse`] reads.
 impl std::fmt::Display for SwitchChord {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (held, name) in [
-            (self.ctrl, "Ctrl+"),
-            (self.alt, "Alt+"),
-            (self.shift, "Shift+"),
-            (self.win, "Win+"),
-        ] {
-            if held {
-                f.write_str(name)?;
-            }
+        let held = [
+            (self.ctrl, "Ctrl"),
+            (self.alt, "Alt"),
+            (self.shift, "Shift"),
+            (self.win, "Win"),
+        ];
+        let names: Vec<&str> = held.iter().filter(|m| m.0).map(|m| m.1).collect();
+        f.write_str(&names.join("+"))?;
+        if self.vk != 0 {
+            f.write_str("+")?;
         }
         match self.vk {
+            0 => Ok(()),
             0x20 => f.write_str("Space"),
             vk @ 0x70..=0x87 => write!(f, "F{}", vk - 0x70 + 1),
             vk => write!(f, "{}", char::from_u32(vk).unwrap_or('?')),
         }
+    }
+}
+
+/// One bit for Ctrl, Alt, Shift and Win each, left or right.
+pub fn modifier_bit(vk: u32) -> Option<u8> {
+    match vk {
+        0x11 | 0xA2 | 0xA3 => Some(1),
+        0x12 | 0xA4 | 0xA5 => Some(2),
+        0x10 | 0xA0 | 0xA1 => Some(4),
+        0x5B | 0x5C => Some(8),
+        _ => None,
+    }
+}
+
+/// Watches for a chord of modifiers alone. It counts when the first of them
+/// is let go, and only if nothing else was pressed: `Ctrl+Shift+S` belongs to
+/// the app.
+#[derive(Debug, Default)]
+pub struct ModifierTap {
+    most: u8,
+    spoiled: bool,
+}
+
+impl ModifierTap {
+    /// One key event; `held` are the modifiers held before it. True when the
+    /// chord was pressed.
+    pub fn key(&mut self, vk: u32, down: bool, held: u8, chord: Option<&SwitchChord>) -> bool {
+        if held == 0 {
+            *self = Self::default();
+        }
+        match (modifier_bit(vk), down) {
+            (Some(bit), true) => {
+                self.most |= held | bit;
+                false
+            }
+            (Some(_), false) => {
+                // What follows is letting go of the others.
+                !std::mem::replace(&mut self.spoiled, true)
+                    && chord.is_some_and(|chord| chord.vk == 0 && chord.modifiers() == self.most)
+            }
+            (None, _) => {
+                self.spoiled |= down;
+                false
+            }
+        }
+    }
+
+    /// A mouse button or the wheel was used.
+    pub fn spoil(&mut self) {
+        self.spoiled = true;
     }
 }
 
@@ -809,9 +872,47 @@ mod tests {
         assert!(ctrl_shift.matches(0x31, true, false, true, false));
         assert_eq!(SwitchChord::parse("Ctrl+F2").unwrap().vk, 0x71);
         assert_eq!(SwitchChord::parse("Win+Space").unwrap().vk, 0x20);
-        for bad in ["Z", "Alt+", "Alt+Z+X", "Alt+Tab", "", "Alt+F25"] {
+        for alone in ["Ctrl+Shift", "Ctrl+Alt+Shift", "Alt+Win"] {
+            let chord = SwitchChord::parse(alone).unwrap();
+            assert_eq!(chord.to_string(), alone);
+            assert!(!chord.matches(0, true, true, true, false));
+        }
+        for bad in ["Z", "Shift", "Alt+", "Alt+Z+X", "Alt+Tab", "", "Alt+F25"] {
             assert_eq!(SwitchChord::parse(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_chord_of_modifiers_counts_when_let_go_and_only_alone() {
+        let chord = SwitchChord::parse("Ctrl+Alt+Shift");
+        // Keys down and up as they come; how often the chord counted.
+        let count = |keys: &[(u32, bool)]| {
+            let (mut tap, mut held, mut times) = (ModifierTap::default(), 0u8, 0);
+            for &(vk, down) in keys {
+                times += u32::from(tap.key(vk, down, held, chord.as_ref()));
+                if let Some(bit) = modifier_bit(vk) {
+                    held = if down { held | bit } else { held & !bit };
+                }
+            }
+            times
+        };
+        let (c, a, s) = (0xA2, 0xA4, 0xA0);
+        let all = [(c, true), (a, true), (s, true)];
+        let up = [(s, false), (c, false), (a, false)];
+        let with = |middle: &[(u32, bool)]| [&all[..], middle, &up[..]].concat();
+        assert_eq!(count(&with(&[])), 1);
+        // Held down, the last key repeats.
+        assert_eq!(count(&with(&[(s, true), (s, true)])), 1);
+        assert_eq!(count(&[with(&[]), with(&[])].concat()), 2);
+        // Ctrl+Alt+Shift+S belongs to the app.
+        assert_eq!(count(&with(&[(0x53, true), (0x53, false)])), 0);
+        // One is missing.
+        assert_eq!(count(&[(c, true), (a, true), (a, false), (c, false)]), 0);
+        // A letter before does not matter.
+        assert_eq!(
+            count(&[&[(0x53, true), (0x53, false)], &with(&[])[..]].concat()),
+            1
+        );
     }
 
     #[test]

@@ -101,3 +101,31 @@ fn hotkey_conflict_slot_names_the_owning_app_without_closing_capture() {
         "the conflict is a recoverable inline state, not a dialog dismissal"
     );
 }
+
+#[test]
+fn modifiers_alone_are_captured() {
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = HotkeyCaptureWindow::new().unwrap();
+    ui.show().unwrap();
+    for (key, shown) in [
+        (slint::platform::Key::Control, "Alt+Z"),
+        (slint::platform::Key::Alt, "Ctrl+Alt"),
+        (slint::platform::Key::Shift, "Ctrl+Alt+Shift"),
+    ] {
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        assert_eq!(ui.get_hotkey_text().as_str(), shown);
+    }
+    // Let go, a key alone is no switch key.
+    for key in [
+        slint::platform::Key::Control,
+        slint::platform::Key::Alt,
+        slint::platform::Key::Shift,
+    ] {
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "k".into() });
+    assert_eq!(ui.get_hotkey_text().as_str(), "Ctrl+Alt+Shift");
+}

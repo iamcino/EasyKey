@@ -9,6 +9,8 @@
 //! types. Both need a desktop nobody else is typing on.
 #![cfg(windows)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
@@ -264,7 +266,46 @@ fn run_cases(path: &str) {
             pump(Duration::from_millis(50), &mut 0);
         }
     }
+    wrong += run_beside_legacy(path);
     assert_eq!(wrong, 0, "{wrong} wrong");
+}
+
+/// While a program with Legacy's name runs, every key is left alone.
+fn run_beside_legacy(path: &str) -> usize {
+    let folder = std::env::temp_dir().join(format!("easykey-legacy-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("EasyKey.exe");
+    std::fs::copy(r"C:\Windows\System32\PING.EXE", &program).unwrap();
+    let mut wrong = 0;
+    let mut check = |when: &str, expected: &str| {
+        for (class, store) in [(w!("EDIT"), false), (w!("RICHEDIT50W"), true)] {
+            // EasyKey looks for Legacy when a window comes to the front.
+            let (window, edit) = text_box(class, store);
+            pump(Duration::from_millis(1000), &mut 0);
+            type_keys("tieengs ");
+            let got = text_of(edit);
+            let ok = got == expected;
+            wrong += usize::from(!ok);
+            println!(
+                "{} {path} {when} Legacy, text store {store}: {got:?}",
+                if ok { "ok  " } else { "FAIL" }
+            );
+            unsafe {
+                let _ = DestroyWindow(window);
+            }
+            pump(Duration::from_millis(50), &mut 0);
+        }
+    };
+    let mut legacy = std::process::Command::new(&program)
+        .args(["-t", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    check("beside", "tieengs ");
+    legacy.kill().unwrap();
+    legacy.wait().unwrap();
+    check("after", "tiếng ");
+    wrong
 }
 
 fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: HKL) {
@@ -437,10 +478,13 @@ fn focused_box() -> Option<HWND> {
 fn run_in_notepad(path: &str, langid: u16) {
     let file = std::env::temp_dir().join(format!("easykey-{}.txt", std::process::id()));
     std::fs::write(&file, "").unwrap();
-    let mut notepad = std::process::Command::new("notepad.exe")
-        .arg(&file)
-        .spawn()
-        .unwrap();
+    let open = || {
+        std::process::Command::new("notepad.exe")
+            .arg(&file)
+            .spawn()
+            .unwrap()
+    };
+    let mut notepad = open();
     let name = file.file_stem().unwrap().to_str().unwrap().to_owned();
     let title = || title_of(unsafe { GetForegroundWindow() });
     let to_front = || {
@@ -466,6 +510,20 @@ fn run_in_notepad(path: &str, langid: u16) {
     };
     to_front();
     pump(Duration::from_secs(3), &mut 0);
+    // While the Store updates Notepad, Windows opens the one from before.
+    let limit = Instant::now() + Duration::from_secs(240);
+    while focused_box().is_none() {
+        assert!(Instant::now() < limit, "no Notepad of Windows 11");
+        if title().contains(&name) {
+            unsafe {
+                let _ = PostMessageW(Some(GetForegroundWindow()), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+        pump(Duration::from_secs(10), &mut 0);
+        notepad = open();
+        to_front();
+        pump(Duration::from_secs(3), &mut 0);
+    }
     let ui = unsafe {
         let window = GetForegroundWindow();
         let thread = GetWindowThreadProcessId(window, None);
@@ -480,6 +538,14 @@ fn run_in_notepad(path: &str, langid: u16) {
         }
         OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap()
     };
+    // Alt+Z goes from Vietnamese to mixed to English and back.
+    let switch = || {
+        press(VK_MENU, false);
+        press(VK_Z, false);
+        press(VK_Z, true);
+        press(VK_MENU, true);
+        pump(Duration::from_millis(1000), &mut 0);
+    };
     // Notepad starts its spelling check at the first word and then takes a
     // quick Ctrl+S for an "s". Go on when it saves what was typed.
     let limit = Instant::now() + Duration::from_secs(60);
@@ -491,17 +557,14 @@ fn run_in_notepad(path: &str, langid: u16) {
             type_keys(keys);
             type_keys("$");
             pump(Duration::from_millis(1000), &mut 0);
+            // EasyKey remembers the mode for Notepad, and a window that came
+            // to the front in the test before may have taken an Alt+Z.
+            if text != keys && saved() == keys {
+                switch();
+            }
         }
     }
     let mut wrong = 0;
-    // Alt+Z goes from Vietnamese to mixed to English and back.
-    let switch = || {
-        press(VK_MENU, false);
-        press(VK_Z, false);
-        press(VK_Z, true);
-        press(VK_MENU, true);
-        pump(Duration::from_millis(1000), &mut 0);
-    };
     // The shortcuts are set up before EasyKey starts, see windows.yml.
     for (keys, expected) in [
         ("tieengs vieetj ", "tiếng việt "),
@@ -592,10 +655,10 @@ fn notepad_through_the_hook() {
 /// title tells what they hold; F8 empties them.
 const FORM: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
 <style>input { display: block; width: 90%; height: 15vh } #a { height: 60vh }</style>
-<input id="a"><input id="b" type="password"><input id="c">
+<input id="a"><input id="b" type="password"><textarea id="c"></textarea>
 <script>
   const fields = [a, b, c];
-  const tell = () => document.title = "form|" + fields.map(f => f.value).join("|") + "|";
+  const tell = () => document.title = "form|" + fields.map(f => f.value.replaceAll("\n", "/")).join("|") + "|";
   addEventListener("input", tell);
   addEventListener("keydown", e => {
     if (e.key != "F8") return;
@@ -609,7 +672,27 @@ const FORM: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
 
 /// Types into a page in Edge and goes on with Tab, without a pause.
 fn run_in_edge(path: &str) {
-    let folder = std::env::temp_dir().join(format!("easykey-edge-{}", std::process::id()));
+    // A busy computer, and Edge just started: then Edge is slow to say which
+    // field has the focus.
+    let done = Arc::new(AtomicBool::new(false));
+    for _ in 0..3 * std::thread::available_parallelism().unwrap().get() {
+        let done = done.clone();
+        std::thread::spawn(move || while !done.load(Ordering::Relaxed) {});
+    }
+    let (mut wrong, mut late) = (0, 0);
+    for start in 0..4 {
+        let (w, l) = type_after_a_start(path, start, &done);
+        wrong += w;
+        late += l;
+    }
+    done.store(true, Ordering::Relaxed);
+    assert_eq!(wrong, 0, "{wrong} wrong");
+    assert!(late <= 4, "{late} of 40 late");
+}
+
+/// How many rounds went wrong and how many were late.
+fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usize) {
+    let folder = std::env::temp_dir().join(format!("easykey-edge-{}-{start}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let page = folder.join("form.html");
     std::fs::write(&page, FORM).unwrap();
@@ -640,25 +723,73 @@ fn run_in_edge(path: &str) {
         pump(Duration::from_millis(500), &mut 0);
     }
     pump(Duration::from_secs(2), &mut 0);
-    let mut wrong = 0;
-    for round in 0..40 {
+    // The page may be slow to show what it got.
+    let title_soon = |expected: &str| {
+        let limit = Instant::now() + Duration::from_secs(20);
+        while title() != expected && Instant::now() < limit {
+            pump(Duration::from_millis(100), &mut 0);
+        }
+        title()
+    };
+    let (mut wrong, mut late) = (0, 0);
+    for round in 0..10 {
         press(VK_F8, false);
         press(VK_F8, true);
         pump(Duration::from_millis(300), &mut 0);
-        assert_eq!(title(), "form||||", "the page is not in front");
-        type_keys("tieengs\ttieengs\tvieetj");
-        pump(Duration::from_millis(300), &mut 0);
-        let got = title();
-        let ok = got == "form|tiếng|tieengs|việt|";
-        wrong += usize::from(!ok);
-        println!(
-            "{} {path} Edge {round}: {got:?}",
-            if ok { "ok  " } else { "FAIL" }
-        );
+        assert_eq!(title_soon("form||||"), "form||||", "not in front");
+        type_keys("tieengs\ttieengs\tvieetj ");
+        let expected = "form|tiếng|tieengs|việt |";
+        let got = title_soon(expected);
+        let fields: Vec<&str> = got.split('|').collect();
+        // While Edge is stuck nobody knows which field has the focus: then a
+        // word stays as typed. A password always does.
+        let result = match fields[..] {
+            _ if got == expected => "ok  ",
+            ["form", "tiếng" | "tieengs", "tieengs", "việt " | "vieetj ", ""] => {
+                late += 1;
+                "late"
+            }
+            _ => {
+                wrong += 1;
+                "FAIL"
+            }
+        };
+        println!("{result} {path} Edge {start}.{round}: {got:?}");
     }
-    let _ = edge.kill();
+    // Enter, Backspace and an arrow in the middle of the text, with nothing
+    // else to do for the computer.
+    if start == 3 {
+        done.store(true, Ordering::Relaxed);
+        pump(Duration::from_secs(2), &mut 0);
+        for round in 0..5 {
+            press(VK_F8, false);
+            press(VK_F8, true);
+            pump(Duration::from_millis(300), &mut 0);
+            assert_eq!(title_soon("form||||"), "form||||", "not in front");
+            type_keys("\t\t");
+            pump(Duration::from_secs(1), &mut 0);
+            type_keys("tieengs\nvieetj <,as{b");
+            let expected = "form|||tiếng/việt,bá|";
+            let got = title_soon(expected);
+            let result = if got == expected { "ok  " } else { "FAIL" };
+            wrong += usize::from(got != expected);
+            println!("{result} {path} Edge editing {round}: {got:?}");
+        }
+    }
+    // With the processes it started.
+    let _ = std::process::Command::new("taskkill")
+        .args(["/F", "/T", "/PID", &edge.id().to_string()])
+        .output();
     let _ = edge.wait();
-    assert_eq!(wrong, 0, "{wrong} wrong");
+    let limit = Instant::now() + Duration::from_secs(20);
+    while visible_windows()
+        .iter()
+        .any(|window| title_of(*window).starts_with("form|"))
+    {
+        assert!(Instant::now() < limit, "Edge does not close");
+        pump(Duration::from_millis(200), &mut 0);
+    }
+    (wrong, late)
 }
 
 #[test]

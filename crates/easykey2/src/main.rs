@@ -23,47 +23,20 @@ type Shell = ShellState<easykey2::settings::registry::RegistrySettingsStore>;
 #[cfg(windows)]
 type TrayCell = Rc<RefCell<Option<easykey2::tray::native::TrayController>>>;
 
+/// The notice has the colours of the window.
+#[cfg(windows)]
+fn notice_look(ui: &SettingsWindow) -> easykey2::notice::Look {
+    let theme = ui.global::<easykey2::Theme>();
+    let rgb = |color: slint::Color| [color.red(), color.green(), color.blue()];
+    easykey2::notice::Look {
+        dark: theme.get_dark(),
+        accent: rgb(theme.get_accent_fill()),
+        on_accent: rgb(theme.get_on_accent()),
+    }
+}
+
 fn canonical_hotkey(text: &str) -> Option<String> {
-    let mut control = false;
-    let mut alt = false;
-    let mut shift = false;
-    let mut win = false;
-    let mut key = None::<String>;
-    for part in text.split('+') {
-        match part.trim().to_ascii_lowercase().as_str() {
-            "ctrl" | "control" => control = true,
-            "alt" => alt = true,
-            "shift" => shift = true,
-            "win" | "meta" => win = true,
-            "" => {}
-            other => {
-                if key.replace(other.to_owned()).is_some() {
-                    return None;
-                }
-            }
-        }
-    }
-    let mut key = key?;
-    if key.chars().count() == 1 {
-        key = key.to_ascii_uppercase();
-    }
-    if !(control || alt || shift || win) {
-        return None;
-    }
-    let mut out = String::new();
-    for (enabled, name) in [
-        (control, "Ctrl"),
-        (alt, "Alt"),
-        (shift, "Shift"),
-        (win, "Win"),
-    ] {
-        if enabled {
-            out.push_str(name);
-            out.push('+');
-        }
-    }
-    out.push_str(&key);
-    Some(out)
+    easykey2::hook::SwitchChord::parse(text).map(|chord| chord.to_string())
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -114,7 +87,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Ok(mut window) = shown_by_signal.lock() {
         *window = Some(ui.as_weak());
     }
-    let _settings_motion_timer = easykey2::watch_windows_motion_preference(&ui);
+    let settings_motion_timer = easykey2::watch_windows_motion_preference(&ui);
     wire_settings_window(&ui, shell.clone());
     wire_window_chrome(&ui);
 
@@ -161,10 +134,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let notice_window = notice_window.clone();
         let weak = ui.as_weak();
         easykey2::system_win::wire_admin_switch(&ui, shell.clone(), move |text| {
-            let dark = weak
-                .upgrade()
-                .is_some_and(|ui| ui.global::<easykey2::Theme>().get_dark());
-            notice_window.tell(text, dark);
+            if let Some(ui) = weak.upgrade() {
+                notice_window.tell(text, notice_look(&ui));
+            }
         });
     }
 
@@ -205,7 +177,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let weak = ui.as_weak();
             let notice_window = notice_window.clone();
             ui.on_switched_by_keys(move || {
-                use easykey2::{apps, notice};
+                use easykey2::apps;
                 shell.change_for_front(|settings, front| {
                     let next = apps::next_mode(settings.mode, settings.only_two_modes);
                     settings.choose_mode(front, next);
@@ -214,8 +186,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 show_state(&ui, &shell, &tray_cell);
                 let settings = shell.settings.borrow();
                 if settings.switch_notice {
-                    let text = notice::mode_text(&settings);
-                    notice_window.show(text, ui.global::<easykey2::Theme>().get_dark());
+                    notice_window.show(&settings, notice_look(&ui));
                 }
                 if settings.switch_beep {
                     easykey2::notice_win::beep();
@@ -244,6 +215,12 @@ fn main() -> Result<(), slint::PlatformError> {
         // runs; it is looked for each time another app
         // comes to the front.
         shell.legacy_running.set(legacy_detection.running);
+        if legacy_detection.running && shell.settings.borrow().warn_other_ime {
+            notice_window.tell(
+                &easykey2::legacy_running_text(&shell.settings.borrow()),
+                notice_look(&ui),
+            );
+        }
         {
             let weak = std::sync::Mutex::new(ui.as_weak());
             shell.ipc.on_tip_focus(move |tip_active| {
@@ -276,7 +253,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     {
                         notice_window.tell(
                             &easykey2::other_keyboard_text(&settings, name),
-                            ui.global::<easykey2::Theme>().get_dark(),
+                            notice_look(&ui),
                         );
                     }
                 }
@@ -291,6 +268,13 @@ fn main() -> Result<(), slint::PlatformError> {
                     runtime.set_legacy_hold(detection.running, latch.hook_enabled(inputs));
                     if let Some(tray) = tray_cell.borrow_mut().as_mut() {
                         tray.set_legacy_notice(detection.notice(), &shell.settings.borrow());
+                    }
+                    let settings = shell.settings.borrow();
+                    if let (true, true, Some(ui)) =
+                        (detection.running, settings.warn_other_ime, weak.upgrade())
+                    {
+                        notice_window
+                            .tell(&easykey2::legacy_running_text(&settings), notice_look(&ui));
                     }
                     tracing::info!(legacy_running = detection.running, "Legacy guard changed");
                 }
@@ -348,12 +332,24 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     #[cfg(windows)]
-    let _frame_timer = bind_native_frame(&ui);
-    #[cfg(windows)]
-    let _onboarding_frame_timer = onboarding.as_ref().map(bind_onboarding_native_frame);
-    let _onboarding_motion_timer = onboarding
+    let _settings_timers =
+        easykey2::WindowTimers::new(&ui, vec![bind_native_frame(&ui), settings_motion_timer]);
+    #[cfg(not(windows))]
+    let _settings_timers = settings_motion_timer;
+    let onboarding_motion_timer = onboarding
         .as_ref()
         .map(easykey2::watch_windows_motion_preference);
+    #[cfg(windows)]
+    let _onboarding_timers =
+        onboarding
+            .as_ref()
+            .zip(onboarding_motion_timer)
+            .map(|(onboarding, motion)| {
+                let frame = bind_onboarding_native_frame(onboarding);
+                easykey2::WindowTimers::new(onboarding, vec![frame, motion])
+            });
+    #[cfg(not(windows))]
+    let _onboarding_timers = onboarding_motion_timer;
 
     if smoke {
         let weak = ui.as_weak();
@@ -433,11 +429,7 @@ fn sync_tray(
     dark: bool,
 ) {
     if let Some(tray) = tray_cell.borrow_mut().as_mut() {
-        tray.sync(
-            &shell.settings.borrow(),
-            shell.front.borrow().as_ref(),
-            dark,
-        );
+        tray.sync(&shell.settings.borrow(), dark);
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings());
 }
@@ -472,72 +464,81 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
 
     {
         let shell = shell.clone();
-        let tray_cell = tray_cell.clone();
         let weak = ui.as_weak();
         let convert_cell = Rc::new(RefCell::new(None));
         ui.on_tray_action(move |raw| {
             let action = TrayAction::from_i32(raw);
-            let mut changed = false;
             match action {
-                TrayAction::ShowSettings => {
+                TrayAction::ShowSettings | TrayAction::ShowByTray => {
                     if let Some(ui) = weak.upgrade() {
-                        ui.set_page(0);
+                        // The first page, unless the window is open already.
+                        if !ui.window().is_visible() {
+                            ui.invoke_go_home();
+                        }
+                        let by_tray = action == TrayAction::ShowByTray;
+                        if by_tray {
+                            place_by_tray(ui.window());
+                        }
                         cino_ui::window::bring_to_front(ui.window());
-                    }
-                }
-                TrayAction::OpenShortcutList => {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.set_page(1);
-                        cino_ui::window::bring_to_front(ui.window());
-                    }
-                }
-                TrayAction::SetMode(mode) => {
-                    let front = shell.front.borrow();
-                    shell
-                        .settings
-                        .borrow_mut()
-                        .choose_mode(front.as_ref(), mode);
-                    changed = true;
-                }
-                TrayAction::SetInputMethod(method) => {
-                    shell.settings.borrow_mut().input_method = method;
-                    changed = true;
-                }
-                TrayAction::SetEncoding(encoding) => {
-                    let front = shell.front.borrow();
-                    let mut settings = shell.settings.borrow_mut();
-                    settings.choose_encoding(front.as_ref(), encoding);
-                    changed = true;
-                }
-                TrayAction::ToggleGame => {
-                    if let Some(app) = shell.front.borrow().as_ref() {
-                        shell.settings.borrow_mut().toggle_game(app);
-                        changed = true;
+                        // Its size and scale are only known for sure now.
+                        if by_tray {
+                            place_by_tray(ui.window());
+                        }
                     }
                 }
                 TrayAction::ConvertText => open_convert(&shell, &convert_cell),
-                TrayAction::CheckUpdates => {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.set_page(4);
-                        ui.invoke_check_updates();
-                        cino_ui::window::bring_to_front(ui.window());
-                    }
-                }
                 TrayAction::Exit => {
                     let _ = slint::quit_event_loop();
                 }
                 TrayAction::None => {}
             }
-            if changed {
-                shell.save_and_publish();
-                if let Some(ui) = weak.upgrade() {
-                    show_state(&ui, &shell, &tray_cell);
-                }
-            }
         });
     }
 
+    let weak = ui.as_weak();
+    ui.on_open_convert(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_tray_action(TrayAction::ConvertText.as_i32());
+        }
+    });
+
     spawn_tray_event_threads(ui.as_weak());
+}
+
+/// Put the window by the tray icon that was just clicked.
+#[cfg(windows)]
+fn place_by_tray(window: &slint::Window) {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut click = POINT { x: 0, y: 0 };
+    let mut monitor = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: both pointers are to locals of the right type, and cbSize is set.
+    let known = unsafe {
+        GetCursorPos(&mut click) != 0
+            && GetMonitorInfoW(
+                MonitorFromPoint(click, MONITOR_DEFAULTTONEAREST),
+                &mut monitor,
+            ) != 0
+    };
+    if !known {
+        return;
+    }
+    let size = window.size();
+    let work = monitor.rcWork;
+    let (x, y) = easykey2::tray::place_beside(
+        (click.x, click.y),
+        (size.width as i32, size.height as i32),
+        (work.left, work.top, work.right, work.bottom),
+        (12.0 * window.scale_factor()) as i32,
+    );
+    window.set_position(slint::PhysicalPosition::new(x, y));
 }
 
 #[cfg(windows)]
@@ -579,7 +580,7 @@ fn spawn_tray_event_threads(weak: slint::Weak<SettingsWindow>) {
             let weak = weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
-                    ui.invoke_tray_action(TrayAction::ShowSettings.as_i32());
+                    ui.invoke_tray_action(TrayAction::ShowByTray.as_i32());
                 }
             });
         }

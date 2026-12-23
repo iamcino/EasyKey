@@ -70,6 +70,10 @@ setting_enum!(UiLanguage, UiLanguage::Windows,
     Vietnamese => "vi",
     English => "en",
 );
+setting_enum!(Style, Style::Glass,
+    Glass => "glass",
+    Cinder => "cinder",
+);
 setting_enum!(ColorMode, ColorMode::Windows,
     Windows => "windows",
     Light => "light",
@@ -120,6 +124,8 @@ pub struct Settings {
     pub switch_beep: bool,
     pub ui_language: UiLanguage,
     pub color_mode: ColorMode,
+    /// How the windows look: Liquid Glass or plain.
+    pub style: Style,
     pub accent_preset: AccentPreset,
     pub start_with_windows: bool,
     pub run_as_admin: bool,
@@ -162,6 +168,7 @@ impl Default for Settings {
             switch_beep: false,
             ui_language: UiLanguage::Windows,
             color_mode: ColorMode::Windows,
+            style: Style::Glass,
             accent_preset: AccentPreset::Windows,
             start_with_windows: true,
             run_as_admin: false,
@@ -508,6 +515,13 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             "color_mode",
             defaults.color_mode,
             ColorMode::parse_wire,
+            &mut repairs,
+        ),
+        style: obj_enum(
+            obj,
+            "style",
+            defaults.style,
+            Style::parse_wire,
             &mut repairs,
         ),
         accent_preset: obj_enum(

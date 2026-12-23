@@ -5,6 +5,7 @@ import {
     PillButton, NoticeStrip, NoticeKind,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
+import { GlassBackdrop } from "brand.slint";
 
 component DialogText inherits Text {
     color: Theme.label2;
@@ -25,6 +26,7 @@ component UpdateScaffold {
     WindowShell {
         frame: root.frame;
         maximized: false;
+        GlassBackdrop { }
         FocusScope {
             width: 100%;
             height: 100%;

@@ -27,6 +27,24 @@ fn press_key(window: &slint::Window, key: slint::platform::Key) {
     window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
 }
 
+fn scroll_to_the_end(window: &slint::Window) {
+    window.dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(240.0, 200.0),
+        delta_x: 0.0,
+        delta_y: -2000.0,
+    });
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+}
+
+fn word() -> easykey2::apps::FrontApp {
+    easykey2::apps::FrontApp {
+        path: r"C:\Office\winword.exe".into(),
+        title: "Word".into(),
+        pid: 1,
+        out_of_reach: false,
+    }
+}
+
 fn shell_with_memory_store() -> (
     SettingsWindow,
     Rc<ShellState<MemorySettingsStore>>,
@@ -108,6 +126,7 @@ fn shortcut_and_game_sheets_validate_add_and_remove_through_settings() {
 fn switch_rows_are_full_row_accessible_controls_and_write_settings() {
     let (ui, shell, store) = shell_with_memory_store();
     ui.show().unwrap();
+    ui.set_page(5);
 
     let row = ElementHandle::find_by_accessible_label(&ui, "Gõ thông minh")
         .next()
@@ -149,6 +168,7 @@ fn reset_requires_confirmation_and_escape_takes_the_no_choice_route() {
         });
     }
     ui.set_page(4);
+    scroll_to_the_end(ui.window());
 
     let reset_buttons = ElementHandle::find_by_accessible_label(&ui, "Đặt lại")
         .filter(|element| element.type_name().as_deref() == Some("PillButton"))
@@ -206,21 +226,16 @@ fn reset_requires_confirmation_and_escape_takes_the_no_choice_route() {
 }
 
 #[test]
-fn mode_rows_are_named_radio_controls_and_write_the_mode_setting() {
+fn mode_tiles_are_named_radio_controls_and_write_the_mode_setting() {
     let (ui, shell, _store) = shell_with_memory_store();
     ui.show().unwrap();
 
     let mixed = ElementHandle::find_by_accessible_label(&ui, "Anh-Việt")
-        .find(|element| element.type_name().as_deref() == Some("EasyKeyRadioRow"))
-        .expect("the Mixed mode row exposes its mode name");
+        .find(|element| element.type_name().as_deref() == Some("EasyKeyTile"))
+        .expect("the Mixed mode tile exposes its mode name");
     assert_eq!(mixed.accessible_role(), Some(AccessibleRole::RadioButton));
     assert_eq!(mixed.accessible_checkable(), Some(true));
     assert_eq!(mixed.accessible_checked(), Some(false));
-    assert_eq!(
-        mixed.size().height,
-        46.0,
-        "mode rows keep the 46 px geometry"
-    );
 
     click_at(&mixed, ui.window(), 0.08, 0.5);
     assert!(matches!(
@@ -230,8 +245,8 @@ fn mode_rows_are_named_radio_controls_and_write_the_mode_setting() {
     assert_eq!(mixed.accessible_checked(), Some(true));
 
     let english = ElementHandle::find_by_accessible_label(&ui, "Tiếng Anh")
-        .find(|element| element.type_name().as_deref() == Some("EasyKeyRadioRow"))
-        .expect("the English mode row exposes its mode name");
+        .find(|element| element.type_name().as_deref() == Some("EasyKeyTile"))
+        .expect("the English mode tile exposes its mode name");
     english.invoke_accessible_default_action();
     assert!(matches!(
         shell.settings.borrow().mode,
@@ -316,4 +331,103 @@ fn an_app_out_of_reach_says_why() {
     easykey2::apply_front_to_window(&ui, &shell);
     assert_eq!(ui.get_input_path(), "Bị chặn");
     assert!(ui.get_input_path_reason().contains("quyền Admin"));
+}
+
+#[test]
+fn a_shortcut_is_changed_in_its_place() {
+    let (ui, shell, store) = shell_with_memory_store();
+    ui.invoke_shortcut_add("ko".into(), "không".into());
+    ui.invoke_shortcut_add("dc".into(), "được".into());
+
+    ui.invoke_shortcut_edit("ko › không".into(), "hok".into(), "không".into());
+    ui.invoke_shortcut_edit("hok › không".into(), "dc".into(), "không".into());
+    assert!(
+        !ui.get_shortcut_error().is_empty(),
+        "a short form that another row has is refused"
+    );
+    let saved = store.load().unwrap().settings.shortcuts;
+    let saved: Vec<_> = saved.iter().map(|s| s.trigger.as_str()).collect();
+    assert_eq!(saved, ["hok", "dc"]);
+    assert_eq!(shell.settings.borrow().shortcuts.len(), 2);
+}
+
+#[test]
+fn the_encoding_is_chosen_for_every_app_or_for_the_one_in_front() {
+    use easykey2::settings::Encoding;
+    let (ui, shell, _store) = shell_with_memory_store();
+    shell.app_in_front(word());
+    ui.show().unwrap();
+
+    ui.set_page(2);
+    easykey2::apply_front_to_window(&ui, &shell);
+    ui.invoke_int_setting_changed("encoding_here".into(), 1);
+    assert_eq!(shell.settings.borrow().encoding, Encoding::Tcvn3);
+    assert_eq!(shell.settings.borrow().default_encoding, Encoding::Unicode);
+
+    ui.set_page(0);
+    let tile = ElementHandle::find_by_accessible_label(&ui, "VNI Windows")
+        .find(|element| element.type_name().as_deref() == Some("EasyKeyTile"))
+        .expect("the encodings are on the first page");
+    click_at(&tile, ui.window(), 0.5, 0.5);
+    assert_eq!(shell.settings.borrow().encoding, Encoding::VniWindows);
+    assert_eq!(
+        shell.settings.borrow().default_encoding,
+        Encoding::VniWindows
+    );
+    assert_eq!(tile.accessible_checked(), Some(true));
+}
+
+#[test]
+fn the_app_in_front_becomes_a_game_and_back() {
+    let (ui, shell, store) = shell_with_memory_store();
+    ui.show().unwrap();
+    ui.set_page(2);
+    let row =
+        |ui: &SettingsWindow| ElementHandle::find_by_accessible_label(ui, "Coi là game").next();
+    assert!(row(&ui).is_none(), "no app was in front yet");
+
+    shell.app_in_front(word());
+    easykey2::apply_front_to_window(&ui, &shell);
+    let game = row(&ui).expect("the row is there once an app is known");
+    click_at(&game, ui.window(), 0.04, 0.5);
+    assert_eq!(
+        store.load().unwrap().settings.game_mode_apps,
+        ["winword.exe"]
+    );
+    assert!(ui.get_app_is_game());
+    click_at(&game, ui.window(), 0.04, 0.5);
+    assert!(store.load().unwrap().settings.game_mode_apps.is_empty());
+    assert!(!ui.get_app_is_game());
+}
+
+#[test]
+fn escape_goes_back_page_by_page_and_then_closes() {
+    let (ui, _shell, _store) = shell_with_memory_store();
+    let closed = Rc::new(std::cell::Cell::new(false));
+    ui.on_close_window({
+        let closed = closed.clone();
+        move || closed.set(true)
+    });
+    ui.show().unwrap();
+    ui.set_page(5);
+    for page in [9, 0] {
+        press_key(ui.window(), slint::platform::Key::Tab);
+        press_key(ui.window(), slint::platform::Key::Escape);
+        assert_eq!(ui.get_page(), page);
+        assert!(!closed.get());
+    }
+    press_key(ui.window(), slint::platform::Key::Tab);
+    press_key(ui.window(), slint::platform::Key::Escape);
+    assert!(closed.get());
+}
+
+#[test]
+fn the_style_is_saved_and_shown() {
+    use easykey2::settings::Style;
+    let (ui, shell, store) = shell_with_memory_store();
+    assert_eq!(shell.settings.borrow().style, Style::Glass);
+    ui.invoke_int_setting_changed("style".into(), 1);
+    assert_eq!(store.load().unwrap().settings.style, Style::Cinder);
+    assert_eq!(ui.get_look(), 1);
+    assert_eq!(ui.global::<easykey2::Theme>().get_family(), 0);
 }

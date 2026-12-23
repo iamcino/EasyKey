@@ -117,6 +117,131 @@ pub fn is_vietnamese_before_vietnamese(keys: &str) -> bool {
     VIETNAMESE_BEFORE_VIETNAMESE.binary_search(&keys).is_ok()
 }
 
+/// A word, and the words before it that make it the other reading.
+type Exceptions = &'static [(&'static str, &'static [&'static str])];
+
+fn is_listed(list: Exceptions, keys: &str, before: &str) -> bool {
+    list.binary_search_by_key(&keys, |entry| entry.0)
+        .is_ok_and(|at| !list[at].1.contains(&before))
+}
+
+/// English words that Vietnamese sentences borrow, and whose Vietnamese
+/// reading is rare or no word at all: `bài test`. The words after each make it
+/// Vietnamese all the same: `bánh tét`, `hai lít`. Sorted.
+static BORROWED: Exceptions = &[
+    ("air", &["cửa", "vượt", "đày"]),
+    ("boom", &[]),
+    ("boost", &[]),
+    ("born", &[]),
+    ("box", &["bõ", "cho", "chẳng"]),
+    ("burn", &[]),
+    ("charm", &[]),
+    ("chose", &[]),
+    ("chosen", &[]),
+    ("core", &[]),
+    ("corn", &[]),
+    ("cost", &[]),
+    ("docs", &["nói", "tán"]),
+    ("door", &[]),
+    ("dorm", &[]),
+    ("dose", &[]),
+    ("down", &[]),
+    ("gas", &[]),
+    ("guys", &[]),
+    ("her", &[]),
+    ("horn", &[]),
+    ("host", &["ca", "chim", "líu", "tiếng"]),
+    ("is", &[]),
+    ("kits", &[]),
+    (
+        "list",
+        &[
+            "ba", "bảy", "bốn", "chín", "hai", "mươi", "mười", "mấy", "mỗi", "một", "nghìn", "năm",
+            "nửa", "sáu", "trăm", "tám", "vài",
+        ],
+    ),
+    ("lose", &[]),
+    ("lost", &["lót", "tã"]),
+    ("maps", &[]),
+    ("more", &[]),
+    ("most", &["mót"]),
+    ("norm", &[]),
+    ("nose", &[]),
+    ("of", &[]),
+    ("or", &[]),
+    ("past", &[]),
+    ("pets", &[]),
+    ("porn", &[]),
+    ("pose", &[]),
+    ("post", &[]),
+    ("room", &["nổi", "phấn"]),
+    ("rose", &[]),
+    ("sax", &["suồng"]),
+    ("sims", &[]),
+    ("sofa", &[]),
+    ("soon", &[]),
+    ("taxi", &[]),
+    ("term", &[]),
+    ("test", &["bánh"]),
+    ("those", &[]),
+    ("tips", &[]),
+    ("town", &[]),
+    ("trips", &[]),
+    ("turn", &[]),
+    ("vest", &["nạo", "tàu", "vơ"]),
+    ("visa", &[]),
+    ("war", &[]),
+    ("was", &[]),
+    ("wax", &[]),
+];
+
+pub fn is_borrowed(keys: &str, before: &str) -> bool {
+    is_listed(BORROWED, keys, before)
+}
+
+/// English words that are a common Vietnamese one with a mark key typed late:
+/// `có there` is `có thể`. Not after the words listed with each: `đổi theme`.
+/// Every other English word stays as typed. Sorted.
+static LATE_VIETNAMESE: Exceptions = &[
+    ("ana", &[]),
+    ("bongo", &[]),
+    ("bongos", &[]),
+    ("cocos", &[]),
+    ("congo", &[]),
+    ("dad", &[]),
+    ("dads", &[]),
+    ("dana", &[]),
+    ("deed", &[]),
+    ("deeds", &[]),
+    ("did", &[]),
+    ("dodo", &[]),
+    ("dodos", &[]),
+    ("dud", &[]),
+    ("duds", &[]),
+    ("hausa", &[]),
+    ("homo", &[]),
+    ("lama", &[]),
+    ("lamas", &[]),
+    ("lana", &[]),
+    ("laura", &[]),
+    ("locos", &[]),
+    ("maya", &["người"]),
+    ("mayas", &[]),
+    ("menes", &[]),
+    ("mono", &[]),
+    ("moro", &[]),
+    ("ono", &[]),
+    ("rene", &[]),
+    ("sana", &[]),
+    ("theme", &["bộ", "chọn", "chủ", "cái", "dùng", "một", "đổi"]),
+    ("there", &[]),
+    ("these", &[]),
+];
+
+pub fn is_late_vietnamese(keys: &str, before: &str) -> bool {
+    is_listed(LATE_VIETNAMESE, keys, before)
+}
+
 /// Reviewed choice for a key sequence that reads both ways, used when no
 /// word before it settles the language.
 pub fn pair_choice(keys: &str, mixed: bool) -> Option<Lang> {
@@ -148,6 +273,15 @@ mod tests {
         }
         for absent in ["", "a0", "zzzz", "tes", "ư0"] {
             assert_eq!(find_line(EN_WORDS, absent), None, "{absent}");
+        }
+    }
+
+    #[test]
+    fn common_st_words_stay_english_on_their_own() {
+        for keys in ["last", "list", "lost", "lust", "mist", "must", "rest"] {
+            for mixed in [false, true] {
+                assert_eq!(pair_choice(keys, mixed), Some(Lang::En), "{keys}");
+            }
         }
     }
 

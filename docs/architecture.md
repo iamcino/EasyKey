@@ -47,7 +47,8 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
   other sandboxes) can neither get settings nor report. Its TIP stands
   aside and the hook types there.
 - Older text boxes have no text store. Windows stands in for one there
-  (a "transitory" context), but Enter, Backspace and arrow keys overtake
+  (a "transitory" context that does not claim to show all its text; the
+  store of Chromium calls itself transitory too, but does claim it), but Enter, Backspace and arrow keys overtake
   the word, and the text before the caret is hidden. The TIP stands aside
   and the hook types there. The one exception is a program run as
   administrator while EasyKey is not: the hook cannot see its keys, so the
@@ -55,6 +56,9 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
   fields).
+- The keyboard and mouse hooks run on a thread of their own. Windows waits
+  for them before it moves the pointer, so they must never wait for a window
+  of EasyKey to draw.
 - Nothing polls. The app in front comes from a Windows event, and EasyKey
   Legacy is looked for each time another app comes to the front.
 - If no TIP is active (no text store, elevated without TIP, console
@@ -62,7 +66,7 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - The decision is latched per composition and never flips
   mid-composition (R-ARCH-2).
 - The shell exposes `active_path`, `active_app` and `path_reason` to
-  the tray status line and the Settings Apps "Typing in now" row.
+  the "Typing in now" row on the Apps page.
 
 ## 3. TIP
 
@@ -97,10 +101,10 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 
 ## 5. Legacy guard
 
-- If a process whose image is under `%LOCALAPPDATA%\Programs\EasyKey\`
-  runs, or `HKCU\…\Run\EasyKey` points there, both paths go
-  pass-through.
-- The tray shows "EasyKey Legacy is running".
+- Legacy is one file that runs from any folder. While a program named
+  `EasyKey.exe` runs, or `EasyKey (1).exe` and the like, both paths go
+  pass-through. That it starts with Windows does not count.
+- The tray tooltip, the window and a notice say that EasyKey Legacy is running.
 - Detection is read-only (R-ARCH-4, R-NAME-6).
 
 ---

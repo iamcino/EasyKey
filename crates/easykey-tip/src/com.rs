@@ -24,9 +24,10 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, GetKeyboardState, ToUnicode, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL,
-    VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RCONTROL,
-    VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB,
+    GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, VIRTUAL_KEY, VK_BACK, VK_CAPITAL,
+    VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MBUTTON,
+    VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN,
+    VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
@@ -183,8 +184,7 @@ impl Tip {
     /// unless Windows keeps this process's keys from it.
     fn leaves_to_hook(&self, context: &ITfContext) -> bool {
         self.hook_reaches.get()
-            && unsafe { context.GetStatus() }
-                .is_ok_and(|status| status.dwStaticFlags & TS_SS_TRANSITORY != 0)
+            && unsafe { context.GetStatus() }.is_ok_and(|status| is_stand_in(status.dwStaticFlags))
     }
 
     /// The contexts of some document changed; look at the focused one again.
@@ -234,6 +234,15 @@ impl Tip {
 }
 
 impl Tip_Impl {
+    /// The caret may be in another text now.
+    fn forget_loose_word(&self) {
+        if let Ok(mut session) = self.session.try_borrow_mut() {
+            if session.is_loose() {
+                session.reset();
+            }
+        }
+    }
+
     fn at_word_start(&self) -> bool {
         self.session
             .try_borrow()
@@ -241,13 +250,14 @@ impl Tip_Impl {
     }
 
     /// Is the caret in a password field (spec section 3.10)? Asked at the
-    /// start of a word only: a composition never spans two fields. `None`
+    /// start of a word only: a composition never spans two fields. A word
+    /// that lost its composition is asked about again. `None`
     /// means the host refused to say.
     fn in_password_field(&self, context: &ITfContext) -> Option<bool> {
         let ask = self
             .session
             .try_borrow()
-            .is_ok_and(|s| s.raw_password && s.visible().is_empty());
+            .is_ok_and(|s| s.raw_password && (s.visible().is_empty() || s.is_loose()));
         if !ask {
             return Some(false);
         }
@@ -263,7 +273,11 @@ impl Tip_Impl {
             let _ =
                 context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READ);
             let scope: &ScopeSession = session.as_impl();
-            scope.secret.get()
+            let secret = scope.secret.get();
+            if secret.is_none() {
+                crate::ipc::report_trouble("field kind not told", 0);
+            }
+            secret
         }
     }
 
@@ -334,6 +348,8 @@ struct ApplySession {
     context: ITfContext,
     sink: ITfCompositionSink,
     action: SessionAction,
+    /// Text before the caret that belongs to the word already.
+    over: Option<String>,
     composition: RefCell<Option<ITfComposition>>,
 }
 
@@ -360,7 +376,11 @@ impl ITfEditSession_Impl for ApplySession_Impl {
             let mut comp_slot = self.composition.borrow_mut();
             if comp_slot.is_none() {
                 let range = selection(&self.context, ec)?;
-                if let SessionAction::Reopen { before, .. } = &self.action {
+                let before = match &self.action {
+                    SessionAction::Reopen { before, .. } => Some(before),
+                    _ => self.over.as_ref(),
+                };
+                if let Some(before) = before {
                     if !extend_back_over(ec, &range, before)? {
                         return Err(E_FAIL.into());
                     }
@@ -476,6 +496,12 @@ unsafe fn input_scopes(context: &ITfContext, ec: u32) -> Result<Vec<i32>> {
         .collect();
     CoTaskMemFree(Some(list as *const c_void));
     Ok(scopes)
+}
+
+/// Does Windows stand in for a text store here? Chromium calls its own store
+/// transitory as well, but only a real one says that it hides no text.
+fn is_stand_in(static_flags: u32) -> bool {
+    static_flags & (TS_SS_TRANSITORY | TS_SS_NOHIDDENTEXT) == TS_SS_TRANSITORY
 }
 
 /// The context sits on a native `Edit` with `ES_PASSWORD`.
@@ -642,8 +668,16 @@ impl Tip_Impl {
                 false
             }
             KeyPlan::FinishThenPass => {
+                let loose = self.session.borrow().is_loose();
+                if loose && self.in_password_field(context) != Some(false) {
+                    self.session.borrow_mut().pass(key);
+                    return false;
+                }
+                let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().finish(key);
-                self.apply(context, action);
+                if !self.apply(context, action, over) {
+                    self.session.borrow_mut().reset();
+                }
                 false
             }
             // The web page, not a text field, has the focus: "j" and "k"
@@ -656,46 +690,59 @@ impl Tip_Impl {
                     // real key asks again and stays raw if it is repeated.
                     return secret != Some(true);
                 }
-                if secret != Some(false) {
+                let Some(key) = key.filter(|_| secret != Some(true)) else {
                     // Raw, and the engine never sees the key.
                     self.session.borrow_mut().reset();
                     return false;
-                }
-                let Some(key) = key else {
-                    return false;
                 };
+                if secret.is_none() {
+                    self.session.borrow_mut().hold(key);
+                    return false;
+                }
+                let shown = self.session.borrow().shown();
+                let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().feed(key);
                 if let Some(word) = self.session.borrow_mut().take_restored() {
                     crate::ipc::report_restored(word);
                 }
-                action != SessionAction::PassThrough && self.apply(context, action)
+                if action == SessionAction::PassThrough {
+                    return false;
+                }
+                let done = self.apply(context, action.clone(), over);
+                if !done {
+                    self.session.borrow_mut().host_typed(shown, key, &action);
+                }
+                done
             }
         }
     }
 
     /// Write one action into the host's document. Synchronous: the
     /// composition must be exact before the next key (async
-    /// refused in Edge). If the host refuses, the word is given up, or the
-    /// next key would write it a second time.
-    fn apply(&self, context: &ITfContext, action: SessionAction) -> bool {
+    /// refused in Edge). False if the host refuses.
+    fn apply(&self, context: &ITfContext, action: SessionAction, over: Option<String>) -> bool {
         let session: ITfEditSession = ApplySession {
             context: context.clone(),
             sink: self.to_interface(),
             action,
+            over,
             composition: RefCell::new(self.composition.borrow().clone()),
         }
         .into();
-        let done = unsafe {
+        let result = unsafe {
             context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READWRITE)
         }
-        .is_ok_and(|hr| hr.is_ok());
+        .and_then(|hr| hr.ok());
+        let done = result.is_ok();
         if done {
             // Adopt the composition the session created or ended.
             let apply: &ApplySession = unsafe { session.as_impl() };
             *self.composition.borrow_mut() = apply.composition.borrow().clone();
         } else {
             *self.composition.borrow_mut() = None;
-            self.session.borrow_mut().reset();
+        }
+        if let Err(error) = result {
+            crate::ipc::report_trouble("text not written", error.code().0);
         }
         done
     }
@@ -737,6 +784,7 @@ impl ITfThreadFocusSink_Impl for Tip_Impl {
     }
     fn OnKillThreadFocus(&self) -> Result<()> {
         self.has_focus.set(false);
+        self.forget_loose_word();
         self.report_focus();
         Ok(())
     }
@@ -750,6 +798,7 @@ impl ITfThreadMgrEventSink_Impl for Tip_Impl {
         Ok(())
     }
     fn OnSetFocus(&self, now: Ref<ITfDocumentMgr>, _before: Ref<ITfDocumentMgr>) -> Result<()> {
+        self.forget_loose_word();
         self.look_at_document(now.as_ref());
         Ok(())
     }
@@ -765,11 +814,21 @@ impl ITfThreadMgrEventSink_Impl for Tip_Impl {
 
 impl ITfCompositionSink_Impl for Tip_Impl {
     fn OnCompositionTerminated(&self, _ec: u32, _c: Ref<ITfComposition>) -> Result<()> {
-        // The host ended the composition (click, focus change): its text
-        // is final, so the next key must not rewrite it.
+        // After a click or a focus change the text is final, so the next key
+        // must not rewrite it. A busy host also ends it for no such reason,
+        // in the middle of a word: that one goes on with the next key, if
+        // its text still stands before the caret.
         *self.composition.borrow_mut() = None;
+        let clicked = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .iter()
+            .any(|button| unsafe { GetAsyncKeyState(button.0.into()) } < 0);
         if let Ok(mut session) = self.session.try_borrow_mut() {
-            session.reset();
+            if clicked || !self.has_focus.get() {
+                session.reset();
+            } else {
+                session.let_go();
+                crate::ipc::report_trouble("composition ended by the app", 0);
+            }
         }
         Ok(())
     }

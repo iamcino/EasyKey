@@ -1,7 +1,8 @@
-//! The short notice after the switch keys: a small pill that says "Tiếng
-//! Việt" or "Tiếng Anh". This is its picture; `notice_win` shows it.
+//! The short notice after the switch keys: a card with the mode in use, and
+//! below it the input method and the encoding. This is its picture;
+//! `notice_win` shows it.
 
-use crate::settings::{InputMethod, Mode, Settings, UiLanguage};
+use crate::settings::{Encoding, InputMethod, Mode, Settings, UiLanguage};
 
 /// The words for the mode in use.
 pub fn mode_text(settings: &Settings) -> &'static str {
@@ -24,54 +25,280 @@ pub fn method_text(settings: &Settings) -> &'static str {
     }
 }
 
-/// Draw the pill as premultiplied BGRA, the form a layered window takes.
-/// `ink` is how much text covers each pixel, `width * height` values.
-pub fn draw_pill(width: usize, height: usize, ink: &[u8], dark: bool) -> Vec<u8> {
-    let (paper, text): ([u8; 3], [u8; 3]) = if dark {
-        ([0x2B, 0x2B, 0x2B], [0xFF, 0xFF, 0xFF])
+pub fn encoding_text(settings: &Settings) -> &'static str {
+    match settings.encoding {
+        Encoding::Unicode => "Unicode",
+        Encoding::Tcvn3 => "TCVN3",
+        Encoding::VniWindows => "VNI Windows",
+    }
+}
+
+/// The letters on the tile of a mode, the same in both languages.
+pub fn badge_text(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Vietnamese => "V",
+        Mode::Mixed => "EV",
+        Mode::English => "E",
+    }
+}
+
+/// The second line: how the keys are read, or how to get back.
+pub fn detail_text(settings: &Settings) -> String {
+    let vi = !matches!(settings.ui_language, UiLanguage::English);
+    match (settings.mode, vi) {
+        (Mode::English, true) => format!("Bấm {} để gõ tiếng Việt", settings.switch_keys),
+        (Mode::English, false) => format!("{} for Vietnamese", settings.switch_keys),
+        _ => format!("{} · {}", method_text(settings), encoding_text(settings)),
+    }
+}
+
+/// How much text covers each pixel, `width * height` values.
+#[derive(Clone, Debug, Default)]
+pub struct Ink {
+    pub width: usize,
+    pub height: usize,
+    pub cover: Vec<u8>,
+}
+
+impl Ink {
+    /// From a picture `times` as large each way. Windows smooths letters
+    /// only from left to right at their real size; made larger and brought
+    /// back, they are smooth both ways.
+    pub fn from_larger(width: usize, height: usize, times: usize, larger: &[u8]) -> Self {
+        let (small_width, small_height) = (width / times, height / times);
+        let mut cover = Vec::with_capacity(small_width * small_height);
+        for y in 0..small_height {
+            for x in 0..small_width {
+                let sum: usize = (0..times)
+                    .flat_map(|row| {
+                        let start = (y * times + row) * width + x * times;
+                        &larger[start..start + times]
+                    })
+                    .map(|value| usize::from(*value))
+                    .sum();
+                cover.push((sum / (times * times)) as u8);
+            }
+        }
+        Ink {
+            width: small_width,
+            height: small_height,
+            cover,
+        }
+    }
+
+    /// The ink at a pixel of the card when this text starts at `left`, `top`.
+    fn at(&self, x: usize, y: usize, left: usize, top: usize) -> f32 {
+        let (Some(x), Some(y)) = (x.checked_sub(left), y.checked_sub(top)) else {
+            return 0.0;
+        };
+        if x >= self.width || y >= self.height {
+            return 0.0;
+        }
+        f32::from(self.cover[y * self.width + x]) / 255.0
+    }
+}
+
+pub type Rgb = [u8; 3];
+
+/// The colours of the card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub dark: bool,
+    /// The tile of a mode that types Vietnamese, and the letters on it.
+    pub accent: Rgb,
+    pub on_accent: Rgb,
+}
+
+pub struct Badge {
+    pub ink: Ink,
+    /// Filled with the accent colour: this mode types Vietnamese.
+    pub accent: bool,
+}
+
+/// Font sizes, in points of 1/96 inch.
+pub const TITLE_SIZE: f32 = 17.0;
+pub const DETAIL_SIZE: f32 = 13.0;
+pub const BADGE_SIZE: f32 = 17.0;
+
+/// How far a rounded box covers the pixel whose middle is at `x`, `y`.
+/// `bounds` is left, top, right, bottom.
+fn box_cover(x: f32, y: f32, bounds: [f32; 4], radius: f32) -> f32 {
+    let [left, top, right, bottom] = bounds;
+    let dx = (left + radius - x).max(x - (right - radius));
+    let dy = (top + radius - y).max(y - (bottom - radius));
+    let outside = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
+    (0.5 - outside).clamp(0.0, 1.0)
+}
+
+/// Draw the card as premultiplied BGRA, the form a layered window takes.
+/// Returns its width and height too. `scale` is 1 at 96 dpi.
+pub fn draw_card(
+    scale: f32,
+    badge: Option<&Badge>,
+    title: &Ink,
+    detail: Option<&Ink>,
+    look: Look,
+) -> (usize, usize, Vec<u8>) {
+    let px = |points: f32| (points * scale).round() as usize;
+    // Room for the shadow around the card.
+    let margin = px(14.0);
+    let (pad, tile, gap) = (px(12.0), px(40.0), px(12.0));
+    let side = if badge.is_some() { pad } else { px(18.0) };
+    let text_left = margin + side + badge.map_or(0, |_| tile + gap);
+    let text_width = title.width.max(detail.map_or(0, |ink| ink.width));
+    let card_height = if badge.is_some() {
+        tile + 2 * pad
     } else {
-        ([0xFF, 0xFF, 0xFF], [0x1A, 0x1A, 0x1A])
+        px(44.0)
     };
-    let edge = if dark { 80.0 } else { 208.0 };
-    let radius = height as f32 / 2.0;
+    let width = text_left + text_width + px(20.0) + margin;
+    let height = card_height + 2 * margin;
+    let text_height = title.height + detail.map_or(0, |ink| ink.height);
+    let title_top = (height.saturating_sub(text_height)) / 2;
+    let detail_top = title_top + title.height;
+    let tile_left = margin + side;
+    let tile_top = (height - tile) / 2;
+
+    let card = [margin, margin, width - margin, height - margin].map(|v| v as f32);
+    let tile_box = [tile_left, tile_top, tile_left + tile, tile_top + tile].map(|v| v as f32);
+    let (paper, ink, soft_ink, edge, quiet_tile): (Rgb, Rgb, Rgb, Rgb, Rgb) = if look.dark {
+        ([0x2B; 3], [0xFF; 3], [0xC8; 3], [0x48; 3], [0x45; 3])
+    } else {
+        ([0xFC; 3], [0x1A; 3], [0x5C; 3], [0xDC; 3], [0xEC; 3])
+    };
+    let radius = 12.0 * scale;
+    let line = scale.max(1.0);
+    let shadow = if look.dark { 0.45 } else { 0.22 };
+
     let mut out = Vec::with_capacity(width * height * 4);
     for y in 0..height {
         for x in 0..width {
-            // Distance from the line through the middle of the two round ends.
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            let dx = px - px.clamp(radius, (width as f32 - radius).max(radius));
-            let from_edge = radius - (dx * dx + (py - radius).powi(2)).sqrt();
-            let cover = (from_edge + 0.5).clamp(0.0, 1.0);
-            let line = (1.5 - from_edge).clamp(0.0, 1.0);
-            let ink = f32::from(ink.get(y * width + x).copied().unwrap_or(0)) / 255.0;
+            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let cover = box_cover(cx, cy, card, radius);
+            let inside = box_cover(
+                cx,
+                cy,
+                [
+                    card[0] + line,
+                    card[1] + line,
+                    card[2] - line,
+                    card[3] - line,
+                ],
+                radius - line,
+            );
+            let mut colour = [0f32; 3];
             for channel in 0..3 {
-                let base = f32::from(paper[channel]) * (1.0 - line) + edge * line;
-                let mixed = base * (1.0 - ink) + f32::from(text[channel]) * ink;
-                out.push((mixed * cover).round() as u8);
+                colour[channel] =
+                    f32::from(edge[channel]) * (1.0 - inside) + f32::from(paper[channel]) * inside;
             }
-            out.push((255.0 * cover).round() as u8);
+            let mut lay = |over: Rgb, by: f32| {
+                for channel in 0..3 {
+                    colour[channel] = colour[channel] * (1.0 - by) + f32::from(over[channel]) * by;
+                }
+            };
+            if let Some(badge) = badge {
+                let (fill, letters) = if badge.accent {
+                    (look.accent, look.on_accent)
+                } else {
+                    (quiet_tile, ink)
+                };
+                lay(fill, box_cover(cx, cy, tile_box, 9.0 * scale));
+                let left = tile_left + tile.saturating_sub(badge.ink.width) / 2;
+                let top = tile_top + tile.saturating_sub(badge.ink.height) / 2;
+                lay(letters, badge.ink.at(x, y, left, top));
+            }
+            lay(ink, title.at(x, y, text_left, title_top));
+            if let Some(detail) = detail {
+                lay(soft_ink, detail.at(x, y, text_left, detail_top));
+            }
+
+            // The shadow falls a little below the card and fades to nothing
+            // before the picture ends.
+            let drop = 3.0 * scale;
+            let reach = margin as f32 - drop;
+            let dx = (card[0] + radius - cx)
+                .max(cx - (card[2] - radius))
+                .max(0.0);
+            let dy = (card[1] + drop + radius - cy)
+                .max(cy - drop - (card[3] - radius))
+                .max(0.0);
+            let far = ((dx.hypot(dy) - radius) / reach).clamp(0.0, 1.0);
+            let shade = shadow * (1.0 - far).powi(3) * (1.0 - cover);
+            for value in [colour[2], colour[1], colour[0]] {
+                out.push((value * cover).round() as u8);
+            }
+            out.push((255.0 * (cover + shade)).round().min(255.0) as u8);
         }
     }
-    out
+    (width, height, out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn block(width: usize, height: usize) -> Ink {
+        Ink {
+            width,
+            height,
+            cover: vec![255; width * height],
+        }
+    }
+
     #[test]
-    fn a_pill_has_clear_corners_and_solid_text() {
-        let (width, height) = (60, 20);
-        let mut ink = vec![0; width * height];
-        ink[10 * width + 30] = 255;
-        let picture = draw_pill(width, height, &ink, false);
-        let at = |x: usize, y: usize| &picture[(y * width + x) * 4..][..4];
-        assert_eq!(picture.len(), width * height * 4);
-        assert_eq!(at(0, 0), [0, 0, 0, 0]);
-        assert_eq!(at(width - 1, height - 1), [0, 0, 0, 0]);
-        assert_eq!(at(20, 10), [255, 255, 255, 255]);
-        assert_eq!(at(30, 10), [0x1A, 0x1A, 0x1A, 255]);
-        // Premultiplied: no colour is above its alpha.
-        assert!(picture.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3])));
+    fn the_card_has_clear_corners_smooth_edges_and_solid_text() {
+        let look = Look {
+            dark: false,
+            accent: [0, 0x5F, 0xB8],
+            on_accent: [0xFF; 3],
+        };
+        let badge = Badge {
+            ink: block(4, 4),
+            accent: true,
+        };
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let (width, height, picture) = draw_card(
+                scale,
+                Some(&badge),
+                &block(80, 20),
+                Some(&block(60, 14)),
+                look,
+            );
+            assert_eq!(picture.len(), width * height * 4);
+            let at = |x: usize, y: usize| &picture[(y * width + x) * 4..][..4];
+            assert_eq!(at(0, 0), [0; 4]);
+            assert_eq!(at(width - 1, height - 1), [0; 4]);
+            let middle = height / 2;
+            let tile = ((14.0 + 12.0 + 6.0) * scale) as usize;
+            assert_eq!(at(tile, middle), [0xB8, 0x5F, 0, 255]);
+            // Premultiplied: no colour is above its alpha.
+            assert!(picture.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3])));
+            // A round corner in steps would have no half covered pixels.
+            let soft = picture
+                .chunks(4)
+                .filter(|p| p[0] > 40 && p[3] < 250)
+                .count();
+            assert!(soft > 20, "{soft}");
+        }
+    }
+
+    #[test]
+    fn letters_drawn_larger_come_back_smooth() {
+        let larger = [255, 255, 0, 0, 255, 255, 0, 255];
+        let ink = Ink::from_larger(4, 2, 2, &larger);
+        assert_eq!((ink.width, ink.height), (2, 1));
+        assert_eq!(ink.cover, [255, 63]);
+    }
+
+    #[test]
+    fn the_second_line_names_method_and_encoding_or_the_way_back() {
+        let mut settings = Settings {
+            mode: Mode::Mixed,
+            encoding: Encoding::Tcvn3,
+            ..Settings::default()
+        };
+        assert_eq!(detail_text(&settings), "Telex · TCVN3");
+        settings.mode = Mode::English;
+        assert_eq!(detail_text(&settings), "Bấm Alt+Z để gõ tiếng Việt");
     }
 }

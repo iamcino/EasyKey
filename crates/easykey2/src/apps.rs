@@ -109,7 +109,7 @@ impl Settings {
         before != (self.mode, self.encoding)
     }
 
-    /// A mode chosen with the switch keys or in the tray menu: it is for the
+    /// A mode chosen with the switch keys: it is for the
     /// app in front.
     pub fn choose_mode(&mut self, app: Option<&FrontApp>, mode: Mode) {
         self.mode = mode;

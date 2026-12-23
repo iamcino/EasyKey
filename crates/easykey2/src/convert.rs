@@ -199,6 +199,59 @@ pub fn detect(text: &str) -> Encoding {
     best.0
 }
 
+/// What else to do with the letters, as numbered in the window.
+fn restyle(text: String, letter_case: i32, strip_marks: bool) -> String {
+    let text = match letter_case {
+        1 => text.to_uppercase(),
+        2 => text.to_lowercase(),
+        3 => text
+            .split_inclusive(char::is_whitespace)
+            .flat_map(|word| {
+                let mut letters = word.chars();
+                let first = letters.find(|c| c.is_alphabetic());
+                let before = word.chars().take_while(|c| !c.is_alphabetic());
+                before
+                    .chain(first.into_iter().flat_map(char::to_uppercase))
+                    .chain(letters.as_str().to_lowercase().chars().collect::<Vec<_>>())
+                    .collect::<Vec<_>>()
+            })
+            .collect(),
+        _ => text,
+    };
+    if strip_marks {
+        text.chars().map(without_marks).collect()
+    } else {
+        text
+    }
+}
+
+fn without_marks(letter: char) -> char {
+    // How many of `LETTERS` in a row belong to each plain letter.
+    const PLAIN: [(char, usize); 7] = [
+        ('a', 17),
+        ('e', 11),
+        ('i', 5),
+        ('o', 17),
+        ('u', 11),
+        ('y', 5),
+        ('d', 1),
+    ];
+    let small = letter.to_lowercase().next().unwrap_or(letter);
+    let Some(at) = LETTERS.chars().position(|known| known == small) else {
+        return letter;
+    };
+    let plain = PLAIN
+        .into_iter()
+        .flat_map(|(plain, count)| std::iter::repeat_n(plain, count))
+        .nth(at)
+        .unwrap_or(letter);
+    if letter == small {
+        plain
+    } else {
+        plain.to_ascii_uppercase()
+    }
+}
+
 /// Keeps the result in the window in step with the text and the choices.
 pub fn wire(ui: &ConvertWindow) {
     const ENCODINGS: [Encoding; 3] = [Encoding::Unicode, Encoding::Tcvn3, Encoding::VniWindows];
@@ -210,14 +263,17 @@ pub fn wire(ui: &ConvertWindow) {
         let from = pick(ui.get_from() - 1).copied();
         let from = from.unwrap_or_else(|| detect(&text));
         let to = pick(ui.get_to()).copied().unwrap_or_default();
-        ui.set_result(encode(&decode(&text, from), to).into());
-        let found = match from {
-            _ if text.is_empty() => "",
-            Encoding::Unicode => "Unicode",
-            Encoding::Tcvn3 => "TCVN3 (ABC)",
-            Encoding::VniWindows => "VNI Windows",
-        };
-        ui.set_found(found.into());
+        let shown = restyle(
+            decode(&text, from),
+            ui.get_letter_case(),
+            ui.get_strip_marks(),
+        );
+        ui.set_result(encode(&shown, to).into());
+        let found = ENCODINGS.iter().position(|encoding| *encoding == from);
+        ui.set_found(match found {
+            Some(at) if !text.is_empty() => at as i32,
+            _ => -1,
+        });
     });
 }
 
@@ -259,6 +315,20 @@ mod tests {
         assert_eq!(decode("Hµ NéI", Encoding::Tcvn3), "HÀ NỘI");
         assert_eq!(decode("Hµ Néi", Encoding::Tcvn3), "Hà Nội");
         assert_eq!(decode("tØNH Hµ Nam", Encoding::Tcvn3), "tỉNH Hà Nam");
+    }
+
+    #[test]
+    fn letters_change_case_and_lose_their_marks() {
+        let done = |case, strip| restyle("(Đường) ăn ỨNG Ý".into(), case, strip);
+        assert_eq!(done(0, false), "(Đường) ăn ỨNG Ý");
+        assert_eq!(done(1, false), "(ĐƯỜNG) ĂN ỨNG Ý");
+        assert_eq!(done(2, false), "(đường) ăn ứng ý");
+        assert_eq!(done(3, false), "(Đường) Ăn Ứng Ý");
+        assert_eq!(done(0, true), "(Duong) an UNG Y");
+        for letter in LETTERS.chars() {
+            assert!(without_marks(letter).is_ascii(), "{letter}");
+        }
+        assert_eq!(restyle("ộ ệ ự ỵ ị ặ".into(), 0, true), "o e u y i a");
     }
 
     #[test]

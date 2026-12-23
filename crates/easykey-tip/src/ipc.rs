@@ -288,6 +288,17 @@ mod client {
         });
     }
 
+    /// Something the host did not let the TIP do. Says what, never which text.
+    /// The first few times only: the caller is waiting.
+    pub fn trouble(what: &str, code: i32) {
+        static SAID: AtomicU64 = AtomicU64::new(0);
+        if SAID.fetch_add(1, Ordering::Relaxed) < 20 {
+            log(&format!("trouble: {what} code={code:#010x}"));
+        }
+    }
+
+    const LOG_LIMIT: u64 = 256 * 1024;
+
     fn log(line: &str) {
         // Best-effort receipt log so a test can prove the TIP, not the
         // hook, received a snapshot. Never on the key path, never
@@ -299,12 +310,19 @@ mod client {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
+            // Every app writes here, some of them for days.
+            let full = std::fs::metadata(&path).is_ok_and(|file| file.len() > LOG_LIMIT);
+            if full {
+                let _ = std::fs::remove_file(&path);
+            }
             if let Ok(mut f) = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(path)
             {
-                let _ = writeln!(f, "pid={} {line}", std::process::id());
+                // In one piece, or the lines of two apps mix.
+                let line = format!("pid={} {line}\n", std::process::id());
+                let _ = f.write_all(line.as_bytes());
             }
         }
     }
@@ -537,7 +555,9 @@ mod client {
 }
 
 #[cfg(windows)]
-pub use client::{report_focus, report_restored, spawn as spawn_pipe_client};
+pub use client::{
+    report_focus, report_restored, spawn as spawn_pipe_client, trouble as report_trouble,
+};
 
 #[cfg(test)]
 mod tests {

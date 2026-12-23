@@ -2,11 +2,11 @@
 // controls stay on cino-ui so focus, contrast, and motion behavior stay shared.
 
 import {
-    Theme, Lang, InputModality, FocusRing,
+    Theme, Lang, Motion, InputModality, FocusRing, Icon, IconData, Cino, SummaryCard,
     GroupBox, RowSeparator, ValueRow, Segmented, PillButton,
     Badge, BadgeTone, Swatch,
 } from "@cino-ui";
-import { EasyKeyTextField, EasyKeyToggleRow, EasyKeyRow, EasyKeyRadioRow, KeycapPlus } from "controls.slint";
+import { EasyKeyTextField, EasyKeyToggleRow, EasyKeyRow, EasyKeyTile, KeycapPlus } from "controls.slint";
 
 component AccentChoice inherits Rectangle {
     in property <color> swatch-color;
@@ -61,103 +61,237 @@ component AccentChoice inherits Rectangle {
     }
 }
 
+// A way into one of the other pages.
+component Launcher inherits Rectangle {
+    in property <string> title;
+    in property <IconData> icon;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    height: 68px + Theme.line-grow;
+    border-radius: Theme.r-group;
+    background: ta.pressed ? Theme.group-alt : ta.has-hover ? Theme.sidebar-sel : Theme.group;
+    border-width: 1px;
+    border-color: Theme.separator;
+    animate background { duration: Motion.fast; }
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { icon: root.icon; width: 24px; height: 24px; color: Theme.label; }
+        }
+        Text {
+            text: root.title;
+            color: Theme.label;
+            font-size: Theme.fs-sub;
+            font-weight: 500;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+        }
+    }
+    FocusRing { focused: fs.has-focus; x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A choice with its name on the left.
+component Choice inherits HorizontalLayout {
+    in property <string> title;
+    padding-left: Theme.sp-4;
+    padding-right: Theme.sp-2;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    spacing: Theme.sp-1;
+    Text {
+        width: 84px * (Theme.fs-body / 14px);
+        text: root.title;
+        color: Theme.label2;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+    }
+    @children
+}
+
+// The first page: what is in use, plain at a glance, and the ways on. The
+// chosen tile of every row is filled with the accent colour.
 export component TypingPage inherits VerticalLayout {
     in-out property <int> mode;
     in-out property <int> input-method;
-    in-out property <bool> smart-typing;
-    in-out property <bool> esc-restore;
+    in-out property <int> encoding;
     in property <bool> mixed-visible: true;
     callback int-setting-changed(string, int);
-    callback bool-setting-changed(string, bool);
+    callback open(int);
     in property <[string]> switch-keys;
     callback change-switch-keys();
 
-    spacing: Theme.sp-3;
+    spacing: Theme.sp-4;
     alignment: start;
 
     GroupBox {
-        title: Lang.t("Chế độ", "Mode");
-        vi-mode := EasyKeyRadioRow {
-            navigate(forward) => {
-                if (forward && root.mixed-visible) { mixed-mode.choose(); } else { en-mode.choose(); }
+        VerticalLayout {
+            padding: Theme.sp-2;
+            HorizontalLayout {
+                spacing: Theme.sp-1;
+                vi-mode := EasyKeyTile {
+                    badge: "V";
+                    title: Lang.t("Tiếng Việt", "Vietnamese");
+                    selected: root.mode == 0;
+                    navigate(forward) => {
+                        if (forward && root.mixed-visible) { mixed-mode.choose(); } else { en-mode.choose(); }
+                    }
+                    clicked => { root.mode = 0; root.int-setting-changed("mode", 0); }
+                }
+                mixed-mode := EasyKeyTile {
+                    visible: root.mixed-visible;
+                    shown: root.mixed-visible;
+                    badge: "EV";
+                    title: Lang.t("Anh-Việt", "Mixed");
+                    selected: root.mode == 1;
+                    navigate(forward) => {
+                        if (forward) { en-mode.choose(); } else { vi-mode.choose(); }
+                    }
+                    clicked => { root.mode = 1; root.int-setting-changed("mode", 1); }
+                }
+                en-mode := EasyKeyTile {
+                    badge: "E";
+                    title: Lang.t("Tiếng Anh", "English");
+                    selected: root.mode == 2;
+                    navigate(forward) => {
+                        if (!forward && root.mixed-visible) { mixed-mode.choose(); } else { vi-mode.choose(); }
+                    }
+                    clicked => { root.mode = 2; root.int-setting-changed("mode", 2); }
+                }
             }
-            title: Lang.t("Tiếng Việt", "Vietnamese");
-            subtitle: Lang.t("Bỏ dấu mọi từ", "Marks every word");
-            badge: "V";
-            selected: root.mode == 0;
-            clicked => { root.mode = 0; root.int-setting-changed("mode", 0); }
-        }
-        if root.mixed-visible: RowSeparator { }
-        mixed-mode := EasyKeyRadioRow {
-            visible: root.mixed-visible;
-            height: root.mixed-visible ? 46px : 0px;
-            navigate(forward) => {
-                if (forward) { en-mode.choose(); } else { vi-mode.choose(); }
-            }
-            title: Lang.t("Anh-Việt", "Mixed");
-            subtitle: Lang.t("Giữ nguyên từ tiếng Anh, ví dụ: test, this", "Keeps English words as typed, e.g. test, this");
-            badge: "EV";
-            selected: root.mode == 1;
-            clicked => { root.mode = 1; root.int-setting-changed("mode", 1); }
-        }
-        RowSeparator { }
-        en-mode := EasyKeyRadioRow {
-            navigate(forward) => {
-                if (!forward && root.mixed-visible) { mixed-mode.choose(); } else { vi-mode.choose(); }
-            }
-            title: Lang.t("Tiếng Anh", "English");
-            subtitle: Lang.t("Không bỏ dấu", "No marks");
-            badge: "E";
-            selected: root.mode == 2;
-            clicked => { root.mode = 2; root.int-setting-changed("mode", 2); }
         }
     }
 
     GroupBox {
-        title: Lang.t("Phím chuyển và kiểu gõ", "Switch keys and input method");
-        EasyKeyRow {
+        Choice {
+            title: Lang.t("Kiểu gõ", "Method");
+            telex := EasyKeyTile {
+                title: "Telex";
+                selected: root.input-method == 0;
+                navigate(forward) => { if (forward) { vni.choose(); } else { simple.choose(); } }
+                clicked => { root.input-method = 0; root.int-setting-changed("input_method", 0); }
+            }
+            vni := EasyKeyTile {
+                title: "VNI";
+                selected: root.input-method == 1;
+                navigate(forward) => { if (forward) { simple.choose(); } else { telex.choose(); } }
+                clicked => { root.input-method = 1; root.int-setting-changed("input_method", 1); }
+            }
+            simple := EasyKeyTile {
+                title: "Simple Telex";
+                selected: root.input-method == 2;
+                navigate(forward) => { if (forward) { telex.choose(); } else { vni.choose(); } }
+                clicked => { root.input-method = 2; root.int-setting-changed("input_method", 2); }
+            }
+        }
+        RowSeparator { }
+        Choice {
+            title: Lang.t("Bảng mã", "Encoding");
+            unicode := EasyKeyTile {
+                title: "Unicode";
+                selected: root.encoding == 0;
+                navigate(forward) => { if (forward) { tcvn3.choose(); } else { vni-windows.choose(); } }
+                clicked => { root.encoding = 0; root.int-setting-changed("encoding", 0); }
+            }
+            tcvn3 := EasyKeyTile {
+                title: "TCVN3";
+                selected: root.encoding == 1;
+                navigate(forward) => { if (forward) { vni-windows.choose(); } else { unicode.choose(); } }
+                clicked => { root.encoding = 1; root.int-setting-changed("encoding", 1); }
+            }
+            vni-windows := EasyKeyTile {
+                title: "VNI Windows";
+                selected: root.encoding == 2;
+                navigate(forward) => { if (forward) { unicode.choose(); } else { tcvn3.choose(); } }
+                clicked => { root.encoding = 2; root.int-setting-changed("encoding", 2); }
+            }
+        }
+        RowSeparator { }
+        Choice {
             title: Lang.t("Phím chuyển", "Switch keys");
-            subtitle: Lang.t("Đi vòng Tiếng Việt › Anh-Việt › Tiếng Anh", "Cycles Vietnamese › Mixed › English");
-            for key[i] in root.switch-keys: HorizontalLayout {
-                spacing: Theme.sp-2;
-                if i > 0: KeycapPlus { }
-                Badge { text: key; color: Theme.label; tone: BadgeTone.neutral; }
+            HorizontalLayout {
+                alignment: start;
+                padding-left: Theme.sp-2;
+                horizontal-stretch: 1;
+                spacing: Theme.sp-1;
+                for key[i] in root.switch-keys: HorizontalLayout {
+                    spacing: Theme.sp-1;
+                    if i > 0: KeycapPlus { }
+                    Badge { text: key; color: Theme.label; tone: BadgeTone.neutral; }
+                }
             }
             PillButton {
                 text: Lang.t("Đổi", "Change");
                 clicked => { root.change-switch-keys(); }
             }
         }
-        RowSeparator { }
-        EasyKeyRow {
-            title: Lang.t("Kiểu gõ", "Input method");
-            Segmented {
-                // Equal-width segments: size for the widest label ("Simple
-                // Telex", semibold when selected) plus the 6px side padding,
-                // so no segment elides at any text scale.
-                min-width: 312px * (Theme.fs-body / 14px);
-                options: ["Telex", "VNI", "Simple Telex"];
-                current <=> root.input-method;
-                selected(i) => { root.int-setting-changed("input_method", i); }
-            }
-        }
     }
 
-    GroupBox {
-        title: Lang.t("Khi gõ", "While typing");
-        EasyKeyToggleRow {
-            title: Lang.t("Gõ thông minh", "Smart typing");
-            subtitle: Lang.t("Chỉ bỏ dấu khi từ đúng chính tả tiếng Việt", "Adds marks only when the word is valid Vietnamese");
-            checked <=> root.smart-typing;
-            toggled(v) => { root.bool-setting-changed("smart_typing", v); }
-        }
-        RowSeparator { }
-        EasyKeyToggleRow {
-            title: Lang.t("Esc trả lại phím vừa gõ", "Esc puts back the keys typed");
-            subtitle: Lang.t("Ví dụ: việt › vieetj", "For example: việt › vieetj");
-            checked <=> root.esc-restore;
-            toggled(v) => { root.bool-setting-changed("esc_restore", v); }
-        }
+    HorizontalLayout {
+        spacing: Theme.sp-2;
+        Launcher { title: Lang.t("Gõ tắt", "Shortcuts"); icon: Cino.lists; clicked => { root.open(1); } }
+        Launcher { title: Lang.t("Từ riêng", "Words"); icon: Cino.documents; clicked => { root.open(7); } }
+        Launcher { title: Lang.t("Chuyển mã", "Convert"); icon: Cino.check-updates; clicked => { root.open(8); } }
+        Launcher { title: Lang.t("Cài đặt", "Settings"); icon: Cino.settings; clicked => { root.open(9); } }
+    }
+}
+
+// Set once and forgotten.
+export component SettingsList inherits VerticalLayout {
+    callback open(int);
+    spacing: Theme.sp-2;
+    alignment: start;
+    SummaryCard {
+        icon: Cino.shapes;
+        title: Lang.t("Cách gõ", "Typing");
+        detail: Lang.t("Gõ thông minh, Esc, kiểu dấu, số chế độ", "Smart typing, Esc, mark style, modes");
+        clicked => { root.open(5); }
+    }
+    SummaryCard {
+        icon: Cino.grid;
+        title: Lang.t("Ứng dụng", "Apps");
+        detail: Lang.t("Nhớ lựa chọn từng ứng dụng, chế độ game, thông báo", "Choices per app, game mode, notices");
+        clicked => { root.open(2); }
+    }
+    SummaryCard {
+        icon: Cino.theme;
+        title: Lang.t("Giao diện", "Appearance");
+        detail: Lang.t("Sáng, tối, màu nhấn, ngôn ngữ", "Light, dark, accent colour, language");
+        clicked => { root.open(3); }
+    }
+    SummaryCard {
+        icon: Cino.power;
+        title: Lang.t("Hệ thống", "System");
+        detail: Lang.t("Khởi động, quyền Admin, cập nhật, đặt lại", "Startup, administrator, updates, reset");
+        clicked => { root.open(4); }
+    }
+    SummaryCard {
+        icon: Cino.info-filled;
+        title: Lang.t("Giới thiệu", "About");
+        detail: Lang.t("Phiên bản, giấy phép, trang dự án", "Version, licences, project page");
+        clicked => { root.open(6); }
     }
 }
 
@@ -317,6 +451,12 @@ export component AppsPage inherits VerticalLayout {
     in-out property <bool> switch-notice;
     in-out property <bool> switch-beep;
     in property <string> game-count;
+    // Whether an app was in use before this window.
+    in property <bool> app-known;
+    in property <bool> app-is-game;
+    in property <int> encoding;
+    callback game-here(bool);
+    callback int-setting-changed(string, int);
     in property <string> active-app-name;
     in property <string> input-path;
     in property <string> input-path-reason;
@@ -336,6 +476,28 @@ export component AppsPage inherits VerticalLayout {
             accessible-live-region: AccessibleLiveness.polite;
             Badge { text: root.input-path; color: Theme.label; tone: BadgeTone.neutral; }
         }
+        if root.app-known && root.per-app-mode: VerticalLayout {
+            RowSeparator { }
+            EasyKeyRow {
+                title: Lang.t("Bảng mã ở đây", "Encoding here");
+                Segmented {
+                    min-width: 270px * (Theme.fs-body / 14px);
+                    accessible-label: Lang.t("Bảng mã ở đây", "Encoding here");
+                    options: ["Unicode", "TCVN3", "VNI"];
+                    current: root.encoding;
+                    selected(i) => { root.int-setting-changed("encoding_here", i); }
+                }
+            }
+        }
+        if root.app-known: VerticalLayout {
+            RowSeparator { }
+            EasyKeyToggleRow {
+                title: Lang.t("Coi là game", "Treat as a game");
+                subtitle: Lang.t("Phím đi thẳng vào ứng dụng, muốn chat thì bấm phím chuyển", "Keys go straight to it; press the switch keys to chat");
+                checked: root.app-is-game;
+                toggled(v) => { root.game-here(v); }
+            }
+        }
     }
 
     GroupBox {
@@ -349,7 +511,7 @@ export component AppsPage inherits VerticalLayout {
         RowSeparator { }
         ValueRow {
             title: Lang.t("Chế độ game", "Game mode");
-            subtitle: Lang.t("Phím đi thẳng vào game, muốn chat thì bấm phím chuyển", "Keys go straight to the game; press the switch keys to chat");
+            subtitle: Lang.t("Các ứng dụng được coi là game", "The apps treated as games");
             value: root.game-count;
             clicked => { root.open-game-list(); }
         }
@@ -374,6 +536,7 @@ export component AppsPage inherits VerticalLayout {
 export component AppearancePage inherits VerticalLayout {
     in-out property <int> ui-language;
     in-out property <int> color-mode;
+    in-out property <int> look;
     in-out property <int> accent-preset;
     callback int-setting-changed(string, int);
     callback bool-setting-changed(string, bool);
@@ -384,10 +547,10 @@ export component AppearancePage inherits VerticalLayout {
     GroupBox {
         title: Lang.t("Hiển thị", "Display");
         EasyKeyRow {
-            title: Lang.t("Ngôn ngữ giao diện", "Display language");
+            title: Lang.t("Ngôn ngữ", "Language");
             Segmented {
                 // Widest label "Tiếng Việt" (semibold) must fit one segment.
-                min-width: 300px * (Theme.fs-body / 14px);
+                min-width: 264px * (Theme.fs-body / 14px);
                 options: [Lang.t("Tự động", "Auto"), "Tiếng Việt", "English"];
                 current <=> root.ui-language;
                 selected(i) => { root.int-setting-changed("ui_language", i); }
@@ -395,9 +558,19 @@ export component AppearancePage inherits VerticalLayout {
         }
         RowSeparator { }
         EasyKeyRow {
+            title: Lang.t("Phong cách", "Style");
+            Segmented {
+                min-width: 200px * (Theme.fs-body / 14px);
+                options: ["Liquid Glass", "Cinder"];
+                current <=> root.look;
+                selected(i) => { root.int-setting-changed("style", i); }
+            }
+        }
+        RowSeparator { }
+        EasyKeyRow {
             title: Lang.t("Chế độ màu", "Color mode");
             Segmented {
-                min-width: 300px * (Theme.fs-body / 14px);
+                min-width: 264px * (Theme.fs-body / 14px);
                 options: [Lang.t("Tự động", "Auto"), Lang.t("Sáng", "Light"), Lang.t("Tối", "Dark")];
                 current <=> root.color-mode;
                 selected(i) => { root.int-setting-changed("color_mode", i); }
@@ -408,8 +581,7 @@ export component AppearancePage inherits VerticalLayout {
     GroupBox {
         title: Lang.t("Màu nhấn", "Accent color");
         EasyKeyRow {
-            title: Lang.t("Màu đặt sẵn", "Presets");
-            subtitle: Lang.t("Ô đầu tiên là tự động", "The first one is auto");
+            title: Lang.t("Tự động", "Auto");
             AccentChoice {
                 name: Lang.t("Tự động", "Auto");
                 swatch-color: #0078D4;
@@ -417,37 +589,37 @@ export component AppearancePage inherits VerticalLayout {
                 picked => { root.int-setting-changed("accent_preset", 0); }
             }
             AccentChoice {
-                name: "Chàm";
+                name: Lang.t("Chàm", "Indigo");
                 swatch-color: #4F46E5;
                 selected: root.accent-preset == 1;
                 picked => { root.int-setting-changed("accent_preset", 1); }
             }
             AccentChoice {
-                name: "Oải hương";
+                name: Lang.t("Oải hương", "Lavender");
                 swatch-color: #7C3AED;
                 selected: root.accent-preset == 2;
                 picked => { root.int-setting-changed("accent_preset", 2); }
             }
             AccentChoice {
-                name: "Ngọc";
+                name: Lang.t("Ngọc", "Teal");
                 swatch-color: #0F766E;
                 selected: root.accent-preset == 3;
                 picked => { root.int-setting-changed("accent_preset", 3); }
             }
             AccentChoice {
-                name: "Chanh";
+                name: Lang.t("Chanh", "Lime");
                 swatch-color: #4D7C0F;
                 selected: root.accent-preset == 4;
                 picked => { root.int-setting-changed("accent_preset", 4); }
             }
             AccentChoice {
-                name: "San hô";
+                name: Lang.t("San hô", "Coral");
                 swatch-color: #C2410C;
                 selected: root.accent-preset == 5;
                 picked => { root.int-setting-changed("accent_preset", 5); }
             }
             AccentChoice {
-                name: "Hồng";
+                name: Lang.t("Hồng", "Pink");
                 swatch-color: #BE185D;
                 selected: root.accent-preset == 6;
                 picked => { root.int-setting-changed("accent_preset", 6); }
@@ -536,16 +708,34 @@ export component AdvancedPage inherits VerticalLayout {
     in-out property <bool> modern-marks;
     in-out property <bool> free-mark;
     in-out property <bool> only-two-modes;
-    in property <string> encoding-value;
     callback bool-setting-changed(string, bool);
-    callback encoding-clicked();
     callback open-spelling();
+
+    in-out property <bool> smart-typing;
+    in-out property <bool> esc-restore;
 
     spacing: Theme.sp-3;
     alignment: start;
 
     GroupBox {
-        title: Lang.t("Gõ", "Typing");
+        title: Lang.t("Khi gõ", "While typing");
+        EasyKeyToggleRow {
+            title: Lang.t("Gõ thông minh", "Smart typing");
+            subtitle: Lang.t("Chỉ bỏ dấu khi từ đúng chính tả tiếng Việt", "Adds marks only when the word is valid Vietnamese");
+            checked <=> root.smart-typing;
+            toggled(v) => { root.bool-setting-changed("smart_typing", v); }
+        }
+        RowSeparator { }
+        EasyKeyToggleRow {
+            title: Lang.t("Esc trả lại phím vừa gõ", "Esc puts back the keys typed");
+            subtitle: Lang.t("Ví dụ: việt › vieetj", "For example: việt › vieetj");
+            checked <=> root.esc-restore;
+            toggled(v) => { root.bool-setting-changed("esc_restore", v); }
+        }
+    }
+
+    GroupBox {
+        title: Lang.t("Dấu và chế độ", "Marks and modes");
         EasyKeyToggleRow {
             title: Lang.t("Dấu kiểu mới: hoà, thuý", "Modern marks: hoà, thuý");
             checked <=> root.modern-marks;
@@ -561,21 +751,14 @@ export component AdvancedPage inherits VerticalLayout {
         RowSeparator { }
         EasyKeyToggleRow {
             title: Lang.t("Chỉ dùng 2 chế độ Anh và Việt", "Only 2 modes (English and Vietnamese)");
-            subtitle: Lang.t("Ẩn Anh-Việt trong Cài đặt và menu khay", "Hides Mixed in Settings and the tray menu");
+            subtitle: Lang.t("Ẩn Anh-Việt khỏi trang đầu và phím chuyển", "Hides Mixed on the first page and from the switch keys");
             checked <=> root.only-two-modes;
             toggled(v) => { root.bool-setting-changed("only_two_modes", v); }
         }
     }
 
     GroupBox {
-        title: Lang.t("Bảng mã và chính tả", "Encoding and spelling");
-        ValueRow {
-            title: Lang.t("Bảng mã khi gõ", "Typing encoding");
-            subtitle: Lang.t("Bảng mã cũ chỉ dùng cho font cũ", "Legacy ones are for old fonts");
-            value: root.encoding-value;
-            clicked => { root.encoding-clicked(); }
-        }
-        RowSeparator { }
+        title: Lang.t("Chính tả", "Spelling");
         EasyKeyRow {
             title: Lang.t("Gạch đỏ chính tả của Windows", "Windows spell-check underlines");
             subtitle: Lang.t("Mở trang chính tả trong cài đặt Windows", "Opens the spelling page in Windows settings");

@@ -1,6 +1,14 @@
 // EasyKey shell controls that extend kit behavior without editing cino-ui.
 
-import { Theme, Lang, Motion, InputModality, FocusRing, PillButton, ScrollBar } from "@cino-ui";
+import { Theme, Lang, Motion, InputModality, FocusRing, PillButton, ScrollBar, Icon, Fluent } from "@cino-ui";
+
+// What lies over a window. The software renderer cannot blur what is behind,
+// so glass is solid here, or the text below would show through.
+global Sheet {
+    out property <brush> fill: Theme.glass && !Theme.high-contrast
+        ? (Theme.dark ? #161c26 : #f7f9fc).mix(Theme.accent, 0.94)
+        : Theme.glass-popup;
+}
 
 // A settings row at the 48 px height. cino-ui v0.10 uses 8 px vertical
 // padding and a 36 px trailing minimum, which makes even one-line rows 52 px;
@@ -181,11 +189,12 @@ export component EasyKeyToggleRow inherits Rectangle {
 // the right visual language but its v0.10 font metrics measure 49 px in the
 // real shell; keeping the title/subtitle line boxes adjacent preserves the
 // design's 46 px row without reducing font size, target width, or outer gaps.
-export component EasyKeyRadioRow {
+// One of a few choices side by side. The chosen one is filled with the accent.
+export component EasyKeyTile inherits Rectangle {
     in property <string> title;
-    in property <string> subtitle;
     in property <string> badge;
     in property <bool> selected: false;
+    in property <bool> shown: true;
     callback clicked();
     callback navigate(bool);
     public function choose() {
@@ -201,105 +210,87 @@ export component EasyKeyRadioRow {
     accessible-label: root.title;
     accessible-action-default => { root.clicked(); }
 
-    Rectangle {
-        background: ta.has-hover ? Theme.sidebar-sel : transparent;
-        border-radius: Theme.r-control;
-        animate background { duration: Motion.fast; }
+    // Equal widths, whatever the text.
+    preferred-width: 0px;
+    max-width: root.shown ? 10000px : 0px;
+    horizontal-stretch: 1;
+    height: (root.badge != "" ? 60px : 34px) + Theme.line-grow;
+    border-radius: Theme.r-control;
+    background: root.selected ? Theme.accent-fill
+        : ta.has-hover ? Theme.sidebar-sel : transparent;
+    border-width: Theme.high-contrast ? 1px : 0px;
+    border-color: Theme.label;
+    animate background { duration: Motion.fast; }
 
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            spacing: 12px;
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 1;
-                spacing: 0px;
+    HorizontalLayout {
+        alignment: center;
+        spacing: Theme.sp-2;
+        if root.badge != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 32px + Theme.line-grow;
+                height: 32px + Theme.line-grow;
+                border-radius: Theme.r-control;
+                background: root.selected ? Theme.on-accent.with-alpha(0.18) : Theme.pill-bg;
                 Text {
-                    text: root.title;
-                    color: Theme.label;
-                    font-size: Theme.fs-body;
-                    font-weight: root.selected ? 600 : 500;
+                    width: 100%;
+                    height: 100%;
+                    text: root.badge;
+                    color: root.selected ? Theme.on-accent : Theme.label;
+                    font-size: Theme.fs-heading;
+                    font-weight: 700;
+                    horizontal-alignment: center;
                     vertical-alignment: center;
-                    wrap: word-wrap;
-                }
-                if root.subtitle != "": Text {
-                    text: root.subtitle;
-                    color: Theme.label2;
-                    font-size: Theme.fs-sub;
-                    wrap: word-wrap;
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 0;
-                min-height: 34px;
-                HorizontalLayout {
-                    spacing: 10px;
-                    alignment: end;
-                    if root.badge != "": Text {
-                        text: root.badge;
-                        color: Theme.label2;
-                        font-size: Theme.fs-sub;
-                        vertical-alignment: center;
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 18px;
-                            height: 18px;
-                            background: root.selected
-                                ? @radial-gradient(circle,
-                                    Theme.accent 0%,
-                                    Theme.accent 33.0%,
-                                    transparent 39.3%,
-                                    transparent 51.1%,
-                                    Theme.accent 57.4%,
-                                    Theme.accent 64.4%,
-                                    transparent 70.7%)
-                                : @radial-gradient(circle,
-                                    transparent 0%,
-                                    transparent 51.1%,
-                                    Theme.label2 57.4%,
-                                    Theme.label2 64.4%,
-                                    transparent 70.7%);
-                        }
-                    }
                 }
             }
         }
+        Text {
+            text: root.title;
+            color: root.selected ? Theme.on-accent : Theme.label;
+            font-size: root.badge != "" ? Theme.fs-heading : Theme.fs-body;
+            font-weight: root.selected ? 600 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
 
-        fs := FocusScope {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            key-pressed(event) => {
-                if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
-                    root.navigate(event.text == Key.DownArrow);
-                    return accept;
-                }
-                if (event.text == Key.Space || event.text == Key.Return) {
-                    root.clicked();
-                    return accept;
-                }
-                reject
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        // One Tab stop for the row: the chosen tile.
+        focus-on-tab-navigation: root.selected;
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow || event.text == Key.LeftArrow) {
+                root.navigate(false);
+                return accept;
             }
-            focus-gained(reason) => {
-                if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
-                if (reason == FocusReason.pointer-click) { InputModality.pointer(); }
+            if (event.text == Key.DownArrow || event.text == Key.RightArrow) {
+                root.navigate(true);
+                return accept;
             }
-        }
-        FocusRing { focused: fs.has-focus; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
-        ta := TouchArea {
-            pointer-event(event) => {
-                if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
-            }
-            clicked => {
-                fs.focus();
+            if (event.text == Key.Space || event.text == Key.Return) {
                 root.clicked();
+                return accept;
             }
+            reject
+        }
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+            if (reason == FocusReason.pointer-click) { InputModality.pointer(); }
+        }
+    }
+    FocusRing { focused: fs.has-focus; x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px; }
+    ta := TouchArea {
+        width: 100%;
+        height: 100%;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
+        }
+        clicked => {
+            fs.focus();
+            root.clicked();
         }
     }
 }
@@ -353,7 +344,7 @@ export component EasyKeyConfirmSheet inherits Rectangle {
             height: content.preferred-height;
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            background: Theme.glass-popup;
+            background: Sheet.fill;
             border-radius: Theme.r-group;
             border-width: 1px;
             border-color: Theme.glass-border;
@@ -476,22 +467,53 @@ export component EasyKeyTextField {
     }
 }
 
+/// A row of a list of pairs: what is typed and what it becomes.
+export struct ListPair {
+    short: string,
+    full: string,
+}
+
+component ShortForm inherits Rectangle {
+    in property <string> text;
+    background: Theme.pill-bg;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: Theme.separator;
+    height: 28px + Theme.line-grow;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            color: Theme.label;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
 component EasyKeyListItem {
     in property <string> text;
+    in property <ListPair> pair;
     in property <bool> highlighted;
+    /// Pairs can be changed: a click opens one in the fields.
+    in property <bool> editable: root.pair.short != "";
     callback remove();
+    callback edit();
 
-    height: 36px;
+    height: (root.editable ? 44px : 36px) + Theme.line-grow;
     accessible-role: list-item;
     accessible-label: root.text;
 
     Rectangle {
         border-radius: Theme.r-control;
         background: root.highlighted ? Theme.accent.with-alpha(0.18)
-            : fs.has-focus ? Theme.sidebar-sel
-            : ta.has-hover ? Theme.sidebar-sel.with-alpha(0.5) : transparent;
+            : fs.has-focus || ta.has-hover || x-ta.has-hover ? Theme.sidebar-sel : transparent;
         border-width: fs.has-focus ? 1px : 0px;
         border-color: Theme.accent-fill;
+        animate background { duration: Motion.fast; }
     }
     fs := FocusScope {
         key-pressed(e) => {
@@ -499,18 +521,36 @@ component EasyKeyListItem {
                 root.remove();
                 return accept;
             }
+            if (e.text == Key.Return && root.editable) {
+                root.edit();
+                return accept;
+            }
             reject
         }
     }
     ta := TouchArea {
-        clicked => { fs.focus(); }
+        clicked => {
+            fs.focus();
+            if (root.editable) { root.edit(); }
+        }
     }
     HorizontalLayout {
         padding-left: 10px;
-        padding-right: 4px;
-        spacing: 8px;
+        padding-right: 6px;
+        spacing: 12px;
+        if root.editable: VerticalLayout {
+            width: 132px * (Theme.fs-body / 14px);
+            alignment: center;
+            HorizontalLayout {
+                alignment: start;
+                ShortForm {
+                    max-width: 132px * (Theme.fs-body / 14px);
+                    text: root.pair.short;
+                }
+            }
+        }
         Text {
-            text: root.text;
+            text: root.editable ? root.pair.full : root.text;
             color: Theme.label;
             font-size: Theme.fs-body;
             vertical-alignment: center;
@@ -520,16 +560,18 @@ component EasyKeyListItem {
         VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 28px;
-                height: 28px;
+                width: 30px;
+                height: 30px;
                 border-radius: Theme.r-control;
-                background: x-ta.has-hover ? Theme.group-alt : transparent;
+                background: x-ta.has-hover ? Theme.pill-bg : transparent;
                 accessible-role: button;
                 accessible-label: Lang.t("Xoá", "Remove");
-                Text {
-                    text: "✕";
-                    color: Theme.label2;
-                    font-size: Theme.fs-sub;
+                accessible-action-default => { root.remove(); }
+                Icon {
+                    width: 16px;
+                    height: 16px;
+                    icon: Fluent.delete;
+                    color: x-ta.has-hover ? Theme.danger-text : Theme.label2;
                 }
                 x-ta := TouchArea {
                     mouse-cursor: pointer;
@@ -544,6 +586,10 @@ export component EasyKeyListSheet {
     in property <string> title;
     in property <string> description;
     in property <[string]> items;
+    /// The two parts of each item, for a list of pairs.
+    in property <[ListPair]> pairs;
+    /// Pairs to start with, offered while the list is empty.
+    in property <[ListPair]> examples;
     in property <string> placeholder;
     /// A second field, for a list of pairs. Empty means one field.
     in property <string> second-placeholder;
@@ -558,7 +604,15 @@ export component EasyKeyListSheet {
     /// The text of the field, and of the second one.
     callback add(string, string);
     callback remove(string);
+    /// The item to change and what the fields say now.
+    callback edit(string, string, string);
+    pure callback found(string, string) -> bool;
+    found(_, _) => { true }
     callback close();
+    /// The item that is open in the fields.
+    property <string> editing;
+    property <string> query;
+    property <bool> paired: root.second-placeholder != "";
     property <string> second-text;
     /// Counts up to move the focus into the second field.
     property <int> second-wanted;
@@ -571,8 +625,13 @@ export component EasyKeyListSheet {
     init => { input.focus-input(); }
 
     function submit-input() {
-        root.add(input.text, root.second-text);
+        if (root.editing != "") {
+            root.edit(root.editing, input.text, root.second-text);
+        } else {
+            root.add(input.text, root.second-text);
+        }
         if (root.error == "") {
+            root.editing = "";
             input.text = "";
             root.second-text = "";
             input.focus-input();
@@ -594,12 +653,11 @@ export component EasyKeyListSheet {
         }
 
         Rectangle {
-            width: min(480px, root.width - 48px);
+            width: min(root.paired ? 600px : 480px, root.width - 48px);
             height: min(560px, root.height - 48px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            background: Theme.glass-popup;
-            backdrop-blur: Theme.glass-blur-heavy;
+            background: Sheet.fill;
             border-radius: Theme.r-group;
             border-width: 1px;
             border-color: Theme.glass-border;
@@ -658,7 +716,7 @@ export component EasyKeyListSheet {
                         changed wanted => { self.focus-input(); }
                     }
                     PillButton {
-                        text: root.add-text;
+                        text: root.editing != "" ? Lang.t("Lưu", "Save") : root.add-text;
                         primary: true;
                         clicked => {
                             root.submit-input();
@@ -677,19 +735,37 @@ export component EasyKeyListSheet {
 
                 @children
 
+                if root.items.length > 8: EasyKeyTextField {
+                    placeholder: Lang.t("Tìm trong bảng", "Search the list");
+                    text <=> root.query;
+                }
+
                 Rectangle {
                     vertical-stretch: 1;
                     min-height: 120px;
-                    background: Theme.group-alt.with-alpha(0.5);
+                    background: Theme.glass ? Theme.group-alt : Theme.group-alt.with-alpha(0.5);
                     border-radius: Theme.r-control;
                     border-width: 1px;
                     border-color: Theme.separator;
                     clip: true;
 
-                    if root.items.length == 0: Text {
-                        text: root.empty-text;
-                        font-size: Theme.fs-body;
-                        color: Theme.label2;
+                    if root.items.length == 0: VerticalLayout {
+                        alignment: center;
+                        spacing: Theme.sp-3;
+                        Text {
+                            text: root.empty-text;
+                            font-size: Theme.fs-body;
+                            color: Theme.label2;
+                            horizontal-alignment: center;
+                        }
+                        if root.examples.length > 0: HorizontalLayout {
+                            alignment: center;
+                            spacing: Theme.sp-2;
+                            for pair in root.examples: PillButton {
+                                text: pair.short + " → " + pair.full;
+                                clicked => { root.add(pair.short, pair.full); }
+                            }
+                        }
                     }
                     list := Flickable {
                         width: parent.width;
@@ -698,10 +774,23 @@ export component EasyKeyListSheet {
                         VerticalLayout {
                             padding: 4px;
                             alignment: start;
-                            for item in root.items: EasyKeyListItem {
-                                text: item;
-                                highlighted: item == root.highlight;
-                                remove => { root.remove(item); }
+                            for item[i] in root.items: VerticalLayout {
+                                property <bool> shown: root.query == "" || root.found(item, root.query);
+                                if self.shown: EasyKeyListItem {
+                                    text: item;
+                                    pair: root.pairs[i];
+                                    highlighted: item == root.highlight || item == root.editing;
+                                    remove => {
+                                        if (root.editing == item) { root.editing = ""; }
+                                        root.remove(item);
+                                    }
+                                    edit => {
+                                        root.editing = item;
+                                        input.text = root.pairs[i].short;
+                                        root.second-text = root.pairs[i].full;
+                                        root.second-wanted += 1;
+                                    }
+                                }
                             }
                         }
                     }

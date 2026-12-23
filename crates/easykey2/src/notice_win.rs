@@ -3,7 +3,8 @@
 //! A layered window that never takes the focus or a click: the person is
 //! typing in the app below it.
 
-use crate::notice::draw_pill;
+use crate::notice::{self, Badge, Ink, Look};
+use crate::settings::{Mode, Settings};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::time::Duration;
@@ -12,8 +13,8 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
     GetMonitorInfoW, MonitorFromWindow, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA,
     AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
-    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE,
-    DT_VCENTER, FW_SEMIBOLD, HDC, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, TRANSPARENT,
+    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_NOPREFIX, DT_SINGLELINE, FW_NORMAL,
+    FW_SEMIBOLD, HDC, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, TRANSPARENT,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
@@ -48,17 +49,31 @@ impl Drop for Window {
 }
 
 impl SwitchNotice {
-    /// Show `text` near the bottom of the screen the person is typing on.
-    pub fn show(&self, text: &str, dark: bool) {
-        self.show_for(text, dark, SHOWN_FOR);
+    /// Show the mode in use near the bottom of the screen the person is
+    /// typing on.
+    pub fn show(&self, settings: &Settings, look: Look) {
+        let card = Card {
+            badge: Some((
+                notice::badge_text(settings.mode),
+                settings.mode != Mode::English,
+            )),
+            title: notice::mode_text(settings),
+            detail: Some(&notice::detail_text(settings)),
+        };
+        self.show_for(&card, look, SHOWN_FOR);
     }
 
-    /// The same, long enough to read a sentence.
-    pub fn tell(&self, text: &str, dark: bool) {
-        self.show_for(text, dark, TOLD_FOR);
+    /// A sentence, long enough to read it.
+    pub fn tell(&self, text: &str, look: Look) {
+        let card = Card {
+            badge: None,
+            title: text,
+            detail: None,
+        };
+        self.show_for(&card, look, TOLD_FOR);
     }
 
-    fn show_for(&self, text: &str, dark: bool, time: Duration) {
+    fn show_for(&self, card: &Card, look: Look, time: Duration) {
         let mut slot = self.window.borrow_mut();
         if slot.is_none() {
             *slot = create_window();
@@ -66,7 +81,7 @@ impl SwitchNotice {
         let Some(window) = slot.as_ref().map(|window| window.0) else {
             return;
         };
-        if !paint(window, text, dark) {
+        if !paint(window, card, look) {
             return;
         }
         unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
@@ -76,6 +91,14 @@ impl SwitchNotice {
                 unsafe { ShowWindow(address as HWND, SW_HIDE) };
             });
     }
+}
+
+/// What a card says.
+struct Card<'a> {
+    /// The letters on the tile, and if it has the accent colour.
+    badge: Option<(&'a str, bool)>,
+    title: &'a str,
+    detail: Option<&'a str>,
 }
 
 impl Drop for SwitchNotice {
@@ -174,23 +197,20 @@ impl Drop for Canvas {
     }
 }
 
-fn paint(window: HWND, text: &str, dark: bool) -> bool {
-    let text = wide(text);
-    unsafe {
-        let front = GetForegroundWindow();
-        let dpi = match GetDpiForWindow(front) {
-            0 => GetDpiForSystem(),
-            dpi => dpi,
-        } as i32;
-        let scaled = |points: i32| points * dpi / 96;
+/// Letters are drawn this much larger and then brought to size.
+const TIMES: usize = 4;
 
-        let face = wide("Segoe UI");
+/// `text` in the font of Windows, `size` pixels high.
+fn draw_text(text: &str, size: f32, weight: u32) -> Option<Ink> {
+    let text = wide(text);
+    let face = wide("Segoe UI");
+    unsafe {
         let font = CreateFontW(
-            -scaled(18),
+            -(size * TIMES as f32).round() as i32,
             0,
             0,
             0,
-            FW_SEMIBOLD as i32,
+            weight as i32,
             0,
             0,
             0,
@@ -201,57 +221,89 @@ fn paint(window: HWND, text: &str, dark: bool) -> bool {
             0,
             face.as_ptr(),
         );
-        let mut area = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        {
-            let Some(measure) = Canvas::new(1, 1) else {
-                DeleteObject(font);
-                return false;
-            };
-            let old = SelectObject(measure.dc, font);
-            DrawTextW(
-                measure.dc,
-                text.as_ptr(),
-                -1,
-                &mut area,
-                DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
-            );
-            SelectObject(measure.dc, old);
-        }
-        let size = SIZE {
-            cx: area.right + scaled(40),
-            cy: scaled(40),
-        };
-        let Some(mut canvas) = Canvas::new(size.cx, size.cy) else {
-            DeleteObject(font);
+        let ink = draw_with(font, &text);
+        DeleteObject(font);
+        ink
+    }
+}
+
+unsafe fn draw_with(font: *mut c_void, text: &[u16]) -> Option<Ink> {
+    let mut area: RECT = std::mem::zeroed();
+    let measure = Canvas::new(1, 1)?;
+    let old = SelectObject(measure.dc, font);
+    DrawTextW(
+        measure.dc,
+        text.as_ptr(),
+        -1,
+        &mut area,
+        DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    SelectObject(measure.dc, old);
+    let whole = |length: i32| (length.max(1) as usize).next_multiple_of(TIMES);
+    let (width, height) = (whole(area.right), whole(area.bottom));
+    let mut canvas = Canvas::new(width as i32, height as i32)?;
+    // White on black with plain anti-aliasing: any channel is the ink.
+    let old = SelectObject(canvas.dc, font);
+    SetBkMode(canvas.dc, TRANSPARENT as i32);
+    SetTextColor(canvas.dc, 0x00FF_FFFF);
+    DrawTextW(
+        canvas.dc,
+        text.as_ptr(),
+        -1,
+        &mut area,
+        DT_SINGLELINE | DT_NOPREFIX,
+    );
+    SelectObject(canvas.dc, old);
+    let larger: Vec<u8> = canvas.pixels().chunks(4).map(|pixel| pixel[1]).collect();
+    Some(Ink::from_larger(width, height, TIMES, &larger))
+}
+
+/// The picture of `card`: width, height and pixels.
+fn picture(card: &Card, look: Look, scale: f32) -> Option<(usize, usize, Vec<u8>)> {
+    let badge = match card.badge {
+        Some((letters, accent)) => Some(Badge {
+            ink: draw_text(letters, notice::BADGE_SIZE * scale, FW_SEMIBOLD)?,
+            accent,
+        }),
+        None => None,
+    };
+    let title_size = match card.badge {
+        Some(_) => notice::TITLE_SIZE,
+        None => notice::DETAIL_SIZE + 1.0,
+    };
+    let title = draw_text(card.title, title_size * scale, FW_SEMIBOLD)?;
+    let detail = match card.detail {
+        Some(text) => Some(draw_text(text, notice::DETAIL_SIZE * scale, FW_NORMAL)?),
+        None => None,
+    };
+    Some(notice::draw_card(
+        scale,
+        badge.as_ref(),
+        &title,
+        detail.as_ref(),
+        look,
+    ))
+}
+
+fn paint(window: HWND, card: &Card, look: Look) -> bool {
+    unsafe {
+        let front = GetForegroundWindow();
+        let dpi = match GetDpiForWindow(front) {
+            0 => GetDpiForSystem(),
+            dpi => dpi,
+        } as i32;
+        let scaled = |points: i32| points * dpi / 96;
+        let Some((width, height, pixels)) = picture(card, look, dpi as f32 / 96.0) else {
             return false;
         };
-        // White on black with plain anti-aliasing: any channel is the ink.
-        let old = SelectObject(canvas.dc, font);
-        SetBkMode(canvas.dc, TRANSPARENT as i32);
-        SetTextColor(canvas.dc, 0x00FF_FFFF);
-        area = RECT {
-            left: 0,
-            top: 0,
-            right: size.cx,
-            bottom: size.cy,
+        let size = SIZE {
+            cx: width as i32,
+            cy: height as i32,
         };
-        DrawTextW(
-            canvas.dc,
-            text.as_ptr(),
-            -1,
-            &mut area,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-        );
-        SelectObject(canvas.dc, old);
-        DeleteObject(font);
-        let ink: Vec<u8> = canvas.pixels().chunks(4).map(|pixel| pixel[1]).collect();
-        let picture = draw_pill(size.cx as usize, size.cy as usize, &ink, dark);
-        canvas.pixels().copy_from_slice(&picture);
+        let Some(mut canvas) = Canvas::new(size.cx, size.cy) else {
+            return false;
+        };
+        canvas.pixels().copy_from_slice(&pixels);
 
         let mut monitor: MONITORINFO = std::mem::zeroed();
         monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
@@ -292,7 +344,22 @@ mod tests {
     #[test]
     fn the_notice_can_be_painted() {
         let window = create_window().expect("a layered window");
-        assert!(paint(window.0, "Tiếng Việt", true));
-        assert!(paint(window.0, "Simple Telex", false));
+        let look = |dark| Look {
+            dark,
+            accent: [0, 0x5F, 0xB8],
+            on_accent: [0xFF; 3],
+        };
+        let card = Card {
+            badge: Some(("EV", true)),
+            title: "Anh-Việt",
+            detail: Some("Telex · Unicode"),
+        };
+        assert!(paint(window.0, &card, look(true)));
+        let sentence = Card {
+            badge: None,
+            title: "EasyKey Legacy đang chạy",
+            detail: None,
+        };
+        assert!(paint(window.0, &sentence, look(false)));
     }
 }

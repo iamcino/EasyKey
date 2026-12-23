@@ -19,14 +19,19 @@
 
 #![cfg(windows)]
 
-use crate::hook::{is_password_control, HookDriver, HookKey, OutputPlan, SwitchChord};
+use crate::hook::{
+    is_password_control, modifier_bit, HookDriver, HookKey, ModifierTap, OutputPlan, SwitchChord,
+};
 use crate::password::{Answer, PasswordGate};
 use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
 use crate::settings::Settings;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, HKL,
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
@@ -35,11 +40,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_RCONTROL, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
-    GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SetWindowsHookExW,
-    UnhookWindowsHookEx, GUITHREADINFO, GWL_STYLE, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT,
-    SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
-    WM_MBUTTONDOWN, WM_NCLBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
+    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+    GetWindowLongW, GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SetWindowsHookExW,
+    GUITHREADINFO, GWL_STYLE, HC_ACTION, KBDLLHOOKSTRUCT, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE,
+    WM_NCLBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 
 /// Marker placed in `dwExtraInfo` on our own injected input so the
@@ -127,12 +132,21 @@ fn unicode_char_in(layout: HKL, vk: u32, scan: u32) -> Option<char> {
     const KEEP_STATE: u32 = 4;
     unsafe {
         let mut state = [0u8; 256];
-        // GetKeyboardState equivalent via individual queries is
-        // racy; GetKeyState reads the thread state synchronously.
-        // Ashmem: fill from GetAsyncKeyState high bits instead.
-        for (index, slot) in state.iter_mut().enumerate() {
-            if GetAsyncKeyState(index as i32) as u16 & 0x8000 != 0 {
-                *slot = 0x80;
+        // Only these change which character a key gives. Each question costs
+        // a call into Windows while the key waits, so ask no more.
+        for key in [
+            VK_SHIFT,
+            VK_LSHIFT,
+            VK_RSHIFT,
+            VK_CONTROL,
+            VK_LCONTROL,
+            VK_RCONTROL,
+            VK_MENU,
+            VK_LMENU,
+            VK_RMENU,
+        ] {
+            if modifier_down(key) {
+                state[key as usize] = 0x80;
             }
         }
         state[VK_CAPITAL as usize] |= (GetKeyState(VK_CAPITAL as i32) & 1) as u8;
@@ -288,16 +302,13 @@ pub fn is_injected_echo(extra_info: usize, _flags: u32) -> bool {
     extra_info == INJECTED_MAGIC
 }
 
-/// Runtime state behind the `WH_KEYBOARD_LL` callback: the driver,
-/// the path-ownership flag from the selector latch, and the hook
-/// handle. `enabled` mirrors `LatchedPath` for the current
-/// composition: while false the callback passes everything through
-/// (TIP owns input, or the Legacy guard holds).
+/// Runtime state behind the `WH_KEYBOARD_LL` callback: the driver and the
+/// path-ownership flag from the selector latch. `enabled` mirrors
+/// `LatchedPath` for the current composition: while false the callback passes
+/// everything through (TIP owns input, or the Legacy guard holds).
 pub struct HookRuntime {
     pub driver: Mutex<HookDriver>,
     pub enabled: AtomicBool,
-    handle: AtomicUsize,
-    mouse_handle: AtomicUsize,
     /// Set by the mouse hook on any button press: the caret may have
     /// moved, so the next keystroke starts a fresh word.
     reset_pending: AtomicBool,
@@ -305,13 +316,18 @@ pub struct HookRuntime {
     last_focus: AtomicUsize,
     /// Cached Win32 password verdict for `last_focus`.
     focus_is_password: AtomicBool,
+    /// It answered that it is not one, so nobody else has to be asked.
+    focus_is_plain_text: AtomicBool,
     /// UI Automation verdict for fields without a window of their own.
     password_gate: Mutex<PasswordGate>,
+    /// Tab was what may have moved the focus last.
+    moved_by_tab: AtomicBool,
     /// Legacy guard holds: the switch chord and input belong to Legacy.
     legacy_hold: AtomicBool,
     /// This version is marked bad (R-UPD-4): keys go through untouched.
     pass_through: AtomicBool,
     switch_chord: Mutex<Option<SwitchChord>>,
+    modifier_tap: Mutex<ModifierTap>,
 }
 
 impl HookRuntime {
@@ -319,15 +335,16 @@ impl HookRuntime {
         HookRuntime {
             driver: Mutex::new(driver),
             enabled: AtomicBool::new(false),
-            handle: AtomicUsize::new(0),
-            mouse_handle: AtomicUsize::new(0),
             reset_pending: AtomicBool::new(false),
             last_focus: AtomicUsize::new(0),
             focus_is_password: AtomicBool::new(false),
+            focus_is_plain_text: AtomicBool::new(false),
             password_gate: Mutex::new(PasswordGate::default()),
+            moved_by_tab: AtomicBool::new(false),
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
             switch_chord: Mutex::new(None),
+            modifier_tap: Mutex::default(),
         }
     }
 
@@ -362,7 +379,7 @@ impl HookRuntime {
         let enabled = LatchedPath::new().begin(inputs).path == ActivePath::Hook;
         if self.enabled.swap(enabled, Ordering::SeqCst) != enabled {
             self.reset_driver();
-            self.focus_may_move();
+            self.focus_may_move(false);
         }
     }
 
@@ -379,38 +396,6 @@ impl HookRuntime {
     pub fn init_from_latch(&self, latch: &LatchedPath, inputs: SelectorInputs) {
         self.enabled
             .store(latch.hook_enabled(inputs), Ordering::SeqCst);
-    }
-
-    /// Install the low-level hook for this process. The runtime must
-    /// be shared (leaked `Arc`) before calling: see
-    /// `install_for_shared`.
-    pub fn install(&self) -> bool {
-        unsafe {
-            let installed = SetWindowsHookExW(
-                WH_KEYBOARD_LL,
-                Some(low_level_proc),
-                std::ptr::null_mut(),
-                0,
-            );
-            if installed.is_null() {
-                return false;
-            }
-            self.handle.store(installed as usize, Ordering::SeqCst);
-            let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), std::ptr::null_mut(), 0);
-            self.mouse_handle.store(mouse as usize, Ordering::SeqCst);
-            true
-        }
-    }
-
-    pub fn uninstall(&self) {
-        for slot in [&self.handle, &self.mouse_handle] {
-            let handle = slot.swap(0, Ordering::SeqCst) as HHOOK;
-            if !handle.is_null() {
-                unsafe {
-                    UnhookWindowsHookEx(handle);
-                }
-            }
-        }
     }
 
     fn reset_driver(&self) {
@@ -434,14 +419,38 @@ impl HookRuntime {
         )
     }
 
+    /// The same for a chord of modifiers alone, which counts on release.
+    fn take_modifier_chord(&self, vk: u32, down: bool) -> bool {
+        let held = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .filter(|vk| modifier_down(*vk))
+            .filter_map(|vk| modifier_bit(vk.into()))
+            .fold(0, |all, bit| all | bit);
+        let chord = self.switch_chord.lock().ok().and_then(|chord| *chord);
+        self.modifier_tap
+            .lock()
+            .is_ok_and(|mut tap| tap.key(vk, down, held, chord.as_ref()))
+    }
+
+    fn switch_mode(&self) {
+        self.reset_driver();
+        hide_the_chord();
+        if let Some(handler) = SWITCH_HANDLER.get() {
+            handler();
+        }
+    }
+
     /// Track the focused control. A focus change resets the engine
     /// (the old word is gone) and re-probes the password verdict.
     fn observe_focus(&self) {
         let focus = focused_control();
         if self.last_focus.swap(focus as usize, Ordering::SeqCst) != focus as usize {
             self.reset_driver();
+            let password = control_is_password(focus);
             self.focus_is_password
-                .store(control_is_password(focus), Ordering::SeqCst);
+                .store(password == Some(true), Ordering::SeqCst);
+            self.focus_is_plain_text
+                .store(password == Some(false), Ordering::SeqCst);
         }
         if self.reset_pending.swap(false, Ordering::SeqCst) {
             self.reset_driver();
@@ -451,7 +460,7 @@ impl HookRuntime {
             .lock()
             .is_ok_and(|gate| gate.is_stale_for(focus as usize));
         if stale {
-            self.focus_may_move();
+            self.focus_may_move(false);
         }
     }
 
@@ -462,10 +471,11 @@ impl HookRuntime {
     }
 
     /// Focus moved or is about to: drop the old verdict, ask again.
-    fn focus_may_move(&self) {
+    fn focus_may_move(&self, tab: bool) {
         if !self.password_check_on() {
             return;
         }
+        self.moved_by_tab.store(tab, Ordering::SeqCst);
         if let Ok(mut gate) = self.password_gate.lock() {
             gate.invalidate(now_ms());
         }
@@ -476,18 +486,19 @@ impl HookRuntime {
         // Swallow only owned keystrokes the driver consumes.
         // Everything else (ups, our own echoes, pass-through path,
         // keys the engine never sees) flows to CallNextHookEx.
-        if !down || is_injected_echo(extra_info, flags) {
+        if is_injected_echo(extra_info, flags) {
             return false;
         }
-        if !self.legacy_hold.load(Ordering::SeqCst) {
-            if self.take_switch_chord(vk) {
-                self.reset_driver();
-                hide_the_chord();
-                if let Some(handler) = SWITCH_HANDLER.get() {
-                    handler();
-                }
-                return true;
-            }
+        let legacy = self.legacy_hold.load(Ordering::SeqCst);
+        if self.take_modifier_chord(vk, down) && !legacy {
+            self.switch_mode();
+        }
+        if !down {
+            return false;
+        }
+        if !legacy && self.take_switch_chord(vk) {
+            self.switch_mode();
+            return true;
         }
         if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
             return false;
@@ -497,18 +508,21 @@ impl HookRuntime {
         // Password fields never compose: raw keys reach the host.
         let (raw, waiting) = if self.focus_is_password.load(Ordering::SeqCst) {
             (true, false)
-        } else if posts_to.is_some() {
+        } else if posts_to.is_some() || self.focus_is_plain_text.load(Ordering::SeqCst) {
             // The box owns a window, so that check has the answer. The other
             // one waits for the app, which may be busy.
             (false, false)
         } else {
             // One look for both: the answer may come at any moment.
             self.password_gate.lock().map_or((true, false), |gate| {
-                (gate.holds_raw(now_ms()), gate.is_waiting())
+                (
+                    gate.holds_raw(now_ms(), focused_control() as usize),
+                    gate.is_waiting(),
+                )
             })
         };
         if vk == VK_TAB as u32 {
-            self.focus_may_move();
+            self.focus_may_move(true);
         }
         let key = translate_hook_key(vk, scan, down);
         if raw {
@@ -586,7 +600,7 @@ pub fn set_restored_handler(handler: RestoredHandler) {
 }
 
 /// Give the installed hook the user's own words.
-pub fn set_words_shared(words: std::sync::Arc<easykey_engine::private::PrivateWords>) {
+pub fn set_words_shared(words: Arc<easykey_engine::private::PrivateWords>) {
     if let Some(runtime) = shared() {
         if let Ok(mut driver) = runtime.driver.lock() {
             driver.set_words(words);
@@ -596,8 +610,8 @@ pub fn set_words_shared(words: std::sync::Arc<easykey_engine::private::PrivateWo
 
 fn shared() -> Option<&'static HookRuntime> {
     let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
-    // SAFETY: the pointer comes from an `Arc` the shell keeps alive
-    // for its whole lifetime (see `install_for_shared`).
+    // SAFETY: the pointer comes from an `Arc` that is never released
+    // (see `install_for_shared`).
     unsafe { ptr.as_ref() }
 }
 
@@ -625,15 +639,33 @@ pub fn refresh_shared(settings: &Settings) {
     }
 }
 
-/// What the password worker should look at: the current question and the
-/// focused window. `None` while no check is wanted.
-pub(crate) fn password_question() -> Option<(u32, usize)> {
+/// What the password worker should look at.
+pub(crate) struct PasswordQuestion {
+    pub generation: u32,
+    /// The focused window.
+    pub window: usize,
+    /// See [`PasswordGate::waiting_since`].
+    pub waiting_since: Option<u64>,
+    /// See [`PasswordGate::knows`].
+    pub known: bool,
+    pub tab: bool,
+}
+
+/// `None` while no check is wanted.
+pub(crate) fn password_question() -> Option<PasswordQuestion> {
     let runtime = shared()?;
     if !runtime.password_check_on() {
         return None;
     }
-    let generation = runtime.password_gate.lock().ok()?.generation();
-    Some((generation, focused_control() as usize))
+    let gate = *runtime.password_gate.lock().ok()?;
+    let window = focused_control() as usize;
+    Some(PasswordQuestion {
+        generation: gate.generation(),
+        window,
+        known: gate.knows(window),
+        tab: runtime.moved_by_tab.load(Ordering::SeqCst),
+        waiting_since: gate.waiting_since(),
+    })
 }
 
 pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer) {
@@ -644,7 +676,7 @@ pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer) {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
@@ -671,21 +703,23 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&class[..len.max(0) as usize])
 }
 
-fn control_is_password(hwnd: HWND) -> bool {
+/// `None` when the control cannot tell: not a text box of Windows, or its
+/// app is busy.
+fn control_is_password(hwnd: HWND) -> Option<bool> {
     const EM_GETPASSWORDCHAR: u32 = 0x00D2;
     if hwnd.is_null() {
-        return false;
+        return None;
     }
     unsafe {
         let class = class_name(hwnd);
         if !class.to_ascii_lowercase().contains("edit") {
-            return false;
+            return None;
         }
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let mut password_char: usize = 0;
         // Bounded cross-process query: a hung host cannot stall the
         // low-level hook past 30 ms.
-        SendMessageTimeoutW(
+        let answered = SendMessageTimeoutW(
             hwnd,
             EM_GETPASSWORDCHAR,
             0,
@@ -693,12 +727,20 @@ fn control_is_password(hwnd: HWND) -> bool {
             SMTO_ABORTIFHUNG,
             30,
             &mut password_char,
-        );
-        is_password_control(&class, style, password_char as u32)
+        ) != 0;
+        let password = is_password_control(&class, style, password_char as u32);
+        (password || answered).then_some(password)
     }
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && wparam as u32 != WM_MOUSEMOVE {
+        if let Some(runtime) = shared() {
+            if let Ok(mut tap) = runtime.modifier_tap.lock() {
+                tap.spoil();
+            }
+        }
+    }
     if code == HC_ACTION as i32
         && matches!(
             wparam as u32,
@@ -707,20 +749,39 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     {
         if let Some(runtime) = shared() {
             runtime.reset_pending.store(true, Ordering::SeqCst);
-            runtime.focus_may_move();
+            runtime.focus_may_move(false);
         }
     }
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
 }
 
-/// Share the runtime with the hook callback, then install. The
-/// caller keeps the `Arc` alive for the shell lifetime; the atomic
-/// carries a raw pointer that is never dereferenced after drop
-/// because `uninstall` runs before the shell exits.
-pub fn install_for_shared(runtime: &std::sync::Arc<HookRuntime>) -> bool {
-    SHARED_RUNTIME.store(std::sync::Arc::as_ptr(runtime) as usize, Ordering::SeqCst);
+/// Share the runtime with the hook callbacks, then install them. Returns
+/// once they are in place, or false when Windows refuses the keyboard one.
+/// They stay until the process ends, and so does the runtime.
+///
+/// Windows holds the pointer still until the mouse hook has returned, and it
+/// calls the hooks on the thread that installed them. So they get a thread
+/// that does nothing else: on the one that draws, each frame of our own
+/// windows would make the pointer stutter.
+pub fn install_for_shared(runtime: &Arc<HookRuntime>) -> bool {
+    SHARED_RUNTIME.store(Arc::into_raw(runtime.clone()) as usize, Ordering::SeqCst);
     crate::password_win::start();
-    runtime.install()
+    let (installed, answer) = std::sync::mpsc::channel();
+    let thread = std::thread::Builder::new()
+        .name("easykey2-hooks".into())
+        .spawn(move || unsafe {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            let none = std::ptr::null_mut();
+            let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_proc), none, 0);
+            if !keyboard.is_null() {
+                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), none, 0);
+            }
+            let _ = installed.send(!keyboard.is_null());
+            // Windows runs the hooks inside this call.
+            let mut message: MSG = std::mem::zeroed();
+            while GetMessageW(&mut message, none, 0, 0) > 0 {}
+        });
+    thread.is_ok() && answer.recv().unwrap_or(false)
 }
 
 unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -728,7 +789,7 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
         let event = &*(lparam as *const KBDLLHOOKSTRUCT);
         let down = wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN;
         let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
-        if !ptr.is_null() && down {
+        if !ptr.is_null() {
             (*ptr).on_hook_event(
                 event.vkCode,
                 event.scanCode,
@@ -755,6 +816,69 @@ mod tests {
     use crate::hook::HookDriver;
     use crate::settings::Settings;
     use std::sync::atomic::Ordering;
+
+    /// Windows holds the pointer still while a mouse hook is not answered.
+    #[test]
+    fn the_pointer_does_not_wait_for_the_thread_that_draws() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT,
+        };
+        let runtime = Arc::new(HookRuntime::new(HookDriver::new(&Settings::default())));
+        assert!(install_for_shared(&runtime));
+        // This thread, which installed the hooks, is busy from here on.
+        let moves = std::thread::spawn(|| {
+            let started = std::time::Instant::now();
+            for step in 0..20 {
+                let input = INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT {
+                            dx: if step % 2 == 0 { 1 } else { -1 },
+                            dy: 0,
+                            mouseData: 0,
+                            dwFlags: MOUSEEVENTF_MOVE,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                };
+                let size = std::mem::size_of::<INPUT>() as i32;
+                assert_eq!(unsafe { SendInput(1, &input, size) }, 1);
+            }
+            started.elapsed()
+        });
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let took = moves.join().unwrap();
+        println!("20 moves took {took:?}");
+        assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+
+        // Nor does a key wait long for its marks. `SendInput` returns after
+        // the hooks have.
+        runtime.enabled.store(true, Ordering::SeqCst);
+        let mut times = Vec::new();
+        for key in "TIEENGS VIEETJ RAATS NHANH ".repeat(20).bytes() {
+            let question = password_question().unwrap();
+            password_answer(question.generation, question.window, Answer::NotPassword);
+            for flags in [0, KEYEVENTF_KEYUP] {
+                let mut input = keybd_input(key.into(), 0, flags);
+                input.Anonymous.ki.dwExtraInfo = 0;
+                let size = std::mem::size_of::<INPUT>() as i32;
+                let started = std::time::Instant::now();
+                assert_eq!(unsafe { SendInput(1, &input, size) }, 1);
+                if flags == 0 {
+                    times.push(started.elapsed());
+                }
+            }
+        }
+        runtime.enabled.store(false, Ordering::SeqCst);
+        times.sort();
+        let (middle, slow) = (times[times.len() / 2], times[times.len() * 95 / 100]);
+        println!(
+            "a key took {middle:?}, 1 of 20 {slow:?} or more, at most {:?}",
+            times.last()
+        );
+        assert!(middle < std::time::Duration::from_millis(5), "{middle:?}");
+    }
 
     #[test]
     fn latch_init_sets_enabled_correctly() {
