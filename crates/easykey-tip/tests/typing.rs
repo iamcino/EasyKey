@@ -538,6 +538,14 @@ fn run_in_notepad(path: &str, langid: u16) {
         }
         OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap()
     };
+    // Alt+Z goes from Vietnamese to mixed to English and back.
+    let switch = || {
+        press(VK_MENU, false);
+        press(VK_Z, false);
+        press(VK_Z, true);
+        press(VK_MENU, true);
+        pump(Duration::from_millis(1000), &mut 0);
+    };
     // Notepad starts its spelling check at the first word and then takes a
     // quick Ctrl+S for an "s". Go on when it saves what was typed.
     let limit = Instant::now() + Duration::from_secs(60);
@@ -549,17 +557,14 @@ fn run_in_notepad(path: &str, langid: u16) {
             type_keys(keys);
             type_keys("$");
             pump(Duration::from_millis(1000), &mut 0);
+            // EasyKey remembers the mode for Notepad, and a window that came
+            // to the front in the test before may have taken an Alt+Z.
+            if text != keys && saved() == keys {
+                switch();
+            }
         }
     }
     let mut wrong = 0;
-    // Alt+Z goes from Vietnamese to mixed to English and back.
-    let switch = || {
-        press(VK_MENU, false);
-        press(VK_Z, false);
-        press(VK_Z, true);
-        press(VK_MENU, true);
-        pump(Duration::from_millis(1000), &mut 0);
-    };
     // The shortcuts are set up before EasyKey starts, see windows.yml.
     for (keys, expected) in [
         ("tieengs vieetj ", "tiếng việt "),
