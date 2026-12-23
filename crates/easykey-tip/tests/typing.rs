@@ -28,7 +28,7 @@ use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Controls::RichEdit::{EM_SETEDITSTYLE, SES_USECTF};
-use windows::Win32::UI::Controls::EM_SETSEL;
+use windows::Win32::UI::Controls::{EM_GETSEL, EM_SETSEL};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -1199,16 +1199,30 @@ fn into_a_store_app() {
         ("casch chaof banj nhes ", "cách chào bạn nhé "),
     ] {
         score.judge(&format!("store app {keys:?}"), || {
-            // No key tells the text service of this, as with a menu command:
-            // Backspace must still take the whole selection.
-            unsafe { SendMessageW(edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1))) };
-            type_keys("<");
+            type_keys("@<");
             type_keys(keys);
             pump(Duration::from_millis(300), &mut 0);
             let got = text_of(edit);
             (got == expected, got)
         });
     }
+    // A menu command selects text without a key that ends the word.
+    type_keys("@<nam ddepj");
+    let selected = |when: &str| {
+        let range = unsafe { SendMessageW(edit, EM_GETSEL, None, None) }.0;
+        let (start, end) = (range & 0xffff, range >> 16 & 0xffff);
+        println!(
+            "select while composing, {when}: {start}..{end} {:?}",
+            text_of(edit)
+        );
+    };
+    selected("before");
+    unsafe { SendMessageW(edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1))) };
+    selected("at once");
+    pump(Duration::from_millis(500), &mut 0);
+    selected("later");
+    type_keys("<");
+    selected("after Backspace");
     let composed = title_of(window) == unsafe { STORE_APP_COMPOSING.to_string() }.unwrap();
     unsafe {
         let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
