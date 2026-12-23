@@ -36,8 +36,13 @@ and the cases in `corpus`, never from the Legacy source.
 
 ## License
 
-Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE).
-Commercial use needs Cino's written permission.
+Source-available under the [PolyForm Shield License 1.0.0](LICENSE). People and
+companies use EasyKey for free, at work too. You may charge for installing it
+and for support, but not resell EasyKey or build a competing product from this
+code. Details, also in Vietnamese: [COMMERCIAL.md](COMMERCIAL.md).
+
+The windows use [Cino UI](https://github.com/iamcino/Cino-UI), by the same
+author. As part of EasyKey it may be used under the same terms as EasyKey.
 
 The English word list in `crates/easykey-engine/data/` comes from SCOWL,
 under its own terms:
