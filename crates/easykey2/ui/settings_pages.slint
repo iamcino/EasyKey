@@ -451,17 +451,20 @@ export component AppsPage inherits VerticalLayout {
     in-out property <bool> switch-notice;
     in-out property <bool> switch-beep;
     in property <string> game-count;
+    in property <string> off-count;
     // Whether an app was in use before this window.
     in property <bool> app-known;
-    in property <bool> app-is-game;
+    // 0 typing, 1 a game, 2 off.
+    in property <int> app-use;
     in property <int> encoding;
-    callback game-here(bool);
+    callback use-here(int);
     callback int-setting-changed(string, int);
     in property <string> active-app-name;
     in property <string> input-path;
     in property <string> input-path-reason;
     callback bool-setting-changed(string, bool);
     callback open-game-list();
+    callback open-off-list();
 
     spacing: Theme.sp-3;
     alignment: start;
@@ -491,11 +494,15 @@ export component AppsPage inherits VerticalLayout {
         }
         if root.app-known: VerticalLayout {
             RowSeparator { }
-            EasyKeyToggleRow {
-                title: Lang.t("Coi là game", "Treat as a game");
-                subtitle: Lang.t("Phím đi thẳng vào ứng dụng, muốn chat thì bấm phím chuyển", "Keys go straight to it; press the switch keys to chat");
-                checked: root.app-is-game;
-                toggled(v) => { root.game-here(v); }
+            EasyKeyRow {
+                title: Lang.t("Dùng ở đây", "Use here");
+                Segmented {
+                    min-width: 270px * (Theme.fs-body / 14px);
+                    accessible-label: Lang.t("Dùng ở đây", "Use here");
+                    options: [Lang.t("Gõ", "Type"), "Game", Lang.t("Tắt", "Off")];
+                    current: root.app-use;
+                    selected(i) => { root.use-here(i); }
+                }
             }
         }
     }
@@ -514,6 +521,13 @@ export component AppsPage inherits VerticalLayout {
             subtitle: Lang.t("Các ứng dụng được coi là game", "The apps treated as games");
             value: root.game-count;
             clicked => { root.open-game-list(); }
+        }
+        RowSeparator { }
+        ValueRow {
+            title: Lang.t("Tắt EasyKey", "EasyKey off");
+            subtitle: Lang.t("Các ứng dụng mà EasyKey đứng ngoài", "The apps EasyKey leaves alone");
+            value: root.off-count;
+            clicked => { root.open-off-list(); }
         }
     }
 
@@ -707,6 +721,7 @@ export component SystemPage inherits VerticalLayout {
 export component AdvancedPage inherits VerticalLayout {
     in-out property <bool> modern-marks;
     in-out property <bool> free-mark;
+    in-out property <bool> combining-marks;
     in-out property <bool> only-two-modes;
     callback bool-setting-changed(string, bool);
     callback open-spelling();
@@ -754,6 +769,13 @@ export component AdvancedPage inherits VerticalLayout {
             subtitle: Lang.t("Ẩn Anh-Việt khỏi trang đầu và phím chuyển", "Hides Mixed on the first page and from the switch keys");
             checked <=> root.only-two-modes;
             toggled(v) => { root.bool-setting-changed("only_two_modes", v); }
+        }
+        RowSeparator { }
+        EasyKeyToggleRow {
+            title: Lang.t("Unicode tổ hợp", "Unicode combining");
+            subtitle: Lang.t("Chỉ bật khi phần mềm của bạn cần dấu tách rời khỏi chữ", "Only for programs that want the marks apart from the letters");
+            checked <=> root.combining-marks;
+            toggled(v) => { root.bool-setting-changed("combining_marks", v); }
         }
     }
 

@@ -24,7 +24,7 @@ pub mod words;
 
 slint::include_modules!();
 
-use crate::apps::FrontApp;
+use crate::apps::{AppUse, FrontApp, Reach};
 use crate::ipc::{IpcClient, ShellIpc};
 use crate::settings::{
     AccentPreset, ColorMode, Encoding, InputMethod, Mode, Settings, SettingsStore, Style,
@@ -47,6 +47,8 @@ pub struct ShellState<S: SettingsStore> {
     pub front: RefCell<Option<FrontApp>>,
     /// A TIP has typed or could type in that app since it came to the front.
     front_by_tip: Cell<bool>,
+    /// The chat of the game in front is open.
+    chat_open: Cell<bool>,
     /// EasyKey Legacy runs, so EasyKey types nowhere (R-ARCH-4).
     pub legacy_running: Cell<bool>,
     /// Another Vietnamese keyboard that runs next to EasyKey.
@@ -75,6 +77,7 @@ impl<S: SettingsStore> ShellState<S> {
             words: RefCell::new(words),
             front: RefCell::new(None),
             front_by_tip: Cell::new(false),
+            chat_open: Cell::new(false),
             legacy_running: Cell::new(false),
             other_keyboard: Cell::new(None),
         };
@@ -124,13 +127,45 @@ impl<S: SettingsStore> ShellState<S> {
     /// The settings as the engines get them, for the app in front.
     pub fn engine_settings(&self) -> Settings {
         let settings = self.settings.borrow();
-        let mut settings = settings.for_engines(self.front.borrow().as_ref());
+        let mut settings = settings.for_engines(self.reach());
         if self.legacy_running.get() {
             // The text service leaves every key to Legacy (R-ARCH-4).
             settings.mode = Mode::English;
             settings.shortcuts_in_english = false;
         }
         settings
+    }
+
+    /// Which keys EasyKey may touch in the app in front.
+    pub fn reach(&self) -> Reach {
+        let front = self.front.borrow();
+        let settings = self.settings.borrow();
+        match front.as_ref().map(|app| settings.use_in(app)) {
+            None | Some(AppUse::Typing) => Reach::Everything,
+            Some(AppUse::Off) => Reach::Nothing,
+            Some(AppUse::Game) if self.chat_open.get() => Reach::Chat,
+            Some(AppUse::Game) => Reach::Game,
+        }
+    }
+
+    /// The chat of the game in front opened or closed.
+    pub fn chat(&self, open: bool) {
+        self.chat_open.set(open);
+        self.publish_changes();
+    }
+
+    /// The switch keys were pressed. In a game they first open the chat, for
+    /// games that open it with another key than Enter.
+    pub fn switch_keys(&self) {
+        let opens_chat = self.reach() == Reach::Game;
+        self.chat_open.set(self.chat_open.get() || opens_chat);
+        self.change_for_front(|settings, front| {
+            let next = match settings.mode {
+                Mode::Vietnamese | Mode::Mixed if opens_chat => settings.mode,
+                mode => crate::apps::next_mode(mode, settings.only_two_modes),
+            };
+            settings.choose_mode(front, next);
+        });
     }
 
     fn publish_settings(&self) {
@@ -145,6 +180,12 @@ impl<S: SettingsStore> ShellState<S> {
         self.settings.borrow_mut().enter_app(&app);
         self.front_by_tip.set(self.ipc.tip_owns(app.pid));
         *self.front.borrow_mut() = Some(app);
+        self.chat_open.set(false);
+        self.publish_changes();
+    }
+
+    /// Tell the TIPs, if they do not know it already.
+    fn publish_changes(&self) {
         let wanted = self.engine_settings();
         if self
             .ipc
@@ -187,6 +228,14 @@ pub fn other_keyboard_text(settings: &Settings, name: &str) -> String {
     )
 }
 
+pub fn out_of_reach_text(settings: &Settings) -> String {
+    localized(
+        settings,
+        "Ứng dụng này chạy quyền Admin. Bật quyền Admin cho EasyKey ở mục Hệ thống",
+        "This app runs as administrator. Turn that on for EasyKey under System",
+    )
+}
+
 pub fn legacy_running_text(settings: &Settings) -> String {
     localized(
         settings,
@@ -208,13 +257,22 @@ pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &Shel
             localized(&settings, "Tạm dừng", "Paused"),
             legacy_running_text(&settings),
         )
+    } else if front.as_ref().is_some_and(|app| settings.is_off(app)) {
+        (
+            localized(&settings, "Tắt", "Off"),
+            localized(
+                &settings,
+                "EasyKey không đụng tới phím nào trong ứng dụng này",
+                "EasyKey leaves every key alone in this app",
+            ),
+        )
     } else if front.as_ref().is_some_and(|app| settings.is_game(app)) {
         (
             "Game".into(),
             localized(
                 &settings,
-                "Phím đi thẳng vào game cho tới khi bạn chuyển sang tiếng Việt",
-                "Keys go straight to the game until you switch to Vietnamese",
+                "Phím đi thẳng vào game. Bấm Enter để mở chat thì gõ được tiếng Việt",
+                "Keys go straight to the game. Vietnamese works once Enter opens the chat",
             ),
         )
     } else if shell.front_by_tip.get() {
@@ -253,7 +311,11 @@ pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &Shel
         _ => reason,
     };
     ui.set_app_known(front.is_some());
-    ui.set_app_is_game(front.as_ref().is_some_and(|app| settings.is_game(app)));
+    ui.set_app_use(match front.as_ref().map(|app| settings.use_in(app)) {
+        None | Some(AppUse::Typing) => 0,
+        Some(AppUse::Game) => 1,
+        Some(AppUse::Off) => 2,
+    });
     ui.set_active_app_name(title.into());
     ui.set_input_path(path.into());
     ui.set_input_path_reason(reason.into());
@@ -576,6 +638,7 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     ui.set_auto_update(settings.auto_update);
     ui.set_modern_marks(settings.modern_marks);
     ui.set_free_mark(settings.free_mark);
+    ui.set_combining_marks(settings.combining_marks);
     ui.set_only_two_modes(settings.only_two_modes);
 
     ui.set_ui_language(match settings.ui_language {
@@ -607,6 +670,8 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     let vi = !english;
     ui.set_shortcut_count(count_text(settings.shortcuts.len(), vi, "mục", "entry").into());
     ui.set_game_count(count_text(settings.game_mode_apps.len(), vi, "game", "game").into());
+    ui.set_off_count(count_text(settings.off_apps.len(), vi, "ứng dụng", "app").into());
+    ui.set_off_items(shared_string_model(settings.off_apps.iter().cloned()));
     ui.set_shortcut_items(shared_string_model(
         settings
             .shortcuts
@@ -780,6 +845,14 @@ where
     timer
 }
 
+fn app_list(settings: &mut Settings, off: bool) -> &mut Vec<String> {
+    if off {
+        &mut settings.off_apps
+    } else {
+        &mut settings.game_mode_apps
+    }
+}
+
 pub fn wire_settings_window<S: SettingsStore + 'static>(
     ui: &SettingsWindow,
     shell: Rc<ShellState<S>>,
@@ -788,10 +861,15 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
-        ui.on_game_here(move |on| {
+        ui.on_use_here(move |wanted| {
             shell.change_for_front(|settings, front| {
-                if let Some(app) = front.filter(|app| settings.is_game(app) != on) {
-                    settings.toggle_game(app);
+                let wanted = match wanted {
+                    1 => AppUse::Game,
+                    2 => AppUse::Off,
+                    _ => AppUse::Typing,
+                };
+                if let Some(app) = front {
+                    settings.set_use_in(app, wanted);
                 }
             });
             if let Some(ui) = weak.upgrade() {
@@ -841,6 +919,7 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                     "auto_update" => settings.auto_update = value,
                     "modern_marks" => settings.modern_marks = value,
                     "free_mark" => settings.free_mark = value,
+                    "combining_marks" => settings.combining_marks = value,
                     "only_two_modes" => {
                         settings.only_two_modes = value;
                         settings.drop_mixed_mode();
@@ -994,73 +1073,58 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
-        ui.on_game_add(move |raw| {
-            let game = raw.trim().to_owned();
-            let invalid = game.is_empty() || game.len() > 260;
-            if invalid {
-                if let Some(ui) = weak.upgrade() {
-                    let message = localized(
-                        &shell.settings.borrow(),
-                        "Nhập tên hoặc đường dẫn exe của game.",
-                        "Enter a game exe name or path.",
-                    );
-                    ui.set_game_error(message.into());
+        ui.on_app_add(move |raw, off| {
+            let Some(ui) = weak.upgrade() else { return };
+            let name = raw.trim().to_owned();
+            let problem = {
+                let settings = shell.settings.borrow();
+                let mut listed = settings.game_mode_apps.iter().chain(&settings.off_apps);
+                if name.is_empty() || name.len() > 260 {
+                    Some(localized(
+                        &settings,
+                        "Nhập tên hoặc đường dẫn exe.",
+                        "Enter an exe name or path.",
+                    ))
+                } else if listed.any(|entry| entry.eq_ignore_ascii_case(&name)) {
+                    Some(localized(
+                        &settings,
+                        "Ứng dụng này đã có trong danh sách game hoặc danh sách tắt.",
+                        "This app is already on the list of games or of apps turned off.",
+                    ))
+                } else {
+                    None
                 }
+            };
+            if let Some(problem) = problem {
+                ui.set_app_error(problem.into());
                 return;
             }
-            if shell
-                .settings
-                .borrow()
-                .game_mode_apps
-                .iter()
-                .any(|entry| entry.eq_ignore_ascii_case(&game))
-            {
-                if let Some(ui) = weak.upgrade() {
-                    let message = localized(
-                        &shell.settings.borrow(),
-                        "Game này đã có trong danh sách.",
-                        "This game is already in the list.",
-                    );
-                    ui.set_game_error(message.into());
-                }
-                return;
-            }
-            shell
-                .settings
-                .borrow_mut()
-                .game_mode_apps
-                .push(game.clone());
+            app_list(&mut shell.settings.borrow_mut(), off).push(name.clone());
             shell.save_and_publish();
-            if let Some(ui) = weak.upgrade() {
-                apply_settings_to_window(&ui, &shell.settings.borrow());
-                ui.set_game_error("".into());
-                ui.set_game_highlight(game.into());
-                ui.invoke_settings_applied();
-            }
+            apply_settings_to_window(&ui, &shell.settings.borrow());
+            ui.set_app_error("".into());
+            ui.set_app_highlight(name.into());
+            ui.invoke_settings_applied();
         });
     }
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
-        ui.on_game_remove(move |raw| {
-            let removed = {
+        ui.on_app_remove(move |raw, off| {
+            {
                 let mut settings = shell.settings.borrow_mut();
-                settings
-                    .game_mode_apps
-                    .iter()
-                    .position(|entry| entry == raw.as_str())
-                    .map(|index| settings.game_mode_apps.remove(index))
-                    .is_some()
-            };
-            if !removed {
-                return;
+                let list = app_list(&mut settings, off);
+                let Some(index) = list.iter().position(|entry| entry == raw.as_str()) else {
+                    return;
+                };
+                list.remove(index);
             }
             shell.save_and_publish();
             if let Some(ui) = weak.upgrade() {
                 apply_settings_to_window(&ui, &shell.settings.borrow());
-                ui.set_game_error("".into());
-                if ui.get_game_highlight() == raw {
-                    ui.set_game_highlight("".into());
+                ui.set_app_error("".into());
+                if ui.get_app_highlight() == raw {
+                    ui.set_app_highlight("".into());
                 }
                 ui.invoke_settings_applied();
             }

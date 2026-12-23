@@ -177,11 +177,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let weak = ui.as_weak();
             let notice_window = notice_window.clone();
             ui.on_switched_by_keys(move || {
-                use easykey2::apps;
-                shell.change_for_front(|settings, front| {
-                    let next = apps::next_mode(settings.mode, settings.only_two_modes);
-                    settings.choose_mode(front, next);
-                });
+                shell.switch_keys();
                 let Some(ui) = weak.upgrade() else { return };
                 show_state(&ui, &shell, &tray_cell);
                 let settings = shell.settings.borrow();
@@ -191,6 +187,20 @@ fn main() -> Result<(), slint::PlatformError> {
                 if settings.switch_beep {
                     easykey2::notice_win::beep();
                 }
+            });
+        }
+
+        // The hook sees the chat of a game open and close.
+        {
+            let weak = std::sync::Mutex::new(ui.as_weak());
+            easykey2::hook_win::set_chat_handler(Box::new(move |open| {
+                let Ok(weak) = weak.lock() else { return };
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.invoke_game_chat(open));
+            }));
+            let shell = shell.clone();
+            ui.on_game_chat(move |open| {
+                shell.chat(open);
+                easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
             });
         }
 
@@ -244,6 +254,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let shell = shell.clone();
             let tray_cell = tray_cell.clone();
             let weak = ui.as_weak();
+            let told = RefCell::new(std::collections::HashSet::new());
             easykey2::focus_win::watch(move |app| {
                 let (detection, other) = easykey2::legacy_guard::detect_keyboards();
                 if shell.other_keyboard.replace(other) != other {
@@ -278,7 +289,19 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     tracing::info!(legacy_running = detection.running, "Legacy guard changed");
                 }
+                let blocked = app.out_of_reach.then(|| app.key());
                 shell.app_in_front(app);
+                if let (Some(app), Some(ui)) = (blocked, weak.upgrade()) {
+                    let settings = shell.settings.borrow();
+                    let types = settings.mode != easykey2::settings::Mode::English
+                        && shell.reach() == easykey2::apps::Reach::Everything
+                        && !shell.legacy_running.get();
+                    // Once for each app: the Apps page says it all the time.
+                    if types && told.borrow_mut().insert(app) {
+                        notice_window
+                            .tell(&easykey2::out_of_reach_text(&settings), notice_look(&ui));
+                    }
+                }
                 if let Some(ui) = weak.upgrade() {
                     show_state(&ui, &shell, &tray_cell);
                 }
@@ -431,7 +454,7 @@ fn sync_tray(
     if let Some(tray) = tray_cell.borrow_mut().as_mut() {
         tray.sync(&shell.settings.borrow(), dark);
     }
-    easykey2::hook_win::refresh_shared(&shell.engine_settings());
+    easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
 }
 
 /// Show what is in use now, everywhere: Settings, the tray and the hook.

@@ -18,6 +18,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
+use windows_sys::Win32::UI::Shell::{
+    SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GetForegroundWindow, ShowWindow, UpdateLayeredWindow, MB_OK,
     SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -74,6 +77,9 @@ impl SwitchNotice {
     }
 
     fn show_for(&self, card: &Card, look: Look, time: Duration) {
+        if full_screen() {
+            return;
+        }
         let mut slot = self.window.borrow_mut();
         if slot.is_none() {
             *slot = create_window();
@@ -105,6 +111,17 @@ impl Drop for SwitchNotice {
     fn drop(&mut self) {
         self.hide.stop();
     }
+}
+
+/// A game, a film or a presentation has the whole screen.
+fn full_screen() -> bool {
+    let mut state = 0;
+    let asked = unsafe { SHQueryUserNotificationState(&mut state) };
+    asked >= 0
+        && matches!(
+            state,
+            QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
+        )
 }
 
 fn wide(text: &str) -> Vec<u16> {

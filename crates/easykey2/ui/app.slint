@@ -106,8 +106,9 @@ export component SettingsWindow inherits Window {
     callback open-game-list();
     callback shortcut-add(string, string);
     callback shortcut-remove(string);
-    callback game-add(string);
-    callback game-remove(string);
+    // The list of apps where EasyKey is off, or the list of games.
+    callback app-add(string, /* off */ bool);
+    callback app-remove(string, /* off */ bool);
     callback word-add(string, int);
     callback word-remove(string);
     callback learned-remove(string);
@@ -160,22 +161,29 @@ export component SettingsWindow inherits Window {
     in property <bool> update-busy;
     in-out property <bool> modern-marks: false;
     in-out property <bool> free-mark: false;
+    in-out property <bool> combining-marks: false;
     in-out property <bool> only-two-modes: false;
     in-out property <string> shortcut-count: "0";
     in-out property <string> game-count: "0";
+    in-out property <string> off-count: "0";
     in-out property <int> encoding: 0;
     in property <[string]> shortcut-items: [];
     in property <[string]> game-items: [];
+    in property <[string]> off-items: [];
     in-out property <bool> shortcut-sheet-open: false;
     in-out property <bool> game-sheet-open: false;
+    in-out property <bool> off-sheet-open: false;
     in-out property <bool> reset-confirm-open: false;
     in-out property <string> shortcut-error: "";
     in-out property <string> shortcut-highlight: "";
-    in-out property <string> game-error: "";
-    in-out property <string> game-highlight: "";
+    in-out property <string> app-error: "";
+    in-out property <string> app-highlight: "";
     in property <bool> app-known;
-    in property <bool> app-is-game;
-    callback game-here(bool);
+    // 0 typing, 1 a game, 2 off.
+    in property <int> app-use;
+    callback use-here(int);
+    // From the hook: the chat of the game in front opened or closed.
+    callback game-chat(bool);
     in-out property <string> active-app-name;
     in-out property <string> input-path;
     in-out property <string> input-path-reason;
@@ -187,6 +195,7 @@ export component SettingsWindow inherits Window {
         root.word-sheet-open = false;
         root.learned-sheet-open = false;
         root.game-sheet-open = false;
+        root.off-sheet-open = false;
         root.reset-confirm-open = false;
     }
     function go-back() {
@@ -285,15 +294,17 @@ export component SettingsWindow inherits Window {
                             switch-beep <=> root.switch-beep;
                             game-count: root.game-count;
                             app-known: root.app-known;
-                            app-is-game: root.app-is-game;
+                            off-count: root.off-count;
+                            app-use: root.app-use;
                             encoding: root.encoding;
-                            game-here(on) => { root.game-here(on); }
+                            use-here(i) => { root.use-here(i); }
                             int-setting-changed(k, v) => { root.int-setting-changed(k, v); }
                             active-app-name: root.active-app-name;
                             input-path: root.input-path;
                             input-path-reason: root.input-path-reason;
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
                             open-game-list => { root.game-sheet-open = true; root.open-game-list(); }
+                            open-off-list => { root.off-sheet-open = true; }
                         }
                     }
                     if root.page == 3: Page {
@@ -329,6 +340,7 @@ export component SettingsWindow inherits Window {
                             esc-restore <=> root.esc-restore;
                             modern-marks <=> root.modern-marks;
                             free-mark <=> root.free-mark;
+                            combining-marks <=> root.combining-marks;
                             only-two-modes <=> root.only-two-modes;
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
                             open-spelling => { root.open-spelling(); }
@@ -445,11 +457,22 @@ export component SettingsWindow inherits Window {
         description: Lang.t("Thêm tên hoặc đường dẫn exe của game.", "Add a game exe name or path.");
         items: root.game-items;
         placeholder: "game.exe";
-        error: root.game-error;
-        highlight: root.game-highlight;
-        add(t, _) => { root.game-add(t); }
-        remove(t) => { root.game-remove(t); }
-        close => { root.game-sheet-open = false; root.game-error = ""; }
+        error: root.app-error;
+        highlight: root.app-highlight;
+        add(t, _) => { root.app-add(t, false); }
+        remove(t) => { root.app-remove(t, false); }
+        close => { root.game-sheet-open = false; root.app-error = ""; }
+    }
+    if root.off-sheet-open: EasyKeyListSheet {
+        title: Lang.t("Tắt EasyKey", "EasyKey off");
+        description: Lang.t("Thêm tên hoặc đường dẫn exe của ứng dụng.", "Add an app's exe name or path.");
+        items: root.off-items;
+        placeholder: "app.exe";
+        error: root.app-error;
+        highlight: root.app-highlight;
+        add(t, _) => { root.app-add(t, true); }
+        remove(t) => { root.app-remove(t, true); }
+        close => { root.off-sheet-open = false; root.app-error = ""; }
     }
     if root.reset-confirm-open: EasyKeyConfirmSheet {
         heading: Lang.t("Đặt lại mọi cài đặt?", "Reset all settings?");

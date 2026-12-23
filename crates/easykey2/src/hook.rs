@@ -20,6 +20,7 @@
 //! - The bundled dictionaries see only what was typed since the last
 //!   reset (architecture.md section 4).
 
+use crate::apps::Reach;
 use crate::settings::{Encoding, InputMethod, Mode, Settings};
 use easykey_engine::private::PrivateWords;
 use easykey_engine::{
@@ -313,6 +314,79 @@ pub fn is_password_control(class_name: &str, style: u32, password_char: u32) -> 
     class.contains("edit") && (style & ES_PASSWORD != 0 || password_char != 0)
 }
 
+/// Follows the chat of a game: Enter opens it, Enter, Esc or a click
+/// closes it. A chat command (`/dance`) is no text to put marks on.
+#[derive(Debug, Default)]
+pub struct ChatWatch {
+    reach: Reach,
+    enter_down: bool,
+    /// Nothing was typed into this chat line yet.
+    empty: bool,
+    command: bool,
+}
+
+impl ChatWatch {
+    pub fn reach(&self) -> Reach {
+        self.reach
+    }
+
+    pub fn set_reach(&mut self, reach: Reach) {
+        if self.reach != reach {
+            self.reach = reach;
+            self.empty = true;
+            self.command = false;
+        }
+    }
+
+    /// Enter went down or up. Did it open (`true`) or close the chat?
+    pub fn enter(&mut self, down: bool) -> Option<bool> {
+        let held = std::mem::replace(&mut self.enter_down, down);
+        if !down || held {
+            return None;
+        }
+        let open = match self.reach {
+            Reach::Game => true,
+            Reach::Chat => false,
+            _ => return None,
+        };
+        self.set_reach(if open { Reach::Chat } else { Reach::Game });
+        Some(open)
+    }
+
+    /// Esc or a click. Did it close the chat?
+    pub fn leave(&mut self) -> bool {
+        let open = self.reach == Reach::Chat;
+        if open {
+            self.set_reach(Reach::Game);
+        }
+        open
+    }
+
+    /// Is this key part of a chat command, up to and with the space after it?
+    pub fn in_command(&mut self, key: HookKey) -> bool {
+        if self.reach != Reach::Chat {
+            return false;
+        }
+        if let HookKey::Char(c) = key {
+            self.command |= self.empty && c == '/';
+            self.empty = false;
+        }
+        let command = self.command;
+        self.command &= key != HookKey::Char(' ');
+        command
+    }
+}
+
+/// What the apps get for the chosen encoding.
+pub fn code_table(settings: &Settings) -> CodeTable {
+    match settings.encoding {
+        Encoding::Unicode if settings.combining_marks => CodeTable::UnicodeCombining,
+        Encoding::Unicode => CodeTable::Unicode,
+        Encoding::Tcvn3 => CodeTable::Tcvn3,
+        Encoding::VniWindows => CodeTable::VniWindows,
+    }
+}
+
 /// Build the engine [`Context`] for the hook path from shell
 /// settings (surface pinned to `Hook`, spec.md section 1).
 pub fn hook_context(settings: &Settings) -> Context {
@@ -332,11 +406,7 @@ pub fn hook_context(settings: &Settings) -> Context {
         smart_typing: settings.smart_typing,
         modern_marks: settings.modern_marks,
         password: false,
-        code_table: match settings.encoding {
-            Encoding::Unicode => CodeTable::Unicode,
-            Encoding::Tcvn3 => CodeTable::Tcvn3,
-            Encoding::VniWindows => CodeTable::VniWindows,
-        },
+        code_table: code_table(settings),
         shortcuts_in_english: settings.shortcuts_in_english,
         dictionary: true,
         correct_previous: settings.correct_previous,
@@ -991,10 +1061,42 @@ mod tests {
     }
 
     #[test]
+    fn the_chat_of_a_game_opens_and_closes() {
+        let mut chat = ChatWatch::default();
+        assert_eq!(chat.enter(true), None, "not in a game");
+        chat.enter(false);
+        chat.set_reach(Reach::Game);
+        assert!(!chat.in_command(HookKey::Char('/')), "no chat is open");
+        assert_eq!(chat.enter(true), Some(true));
+        assert_eq!(chat.enter(true), None, "held down");
+        assert_eq!(chat.enter(false), None);
+        let typed = |chat: &mut ChatWatch, text: &str| -> Vec<bool> {
+            text.chars()
+                .map(|c| chat.in_command(HookKey::Char(c)))
+                .collect()
+        };
+        assert_eq!(typed(&mut chat, "a /b"), [false; 4]);
+        assert_eq!(chat.enter(true), Some(false));
+        chat.enter(false);
+        assert_eq!(chat.enter(true), Some(true));
+        let raw = [true, true, true, false, false];
+        assert_eq!(typed(&mut chat, "/w ab"), raw, "marks after the command");
+        assert!(chat.leave());
+        assert!(!chat.leave());
+        assert_eq!(chat.reach(), Reach::Game);
+    }
+
+    #[test]
     fn hook_types_in_the_chosen_code_table() {
-        for encoding in [Encoding::Unicode, Encoding::Tcvn3, Encoding::VniWindows] {
+        for (encoding, combining_marks) in [
+            (Encoding::Unicode, false),
+            (Encoding::Unicode, true),
+            (Encoding::Tcvn3, false),
+            (Encoding::VniWindows, false),
+        ] {
             let settings = Settings {
                 encoding,
+                combining_marks,
                 ..telex_settings()
             };
             let table = hook_context(&settings).code_table;

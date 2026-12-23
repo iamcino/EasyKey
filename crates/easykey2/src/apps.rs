@@ -23,6 +23,27 @@ pub struct AppChoice {
     pub encoding: Option<Encoding>,
 }
 
+/// What the person wants from EasyKey in one app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppUse {
+    Typing,
+    Game,
+    Off,
+}
+
+/// Which keys EasyKey may touch right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reach {
+    #[default]
+    Everything,
+    /// A game is being played: only Enter and the switch keys are watched.
+    Game,
+    /// The chat of a game is open.
+    Chat,
+    /// The person switched EasyKey off in this app.
+    Nothing,
+}
+
 /// The app in front.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrontApp {
@@ -77,15 +98,33 @@ impl Settings {
         self.game_mode_apps.iter().any(|entry| names(entry, app))
     }
 
-    /// Put `app` on the game list or take it off, and start as in a fresh
-    /// visit to it.
-    pub fn toggle_game(&mut self, app: &FrontApp) {
-        let before = self.game_mode_apps.len();
-        self.game_mode_apps.retain(|entry| !names(entry, app));
-        if self.game_mode_apps.len() == before {
-            self.game_mode_apps.push(app.file_name().to_owned());
+    /// Is EasyKey switched off in this app?
+    pub fn is_off(&self, app: &FrontApp) -> bool {
+        self.off_apps.iter().any(|entry| names(entry, app))
+    }
+
+    pub fn use_in(&self, app: &FrontApp) -> AppUse {
+        if self.is_off(app) {
+            AppUse::Off
+        } else if self.is_game(app) {
+            AppUse::Game
+        } else {
+            AppUse::Typing
         }
-        self.enter_app(app);
+    }
+
+    pub fn set_use_in(&mut self, app: &FrontApp, wanted: AppUse) {
+        if self.use_in(app) == wanted {
+            return;
+        }
+        self.game_mode_apps.retain(|entry| !names(entry, app));
+        self.off_apps.retain(|entry| !names(entry, app));
+        let name = app.file_name().to_owned();
+        match wanted {
+            AppUse::Typing => {}
+            AppUse::Game => self.game_mode_apps.push(name),
+            AppUse::Off => self.off_apps.push(name),
+        }
     }
 
     /// `app` came to the front: put its mode and code table in use.
@@ -98,13 +137,7 @@ impl Settings {
         let own_encoding = own
             .and_then(|own| own.encoding)
             .filter(|_| self.per_app_mode);
-        // A game starts in English every time, so its keys are its own; the
-        // switch keys turn Vietnamese on for the chat.
-        self.mode = if self.is_game(app) {
-            Mode::English
-        } else {
-            self.allowed(own_mode.unwrap_or(self.default_mode))
-        };
+        self.mode = self.allowed(own_mode.unwrap_or(self.default_mode));
         self.encoding = own_encoding.unwrap_or(self.default_encoding);
         before != (self.mode, self.encoding)
     }
@@ -114,8 +147,6 @@ impl Settings {
     pub fn choose_mode(&mut self, app: Option<&FrontApp>, mode: Mode) {
         self.mode = mode;
         match app {
-            // Nothing to remember: the next visit starts in English again.
-            Some(app) if self.is_game(app) => {}
             Some(app) if self.per_app_mode => self.own_choice(app).mode = Some(mode),
             _ => self.default_mode = mode,
         }
@@ -189,11 +220,12 @@ impl Settings {
             .retain(|own| own.mode.is_some() || own.encoding.is_some());
     }
 
-    /// The settings as the engines get them while `app` is in front. In a
-    /// game English mode means every key, so shortcuts are off there too.
-    pub fn for_engines(&self, app: Option<&FrontApp>) -> Settings {
+    /// The settings as the engines get them. Where EasyKey keeps its hands
+    /// off, English mode means every key, so shortcuts are off too.
+    pub fn for_engines(&self, reach: Reach) -> Settings {
         let mut settings = self.clone();
-        if settings.mode == Mode::English && app.is_some_and(|app| self.is_game(app)) {
+        if matches!(reach, Reach::Game | Reach::Nothing) {
+            settings.mode = Mode::English;
             settings.shortcuts_in_english = false;
         }
         settings
@@ -263,29 +295,41 @@ mod tests {
     }
 
     #[test]
-    fn a_game_starts_in_english_and_chat_is_one_switch_away() {
-        let game = app(r"C:\Games\Dota 2\dota2.exe");
-        let mut settings = Settings {
-            game_mode_apps: vec!["DOTA2.exe".into()],
+    fn a_game_gets_every_key_until_its_chat_is_open() {
+        let settings = Settings {
             shortcuts_in_english: true,
             ..Settings::default()
         };
-        assert!(settings.enter_app(&game));
-        assert_eq!(settings.mode, Mode::English);
-        assert!(!settings.for_engines(Some(&game)).shortcuts_in_english);
-        settings.choose_mode(Some(&game), Mode::Vietnamese);
-        assert_eq!(settings.mode, Mode::Vietnamese);
-        settings.enter_app(&app("notepad.exe"));
-        assert_eq!(settings.mode, Mode::Vietnamese);
-        assert!(settings.for_engines(None).shortcuts_in_english);
-        settings.enter_app(&game);
-        assert_eq!(settings.mode, Mode::English, "English again next time");
-        settings.toggle_game(&game);
-        assert!(settings.game_mode_apps.is_empty());
-        assert_eq!(settings.mode, Mode::Vietnamese);
-        settings.toggle_game(&game);
-        assert_eq!(settings.game_mode_apps, ["dota2.exe"]);
-        assert_eq!(settings.mode, Mode::English);
+        for reach in [Reach::Game, Reach::Nothing] {
+            let engines = settings.for_engines(reach);
+            assert_eq!(engines.mode, Mode::English);
+            assert!(!engines.shortcuts_in_english);
+        }
+        for reach in [Reach::Chat, Reach::Everything] {
+            assert_eq!(settings.for_engines(reach), settings);
+        }
+    }
+
+    #[test]
+    fn an_app_is_typed_in_or_a_game_or_off() {
+        let mut settings = Settings::default();
+        let keepass = app(r"C:\Program Files\KeePass\KeePass.exe");
+        assert_eq!(settings.use_in(&keepass), AppUse::Off, "off from the start");
+        settings.set_use_in(&keepass, AppUse::Typing);
+        assert_eq!(settings.use_in(&keepass), AppUse::Typing);
+
+        let game = app(r"C:\Games\Dota 2\dota2.exe");
+        let lists = (settings.game_mode_apps.len(), settings.off_apps.len());
+        settings.set_use_in(&game, AppUse::Game);
+        assert_eq!(settings.use_in(&game), AppUse::Game);
+        settings.set_use_in(&game, AppUse::Off);
+        assert_eq!(settings.use_in(&game), AppUse::Off);
+        assert!(!settings.is_game(&game), "never on both lists");
+        settings.set_use_in(&game, AppUse::Typing);
+        assert_eq!(
+            (settings.game_mode_apps.len(), settings.off_apps.len()),
+            lists
+        );
     }
 
     #[test]
