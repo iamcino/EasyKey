@@ -917,7 +917,7 @@ fn run_in_the_address_bar(path: &str) {
     for (keys, expected) in [
         ("vieetj ", "việt "),
         ("vieetj nam ddepj ", "việt nam đẹp "),
-        ("vieets<<<eets ", "viết "),
+        ("vieets<<<eets ", "vết "),
         ("tieengs vieetj ", "tiếng việt "),
     ] {
         press_with_ctrl(VK_L);
