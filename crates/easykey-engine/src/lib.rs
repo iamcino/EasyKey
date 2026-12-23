@@ -6,7 +6,9 @@
 //! code tables and the dictionaries. `ek-replay` runs it on the corpus.
 //!
 //! Clean-room: written only from `docs/` and the corpus in this
-//! repository. 1.x source was not opened.
+//! repository. No 1.x code is in here (R-LIC-2).
+
+#![forbid(unsafe_code)]
 
 pub mod dict;
 pub mod private;
@@ -821,7 +823,15 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
     let mut coda: Vec<char> = Vec::new();
     let mut tone_cancel_at: Option<usize> = None;
 
+    // The vowel that a `w` without a letter before it stands for.
+    let mut w_vowel: Option<usize> = None;
+
     let last_vowel_idx = |units: &[Unit]| units.iter().rposition(|u| matches!(u, Unit::Vowel(_)));
+
+    // A web address or a name (`wwe`), not the vowel ư.
+    if lower.len() > 2 && lower.starts_with(&['w', 'w']) {
+        return raw.iter().collect();
+    }
 
     for (i, &c) in lower.iter().enumerate() {
         let up = upper[i];
@@ -928,7 +938,12 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
         // `w` modifier: breve/horn on a/o/u, cancel on repeat,
         // initial w is the vowel ư (observed `was -> ứa`, 2.5).
         if c == 'w' && coda.is_empty() {
+            if !seen_vowel && matches!(units.last(), Some(Unit::Lit('q', _))) {
+                // No syllable starts with `qư`: `qwen` is a name.
+                return raw.iter().collect();
+            }
             if !seen_vowel {
+                w_vowel = Some(units.len());
                 units.push(Unit::Vowel(Vowel {
                     base: 'u',
                     modifier: Mod::Horn,
@@ -938,6 +953,15 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
                 continue;
             }
             if let Some(vi) = last_vowel_idx(&units) {
+                if w_vowel == Some(vi) {
+                    // `ww` is the way to a plain `w`.
+                    units[vi] = Unit::Lit('w', upper[i - 1]);
+                    literal_tail = true;
+                    continue;
+                }
+                if circumflex_before_u(&mut units, vi) {
+                    continue;
+                }
                 if let Unit::Vowel(v) = units[vi] {
                     match (v.base, v.modifier) {
                         ('a', Mod::None) => {
@@ -960,7 +984,10 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
                                     .rposition(|u| matches!(u, Unit::Vowel(_)))
                                 {
                                     if let Unit::Vowel(pv) = units[prev] {
-                                        if pv.base == 'u' && pv.modifier == Mod::None {
+                                        if pv.base == 'u'
+                                            && pv.modifier == Mod::None
+                                            && !after_q(&units, prev)
+                                        {
                                             units[prev] = Unit::Vowel(Vowel {
                                                 modifier: Mod::Horn,
                                                 ..pv
@@ -1063,6 +1090,36 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
     }
 
     render_units(&units, tone, &coda, marks.modern)
+}
+
+/// Does the word have `ươ`, with or without a tone?
+fn has_horned_pair(word: &str) -> bool {
+    word.split_once('ư')
+        .and_then(|(_, rest)| rest.chars().next())
+        .is_some_and(|c| "ơớờởỡợ".contains(c))
+}
+
+/// The `u` of `qu` belongs to the consonant and takes no horn: `quơ`.
+fn after_q(units: &[Unit], at: usize) -> bool {
+    at > 0 && matches!(units[at - 1], Unit::Lit('q', _))
+}
+
+/// `aư` and `eư` are no Vietnamese vowels, so a `w` after `au` or `eu` can
+/// only mean `âu` or `êu`: `cauw` is `câu`. One more `w` changes nothing.
+fn circumflex_before_u(units: &mut [Unit], at: usize) -> bool {
+    let Some((Unit::Vowel(before), Unit::Vowel(u))) =
+        at.checked_sub(1).map(|before| (units[before], units[at]))
+    else {
+        return false;
+    };
+    if u.base != 'u' || u.modifier != Mod::None || !matches!(before.base, 'a' | 'e') {
+        return false;
+    }
+    units[at - 1] = Unit::Vowel(Vowel {
+        modifier: Mod::Circumflex,
+        ..before
+    });
+    true
 }
 
 fn valid_coda(coda: &[char]) -> bool {
@@ -1578,7 +1635,10 @@ fn compose_vni_word_marks(raw: &[char], modern: bool) -> String {
                                             .rposition(|u| matches!(u, Unit::Vowel(_)))
                                         {
                                             if let Unit::Vowel(pv) = units[prev] {
-                                                if pv.base == 'u' && pv.modifier == Mod::None {
+                                                if pv.base == 'u'
+                                                    && pv.modifier == Mod::None
+                                                    && !after_q(&units, prev)
+                                                {
                                                     units[prev] = Unit::Vowel(Vowel {
                                                         modifier: Mod::Horn,
                                                         ..pv
@@ -1805,6 +1865,49 @@ impl Reopened {
     }
 }
 
+/// Keys that type these letters, the tone last.
+fn keys_for(letters: &[char], method: Method) -> Vec<char> {
+    let vni = method == Method::Vni;
+    let mut keys = Vec::new();
+    let mut tone = None;
+    for &letter in letters {
+        let plain = match split_tone(letter) {
+            Some((plain, found)) => {
+                tone = Some(found);
+                plain
+            }
+            None => letter,
+        };
+        let lower = plain.to_lowercase().next().unwrap_or(plain);
+        let (base, telex, digit) = match lower {
+            'â' => ('a', 'a', '6'),
+            'ê' => ('e', 'e', '6'),
+            'ô' => ('o', 'o', '6'),
+            'ơ' => ('o', 'w', '7'),
+            'ư' => ('u', 'w', '7'),
+            'ă' => ('a', 'w', '8'),
+            'đ' => ('d', 'd', '9'),
+            _ => {
+                keys.push(plain);
+                continue;
+            }
+        };
+        let mark = if vni { digit } else { telex };
+        keys.extend([base, mark].map(|key| apply_case(key, plain.is_uppercase())));
+    }
+    if let Some(tone) = tone {
+        let key = match tone {
+            Tone::Acute => ['s', '1'],
+            Tone::Grave => ['f', '2'],
+            Tone::Hook => ['r', '3'],
+            Tone::Tilde => ['x', '4'],
+            Tone::Dot => ['j', '5'],
+        };
+        keys.push(key[usize::from(vni)]);
+    }
+    keys
+}
+
 /// Stateful engine: current word buffer plus committed text, so the
 /// corpus runner and later shells share one state machine
 /// (spec.md section 1). Editing depth (re-edit) builds on the
@@ -1817,6 +1920,9 @@ pub struct Engine {
     word_start: usize,
     raw: Vec<char>,
     frozen: bool,
+    /// Backspace took a letter out of a word with marks: `raw` holds keys for
+    /// what is left, which stays as shown and takes marks at once.
+    mended: bool,
     caps: bool,
     last_commit: Option<LastCommit>,
     reopened: Option<Reopened>,
@@ -1889,6 +1995,7 @@ impl Engine {
             word_start: 0,
             raw: Vec::new(),
             frozen: false,
+            mended: false,
             caps: false,
             last_commit: None,
             reopened: None,
@@ -1979,7 +2086,8 @@ impl Engine {
 
     fn note_restored(&mut self) {
         let keys: String = self.raw.iter().collect::<String>().to_lowercase();
-        if !self.ctx.password && keys.len() >= 2 && keys.chars().all(|c| c.is_ascii_alphabetic()) {
+        let typed = !self.ctx.password && !self.mended;
+        if typed && keys.len() >= 2 && keys.chars().all(|c| c.is_ascii_alphabetic()) {
             self.restored = Some(keys);
         }
     }
@@ -2073,9 +2181,36 @@ impl Engine {
             r.visible.iter().collect()
         } else if self.frozen {
             self.raw.iter().collect()
+        } else if self.mended {
+            compose_word(&self.raw, &self.mending())
         } else {
             compose_word_at(&self.raw, &self.ctx, at_break)
         }
+    }
+
+    fn mending(&self) -> Context {
+        Context {
+            free_mark: true,
+            ..self.ctx
+        }
+    }
+
+    /// After Backspace the word goes on from what is left of it. `None` when
+    /// no keys would show just that, or the person took the keys back.
+    fn mend(&mut self, left: &[char]) -> Option<()> {
+        if self.frozen || self.ctx.password || self.ctx.mode == Mode::E {
+            return None;
+        }
+        let keys = keys_for(left, self.ctx.method);
+        let mended = keys != left;
+        let context = if mended { self.mending() } else { self.ctx };
+        let shown = compose_word(&keys, &context);
+        if !shown.chars().eq(left.iter().copied()) {
+            return None;
+        }
+        self.raw = keys;
+        self.mended = mended;
+        Some(())
     }
 
     /// Splice the current rendered word into the document.
@@ -2133,6 +2268,10 @@ impl Engine {
             }
             return (composed, Some(Lang::En));
         }
+        if word == "the" {
+            // Vietnamese has this word too (a silk), and hardly uses it.
+            return (composed, Some(Lang::En));
+        }
         if word.is_ascii() {
             let lang = match (dict::is_vietnamese(&word), dict::is_english(&word)) {
                 (true, false) => Some(Lang::Vi),
@@ -2143,10 +2282,36 @@ impl Engine {
             return (composed, lang);
         }
         if !dict::is_vietnamese(&word) {
+            // `ươ` on its own is a vowel that someone wants to show.
+            if word == "ươ" && keys != "wow" {
+                return (composed, Some(Lang::Vi));
+            }
             // The letter rules read `uow` as `ươ`; `thuở` needs `uơ`.
-            if !dict::is_english(&keys) && !lean && dict::is_vietnamese(&word.replace('ư', "u")) {
+            // The keys of VNI that carry a digit are no English word.
+            let english = self.ctx.method != Method::Vni && dict::is_english(&keys);
+            if !english
+                && !lean
+                && has_horned_pair(&word)
+                && dict::is_vietnamese(&word.replace('ư', "u"))
+            {
                 let fixed = composed.replace('ư', "u").replace('Ư', "U");
                 return (fixed, Some(Lang::Vi));
+            }
+            if !english && !lean && dict::is_place_name(&word) {
+                return (composed, Some(Lang::Vi));
+            }
+            // Without the spelling check only what cannot be one syllable
+            // goes back to its keys.
+            if !self.ctx.smart_typing && !english {
+                let plain: String = word
+                    .chars()
+                    .map(|c| split_tone(c).map_or(c, |(base, _)| base))
+                    .collect();
+                if syllable_shape(&plain).is_some_and(|(_, nucleus, _)| {
+                    nucleus.chars().all(|c| "aăâeêioôơuưy".contains(c))
+                }) {
+                    return (composed, Some(Lang::Vi));
+                }
             }
             // `đc`, `đt`: a shorthand without a vowel is not a typo.
             if !word
@@ -2223,7 +2388,10 @@ impl Engine {
     fn sync_word_at(&mut self, at_break: bool) -> (usize, String) {
         let mut rendered = self.rendered_word_at(at_break);
         self.ruled = false;
-        if at_break
+        if at_break && self.mended {
+            let word = letters_core(&rendered).to_lowercase();
+            self.previous = dict::is_vietnamese(&word).then_some(Lang::Vi);
+        } else if at_break
             && !self.ctx.password
             && self.ctx.mode != Mode::E
             && self.reopened.is_none()
@@ -2232,7 +2400,7 @@ impl Engine {
             if let Some(settled) = self.private_rule(&rendered) {
                 self.ruled = true;
                 (rendered, self.previous) = settled;
-            } else if self.ctx.dictionary && self.ctx.smart_typing {
+            } else if self.ctx.dictionary && (self.ctx.smart_typing || self.ctx.mode == Mode::Ev) {
                 (rendered, self.previous) = self.settle_word(rendered);
             }
         }
@@ -2248,6 +2416,7 @@ impl Engine {
     fn commit_word(&mut self) {
         self.raw.clear();
         self.frozen = false;
+        self.mended = false;
         self.auto_capital = false;
         self.capital_refused = false;
         self.reopened = None;
@@ -2527,15 +2696,16 @@ impl Engine {
                     return edit;
                 }
                 if self.cursor > self.word_start {
-                    // Delete one visible char of the current word. The
-                    // remainder becomes literal text: `tiee⌫ngs` is
-                    // pinned as `tings`, not a recomposition (2.4).
+                    // Delete one visible char of the current word, which
+                    // goes on from there: `tieegn⌫⌫ngs` is `tiếng` (2.4).
                     let rendered = self.with_capital(self.rendered_word());
                     let mut rendered: Vec<char> = rendered.chars().collect();
                     rendered.pop();
                     let refused = self.auto_capital;
-                    self.raw = rendered;
-                    self.frozen = true;
+                    if self.mend(&rendered).is_none() {
+                        self.raw = rendered;
+                        self.frozen = true;
+                    }
                     let (replace, insert) = self.sync_word();
                     if self.raw.is_empty() {
                         // Nothing is left of it: the next letter starts a
@@ -2623,7 +2793,7 @@ impl Engine {
             }
             let word_raw = match &self.reopened {
                 Some(r) => r.keys.clone(),
-                None if self.frozen => Vec::new(),
+                None if self.frozen || self.mended => Vec::new(),
                 None => self.raw.clone(),
             };
             // `hasn't`: an apostrophe is a boundary but not a word end.

@@ -5,6 +5,7 @@
 //! Windows allows, and deleted at the next restart. Its old path is then
 //! free at once, so installing again before a restart is safe.
 
+use super::packed::Packed;
 use super::{admin_start, known_folder, link, quoted, registry, Wide};
 use crate::names::*;
 use registry::Value;
@@ -54,8 +55,8 @@ impl Failure {
 #[derive(Clone, Copy)]
 pub struct Package<'a> {
     pub version: &'a str,
-    pub shell: &'a [u8],
-    pub tip: &'a [u8],
+    pub shell: Packed<'a>,
+    pub tip: Packed<'a>,
 }
 
 fn clsid_key() -> String {
@@ -88,6 +89,8 @@ pub fn installed_shell() -> Option<PathBuf> {
 
 pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
     let files = |_: io::Error| Failure::Files;
+    let shell_bytes = package.shell.unpack().map_err(files)?;
+    let tip_bytes = package.tip.unpack().map_err(files)?;
     let root = install_root().map_err(files)?;
     sweep_leftovers();
     let folder = root.join(package.version);
@@ -96,8 +99,8 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
 
     let setup_bytes = std::fs::read(setup).map_err(files)?;
     let written = std::fs::create_dir_all(&folder)
-        .and_then(|()| put(&folder.join(SHELL_EXE), package.shell))
-        .and_then(|()| put(&folder.join(TIP_DLL), package.tip))
+        .and_then(|()| put(&folder.join(SHELL_EXE), &shell_bytes))
+        .and_then(|()| put(&folder.join(TIP_DLL), &tip_bytes))
         .and_then(|()| put(&folder.join(SETUP_EXE), &setup_bytes));
     if written.is_err() {
         if fresh {
@@ -130,7 +133,7 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
     let _ = start_menu_entry().and_then(|entry| link::write(&entry, &shell));
     admin_start::point_to(&shell);
     remove_other_versions(&root, &folder);
-    let size_kb = (package.shell.len() + package.tip.len() + setup_bytes.len()) / 1024;
+    let size_kb = (shell_bytes.len() + tip_bytes.len() + setup_bytes.len()) / 1024;
     write_uninstall_entry(package.version, &folder, size_kb as u32)
         .map_err(|_| Failure::UninstallEntry)
 }

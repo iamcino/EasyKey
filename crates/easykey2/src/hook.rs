@@ -551,6 +551,17 @@ impl HookDriver {
         plan
     }
 
+    /// The answer came and it is no password: puts the marks on what the app
+    /// shows raw, without waiting for the next key.
+    pub fn settle(&mut self) -> Option<OutputPlan> {
+        let held = self.held.take()?;
+        if self.leaves_keys_alone() {
+            return None;
+        }
+        let plan = self.catch_up(&held, &Edit::default());
+        (plan.backspaces > 0 || !plan.text.is_empty()).then_some(plan)
+    }
+
     /// Current engine context (mode, method, password flag...).
     pub fn context(&self) -> Context {
         self.ctx
@@ -691,6 +702,23 @@ mod tests {
         }
         assert_eq!(real, "chao ban ");
         assert_eq!(driver.text(), "ch\u{e0}o b\u{1ea1}n ");
+    }
+
+    #[test]
+    fn keys_held_for_the_password_check_need_no_further_key() {
+        let mut driver = HookDriver::new(&telex_settings());
+        for c in "vieetj ".chars() {
+            driver.hold(HookKey::Char(c));
+        }
+        let plan = driver.settle().unwrap();
+        assert_eq!((plan.backspaces, plan.text.as_str()), (5, "\u{1ec7}t "));
+        assert_eq!(driver.settle(), None);
+        // And typing goes on from there.
+        let (_, plan) = feed_text(&mut driver, "nams");
+        assert_eq!((plan.backspaces, plan.text.as_str()), (2, "\u{e1}m"));
+        driver.reset();
+        driver.hold(HookKey::Char('a'));
+        assert_eq!(driver.settle(), None);
     }
 
     #[test]

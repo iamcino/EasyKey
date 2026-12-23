@@ -16,7 +16,7 @@ What was not seen is marked **UNOBSERVED**. Requirement IDs are stable.
 |---|---|
 | R-NAME-1 | 2.0 is a separate product from 1.x for its whole life. Until the rename (R-NAME-3) it ships from the EasyKey2 repos (GitHub `iamcino/EasyKey2`, GitLab `cino-group/easykey2`); after it, from `iamcino/EasyKey` and `cino-group/easykey`. |
 | R-NAME-2 | The product is called **EasyKey** everywhere a person sees it: windows, installer, Start menu, the Windows keyboard list, Apps & features. Never "EasyKey 2.0"; 2.0 is only the version number, shown where a version is asked for. 1.x is **EasyKey Legacy**. "2.0" stays in these documents to tell the two apart. Internal names (R-NAME-5) do not change. |
-| R-NAME-3 | The rename happens in two steps. **Step 1**, together with the Legacy 1.6.0 release: the 1.x repos are renamed to GitHub `iamcino/EasyKey-Legacy` and GitLab `cino-group/easykey-legacy`, and the 1.x product is shown as **EasyKey Legacy**. 1.6.0's updater points at the new Legacy names directly. **Step 2**, about one week later: the 2.0 repos take the names GitHub `iamcino/EasyKey` and GitLab `cino-group/easykey`. 2.0 (new non-commercial licence) is shown as **EasyKey** (R-NAME-2). |
+| R-NAME-3 | The rename happens in two steps. **Step 1**, together with the Legacy 1.6.0 release: the 1.x repos are renamed to GitHub `iamcino/EasyKey-Legacy` and GitLab `cino-group/easykey-legacy`, and the 1.x product is shown as **EasyKey Legacy**. 1.6.0's updater points at the new Legacy names directly. **Step 2**, about one week later: the 2.0 repos take the names GitHub `iamcino/EasyKey` and GitLab `cino-group/easykey`. 2.0 (under PolyForm Shield 1.0.0) is shown as **EasyKey** (R-NAME-2). |
 | R-NAME-4 | After step 2, 1.x clients at 1.5.1 or earlier (never updated to 1.6.0) still poll `github.com/iamcino/EasyKey` and `gitlab.com/cino-group/easykey`, which are now the 2.0 repos; the GitHub and GitLab redirects are gone. They must find nothing to install there and simply stay on their version. So the 2.0 repos and releases, from the first commit, never carry: (a) a `version.json` with a `latestWinVersion` key, at the default-branch root or as a release asset; (b) a release asset named exactly `EasyKey.exe` (or `EasyKey.exe.sha256`); (c) a tag or release numbered 1.x. The 2.0 manifest and installer use other names (R-UPD-6). |
 | R-NAME-5 | 2.0 reuses no 1.x identifier: no `HKCU\Software\EasyKey` settings root, no `Run\EasyKey` value name, no `%LOCALAPPDATA%\Programs\EasyKey` install dir, no `EasyKey.exe` image name, no 1.x mutex/AUMID. Exact 2.0 names are set in `architecture.md` §7 as proposals. The owner may rename them before the first release. |
 | R-NAME-6 | 2.0 reads 1.x state for **detection** (is Legacy installed, is it running) and, only when the user opts in, for **settings import** (§3A). It never writes, renames or deletes 1.x state. |
@@ -25,8 +25,8 @@ What was not seen is marked **UNOBSERVED**. Requirement IDs are stable.
 
 | ID | Requirement |
 |---|---|
-| R-LIC-1 | 2.0 code is new and owner-licensable non-commercially. Clean-room parts are written only from the current docs and the corpus. Nobody who writes them opens 1.x source. |
-| R-LIC-2 | The exceptions are the owner's own 1.x code for **game mode, password-field detection and mixed E-V mode**. It may be ported, but only these three features, and only code the owner alone wrote. Everything else stays clean-room. |
+| R-LIC-1 | 2.0 code is new, so the owner may choose its licence: PolyForm Shield 1.0.0. Clean-room parts are written only from the current docs and the corpus. Code in 1.x that is not the owner's own is never opened. |
+| R-LIC-2 | The exceptions are the owner's own 1.x code for **game mode, password-field detection and mixed E-V mode**. It may be ported, but only these three features, and only code the owner alone wrote. For how text reaches browsers and how the hook stays alive, the owner allowed reading the code the owner alone wrote, and its tests: only the behaviour is taken over, no code. Everything else stays clean-room. |
 | R-LIC-3 | 1.x release tooling (GPLv3 repo) is not copied into 2.0. 2.0 release tooling is written fresh or taken from a source with a compatible licence. |
 
 ## 3. Transition from 1.x (move_offered)
@@ -105,7 +105,7 @@ Design:
 | R-DICT-3 | Roles: (a) Vietnamese syllable inventory gates composition; (b) English dictionary words restore to literal typing; (c) mixed context, meaning surrounding words disambiguate EN vs VI in mixed text. |
 | R-DICT-4 | Both paths. The hook fallback cannot see the document, so there the dictionaries work on the words typed since the last click or focus change. |
 | R-DICT-5 | Where 2.0 deliberately departs from a 1.3.8 quirk because of the dictionary layer (for example `mask→mák`), the departure is pinned by a 2.0 corpus case. The 1.x row stays as the 1.3.8 record. A silent divergence is a fail. |
-| R-DICT-6 | The dictionary data source and its licence must allow redistribution in an NC-licensed product. Sources: generated VI syllable inventory, SCOWL (size 60) for EN, EN-VI pairs computed from both (`spec.md` §4.4). |
+| R-DICT-6 | The dictionary data source and its licence must allow redistribution in a product under PolyForm Shield, also for commercial use. Sources: generated VI syllable inventory, SCOWL (size 60) for EN, EN-VI pairs computed from both (`spec.md` §4.4). |
 
 ## 7A. Private dictionary (optional, on-device)
 
@@ -132,9 +132,9 @@ resource use**, in that order. **No size budget.**
 | ID | Requirement |
 |---|---|
 | R-PERF-1 | Speed first. Per-keystroke engine work is bounded and allocation-free on the hot path. Composition latency is measured in CI (`spec.md` §7 gate C-PERF). Dictionary lookups are in-memory, with no disk I/O per keystroke. |
-| R-PERF-2 | Memory safety second. The engine and the shell logic are safe Rust. `unsafe` is confined to the thin Win32/COM FFI boundary, and each block carries a safety comment. A panic must never cross FFI into a host process: the TIP catches it and goes pass-through. |
+| R-PERF-2 | Memory safety second. The engine and the shell logic are safe Rust. `unsafe` is confined to the thin Win32/COM FFI boundary, and each block carries a safety comment. A panic must never cross FFI into a host process: the TIP catches it and goes pass-through, and so do the keyboard and mouse hooks. The engine forbids `unsafe`, and `random_keys.rs` types nonsense at it in every setting. |
 | R-PERF-3 | Low resource third. No polling loops (event-driven only). The idle tray process wakes zero times per second while idle. The TIP holds no per-host memory beyond composition state and a shared read-only dictionary mapping. |
-| R-PERF-4 | **No size budget.** Binary, installer and dictionary size are never traded against R-PERF-1..3. A size reduction that costs speed, safety or resource use is rejected. |
+| R-PERF-4 | **No size budget.** Binary, installer and dictionary size are never traded against R-PERF-1..3. A size reduction that costs speed, safety or resource use is rejected. What costs none of them is taken: the Asian word lists of a text library are left out (`tools/trim_icu_data.py`), and the installer holds its files compressed with what Windows has built in. |
 
 ## 9. Behavior compatibility
 

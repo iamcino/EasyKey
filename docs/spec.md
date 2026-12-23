@@ -48,6 +48,11 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   `dungsd → đúng`, `dodoj → độ`. Only with the dictionary layer (§4), and
   only if the result is a syllable and the keys as typed give none. The same
   key once more takes the mark back: `hauaa → haua`.
+- A `w` after `au` or `eu` marks the vowel before the `u`, because `aư` and
+  `eư` do not exist: `cauw → câu`, `keuwf → kều`.
+- `w` with no letter to mark is `ư`, and `ww` alone is a plain `w`. After
+  `q`, and in a longer word with `ww` in front, the keys stay: `qwen`, `wwe`,
+  `www.google.com`. The `u` of `qu` takes no horn: `quow → quơ`, VNI `quo7 → quơ`.
 - Tone-first ordering does not compose in strict mode: `mese`, `masa`,
   `moso` stay literal.
 
@@ -89,7 +94,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
 
 ### 2.4 Editing
 - Backspace during composition deletes one visible Unicode char:
-  `tieengs⌫ → tiến`, `⌫⌫ → tiế`. `tiee⌫ngs → tings`.
+  `tieengs⌫ → tiến`, `⌫⌫ → tiế`. The word goes on from
+  what is left: `tieegn⌫⌫ngs → tiếng`, `tieengs⌫⌫nf → tiền`. 1.3.8 typed
+  the rest without marks. After Esc the rest stays without marks.
 - Arrow-left ends composition, and the text becomes committed Unicode:
   `tiếnsg`, `tiếsng`, `tiếg`.
 - Esc during composition restores the raw keys:
@@ -397,11 +404,15 @@ the language of the words before it in the same sentence. It works while
 smart typing is on, outside E mode and password fields.
 - (a) VI inventory: a composed word that is not a syllable reverts to
   raw. A shorthand without a vowel (`đc`, `đt`) stays.
+  So does a name from the Central Highlands: a syllable with an onset
+  that ends in `k` where Vietnamese has `c`, if its keys are no English word:
+  `Pék`, `Búk`, `Đak Pơ`, but `desk`.
 - (b) An English word whose composed form is not a syllable stays
-  literal, in V and EV.
+  literal, in V and EV. With smart typing off, EV mode still looks for English
+  words, and a word that cannot be one syllable shows its keys.
 - (c) Pairs: the language of the word before decides. A word that is
   both, such as `can`, passes the earlier language on. A full stop, Enter,
-  arrow key or Backspace clears it.
+  arrow key or Backspace clears it. `the` always counts as English.
   - In V mode, a tone typed last is kept after an English word:
     `file cos → file có`.
   - With no word before, the reviewed list decides. The default is

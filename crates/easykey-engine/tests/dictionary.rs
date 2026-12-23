@@ -51,6 +51,95 @@ fn what_is_not_a_syllable_goes_back_to_the_keys() {
 }
 
 #[test]
+fn a_w_after_au_or_eu_belongs_to_the_vowel_before() {
+    for (keys, text) in [
+        ("cauw dauwf Tauw ", "câu dầu Tâu "),
+        ("neeuw keuwf ", "nêu kều "),
+        ("cauww ", "câu "),
+        ("muwu huouw ", "mưu hươu "),
+    ] {
+        assert_eq!(typed(Mode::V, keys), text);
+        assert_eq!(typed(Mode::Ev, keys), text);
+    }
+}
+
+#[test]
+fn a_w_that_is_no_vowel_stays() {
+    let words = "www.google.com wwe qwen qwerty ";
+    assert_eq!(typed(Mode::V, words), words);
+    assert_eq!(typed(Mode::Ev, words), words);
+    assert_eq!(typed(Mode::V, "ww "), "w ");
+    assert_eq!(typed(Mode::V, "quowr uow "), "quở ươ ");
+}
+
+#[test]
+fn names_from_the_central_highlands() {
+    for (keys, text) in [
+        ("DDak Pow ", "Đak Pơ "),
+        ("DDawk Peks ", "Đăk Pék "),
+        ("Ea Roosk ", "Ea Rốk "),
+        ("DDawks Sawks ", "Đắk Sắk "),
+    ] {
+        assert_eq!(typed(Mode::V, keys), text);
+        assert_eq!(typed(Mode::Ev, keys), text);
+    }
+    // An English word is no name, and huyền never stands before a stop.
+    for word in ["desk ", "book ", "hawk ", "risks ", "pekf ", "aak "] {
+        assert_eq!(typed(Mode::V, word), word);
+    }
+}
+
+#[test]
+fn borrowed_words_after_a_vietnamese_one() {
+    for (keys, text) in [
+        ("tuyeesn bus ", "tuyến bus "),
+        ("cho bus ", "cho bú "),
+        ("bieets how to ", "biết how to "),
+        ("caif now ", "cài nơ "),
+        ("baif test ", "bài test "),
+    ] {
+        assert_eq!(typed(Mode::Ev, keys), text);
+    }
+}
+
+#[test]
+fn the_makes_the_next_word_english() {
+    assert_eq!(typed(Mode::Ev, "the moms are here "), "the moms are here ");
+    assert_eq!(typed(Mode::V, "the cast "), "the cast ");
+}
+
+#[test]
+fn ev_mode_knows_english_without_the_spelling_check() {
+    let text = |keys: &str| {
+        let mut engine = Engine::new(Context {
+            mode: Mode::Ev,
+            dictionary: true,
+            smart_typing: false,
+            ..Context::default()
+        });
+        keys.chars().for_each(|c| {
+            engine.feed(Key::Char(c));
+        });
+        engine.text()
+    };
+    assert_eq!(text("tooi fix bug deepseek "), "tôi fix bug deepseek ");
+    assert_eq!(text("tieengs warning "), "tiếng warning ");
+}
+
+#[test]
+fn vni_horn_after_qu() {
+    let mut engine = Engine::new(Context {
+        method: Method::Vni,
+        dictionary: true,
+        ..Context::default()
+    });
+    "quo7 quo73 thuo73 d9ak ".chars().for_each(|c| {
+        engine.feed(Key::Char(c));
+    });
+    assert_eq!(engine.text(), "quơ quở thuở đak ");
+}
+
+#[test]
 fn english_words_with_a_tone_letter_inside_keep_their_order() {
     let words = "also because every system service party early support ";
     assert_eq!(typed(Mode::V, words), words);
@@ -214,4 +303,37 @@ fn a_vietnamese_word_corrects_the_english_guess_before_it() {
         assert_eq!(typed_with(ev, keys), text, "{keys:?}");
     }
     assert_eq!(typed_with(tsf(), "last nuwax "), "l\u{e1}t n\u{1eef}a ");
+}
+
+#[test]
+fn a_word_goes_on_after_backspace() {
+    let typed = |method, keys: &str| {
+        let mut engine = Engine::new(Context {
+            method,
+            dictionary: true,
+            ..Context::default()
+        });
+        for c in keys.chars() {
+            engine.feed(if c == '<' { Key::Back } else { Key::Char(c) });
+        }
+        engine.text()
+    };
+    for (keys, expected) in [
+        ("vieets<<<eets ", "vết "),
+        ("vieejt<t ", "việt "),
+        ("tieegn<<ngs ", "tiếng "),
+        ("tieengs<<nf ", "tiền "),
+        ("tieengs<", "tiến"),
+        ("dduwocwj<<owcj ", "được "),
+        ("nguwoi<<owif ", "người "),
+        ("Ddaajy<t ", "Đật "),
+        ("chaof<<af ", "chà "),
+        ("toans<n ", "toán "),
+        ("tesst<t ", "test "),
+        ("khoong<< ", "khô "),
+    ] {
+        assert_eq!(typed(Method::Telex, keys), expected, "{keys}");
+    }
+    assert_eq!(typed(Method::Vni, "vie65n<t "), "việt ");
+    assert_eq!(typed(Method::Vni, "d9uo7c5<<o7c5 "), "được ");
 }

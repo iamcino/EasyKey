@@ -22,3 +22,4 @@
 {"id": "telex-tone-before-final-cach-space", "mode": "telex", "keys": ["c", "a", "s", "c", "h", " "], "expect_text": "cách ", "expect_state": null, "source": "decision:2.0", "covers": "spec 2.2"}
 {"id": "telex-tone-before-final-test-space", "mode": "telex", "keys": ["t", "e", "s", "t", " "], "expect_text": "test ", "expect_state": null, "source": "decision:2.0", "covers": "spec 2.2"}
 {"id": "telex-tone-before-final-form-space", "mode": "telex", "keys": ["f", "o", "r", "m", " "], "expect_text": "form ", "expect_state": null, "source": "decision:2.0", "covers": "spec 2.2"}
+{"id": "telex-edit-back-mid-before-compose-2x", "mode": "telex", "keys": ["t", "i", "e", "e", "{BACK}", "n", "g", "s"], "expect_text": "tíng", "expect_state": null, "source": "decision:2.0", "covers": "spec 2.4", "supersedes": "telex-edit-back-mid-before-compose"}

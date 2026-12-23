@@ -15,7 +15,7 @@
 //! combinations) and Ctrl/Win chords pass through untouched.
 //!
 //! Clean-room: written from `docs/architecture.md` sections 2 and 4.
-//! 1.x source was not opened.
+//! No 1.x code is in here (R-LIC-2).
 
 #![cfg(windows)]
 
@@ -24,30 +24,31 @@ use crate::hook::{
     is_password_control, modifier_bit, ChatWatch, HookDriver, HookKey, ModifierTap, OutputPlan,
     SwitchChord,
 };
-use crate::password::{Answer, PasswordGate};
+use crate::password::{Answer, Kind, PasswordGate};
 use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
 use crate::settings::Settings;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, HKL,
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MAPVK_VK_TO_VSC_EX, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE,
-    VK_HOME, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NUMLOCK,
-    VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT,
-    VK_TAB, VK_UP,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC_EX, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN,
+    VK_END, VK_ESCAPE, VK_HOME, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
+    VK_NEXT, VK_NUMLOCK, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN,
+    VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
-    GetWindowLongW, GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SetWindowsHookExW,
-    GUITHREADINFO, GWL_STYLE, HC_ACTION, KBDLLHOOKSTRUCT, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE,
-    WM_NCLBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
+    GetWindowLongW, GetWindowThreadProcessId, PostMessageW, PostThreadMessageW,
+    SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, GUITHREADINFO, GWL_STYLE,
+    HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP,
+    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_NCLBUTTONDOWN,
+    WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 
 /// Marker placed in `dwExtraInfo` on our own injected input so the
@@ -197,12 +198,37 @@ fn unicode_char_in(layout: HKL, vk: u32, scan: u32) -> Option<char> {
 /// injected event carries [`INJECTED_MAGIC`] so the hook callback
 /// ignores it.
 pub fn send_output_plan(plan: &OutputPlan) {
+    send_plan(plan, false);
+}
+
+/// `completes`: the field puts the rest of an address after the caret and
+/// selects it, so the first Backspace would only take that away. Selecting one
+/// more letter to the left first makes it take both.
+fn send_plan(plan: &OutputPlan, completes: bool) {
     if plan.is_noop() {
         return;
     }
     unsafe {
         let mut inputs: Vec<INPUT> =
-            Vec::with_capacity(plan.backspaces * 2 + plan.text.encode_utf16().count() * 2 + 2);
+            Vec::with_capacity(plan.backspaces * 2 + plan.text.encode_utf16().count() * 2 + 6);
+        // With Shift held for a capital, only the arrow is missing.
+        if completes && plan.backspaces > 0 {
+            let shift = !modifier_down(VK_SHIFT);
+            if shift {
+                inputs.push(keybd_input(VK_SHIFT, 0, 0));
+            }
+            // Without this flag it is the arrow of the number pad, which
+            // Windows does not combine with Shift.
+            inputs.push(keybd_input(VK_LEFT, 0, KEYEVENTF_EXTENDEDKEY));
+            inputs.push(keybd_input(
+                VK_LEFT,
+                0,
+                KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+            ));
+            if shift {
+                inputs.push(keybd_input(VK_SHIFT, 0, KEYEVENTF_KEYUP));
+            }
+        }
         for _ in 0..plan.backspaces {
             push_vk_tap(&mut inputs, VK_BACK);
         }
@@ -338,6 +364,8 @@ pub struct HookRuntime {
     focus_is_plain_text: AtomicBool,
     /// UI Automation verdict for fields without a window of their own.
     password_gate: Mutex<PasswordGate>,
+    /// A [`Kind`]: what the focused element is.
+    kind: AtomicU8,
     /// Tab was what may have moved the focus last.
     moved_by_tab: AtomicBool,
     /// Legacy guard holds: the switch chord and input belong to Legacy.
@@ -360,6 +388,7 @@ impl HookRuntime {
             focus_is_password: AtomicBool::new(false),
             focus_is_plain_text: AtomicBool::new(false),
             password_gate: Mutex::new(PasswordGate::default()),
+            kind: AtomicU8::new(Kind::Text as u8),
             moved_by_tab: AtomicBool::new(false),
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
@@ -427,6 +456,10 @@ impl HookRuntime {
         if let Ok(mut driver) = self.driver.lock() {
             driver.reset();
         }
+    }
+
+    fn is(&self, kind: Kind) -> bool {
+        self.kind.load(Ordering::SeqCst) == kind as u8
     }
 
     /// Switch chord check on the raw key-down, before translation.
@@ -501,6 +534,7 @@ impl HookRuntime {
             return;
         }
         self.moved_by_tab.store(tab, Ordering::SeqCst);
+        self.kind.store(Kind::Text as u8, Ordering::SeqCst);
         if let Ok(mut gate) = self.password_gate.lock() {
             gate.invalidate(now_ms());
         }
@@ -577,6 +611,32 @@ impl HookRuntime {
         }
     }
 
+    /// Runs on the thread of the hooks, so no key comes in between.
+    fn settle(&self) {
+        let elsewhere = self.reset_pending.load(Ordering::SeqCst)
+            || self.focus_is_password.load(Ordering::SeqCst)
+            || self.password_gate.lock().map_or(true, |gate| {
+                gate.is_waiting() || gate.holds_raw(now_ms(), focused_control() as usize)
+            });
+        let types =
+            self.enabled.load(Ordering::SeqCst) && !self.pass_through.load(Ordering::SeqCst);
+        // With one of these down, a sent key would be a command.
+        let command = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(modifier_down);
+        if elsewhere || !types || command {
+            return;
+        }
+        let plan = self
+            .driver
+            .lock()
+            .ok()
+            .and_then(|mut driver| driver.settle());
+        if let Some(plan) = plan {
+            send_plan(&plan, self.is(Kind::Completes));
+        }
+    }
+
     fn type_key(&self, vk: u32, scan: u32) -> bool {
         if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
             return false;
@@ -605,6 +665,16 @@ impl HookRuntime {
         };
         if vk == VK_TAB as u32 {
             self.focus_may_move(true);
+        }
+        if vk == VK_RETURN as u32 {
+            // From the address bar into the page.
+            self.kind.store(Kind::Text as u8, Ordering::SeqCst);
+            crate::password_win::request();
+        }
+        // A new name for a file has a text box with a window of its own.
+        if self.is(Kind::List) && !self.focus_is_plain_text.load(Ordering::SeqCst) {
+            self.reset_driver();
+            return false;
         }
         let key = translate_hook_key(vk, scan, true);
         if self.chat.lock().is_ok_and(|mut chat| chat.in_command(key)) {
@@ -659,7 +729,7 @@ impl HookRuntime {
         if !plan.suppressed || plan.plain.is_some_and(|c| host_reads(vk, scan, c)) {
             return false;
         }
-        send_output_plan(&plan);
+        send_plan(&plan, self.is(Kind::Completes));
         true
     }
 }
@@ -779,10 +849,15 @@ pub(crate) fn password_question() -> Option<PasswordQuestion> {
     })
 }
 
-pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer) {
+pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, kind: Kind) {
     if let Some(runtime) = shared() {
         if let Ok(mut gate) = runtime.password_gate.lock() {
-            gate.resolve(generation, window, answer);
+            if gate.generation() == generation {
+                runtime.kind.store(kind as u8, Ordering::SeqCst);
+            }
+            if gate.resolve(generation, window, answer) && answer == Answer::NotPassword {
+                tell_hook_thread(WM_SETTLE);
+            }
         }
     }
 }
@@ -844,8 +919,34 @@ fn control_is_password(hwnd: HWND) -> Option<bool> {
     }
 }
 
+/// A fault in here must not end the program: the key or click goes on to the
+/// app, and the next word starts afresh.
+fn guarded(callback: impl FnOnce() -> bool) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(callback)).unwrap_or_else(|_| {
+        tracing::error!("a fault while handling a key or click");
+        if let Some(runtime) = shared() {
+            runtime.driver.clear_poison();
+            runtime.password_gate.clear_poison();
+            runtime.modifier_tap.clear_poison();
+            runtime.chat.clear_poison();
+            runtime.switch_chord.clear_poison();
+            runtime.convert_chord.clear_poison();
+            runtime.reset_pending.store(true, Ordering::SeqCst);
+        }
+        false
+    })
+}
+
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 && wparam as u32 != WM_MOUSEMOVE {
+    guarded(|| {
+        on_mouse_event(code, wparam as u32);
+        false
+    });
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+fn on_mouse_event(code: i32, message: u32) {
+    if code == HC_ACTION as i32 && message != WM_MOUSEMOVE {
         if let Some(runtime) = shared() {
             if let Ok(mut tap) = runtime.modifier_tap.lock() {
                 tap.spoil();
@@ -854,7 +955,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     }
     if code == HC_ACTION as i32
         && matches!(
-            wparam as u32,
+            message,
             WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_NCLBUTTONDOWN
         )
     {
@@ -866,7 +967,6 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             runtime.focus_may_move(false);
         }
     }
-    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
 }
 
 /// Share the runtime with the hook callbacks, then install them. Returns
@@ -885,17 +985,65 @@ pub fn install_for_shared(runtime: &Arc<HookRuntime>) -> bool {
         .name("easykey2-hooks".into())
         .spawn(move || unsafe {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-            let none = std::ptr::null_mut();
-            let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_proc), none, 0);
-            if !keyboard.is_null() {
-                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), none, 0);
-            }
-            let _ = installed.send(!keyboard.is_null());
+            let mut hooks = set_hooks();
+            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+            let _ = installed.send(hooks.is_some());
             // Windows runs the hooks inside this call.
             let mut message: MSG = std::mem::zeroed();
-            while GetMessageW(&mut message, none, 0, 0) > 0 {}
+            while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+                if message.message == WM_SETTLE {
+                    guarded(|| {
+                        if let Some(runtime) = shared() {
+                            runtime.settle();
+                        }
+                        false
+                    });
+                }
+                if message.message != WM_RENEW {
+                    continue;
+                }
+                // The new ones first: no key can come between.
+                if let Some(new) = set_hooks() {
+                    if let Some(old) = hooks.replace(new) {
+                        old.into_iter().for_each(|hook| {
+                            UnhookWindowsHookEx(hook);
+                        });
+                    }
+                }
+            }
         });
     thread.is_ok() && answer.recv().unwrap_or(false)
+}
+
+const WM_RENEW: u32 = WM_APP + 1;
+/// A field turned out to hold no password.
+const WM_SETTLE: u32 = WM_APP + 2;
+static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+
+unsafe fn set_hooks() -> Option<[HHOOK; 2]> {
+    let none = std::ptr::null_mut();
+    let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_proc), none, 0);
+    if keyboard.is_null() {
+        return None;
+    }
+    Some([
+        keyboard,
+        SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), none, 0),
+    ])
+}
+
+/// Windows takes a hook away, and tells nobody, when a busy computer made it
+/// answer late a few times. So it is set again each time another app comes to
+/// the front.
+pub fn renew_hooks() {
+    tell_hook_thread(WM_RENEW);
+}
+
+fn tell_hook_thread(message: u32) {
+    let thread = HOOK_THREAD.load(Ordering::SeqCst);
+    if thread != 0 {
+        unsafe { PostThreadMessageW(thread, message, 0, 0) };
+    }
 }
 
 unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -904,13 +1052,15 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
         let down = wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN;
         let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
         if !ptr.is_null() {
-            (*ptr).on_hook_event(
-                event.vkCode,
-                event.scanCode,
-                down,
-                event.dwExtraInfo,
-                event.flags,
-            )
+            guarded(|| {
+                (*ptr).on_hook_event(
+                    event.vkCode,
+                    event.scanCode,
+                    down,
+                    event.dwExtraInfo,
+                    event.flags,
+                )
+            })
         } else {
             false
         }
@@ -972,7 +1122,12 @@ mod tests {
         let mut times = Vec::new();
         for key in "TIEENGS VIEETJ RAATS NHANH ".repeat(20).bytes() {
             let question = password_question().unwrap();
-            password_answer(question.generation, question.window, Answer::NotPassword);
+            password_answer(
+                question.generation,
+                question.window,
+                Answer::NotPassword,
+                Kind::Text,
+            );
             for flags in [0, KEYEVENTF_KEYUP] {
                 let mut input = keybd_input(key.into(), 0, flags);
                 input.Anonymous.ki.dwExtraInfo = 0;

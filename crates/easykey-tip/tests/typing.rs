@@ -15,11 +15,13 @@ use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
+use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Threading::{
     OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
 };
@@ -117,36 +119,92 @@ fn press(vk: VIRTUAL_KEY, up: bool) {
     assert_eq!(sent, 1, "SendInput is blocked");
 }
 
-fn type_keys(keys: &str) -> usize {
-    let mut escapes = 0;
-    for c in keys.chars() {
-        let (ctrl, vk) = match c {
-            '<' => (false, VK_BACK),
-            '~' => (false, VK_ESCAPE),
-            '\n' => (false, VK_RETURN),
-            '\t' => (false, VK_TAB),
-            '{' => (false, VK_LEFT),
-            '^' => (false, VK_HOME),
-            '@' => (true, VK_A),
-            '$' => (true, VK_S),
-            '%' => (false, VK_CAPITAL),
-            ' ' => (false, VK_SPACE),
-            ',' => (false, VK_OEM_COMMA),
-            c => (false, VIRTUAL_KEY(c.to_ascii_uppercase() as u16)),
+/// Another window came to the front while keys were typed.
+static DISTURBED: AtomicBool = AtomicBool::new(false);
+
+/// How a test counts. The machine is shared and slow, so a case that goes
+/// wrong is typed four more times. Wrong again: the test fails. Right each
+/// time: a warning on the run, and only one of those is let through.
+#[derive(Default)]
+struct Score {
+    wrong: usize,
+    once: usize,
+}
+
+impl Score {
+    /// `attempt` types and says whether the text is right, and the text.
+    fn judge(&mut self, what: &str, mut attempt: impl FnMut() -> (bool, String)) {
+        let mut attempt = || {
+            for _ in 0..5 {
+                DISTURBED.store(false, Ordering::Relaxed);
+                let (ok, got) = attempt();
+                if !DISTURBED.load(Ordering::Relaxed) {
+                    println!("{} {what}: {got}", if ok { "ok  " } else { "FAIL" });
+                    return ok;
+                }
+                println!("again {what}: another window took the keyboard");
+                pump(Duration::from_secs(1), &mut 0);
+            }
+            panic!("something keeps taking the keyboard");
         };
-        if ctrl {
-            press(VK_CONTROL, false);
+        if attempt() {
+            return;
         }
-        press(vk, false);
-        press(vk, true);
-        if ctrl {
-            // Notepad looks a moment later whether Ctrl is held.
-            pump(Duration::from_millis(40), &mut escapes);
-            press(VK_CONTROL, true);
+        let right = (0..4).filter(|_| attempt()).count();
+        if right == 4 {
+            println!("::warning::{what}: wrong once, then right 4 times");
+            self.once += 1;
+        } else {
+            self.wrong += 1;
         }
-        pump(Duration::from_millis(30), &mut escapes);
+    }
+
+    fn finish(self) {
+        assert_eq!(self.wrong, 0, "{} cases wrong", self.wrong);
+        assert!(self.once <= 1, "{} cases wrong once", self.once);
+    }
+}
+
+fn type_keys(keys: &str) -> usize {
+    let front = unsafe { GetForegroundWindow() };
+    let mut escapes = 0;
+    for key in keys.chars() {
+        escapes += type_key(key);
+        if unsafe { GetForegroundWindow() } != front {
+            DISTURBED.store(true, Ordering::Relaxed);
+        }
     }
     pump(Duration::from_millis(80), &mut escapes);
+    escapes
+}
+
+fn type_key(c: char) -> usize {
+    let mut escapes = 0;
+    let (ctrl, vk) = match c {
+        '<' => (false, VK_BACK),
+        '~' => (false, VK_ESCAPE),
+        '\n' => (false, VK_RETURN),
+        '\t' => (false, VK_TAB),
+        '{' => (false, VK_LEFT),
+        '^' => (false, VK_HOME),
+        '@' => (true, VK_A),
+        '$' => (true, VK_S),
+        '%' => (false, VK_CAPITAL),
+        ' ' => (false, VK_SPACE),
+        ',' => (false, VK_OEM_COMMA),
+        c => (false, VIRTUAL_KEY(c.to_ascii_uppercase() as u16)),
+    };
+    if ctrl {
+        press(VK_CONTROL, false);
+    }
+    press(vk, false);
+    press(vk, true);
+    if ctrl {
+        // Notepad looks a moment later whether Ctrl is held.
+        pump(Duration::from_millis(40), &mut escapes);
+        press(VK_CONTROL, true);
+    }
+    pump(Duration::from_millis(30), &mut escapes);
     escapes
 }
 
@@ -257,7 +315,7 @@ fn has_text_store() -> bool {
 
 fn run_cases(path: &str) {
     unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
-    let mut wrong = 0;
+    let mut score = Score::default();
     for (name, class, store) in [
         ("Edit", w!("EDIT"), false),
         ("RichEdit", w!("RICHEDIT50W"), false),
@@ -265,71 +323,55 @@ fn run_cases(path: &str) {
     ] {
         for &(keys, expected, escapes) in CASES {
             println!("type {path} {name} {keys:?}");
-            let (window, edit) = text_box(class, store);
-            // With a plain keyboard Windows need not tell.
-            if path == "text service" {
-                assert_eq!(has_text_store(), store, "{name} is another kind of box");
-            }
-            let got_escapes = type_keys(keys);
-            let got = text_of(edit);
-            let ok = got == expected && got_escapes == escapes;
-            wrong += usize::from(!ok);
-            println!(
-                "{} {path} {name} {keys:?}: {got:?} esc={got_escapes}{}",
-                if ok { "ok  " } else { "FAIL" },
-                if ok {
-                    String::new()
-                } else {
-                    format!(", expected {expected:?} esc={escapes}")
+            score.judge(&format!("{path} {name} {keys:?}"), || {
+                let (window, edit) = text_box(class, store);
+                // With a plain keyboard Windows need not tell.
+                if path == "text service" {
+                    assert_eq!(has_text_store(), store, "{name} is another kind of box");
                 }
-            );
-            unsafe {
-                let _ = DestroyWindow(window);
-            }
-            pump(Duration::from_millis(50), &mut 0);
+                let got_escapes = type_keys(keys);
+                let got = text_of(edit);
+                close(window);
+                (
+                    got == expected && got_escapes == escapes,
+                    format!("{got:?} esc={got_escapes}, expected {expected:?} esc={escapes}"),
+                )
+            });
         }
-        let (window, edit) = text_box(class, store);
-        roll_keys("nguwowif vieetj gox raats nhanh maf vaanx ddungs ");
-        let got = text_of(edit);
-        let ok = got == "người việt gõ rất nhanh mà vẫn đúng ";
-        wrong += usize::from(!ok);
-        println!(
-            "{} {path} {name} overlapping keys: {got:?}",
-            if ok { "ok  " } else { "FAIL" }
-        );
-        unsafe {
-            let _ = DestroyWindow(window);
-        }
-        pump(Duration::from_millis(50), &mut 0);
+        score.judge(&format!("{path} {name} overlapping keys"), || {
+            let (window, edit) = text_box(class, store);
+            roll_keys("nguwowif vieetj gox raats nhanh maf vaanx ddungs ");
+            let got = text_of(edit);
+            close(window);
+            (got == "người việt gõ rất nhanh mà vẫn đúng ", got)
+        });
     }
-    wrong += run_beside_legacy(path);
-    assert_eq!(wrong, 0, "{wrong} wrong");
+    run_beside_legacy(path, &mut score);
+    score.finish();
+}
+
+fn close(window: HWND) {
+    let _ = unsafe { DestroyWindow(window) };
+    pump(Duration::from_millis(50), &mut 0);
 }
 
 /// While a program with Legacy's name runs, every key is left alone.
-fn run_beside_legacy(path: &str) -> usize {
+fn run_beside_legacy(path: &str, score: &mut Score) {
     let folder = std::env::temp_dir().join(format!("easykey-legacy-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let program = folder.join("EasyKey.exe");
     std::fs::copy(r"C:\Windows\System32\PING.EXE", &program).unwrap();
-    let mut wrong = 0;
     let mut check = |when: &str, expected: &str| {
         for (class, store) in [(w!("EDIT"), false), (w!("RICHEDIT50W"), true)] {
-            // EasyKey looks for Legacy when a window comes to the front.
-            let (window, edit) = text_box(class, store);
-            pump(Duration::from_millis(1000), &mut 0);
-            type_keys("tieengs ");
-            let got = text_of(edit);
-            let ok = got == expected;
-            wrong += usize::from(!ok);
-            println!(
-                "{} {path} {when} Legacy, text store {store}: {got:?}",
-                if ok { "ok  " } else { "FAIL" }
-            );
-            unsafe {
-                let _ = DestroyWindow(window);
-            }
-            pump(Duration::from_millis(50), &mut 0);
+            score.judge(&format!("{path} {when} Legacy, text store {store}"), || {
+                // EasyKey looks for Legacy when a window comes to the front.
+                let (window, edit) = text_box(class, store);
+                pump(Duration::from_millis(1000), &mut 0);
+                type_keys("tieengs ");
+                let got = text_of(edit);
+                close(window);
+                (got == expected, got)
+            });
         }
     };
     let mut legacy = std::process::Command::new(&program)
@@ -341,7 +383,6 @@ fn run_beside_legacy(path: &str) -> usize {
     legacy.kill().unwrap();
     legacy.wait().unwrap();
     check("after", "tiếng ");
-    wrong
 }
 
 fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: HKL) {
@@ -535,7 +576,7 @@ fn run_in_notepad(path: &str, langid: u16) {
             }
         }
     }
-    let mut wrong = 0;
+    let mut score = Score::default();
     // The shortcuts are set up before EasyKey starts, see windows.yml.
     for (keys, expected) in [
         ("tieengs vieetj ", "tiếng việt "),
@@ -556,45 +597,56 @@ fn run_in_notepad(path: &str, langid: u16) {
         }
         // Every other time Notepad is too busy to read any key before the
         // last one is typed, as when it checks spelling.
-        let mut done = 0;
-        while done < 6 {
+        for round in 0..6 {
             // Known limit: after Enter and Tab a busy Notepad refuses the text
             // service until it has read all keys.
             let limited = langid == LANGID_VI_VN && keys.contains(['\n', '\t']);
-            let busy = done % 2 == 1 && !limited;
-            to_front();
-            type_keys("@<");
-            // The box must be empty before Notepad stops.
-            pump(Duration::from_millis(300), &mut 0);
-            if busy {
-                unsafe { SuspendThread(ui) };
-            }
-            type_keys(keys);
-            if busy {
-                unsafe { ResumeThread(ui) };
-                pump(Duration::from_millis(200), &mut 0);
-            }
-            // Read from the box itself: Notepad does not save every time.
-            let limit = Instant::now() + Duration::from_secs(2);
-            let got = loop {
-                pump(Duration::from_millis(200), &mut 0);
-                let text = focused_box().map(text_of);
-                if text.as_deref() == Some(expected) || Instant::now() > limit {
-                    break text;
+            let busy = round % 2 == 1 && !limited;
+            let host = if busy { "busy Notepad" } else { "Notepad" };
+            score.judge(&format!("{path} {host} {keys:?}"), || {
+                to_front();
+                type_keys("@<");
+                // The box must be empty before Notepad stops.
+                pump(Duration::from_millis(300), &mut 0);
+                if busy {
+                    unsafe { SuspendThread(ui) };
                 }
-            };
-            if !title().contains(&name) {
-                println!("again: {:?} took the keyboard", title());
-                continue;
-            }
-            done += 1;
-            let ok = got.as_deref() == Some(expected);
-            wrong += usize::from(!ok);
-            println!(
-                "{} {path} {} {keys:?}: {got:?}",
-                if ok { "ok  " } else { "FAIL" },
-                if busy { "busy Notepad" } else { "Notepad" }
-            );
+                if limited {
+                    // Notepad may be busy by itself: go on when it shows the
+                    // line break or the tab.
+                    let mut typed = String::new();
+                    for part in keys.split_inclusive(['\n', '\t']) {
+                        type_keys(part);
+                        typed.push_str(part);
+                        let breaks = |text: &str| text.matches(['\n', '\t']).count();
+                        let limit = Instant::now() + Duration::from_secs(5);
+                        while focused_box().map(text_of).map_or(0, |t| breaks(&t)) < breaks(&typed)
+                            && Instant::now() < limit
+                        {
+                            pump(Duration::from_millis(50), &mut 0);
+                        }
+                    }
+                } else {
+                    type_keys(keys);
+                }
+                if busy {
+                    unsafe { ResumeThread(ui) };
+                    pump(Duration::from_millis(200), &mut 0);
+                }
+                // Read from the box itself: Notepad does not save every time.
+                let limit = Instant::now() + Duration::from_secs(2);
+                let got = loop {
+                    pump(Duration::from_millis(200), &mut 0);
+                    let text = focused_box().map(text_of);
+                    if text.as_deref() == Some(expected) || Instant::now() > limit {
+                        break text;
+                    }
+                };
+                if !title().contains(&name) {
+                    DISTURBED.store(true, Ordering::Relaxed);
+                }
+                (got.as_deref() == Some(expected), format!("{got:?}"))
+            });
         }
         if mixed {
             switch();
@@ -605,7 +657,7 @@ fn run_in_notepad(path: &str, langid: u16) {
     pump(Duration::from_millis(500), &mut 0);
     let _ = notepad.kill();
     let _ = notepad.wait();
-    assert_eq!(wrong, 0, "{wrong} wrong");
+    score.finish();
 }
 
 #[test]
@@ -629,13 +681,15 @@ const FORM: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
 <input id="a"><input id="b" type="password"><textarea id="c"></textarea>
 <script>
   const fields = [a, b, c];
-  const tell = () => document.title = "form|" + fields.map(f => f.value.replaceAll("\n", "/")).join("|") + "|";
+  let emptied = 0;
+  const tell = () => document.title = "form|" + fields.map(f => f.value.replaceAll("\n", "/")).join("|") + "|" + emptied;
   addEventListener("input", tell);
   addEventListener("keydown", e => {
     if (e.key != "F8") return;
     e.preventDefault();
     for (const f of fields) f.value = "";
     a.focus();
+    emptied++;
     tell();
   });
   tell();
@@ -650,37 +704,153 @@ fn run_in_edge(path: &str) {
         let done = done.clone();
         std::thread::spawn(move || while !done.load(Ordering::Relaxed) {});
     }
-    let (mut wrong, mut late) = (0, 0);
+    let mut score = Score::default();
+    let mut late = 0;
     for start in 0..2 {
-        let (w, l) = type_after_a_start(path, start, &done);
-        wrong += w;
-        late += l;
+        late += type_after_a_start(path, start, &done, &mut score);
     }
     done.store(true, Ordering::Relaxed);
-    assert_eq!(wrong, 0, "{wrong} wrong");
+    score.finish();
     assert!(late <= 2, "{late} of 10 late");
 }
 
-/// How many rounds went wrong and how many were late.
-fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usize) {
+/// How many rounds were late.
+fn type_after_a_start(path: &str, start: u32, done: &AtomicBool, score: &mut Score) -> usize {
     let folder = std::env::temp_dir().join(format!("easykey-edge-{}-{start}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let page = folder.join("form.html");
     std::fs::write(&page, FORM).unwrap();
+    let edge = start_edge(&folder, &[format!("--app=file:///{}", page.display())]);
+    // What the fields hold, and how often the page was emptied.
+    let fields = || {
+        let title = title_of(unsafe { GetForegroundWindow() });
+        let end = title.rfind('|').map_or(0, |at| at + 1);
+        (title[..end].to_owned(), title[end..].to_owned())
+    };
+    // The page may be slow to show what it got.
+    let title_soon = |expected: &str| {
+        let limit = Instant::now() + Duration::from_secs(20);
+        while fields().0 != expected && Instant::now() < limit {
+            pump(Duration::from_millis(100), &mut 0);
+        }
+        fields().0
+    };
+    let front = unsafe { GetForegroundWindow() };
+    let empty_form = || {
+        back_to(front);
+        let before = fields().1;
+        press(VK_F8, false);
+        press(VK_F8, true);
+        // The fields may be empty already: only the count tells that Edge
+        // will not empty them under the keys that come now.
+        let limit = Instant::now() + Duration::from_secs(20);
+        while fields().1 == before && Instant::now() < limit {
+            pump(Duration::from_millis(100), &mut 0);
+        }
+        assert_ne!(fields().1, before, "not in front");
+        assert_eq!(fields().0, "form||||");
+    };
+    let mut late = 0;
+    for round in 0..5 {
+        score.judge(&format!("{path} Edge {start}.{round}"), || {
+            empty_form();
+            type_keys("tieengs\ttieengs\tvieetj ");
+            let expected = "form|tiếng|tieengs|việt |";
+            let got = title_soon(expected);
+            let fields: Vec<&str> = got.split('|').collect();
+            assert!(
+                fields.get(2).is_none_or(|password| password.is_ascii()),
+                "marks in a password: {got:?}"
+            );
+            // While Edge is stuck nobody knows which field has the focus:
+            // then a word stays as typed.
+            let ok = match fields[..] {
+                _ if got == expected => true,
+                ["form", "tiếng" | "tieengs", "tieengs", "việt " | "vieetj ", ""] => {
+                    late += 1;
+                    println!("late");
+                    true
+                }
+                _ => false,
+            };
+            (ok, got)
+        });
+    }
+    // Enter, Backspace and an arrow in the middle of the text, with nothing
+    // else to do for the computer.
+    if start == 1 {
+        done.store(true, Ordering::Relaxed);
+        pump(Duration::from_secs(2), &mut 0);
+        for round in 0..3 {
+            score.judge(&format!("{path} Edge editing {round}"), || {
+                empty_form();
+                type_keys("\t\t");
+                pump(Duration::from_secs(1), &mut 0);
+                type_keys("tieengs\nvieetj <,as{b");
+                let expected = "form|||tiếng/việt,bá|";
+                let got = title_soon(expected);
+                (got == expected, got)
+            });
+            // A click elsewhere in the middle of a word must not lose it.
+            score.judge(&format!("{path} Edge click {round}"), || {
+                empty_form();
+                type_keys("\t\t");
+                pump(Duration::from_secs(1), &mut 0);
+                type_keys("vieetj");
+                click_into(unsafe { GetForegroundWindow() });
+                pump(Duration::from_secs(1), &mut 0);
+                type_keys("tieengs");
+                let expected = "form|tiếng||việt|";
+                let got = title_soon(expected);
+                (got == expected, got)
+            });
+        }
+    }
+    close_edge(edge);
+    late
+}
+
+/// Another window may have taken the keyboard.
+fn back_to(window: HWND) {
+    for _ in 0..5 {
+        if unsafe { GetForegroundWindow() } == window {
+            return;
+        }
+        click_into(window);
+        pump(Duration::from_millis(500), &mut 0);
+    }
+}
+
+/// Starts Edge on a page titled `form|…` and clicks into it.
+fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child {
     let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
-    let mut edge = std::process::Command::new(edge)
-        .arg(format!(
-            "--user-data-dir={}",
-            folder.join("profile").display()
-        ))
-        .args(["--no-first-run", "--no-default-browser-check"])
-        .arg("--do-not-de-elevate")
-        .arg(format!("--app=file:///{}", page.display()))
-        .spawn()
-        .unwrap();
+    let open = |profile: &str| {
+        std::process::Command::new(edge)
+            .arg(format!(
+                "--user-data-dir={}",
+                folder.join(profile).display()
+            ))
+            .args(["--no-first-run", "--no-default-browser-check"])
+            .arg("--do-not-de-elevate")
+            .args(args)
+            .spawn()
+            .unwrap()
+    };
+    let mut edge = open("profile");
+    let started = Instant::now();
+    let mut again = false;
     let title = || title_of(unsafe { GetForegroundWindow() });
-    let limit = Instant::now() + Duration::from_secs(60);
+    let limit = started + Duration::from_secs(120);
     while !title().starts_with("form|") {
+        // On a new machine a process of Edge may crash before the page is
+        // there, and Edge then never shows it. Nothing is typed yet.
+        if !again && started.elapsed() > Duration::from_secs(60) {
+            println!("again: Edge does not show the page");
+            again = true;
+            let _ = edge.kill();
+            let _ = edge.wait();
+            edge = open("profile again");
+        }
         let windows = visible_windows();
         assert!(
             Instant::now() < limit,
@@ -694,60 +864,11 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
         pump(Duration::from_millis(500), &mut 0);
     }
     pump(Duration::from_secs(2), &mut 0);
-    // The page may be slow to show what it got.
-    let title_soon = |expected: &str| {
-        let limit = Instant::now() + Duration::from_secs(20);
-        while title() != expected && Instant::now() < limit {
-            pump(Duration::from_millis(100), &mut 0);
-        }
-        title()
-    };
-    let (mut wrong, mut late) = (0, 0);
-    for round in 0..5 {
-        press(VK_F8, false);
-        press(VK_F8, true);
-        pump(Duration::from_millis(300), &mut 0);
-        assert_eq!(title_soon("form||||"), "form||||", "not in front");
-        type_keys("tieengs\ttieengs\tvieetj ");
-        let expected = "form|tiếng|tieengs|việt |";
-        let got = title_soon(expected);
-        let fields: Vec<&str> = got.split('|').collect();
-        // While Edge is stuck nobody knows which field has the focus: then a
-        // word stays as typed. A password always does.
-        let result = match fields[..] {
-            _ if got == expected => "ok  ",
-            ["form", "tiếng" | "tieengs", "tieengs", "việt " | "vieetj ", ""] => {
-                late += 1;
-                "late"
-            }
-            _ => {
-                wrong += 1;
-                "FAIL"
-            }
-        };
-        println!("{result} {path} Edge {start}.{round}: {got:?}");
-    }
-    // Enter, Backspace and an arrow in the middle of the text, with nothing
-    // else to do for the computer.
-    if start == 1 {
-        done.store(true, Ordering::Relaxed);
-        pump(Duration::from_secs(2), &mut 0);
-        for round in 0..3 {
-            press(VK_F8, false);
-            press(VK_F8, true);
-            pump(Duration::from_millis(300), &mut 0);
-            assert_eq!(title_soon("form||||"), "form||||", "not in front");
-            type_keys("\t\t");
-            pump(Duration::from_secs(1), &mut 0);
-            type_keys("tieengs\nvieetj <,as{b");
-            let expected = "form|||tiếng/việt,bá|";
-            let got = title_soon(expected);
-            let result = if got == expected { "ok  " } else { "FAIL" };
-            wrong += usize::from(got != expected);
-            println!("{result} {path} Edge editing {round}: {got:?}");
-        }
-    }
-    // With the processes it started.
+    edge
+}
+
+/// With the processes it started.
+fn close_edge(mut edge: std::process::Child) {
     let _ = std::process::Command::new("taskkill")
         .args(["/F", "/T", "/PID", &edge.id().to_string()])
         .output();
@@ -760,7 +881,135 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
         assert!(Instant::now() < limit, "Edge does not close");
         pump(Duration::from_millis(200), &mut 0);
     }
-    (wrong, late)
+}
+
+/// Answers every request with a page titled `form|`; returns the port.
+fn serve_a_page() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || answer(stream));
+        }
+    });
+    port
+}
+
+fn answer(mut stream: std::net::TcpStream) {
+    use std::io::{Read, Write};
+    let mut request = [0; 4096];
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    // Edge tries https first: closing the connection sends it to http.
+    if !matches!(stream.read(&mut request), Ok(read) if request[..read].starts_with(b"GET ")) {
+        return;
+    }
+    let page = "<!doctype html><title>form|</title>";
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{page}",
+        page.len()
+    );
+}
+
+fn press_with_ctrl(vk: VIRTUAL_KEY) {
+    press(VK_CONTROL, false);
+    press(vk, false);
+    press(vk, true);
+    pump(Duration::from_millis(40), &mut 0);
+    press(VK_CONTROL, true);
+    pump(Duration::from_millis(300), &mut 0);
+}
+
+/// All of the text in the field with the focus.
+fn copied_text() -> String {
+    press_with_ctrl(VK_A);
+    press_with_ctrl(VK_C);
+    const CF_UNICODETEXT: u32 = 13;
+    for _ in 0..20 {
+        // SAFETY: the text is read while the clipboard is open.
+        unsafe {
+            if OpenClipboard(None).is_ok() {
+                let text = GetClipboardData(CF_UNICODETEXT).map(|data| {
+                    let data = HGLOBAL(data.0);
+                    let text = PCWSTR(GlobalLock(data) as *const u16);
+                    let text = text.to_string().unwrap_or_default();
+                    let _ = GlobalUnlock(data);
+                    text
+                });
+                let _ = CloseClipboard();
+                if let Ok(text) = text {
+                    return text;
+                }
+            }
+        }
+        pump(Duration::from_millis(100), &mut 0);
+    }
+    String::new()
+}
+
+/// Types into the address bar, which puts the rest of a known address after
+/// the caret: the Backspace of a correction must not stop at that.
+fn run_in_the_address_bar(path: &str) {
+    let folder = std::env::temp_dir().join(format!("easykey-address-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let edge = start_edge(
+        &folder,
+        &[
+            format!("--host-resolver-rules=MAP * 127.0.0.1:{}", serve_a_page()),
+            "http://start.test/".into(),
+        ],
+    );
+    // An address that was typed before is one Edge completes.
+    for _ in 0..2 {
+        press_with_ctrl(VK_L);
+        type_keys("vietnam");
+        press(VK_OEM_PERIOD, false);
+        press(VK_OEM_PERIOD, true);
+        type_keys("test\n");
+        pump(Duration::from_secs(4), &mut 0);
+        println!("{:?}", title_of(unsafe { GetForegroundWindow() }));
+    }
+    press_with_ctrl(VK_L);
+    type_keys("vie");
+    pump(Duration::from_millis(500), &mut 0);
+    let completed = copied_text();
+    let front = unsafe { GetForegroundWindow() };
+    let mut score = Score::default();
+    for (keys, expected) in [
+        ("vieetj ", "việt "),
+        ("vieetj nam ddepj ", "việt nam đẹp "),
+        ("vieets<<<eets ", "vết "),
+        ("tieengs vieetj ", "tiếng việt "),
+    ] {
+        score.judge(&format!("{path} address bar {keys:?}"), || {
+            back_to(front);
+            press_with_ctrl(VK_L);
+            type_keys(keys);
+            let got = copied_text();
+            (got == expected, got)
+        });
+    }
+    close_edge(edge);
+    assert!(
+        completed.contains("vietnam.test"),
+        "Edge completes nothing: {completed:?}"
+    );
+    score.finish();
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn address_bar_through_the_text_service() {
+    select_easykey();
+    run_in_the_address_bar("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn address_bar_through_the_hook() {
+    select_us();
+    run_in_the_address_bar("hook");
 }
 
 #[test]

@@ -18,3 +18,5 @@ jobs:
           python-version: "3.12"
       - name: Run conformance corpus checker
         run: sh corpus/run-checker.sh
+      - name: The build leaves out the word lists it does not need
+        run: python3 tools/trim_icu_data.py --check
