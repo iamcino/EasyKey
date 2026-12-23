@@ -121,6 +121,8 @@ fn run() {
     }
 }
 
+/// `last` is the field that had the focus, or `None` when the app did not
+/// say in time: then any answer may be about that one.
 fn probe(
     automation: &IUIAutomation,
     known_apps: &mut HashSet<i32>,
@@ -138,7 +140,7 @@ fn probe(
                     is_edit: field.is_edit,
                     same_as_before: last
                         .as_ref()
-                        .is_some_and(|last| is_same(automation, last, &field.element)),
+                        .is_none_or(|last| is_same(automation, last, &field.element)),
                     first_contact: !known_apps.contains(&field.app),
                 };
                 (reply, Some(field))
@@ -148,16 +150,17 @@ fn probe(
         };
         // Moved again: the next message asks about that.
         if crate::hook_win::password_question().map(|q| q.generation) != Some(question.generation) {
+            *last = None;
             return;
         }
         let since = question.waiting_since.unwrap_or(started);
         let asked_for = crate::hook_win::now_ms().saturating_sub(since);
         let waiting = question.waiting_since.is_some();
-        if let Some(answer) = judge(reply, attempt, waiting, asked_for) {
-            if let Some(field) = field {
+        if let Some(answer) = judge(reply, attempt, waiting, asked_for, question.known) {
+            if let Some(field) = &field {
                 known_apps.insert(field.app);
-                *last = Some(field.element);
             }
+            *last = field.map(|field| field.element);
             crate::hook_win::password_answer(question.generation, question.window, answer);
             return;
         }

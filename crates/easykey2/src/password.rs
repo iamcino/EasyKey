@@ -16,12 +16,18 @@
 /// Longest time a missing answer may hold typing raw. The keys typed
 /// meanwhile get their marks once the answer is here.
 pub const PENDING_CAP_MS: u64 = 1500;
+/// The same for a window that has answered before: it will again, and until
+/// then the keys may go into a password.
+pub const PENDING_CAP_KNOWN_MS: u64 = 10_500;
 /// How long to ask again an app that is too busy to answer.
 const BUSY_WAIT_MS: u64 = 1000;
+const BUSY_WAIT_KNOWN_MS: u64 = 10_000;
 /// How long the field from before may still be named as the focused one. A
 /// busy browser names it for a while after Tab. After this it is the
 /// answer: not every Tab or click goes to another field.
 const SAME_FIELD_WAIT_MS: u64 = 200;
+/// And how often it must have said so: on a slow computer that takes longer.
+const SAME_FIELD_TIMES: u32 = 10;
 /// An app builds its automation tree on the first question and may
 /// answer with the page instead of the field, so ask again.
 const RETRIES: u32 = 3;
@@ -42,7 +48,7 @@ pub enum Reply {
     Field {
         is_password: bool,
         is_edit: bool,
-        /// The element the last answer was about.
+        /// The element the last answer was about, or it may be.
         same_as_before: bool,
         /// This app has not named a field before.
         first_contact: bool,
@@ -51,9 +57,17 @@ pub enum Reply {
 
 /// The answer to take from `reply`, or `None` to ask again. `attempt`
 /// counts from 0; `waiting` says that a key or click may have moved the
-/// focus since the last answer, `asked_for_ms` how long ago.
-pub fn judge(reply: Reply, attempt: u32, waiting: bool, asked_for_ms: u64) -> Option<Answer> {
+/// focus since the last answer, `asked_for_ms` how long ago; `known` that
+/// the window has answered before.
+pub fn judge(
+    reply: Reply,
+    attempt: u32,
+    waiting: bool,
+    asked_for_ms: u64,
+    known: bool,
+) -> Option<Answer> {
     let ask_again = match reply {
+        Reply::Busy if known => asked_for_ms < BUSY_WAIT_KNOWN_MS,
         Reply::Busy => asked_for_ms < BUSY_WAIT_MS,
         Reply::Failed => attempt < RETRIES,
         Reply::Field {
@@ -62,7 +76,8 @@ pub fn judge(reply: Reply, attempt: u32, waiting: bool, asked_for_ms: u64) -> Op
             same_as_before,
             first_contact,
         } => {
-            (waiting && same_as_before && asked_for_ms < SAME_FIELD_WAIT_MS)
+            let too_soon = asked_for_ms < SAME_FIELD_WAIT_MS || attempt < SAME_FIELD_TIMES;
+            (waiting && same_as_before && too_soon)
                 || (first_contact && !is_password && !is_edit && attempt < RETRIES)
         }
     };
@@ -91,6 +106,8 @@ enum State {
 pub struct PasswordGate {
     generation: u32,
     window: usize,
+    /// The window that last gave a usable answer.
+    answers: usize,
     state: State,
 }
 
@@ -99,6 +116,7 @@ impl Default for PasswordGate {
         PasswordGate {
             generation: 0,
             window: 0,
+            answers: 0,
             state: State::Known(Answer::Unavailable),
         }
     }
@@ -133,6 +151,9 @@ impl PasswordGate {
             return false;
         }
         self.window = window;
+        if answer != Answer::Unavailable {
+            self.answers = window;
+        }
         self.state = State::Known(answer);
         true
     }
@@ -148,11 +169,21 @@ impl PasswordGate {
         matches!(self.state, State::Pending { .. })
     }
 
-    /// Must this keystroke stay raw?
-    pub fn holds_raw(&self, now_ms: u64) -> bool {
+    /// Has `window` answered before?
+    pub fn knows(&self, window: usize) -> bool {
+        window != 0 && self.answers == window
+    }
+
+    /// Must this keystroke into `window` stay raw?
+    pub fn holds_raw(&self, now_ms: u64, window: usize) -> bool {
+        let cap = if self.knows(window) {
+            PENDING_CAP_KNOWN_MS
+        } else {
+            PENDING_CAP_MS
+        };
         match self.state {
             State::Known(answer) => answer == Answer::Password,
-            State::Pending { since_ms } => now_ms.saturating_sub(since_ms) < PENDING_CAP_MS,
+            State::Pending { since_ms } => now_ms.saturating_sub(since_ms) < cap,
         }
     }
 }
@@ -166,29 +197,38 @@ mod tests {
         let mut gate = PasswordGate::default();
         let g = gate.invalidate(1_000);
         assert!(gate.resolve(g, 7, Answer::Password));
-        assert!(gate.holds_raw(1_000_000), "a known password never expires");
+        assert!(
+            gate.holds_raw(1_000_000, 7),
+            "a known password never expires"
+        );
         let g = gate.invalidate(2_000_000);
         assert!(gate.resolve(g, 7, Answer::NotPassword));
-        assert!(!gate.holds_raw(2_000_000));
+        assert!(!gate.holds_raw(2_000_000, 7));
     }
 
     #[test]
     fn missing_answer_is_raw_first_and_then_gives_way() {
         let mut gate = PasswordGate::default();
         gate.invalidate(1_000);
-        assert!(gate.holds_raw(1_000));
-        assert!(gate.holds_raw(1_000 + PENDING_CAP_MS - 1));
+        assert!(gate.holds_raw(1_000, 7));
+        assert!(gate.holds_raw(1_000 + PENDING_CAP_MS - 1, 7));
         assert!(gate.is_waiting());
-        assert!(!gate.holds_raw(1_000 + PENDING_CAP_MS));
+        assert!(!gate.holds_raw(1_000 + PENDING_CAP_MS, 7));
     }
 
     #[test]
     fn a_busy_app_is_asked_again_before_it_counts_as_silent() {
-        assert_eq!(judge(Reply::Busy, 0, true, 150), None);
-        assert_eq!(judge(Reply::Busy, 6, true, 999), None);
-        assert_eq!(judge(Reply::Busy, 7, true, 1000), Some(Answer::Unavailable));
-        assert_eq!(judge(Reply::Failed, 0, true, 5), None);
-        assert_eq!(judge(Reply::Failed, 3, true, 5), Some(Answer::Unavailable));
+        assert_eq!(judge(Reply::Busy, 0, true, 150, false), None);
+        assert_eq!(judge(Reply::Busy, 6, true, 999, false), None);
+        assert_eq!(
+            judge(Reply::Busy, 7, true, 1000, false),
+            Some(Answer::Unavailable)
+        );
+        assert_eq!(judge(Reply::Failed, 0, true, 5, false), None);
+        assert_eq!(
+            judge(Reply::Failed, 3, true, 5, false),
+            Some(Answer::Unavailable)
+        );
     }
 
     #[test]
@@ -199,19 +239,20 @@ mod tests {
             same_as_before,
             first_contact: false,
         };
-        assert_eq!(judge(field(false, true), 0, true, 15), None);
-        assert_eq!(judge(field(true, true), 0, true, 15), None);
+        assert_eq!(judge(field(false, true), 0, true, 15, false), None);
+        assert_eq!(judge(field(true, true), 0, true, 15, false), None);
         assert_eq!(
-            judge(field(true, false), 1, true, 35),
+            judge(field(true, false), 1, true, 35, false),
             Some(Answer::Password)
         );
+        assert_eq!(judge(field(false, true), 3, true, 400, false), None);
         // Tab stayed in the field, or nothing moved at all.
         assert_eq!(
-            judge(field(false, true), 9, true, 200),
+            judge(field(false, true), 10, true, 200, false),
             Some(Answer::NotPassword)
         );
         assert_eq!(
-            judge(field(false, true), 0, false, 0),
+            judge(field(false, true), 0, false, 0, false),
             Some(Answer::NotPassword)
         );
     }
@@ -224,8 +265,25 @@ mod tests {
             same_as_before: false,
             first_contact: true,
         };
-        assert_eq!(judge(page, 2, false, 120), None);
-        assert_eq!(judge(page, 3, false, 180), Some(Answer::NotPassword));
+        assert_eq!(judge(page, 2, false, 120, false), None);
+        assert_eq!(judge(page, 3, false, 180, false), Some(Answer::NotPassword));
+    }
+
+    #[test]
+    fn a_window_that_answered_before_is_waited_for() {
+        let mut gate = PasswordGate::default();
+        let g = gate.invalidate(0);
+        assert!(!gate.holds_raw(PENDING_CAP_MS, 7));
+        gate.resolve(g, 7, Answer::NotPassword);
+        gate.invalidate(0);
+        assert!(gate.holds_raw(PENDING_CAP_MS, 7));
+        assert!(!gate.holds_raw(PENDING_CAP_MS, 8), "another window");
+        assert!(!gate.holds_raw(PENDING_CAP_KNOWN_MS, 7));
+        assert_eq!(judge(Reply::Busy, 30, true, 9_999, true), None);
+        assert_eq!(
+            judge(Reply::Busy, 30, true, 10_000, true),
+            Some(Answer::Unavailable)
+        );
     }
 
     #[test]
@@ -236,7 +294,7 @@ mod tests {
         gate.resolve(g, 7, Answer::Password);
         assert_eq!(gate.waiting_since(), None);
         assert!(!gate.resolve(g, 7, Answer::Unavailable));
-        assert!(gate.holds_raw(5));
+        assert!(gate.holds_raw(5, 7));
     }
 
     #[test]
@@ -245,9 +303,9 @@ mod tests {
         let old = gate.invalidate(0);
         let new = gate.invalidate(10);
         assert!(!gate.resolve(old, 7, Answer::NotPassword));
-        assert!(gate.holds_raw(20), "still waiting for the new field");
+        assert!(gate.holds_raw(20, 7), "still waiting for the new field");
         assert!(gate.resolve(new, 7, Answer::Password));
-        assert!(gate.holds_raw(20));
+        assert!(gate.holds_raw(20, 7));
     }
 
     #[test]
@@ -265,6 +323,6 @@ mod tests {
         let mut gate = PasswordGate::default();
         let g = gate.invalidate(0);
         gate.resolve(g, 7, Answer::Unavailable);
-        assert!(!gate.holds_raw(0));
+        assert!(!gate.holds_raw(0, 7));
     }
 }

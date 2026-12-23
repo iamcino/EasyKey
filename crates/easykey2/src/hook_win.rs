@@ -504,7 +504,10 @@ impl HookRuntime {
         } else {
             // One look for both: the answer may come at any moment.
             self.password_gate.lock().map_or((true, false), |gate| {
-                (gate.holds_raw(now_ms()), gate.is_waiting())
+                (
+                    gate.holds_raw(now_ms(), focused_control() as usize),
+                    gate.is_waiting(),
+                )
             })
         };
         if vk == VK_TAB as u32 {
@@ -632,6 +635,8 @@ pub(crate) struct PasswordQuestion {
     pub window: usize,
     /// See [`PasswordGate::waiting_since`].
     pub waiting_since: Option<u64>,
+    /// See [`PasswordGate::knows`].
+    pub known: bool,
 }
 
 /// `None` while no check is wanted.
@@ -641,9 +646,11 @@ pub(crate) fn password_question() -> Option<PasswordQuestion> {
         return None;
     }
     let gate = *runtime.password_gate.lock().ok()?;
+    let window = focused_control() as usize;
     Some(PasswordQuestion {
         generation: gate.generation(),
-        window: focused_control() as usize,
+        window,
+        known: gate.knows(window),
         waiting_since: gate.waiting_since(),
     })
 }
