@@ -345,8 +345,7 @@ impl ITfTextInputProcessorEx_Impl for Tip_Impl {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Applied {
     Yes,
-    /// The word in progress does not stand before the caret, or text was
-    /// selected since its last letter.
+    /// The word in progress does not stand before the caret.
     Elsewhere,
     No,
 }
@@ -359,7 +358,7 @@ struct ApplySession {
     action: SessionAction,
     /// Text before the caret that belongs to the word already.
     over: Option<String>,
-    /// See [`Applied::Elsewhere`].
+    /// Something else than `over` stands before the caret.
     elsewhere: Cell<bool>,
     composition: RefCell<Option<ITfComposition>>,
 }
@@ -385,16 +384,6 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 SessionAction::Replace(_) | SessionAction::PassThrough => return Ok(()),
             };
             let mut comp_slot = self.composition.borrow_mut();
-            // The caret stands alone after each letter, so the app selected
-            // this, by its own "Select all" for example. The key is for the
-            // selection, and the word is done.
-            if let Some(comp) = comp_slot.as_ref() {
-                if !selection(&self.context, ec)?.IsEmpty(ec)?.as_bool() {
-                    comp.EndComposition(ec)?;
-                    self.elsewhere.set(true);
-                    return Err(E_FAIL.into());
-                }
-            }
             if comp_slot.is_none() {
                 let range = selection(&self.context, ec)?;
                 let before = match &self.action {
@@ -722,9 +711,7 @@ impl Tip_Impl {
                     return false;
                 }
                 let shown = self.session.borrow().shown();
-                // Else the letters before the caret belong to the word.
-                let whole = self.composition.borrow().is_some();
-                let untouched = whole || self.session.borrow().is_let_go();
+                let untouched = self.session.borrow().is_let_go();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().feed(key);
                 if let Some(word) = self.session.borrow_mut().take_restored() {
@@ -735,9 +722,8 @@ impl Tip_Impl {
                 }
                 match self.apply(context, action.clone(), over) {
                     Applied::Yes => true,
-                    // The word stayed behind: text was selected, or a slow
-                    // host ends the word long after the click that moved the
-                    // caret. This key starts anew.
+                    // The word stayed behind: a slow host ends it long after
+                    // the click that moved the caret. This key starts anew.
                     Applied::Elsewhere if untouched => {
                         let mut session = self.session.borrow_mut();
                         session.reset();

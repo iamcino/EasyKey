@@ -258,6 +258,21 @@ jobs:
         timeout-minutes: 12
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing --target i686-pc-windows-msvc -- --ignored --nocapture --exact through_the_text_service
+      # With shortcuts the hook types in Store apps, because the text
+      # service there is not told them.
+      - name: Start EasyKey without shortcuts
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shell = Get-Process easykey2
+          $path = $shell.Path
+          $shell | Stop-Process
+          $shell | Wait-Process
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{"shortcuts":[]}'
+          Start-Process $path -ArgumentList "--tray"
+          Start-Sleep 5
+          Get-Process easykey2 | Format-List Path
       - name: Type into a Store app
         timeout-minutes: 4
         if: ${{ !cancelled() }}
