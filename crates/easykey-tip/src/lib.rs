@@ -42,6 +42,17 @@ pub fn guard<T>(dead: &mut bool, fallback: T, f: impl FnOnce() -> T) -> T {
     }
 }
 
+/// The DLL that apps load to get to the one at `path`. On ARM64 that is a
+/// small one beside it, which hands x64 apps the x64 build and all others
+/// the ARM64 build (`tools/package.py`).
+pub fn entry_dll(path: &str) -> String {
+    let stem = path.strip_suffix(".dll").unwrap_or(path);
+    let entry = ["-arm64", "-x64"]
+        .iter()
+        .find_map(|build| stem.strip_suffix(build));
+    entry.map_or_else(|| path.to_owned(), |stem| format!("{stem}.dll"))
+}
+
 /// Kill-switch decision read at activation (R-UPD-4): explicit
 /// PassThrough flag, or this version listed in bad_versions.
 pub fn kill_switch_active(pass_through_flag: bool, bad_versions: &[String]) -> bool {
@@ -463,6 +474,26 @@ mod tests {
             s.feed(Key::Char(' ')),
             SessionAction::Commit("tiếng ".into())
         );
+    }
+
+    #[test]
+    fn windows_is_told_the_dll_for_every_kind_of_app() {
+        for (own, entry) in [
+            (
+                r"C:\EasyKey2\2.0.0\easykey2-tip.dll",
+                r"C:\EasyKey2\2.0.0\easykey2-tip.dll",
+            ),
+            (
+                r"C:\EasyKey2\2.0.0\easykey2-tip-arm64.dll",
+                r"C:\EasyKey2\2.0.0\easykey2-tip.dll",
+            ),
+            (
+                r"C:\EasyKey2\2.0.0\easykey2-tip-x64.dll",
+                r"C:\EasyKey2\2.0.0\easykey2-tip.dll",
+            ),
+        ] {
+            assert_eq!(entry_dll(own), entry);
+        }
     }
 
     #[test]

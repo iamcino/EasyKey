@@ -7,6 +7,8 @@ pub const INSTALL_DIR: &str = "EasyKey2";
 pub const LEFTOVERS_DIR: &str = "EasyKey2.old";
 pub const SHELL_EXE: &str = "easykey2.exe";
 pub const TIP_DLL: &str = "easykey2-tip.dll";
+/// The same text service for 32-bit apps.
+pub const TIP32_DLL: &str = "easykey2-tip32.dll";
 pub const SETUP_EXE: &str = "easykey2-setup.exe";
 
 /// Final. Legacy 1.6.0 looks for it to see that a move

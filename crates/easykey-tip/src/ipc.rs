@@ -182,6 +182,12 @@ pub fn pipe_name_for_sid(sid: &str) -> String {
     format!("{IPC_PIPE_PREFIX}{sid}")
 }
 
+/// The pipe for Store apps and other sandboxes beside [`pipe_name_for_sid`].
+/// It carries no words and no shortcuts.
+pub fn sandbox_pipe_name(pipe_name: &str) -> String {
+    format!("{pipe_name}.apps")
+}
+
 /// A snapshot is usable only on a compatible major with known wire
 /// values. Unknown values are refused, never guessed.
 pub fn snapshot_usable(s: &SettingsSnapshot) -> bool {
@@ -267,6 +273,7 @@ mod client {
     use super::*;
     use std::collections::HashMap;
     use std::io::{BufRead, BufReader, Write};
+    use std::os::windows::fs::OpenOptionsExt;
     use std::sync::atomic::AtomicU64;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::{Once, OnceLock};
@@ -353,11 +360,7 @@ mod client {
         let sid = current_user_sid().ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "current user SID unavailable")
         })?;
-        let name = pipe_name_for_sid(&sid);
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&name)?;
+        let (file, name) = open_pipe(&sid)?;
         feed.refused.store(false, Ordering::SeqCst);
         log(&format!("connected {name}"));
         // Say which process this is: when the connection ends, so does what
@@ -483,6 +486,24 @@ mod client {
         }
     }
 
+    /// The shell's pipe, or the one for sandboxes where Windows refuses it.
+    fn open_pipe(sid: &str) -> std::io::Result<(std::fs::File, String)> {
+        // Everything but adding instances of the pipe, which only the shell
+        // may do: read and write, attributes, synchronize.
+        const TALK: u32 = 0x0012_019B;
+        let open = |name: String| -> std::io::Result<(std::fs::File, String)> {
+            let file = std::fs::OpenOptions::new().access_mode(TALK).open(&name)?;
+            Ok((file, name))
+        };
+        let name = pipe_name_for_sid(sid);
+        match open(name.clone()) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                open(sandbox_pipe_name(&name))
+            }
+            opened => opened,
+        }
+    }
+
     /// One message on a connection of its own: the main one is synchronous
     /// and always inside a read, so a write there would wait for the
     /// shell's next message.
@@ -492,14 +513,9 @@ mod client {
             return Ok(());
         };
         let line = encode(message)?;
-        let name = pipe_name_for_sid(&sid);
         let mut tries = 0;
         let mut pipe = loop {
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&name)
-            {
+            match open_pipe(&sid).map(|(pipe, _)| pipe) {
                 // Between two connections the shell opens the next instance.
                 Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 100 => {
                     tries += 1;

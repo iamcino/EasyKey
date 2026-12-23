@@ -6,6 +6,7 @@ A Vietnamese input method for Windows, written from scratch in Rust.
   typing cases.
 - A Windows text service (TSF) types in most apps. A keyboard hook in the
   same product covers the apps a text service cannot reach.
+- For Windows 11 on x64 and on ARM64, and in 32-bit apps on both.
 - English and Vietnamese dictionaries on your computer. Nothing you type
   is sent anywhere.
 

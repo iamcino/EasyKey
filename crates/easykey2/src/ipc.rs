@@ -19,7 +19,7 @@
 
 use crate::settings::Settings;
 use easykey_engine::private::PrivateWords;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Wire schema version (`docs/ipc-schema.json`); same-major peers only.
@@ -29,6 +29,32 @@ pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
 
 pub fn pipe_name_for_sid(sid: &str) -> String {
     format!("{IPC_PIPE_PREFIX}{sid}")
+}
+
+/// Who a pipe is for. Store apps and other sandboxes get one of their own:
+/// no app there may read the user's shortcuts or test words against the
+/// hashes of the user's own words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Peer {
+    Program,
+    Sandbox,
+}
+
+impl Peer {
+    fn pipe_name(self, pipe_name: &str) -> String {
+        match self {
+            Peer::Program => pipe_name.to_owned(),
+            Peer::Sandbox => format!("{pipe_name}.apps"),
+        }
+    }
+}
+
+/// Would a TIP in a sandbox type worse than the hook, for want of what it is
+/// not told? Then the hook types there.
+fn hook_types_in_sandboxes(settings: &Settings, words: &PrivateWords) -> bool {
+    !crate::hook::active_shortcuts(settings).is_empty()
+        || !words.entries().is_empty()
+        || settings.learn_corrections
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +101,10 @@ struct TipOwners {
     /// A TIP has reported at least once: "no" is an answer from then on.
     heard: bool,
     threads: HashMap<(u32, u32), (u64, bool)>,
+    /// Processes heard on the pipe for sandboxes...
+    sandboxed: HashSet<u32>,
+    /// ...where the hook types all the same.
+    sandboxes_stand_aside: bool,
 }
 
 impl TipOwners {
@@ -90,11 +120,14 @@ impl TipOwners {
     /// again.
     fn forget(&mut self, pid: u32) {
         self.threads.retain(|thread, _| thread.0 != pid);
+        self.sandboxed.remove(&pid);
     }
 
     fn pids(&self) -> impl Iterator<Item = u32> + '_ {
         let owning = self.threads.iter().filter(|(_, (_, owns))| *owns);
-        owning.map(|((pid, _), _)| *pid)
+        owning
+            .map(|((pid, _), _)| *pid)
+            .filter(|pid| !self.sandboxes_stand_aside || !self.sandboxed.contains(pid))
     }
 
     /// `None` while no TIP has said anything.
@@ -120,6 +153,22 @@ struct Shared {
 }
 
 impl Shared {
+    /// Call after settings or words change.
+    fn weigh_sandboxes(&self) {
+        let (Ok(state), Ok(words)) = (self.state.lock(), self.words.lock()) else {
+            return;
+        };
+        let aside = hook_types_in_sandboxes(&state.settings, &words.1);
+        drop((state, words));
+        let known = self
+            .tip_owners
+            .lock()
+            .is_ok_and(|owners| owners.sandboxes_stand_aside == aside);
+        if !known {
+            self.change_owners(|owners| owners.sandboxes_stand_aside = aside);
+        }
+    }
+
     fn change_owners(&self, change: impl FnOnce(&mut TipOwners)) {
         // The handler runs inside the lock: two reports at once must not
         // leave the older answer behind.
@@ -165,7 +214,7 @@ impl ShellIpc {
     /// In-process only: snapshot/publish/event semantics, no pipe.
     /// Tests and non-Windows builds use this.
     pub fn detached(settings: Settings) -> Self {
-        Self {
+        let ipc = Self {
             shared: Arc::new(Shared {
                 state: Mutex::new(SettingsSnapshot {
                     revision: 0,
@@ -178,7 +227,9 @@ impl ShellIpc {
                 tip_owners: Mutex::default(),
                 on_tip_focus: Mutex::new(None),
             }),
-        }
+        };
+        ipc.shared.weigh_sandboxes();
+        ipc
     }
 
     /// Windows test constructor: serve an explicit pipe name (still
@@ -195,7 +246,7 @@ impl ShellIpc {
     /// Send the user's own words to every TIP, now and on connect.
     pub fn publish_words(&self, words: Arc<PrivateWords>) {
         // `state` is what the writers wait with, so none can miss this.
-        let Ok(_state) = self.shared.state.lock() else {
+        let Ok(state) = self.shared.state.lock() else {
             return;
         };
         if let Ok(mut current) = self.shared.words.lock() {
@@ -204,6 +255,8 @@ impl ShellIpc {
             }
         }
         self.shared.changed.notify_all();
+        drop(state);
+        self.shared.weigh_sandboxes();
     }
 
     /// `handler` runs on a pipe thread.
@@ -237,8 +290,11 @@ impl ShellIpc {
 
     #[cfg(windows)]
     fn start_server(&self, pipe_name: String, sid: String) {
-        let shared = self.shared.clone();
-        std::thread::spawn(move || win::serve(shared, pipe_name, sid));
+        for peer in [Peer::Program, Peer::Sandbox] {
+            let (shared, sid) = (self.shared.clone(), sid.clone());
+            let name = peer.pipe_name(&pipe_name);
+            std::thread::spawn(move || win::serve(shared, name, sid, peer));
+        }
     }
 }
 
@@ -261,6 +317,7 @@ impl IpcClient for ShellIpc {
         // Wake pipe writers before recording the event so a TIP never
         // lags a UI observer of the same publish.
         self.shared.changed.notify_all();
+        self.shared.weigh_sandboxes();
         self.shared
             .events
             .lock()
@@ -286,10 +343,10 @@ fn elevated() -> bool {
 }
 
 /// One NDJSON `settings` line at the current schema. The shell has no
-/// enabled/pass-through setting of its own: the TIP is enabled and the
-/// kill switch stays the registry flag the TIP reads itself, so both
-/// wire fields are constant here.
-fn settings_wire_line(settings: &Settings) -> String {
+/// enabled/pass-through setting of its own: the TIP is enabled, the kill
+/// switch stays the registry flag the TIP reads itself, and `pass_through`
+/// only tells a sandbox that the hook types there.
+fn settings_wire_line(settings: &Settings, pass_through: bool) -> String {
     serde_json::json!({
         "type": "settings",
         "schema_version": IPC_SCHEMA_VERSION,
@@ -303,7 +360,7 @@ fn settings_wire_line(settings: &Settings) -> String {
             easykey_engine::CodeTable::UnicodeCombining => "unicode-combining",
             _ => settings.encoding.as_wire(),
         },
-        "pass_through": false,
+        "pass_through": pass_through,
         // Always: older text services still ask.
         "raw_password": true,
         "correct_previous": settings.correct_previous,
@@ -403,8 +460,9 @@ mod win {
         PIPE_ACCESS_DUPLEX,
     };
     use windows_sys::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
+        PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
+        PIPE_WAIT,
     };
     use windows_sys::Win32::System::Threading::{
         CreateEventW, GetCurrentProcess, OpenProcessToken,
@@ -462,8 +520,15 @@ mod win {
     /// SYSTEM only, medium-integrity mandatory label with no-write-up.
     /// Caller owns the descriptor and must `LocalFree` it; the accept
     /// loop keeps it for the process lifetime.
-    fn security_descriptor(sid: &str) -> Option<PSECURITY_DESCRIPTOR> {
-        let sddl = format!("D:(A;;GA;;;{sid})(A;;GA;;;SY)S:(ML;;NW;;;ME)");
+    ///
+    /// For sandboxes: app containers may read and write too, but not add an
+    /// instance of the pipe, and the label lets them.
+    fn security_descriptor(sid: &str, peer: Peer) -> Option<PSECURITY_DESCRIPTOR> {
+        let (sandboxes, label) = match peer {
+            Peer::Program => ("", "ME"),
+            Peer::Sandbox => ("(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)", "LW"),
+        };
+        let sddl = format!("D:(A;;GA;;;{sid})(A;;GA;;;SY){sandboxes}S:(ML;;NW;;;{label})");
         let wide = wide(&sddl);
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         let ok = unsafe {
@@ -513,8 +578,8 @@ mod win {
     /// previous instance is still draining) retries after a pause;
     /// this instance then serves in-process semantics only until the
     /// name frees up.
-    pub fn serve(shared: Arc<Shared>, pipe_name: String, sid: String) {
-        let Some(sd) = security_descriptor(&sid) else {
+    pub fn serve(shared: Arc<Shared>, pipe_name: String, sid: String, peer: Peer) {
+        let Some(sd) = security_descriptor(&sid, peer) else {
             tracing::error!("IPC: security descriptor build failed; pipe server not started");
             return;
         };
@@ -557,7 +622,7 @@ mod win {
             let shared = shared.clone();
             // HANDLE is a raw pointer (not Send); pass its address.
             let handle_addr = handle as usize;
-            std::thread::spawn(move || connection(shared, handle_addr as HANDLE));
+            std::thread::spawn(move || connection(shared, handle_addr as HANDLE, peer));
         }
     }
 
@@ -636,15 +701,21 @@ mod win {
     /// One TIP connection: a writer thread pushes the snapshot on
     /// connect and on every publish; this thread reads what the TIP
     /// reports until it disconnects.
-    fn connection(shared: Arc<Shared>, handle: HANDLE) {
+    fn connection(shared: Arc<Shared>, handle: HANDLE, peer: Peer) {
         let closed = Arc::new(AtomicBool::new(false));
         {
             let shared = shared.clone();
             let closed = closed.clone();
             let handle_addr = handle as usize;
-            std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed));
+            std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed, peer));
         }
 
+        // A sandbox speaks for itself only, whatever it says.
+        let sandbox = (peer == Peer::Sandbox).then(|| {
+            let mut pid = 0;
+            unsafe { GetNamedPipeClientProcessId(handle, &mut pid) };
+            pid
+        });
         // The host process, on the connection its TIP keeps open.
         let mut host = None;
         let mut pending = String::new();
@@ -657,9 +728,17 @@ mod win {
             while let Some(pos) = pending.find('\n') {
                 let line: String = pending.drain(..=pos).collect();
                 if let Some(pid) = parse_tip_activation(line.trim()) {
-                    host = Some(pid);
-                } else if let Some(focus) = parse_tip_focus(line.trim()) {
-                    shared.change_owners(|owners| owners.note(focus));
+                    host = Some(sandbox.unwrap_or(pid));
+                } else if let Some(mut focus) = parse_tip_focus(line.trim()) {
+                    shared.change_owners(|owners| {
+                        if let Some(pid) = sandbox {
+                            focus.pid = pid;
+                            owners.sandboxed.insert(pid);
+                        }
+                        owners.note(focus);
+                    });
+                } else if sandbox.is_some() {
+                    // Nothing else is taken from there.
                 } else if let Some(word) = parse_word_restored(line.trim()) {
                     if let Ok(handler) = shared.on_restored.lock() {
                         if let Some(handler) = handler.as_ref() {
@@ -680,12 +759,13 @@ mod win {
         }
     }
 
-    fn writer(shared: Arc<Shared>, handle: HANDLE, closed: Arc<AtomicBool>) {
+    fn writer(shared: Arc<Shared>, handle: HANDLE, closed: Arc<AtomicBool>, peer: Peer) {
         let mut last_sent: Option<u64> = None;
         // Revision 0 is "no words", which is how a TIP starts.
         let mut words_sent = 0;
         // An empty table is how a TIP starts, too.
         let mut shortcuts_sent = Vec::new();
+        let mut aside_sent = false;
         loop {
             let line = {
                 let Ok(mut state) = shared.state.lock() else {
@@ -695,9 +775,22 @@ mod win {
                     if closed.load(Ordering::SeqCst) {
                         return;
                     }
-                    if last_sent != Some(state.revision) {
+                    let aside = peer == Peer::Sandbox
+                        && shared
+                            .words
+                            .lock()
+                            .is_ok_and(|words| hook_types_in_sandboxes(&state.settings, &words.1));
+                    if last_sent != Some(state.revision) || aside_sent != aside {
                         last_sent = Some(state.revision);
-                        break settings_wire_line(&state.settings);
+                        aside_sent = aside;
+                        break settings_wire_line(&state.settings, aside);
+                    }
+                    if peer == Peer::Sandbox {
+                        let Ok(next) = shared.changed.wait(state) else {
+                            return;
+                        };
+                        state = next;
+                        continue;
                     }
                     let shortcuts = crate::hook::active_shortcuts(&state.settings);
                     if shortcuts != shortcuts_sent {
@@ -778,7 +871,7 @@ mod tests {
             ..Settings::default()
         };
         let value: serde_json::Value =
-            serde_json::from_str(&settings_wire_line(&settings)).unwrap();
+            serde_json::from_str(&settings_wire_line(&settings, false)).unwrap();
         assert_eq!(value["type"], "settings");
         assert_eq!(value["schema_version"], "1.5.0");
         assert_eq!(value["enabled"], true);
@@ -792,6 +885,33 @@ mod tests {
         assert_eq!(value["raw_password"], true);
         assert_eq!(value["correct_previous"], true);
         assert_eq!(value["learn_corrections"], false);
+    }
+
+    #[test]
+    fn a_sandbox_types_itself_only_when_it_misses_nothing() {
+        let quiet = Settings {
+            learn_corrections: false,
+            shortcuts: Vec::new(),
+            ..Settings::default()
+        };
+        let ipc = ShellIpc::detached(quiet.clone());
+        ipc.shared.change_owners(|owners| {
+            owners.sandboxed.insert(7);
+            owners.note(TipFocus {
+                pid: 7,
+                tid: 1,
+                seq: 1,
+                owns: true,
+            });
+        });
+        assert_eq!(ipc.tip_active(), Some(true));
+        let mut learning = quiet.clone();
+        learning.learn_corrections = true;
+        ipc.publish_settings(learning).unwrap();
+        assert_eq!(ipc.tip_active(), Some(false), "the hook types");
+        assert!(!ipc.tip_owns(7));
+        ipc.publish_settings(quiet).unwrap();
+        assert_eq!(ipc.tip_active(), Some(true));
     }
 
     #[test]

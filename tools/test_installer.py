@@ -19,6 +19,7 @@ CLSID = "{C79104B3-3D92-47D9-B892-B3E538CCF141}"
 UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\EasyKey"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 SERVER = rf"Software\Classes\CLSID\{CLSID}\InprocServer32"
+SERVER32 = rf"Software\Classes\WOW6432Node\CLSID\{CLSID}\InprocServer32"
 CTF = rf"Software\Microsoft\CTF\TIP\{CLSID}"
 HKLM, HKCU = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
 
@@ -141,7 +142,9 @@ def expect_installed(version):
     check(f"{version}: class points at this version", value(HKLM, SERVER) == str(folder / "easykey2-tip.dll"), value(HKLM, SERVER))
     check(f"{version}: uninstall entry", value(HKLM, UNINSTALL, "DisplayVersion") == version, value(HKLM, UNINSTALL, "DisplayVersion"))
     check(f"{version}: only this version's folder", sorted(p.name for p in ROOT.iterdir()) == [version], os.listdir(ROOT))
-    check(f"{version}: three files", len(list(folder.iterdir())) == 3)
+    check(f"{version}: 32-bit apps get theirs", value(HKLM, SERVER32) == str(folder / "easykey2-tip32.dll"), value(HKLM, SERVER32))
+    names = sorted(path.name for path in folder.iterdir())
+    check(f"{version}: its files", names == ["easykey2-setup.exe", "easykey2-tip.dll", "easykey2-tip32.dll", "easykey2.exe"], names)
     shell = folder / "easykey2.exe"
     check(f"{version}: Windows shows the name", description(shell) == "EasyKey", description(shell))
     for file in (shell, folder / "easykey2-tip.dll"):
@@ -153,6 +156,7 @@ def expect_installed(version):
 def expect_absent():
     check("no uninstall entry", not key_exists(HKLM, UNINSTALL))
     check("no class", not key_exists(HKLM, rf"Software\Classes\CLSID\{CLSID}"))
+    check("no class for 32-bit apps", not key_exists(HKLM, rf"Software\Classes\WOW6432Node\CLSID\{CLSID}"))
     check("no text service", not key_exists(HKLM, CTF))
     check("no install folder", not ROOT.exists(), [str(p.relative_to(ROOT)) for p in ROOT.rglob("*")])
 

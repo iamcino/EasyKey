@@ -13,6 +13,7 @@ on:
       - "crates/easykey-setup/**"
       - "tools/package.py"
       - "tools/test_installer.py"
+      - ".cargo/**"
       - "Cargo.*"
       - ".github/workflows/windows.yml"
 permissions:
@@ -36,6 +37,23 @@ jobs:
         run: cargo test --locked -p easykey2 --lib the_pointer_does_not_wait -- --nocapture
       - name: Password probe against real windows
         run: cargo test --locked -p easykey2 --lib live_probe -- --ignored --nocapture
+  # The installer for ARM64 is released from an x64 runner as well.
+  arm64-package:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc, aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Build it
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=EasyKey test" -KeyAlgorithm RSA -KeyLength 3072 -CertStoreLocation Cert:\CurrentUser\My
+          python tools/package.py --dev --arch arm64 --cert $cert.Thumbprint
   installer:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -44,6 +62,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
       - name: Throwaway signing certificate
         shell: pwsh
@@ -68,12 +88,14 @@ jobs:
         run: python tools/test_installer.py dist/EasyKey-Setup-2.0.0.exe dist/EasyKey-Setup-2.0.1.exe dist/EasyKey-Setup-2.0.2.exe
   typing:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
       - name: Install this version
         shell: pwsh
@@ -126,6 +148,14 @@ jobs:
         timeout-minutes: 4
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture address_bar_through_the_text_service
+      - name: Type into a 32-bit app
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing --target i686-pc-windows-msvc -- --ignored --nocapture --exact through_the_text_service
+      - name: Type into a Store app
+        timeout-minutes: 4
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact into_a_store_app
       # To try by hand what was just typed with.
       - name: Keep the installer
         uses: actions/upload-artifact@v4
@@ -140,12 +170,14 @@ jobs:
   # Windows 11, for its Notepad: Windows Server has the old one.
   notepad:
     runs-on: windows-11-arm
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
       - name: Install this version
         shell: pwsh
@@ -206,6 +238,23 @@ jobs:
         timeout-minutes: 8
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_hook
+      # This PC has an ARM64 processor and runs apps for all three kinds.
+      - name: Type into an ARM64 app
+        timeout-minutes: 8
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_text_service
+      - name: Type into an x64 app
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing --target x86_64-pc-windows-msvc -- --ignored --nocapture --exact through_the_text_service
+      - name: Type into a 32-bit app
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing --target i686-pc-windows-msvc -- --ignored --nocapture --exact through_the_text_service
+      - name: Type into a Store app
+        timeout-minutes: 4
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact into_a_store_app
       - name: What the text service said
         if: ${{ always() }}
         shell: pwsh

@@ -43,9 +43,10 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - While one does, the TSF path owns input and the hook passes keys
   through. Everywhere else the hook types, also while other apps have an
   active TIP in the background.
-- A host process that Windows does not let open the pipe (Store apps,
-  other sandboxes) can neither get settings nor report. Its TIP stands
-  aside and the hook types there.
+- Windows does not let Store apps and other sandboxes open the pipe. They
+  have one of their own (§6.1). A process that cannot open that one either
+  can neither get settings nor report: its TIP stands aside and the hook
+  types there.
 - Older text boxes have no text store. Windows stands in for one there
   (a "transitory" context that does not claim to show all its text; the
   store of Chromium calls itself transitory too, but does claim it), but Enter, Backspace and arrow keys overtake
@@ -123,6 +124,13 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
   settings snapshot at activation and receive change events over the
   per-user named pipe, which is ACL'd to the user's SID and integrity
   level.
+- A second pipe, with `.apps` after its name, is for Store apps and other
+  sandboxes. It carries the settings but never shortcuts, own words or
+  what the person typed, so no app there can read them. While any of those
+  matters (there are shortcuts or own words, or learning from Esc is on),
+  the hook types in sandboxes and the TIP is told `pass_through`. The
+  shell takes only focus reports from this pipe, and counts them for the
+  process that Windows names as the sender.
 - A change made in Settings, an import (§8) or an Undo takes effect
   without a restart (`spec.md` §5.1).
 
@@ -226,6 +234,14 @@ command line), `tools/package.py` (build and sign).
 
 - Per-machine, one UAC prompt, and `--silent`. Exit code 0 means
   installed, 1223 that the person said no at the prompt.
+- One package for x64 and one for ARM64 (`-arm64` in the file name). The
+  x64 one refuses an ARM64 PC, where no app could load its text service.
+- Both hold the 32-bit text service, which gets a class of its own in the
+  32-bit part of the registry; all else is registered once for all apps.
+- On ARM64, Windows loads the same DLL into ARM64 and x64 apps. It is an
+  "Arm64X pure forwarder": without code, it names the ARM64 or the x64
+  text service beside it.
+- The C runtime is inside every file: a new PC may not have it.
 - Two processes. The one the person starts does the per-user steps, so
   they reach the right account when someone else's password approved the
   prompt. It starts itself elevated for the per-machine steps.
@@ -256,7 +272,8 @@ command line), `tools/package.py` (build and sign).
 - The manifest carries `{version, url, sha256, size, signer_thumbprint,
   bad_versions[], notes{vi[], en[]}}`. The last two come from
   `docs/release.json`. `url` must be the exact release path for that
-  version on GitHub or GitLab.
+  version on GitHub or GitLab. These fields are the x64 package; `arm64`
+  holds `{url, sha256, size}` of the other.
 - `.github/workflows/release.yml` does this for a `v2.*` tag and leaves a
   draft release. VirusTotal and the GitLab copy are not automated yet.
 - Then VirusTotal on all PEs, attestation, and a GitHub release with a
