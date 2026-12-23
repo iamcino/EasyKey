@@ -44,7 +44,7 @@ pub const PROFILE_EN: GUID = GUID::from_u128(0xdea7702d_4fba_49c7_91df_ddfda2576
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
 static mut MODULE: HMODULE = HMODULE(std::ptr::null_mut());
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -125,6 +125,8 @@ struct Tip {
     kill_switch: Cell<bool>,
     /// Set from activation to deactivation, with the sinks to take back.
     thread_mgr: RefCell<Option<(ITfThreadMgr, [u32; 2])>>,
+    /// The mode beside "VIE" in the taskbar.
+    mode_button: RefCell<Option<crate::mode_button::Shown>>,
     /// This thread's window is the one the keys go to...
     has_focus: Cell<bool>,
     /// ...and what is focused there is a text TSF can write to.
@@ -136,7 +138,7 @@ struct Tip {
 }
 
 /// Process-wide settings feed filled by the pipe client thread.
-fn settings_feed() -> &'static crate::ipc::SettingsFeed {
+pub(crate) fn settings_feed() -> &'static crate::ipc::SettingsFeed {
     static FEED: std::sync::OnceLock<crate::ipc::SettingsFeed> = std::sync::OnceLock::new();
     FEED.get_or_init(crate::ipc::SettingsFeed::new)
 }
@@ -150,6 +152,7 @@ impl Tip {
             dead: Cell::new(false),
             kill_switch: Cell::new(true),
             thread_mgr: RefCell::new(None),
+            mode_button: RefCell::new(None),
             has_focus: Cell::new(false),
             has_text: Cell::new(false),
             context_flags: Cell::new(None),
@@ -307,6 +310,7 @@ impl Tip_Impl {
         }
         .map(|cookie| cookie.unwrap_or(TF_INVALID_COOKIE));
         *self.thread_mgr.borrow_mut() = Some((ptim.clone(), cookies));
+        *self.mode_button.borrow_mut() = crate::mode_button::Shown::new(ptim);
         self.has_focus
             .set(unsafe { ptim.IsThreadFocus() }.is_ok_and(|focus| focus.as_bool()));
         self.look_again();
@@ -322,6 +326,8 @@ impl ITfTextInputProcessor_Impl for Tip_Impl {
         }
     }
     fn Deactivate(&self) -> Result<()> {
+        let button = self.mode_button.borrow_mut().take();
+        drop(button);
         self.take_back_sinks();
         self.has_focus.set(false);
         self.report_focus();

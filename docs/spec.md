@@ -271,6 +271,9 @@ One setting, default OFF.
   EV keeps as English in 1.x, beyond the observed set, is
   UNOBSERVED. 2.0 EV behavior is therefore defined by §4 and pinned
   by 2.0 cases.
+- While EasyKey is the keyboard in Windows, the input indicator in the
+  taskbar shows the mode beside "VIE". A click on it does what the switch
+  keys do.
 - "Only 2 modes" removes EV from the cycle and the window.
   The UI label is observed, the 1.x cycle is UNOBSERVED. In 2.0 the
   switch keys go V → E → V, and an app or default left on EV becomes V.

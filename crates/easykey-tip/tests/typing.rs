@@ -9,13 +9,14 @@
 //! types. Both need a desktop nobody else is typing on.
 #![cfg(windows)]
 
+use std::os::windows::process::CommandExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
@@ -1181,6 +1182,44 @@ fn beside_the_keyboard_of_windows() {
     score.finish();
 }
 
+/// The mode as the taskbar shows it, from the text service of this thread.
+fn mode_in_the_taskbar() -> Option<(ITfLangBarItemButton, String)> {
+    unsafe {
+        let threads: ITfThreadMgr =
+            CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER).ok()?;
+        let items: ITfLangBarItemMgr = threads.cast().ok()?;
+        let item = items.GetItem(&GUID_LBI_INPUTMODE).ok()?;
+        let button: ITfLangBarItemButton = item.cast().ok()?;
+        let icon = button.GetIcon().ok()?;
+        assert!(!icon.is_invalid());
+        let _ = DestroyIcon(icon);
+        let text = button.GetText().ok()?.to_string();
+        Some((button, text))
+    }
+}
+
+/// The screen as it is now, to look at the taskbar by eye.
+fn keep_picture(name: &str) {
+    let Some(folder) = std::env::var_os("EASYKEY_PICTURES") else {
+        return;
+    };
+    let script = "Add-Type -A System.Windows.Forms,System.Drawing; \
+        $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \
+        $p=New-Object Drawing.Bitmap $b.Width,$b.Height; \
+        [Drawing.Graphics]::FromImage($p).CopyFromScreen(0,0,0,0,$p.Size); \
+        $p.Save($env:PICTURE)";
+    let mut camera = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+        .env("PICTURE", std::path::Path::new(&folder).join(name))
+        // Without a window, which would come to the front.
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .spawn()
+        .unwrap();
+    while camera.try_wait().unwrap().is_none() {
+        pump(Duration::from_millis(50), &mut 0);
+    }
+}
+
 /// Nobody has to press Win+Space: EasyKey chooses itself, but not again once
 /// the person chose another keyboard.
 #[test]
@@ -1220,6 +1259,19 @@ fn chooses_itself() {
     close(window);
     check("after the switch keys", true);
     score.finish();
+
+    // The switch keys led from Vietnamese to Mixed.
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    pump(Duration::from_millis(1500), &mut 0);
+    for (next, picture) in [("EV", "mixed.png"), ("E", "english.png"), ("V", "viet.png")] {
+        let (button, text) = mode_in_the_taskbar().expect("a mode in the taskbar");
+        assert_eq!(text, next);
+        keep_picture(picture);
+        let area = RECT::default();
+        unsafe { button.OnClick(TF_LBI_CLK_LEFT, POINT::default(), &area) }.unwrap();
+        pump(Duration::from_millis(1500), &mut 0);
+    }
+    close(window);
 }
 
 const STORE_APP: PCWSTR = w!("EasyKey store app");

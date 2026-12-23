@@ -1,5 +1,5 @@
 //! Shell IPC server: the per-user named pipe `\\.\pipe\EasyKey2.<user-sid>`
-//! carrying newline-delimited JSON at schema 1.5.0 (`docs/ipc-schema.json`,
+//! carrying newline-delimited JSON at schema 1.6.0 (`docs/ipc-schema.json`,
 //! defined in `easykey-tip/src/ipc.rs`).
 //!
 //! The shell is the single writer: each TIP connection gets the current
@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Wire schema version (`docs/ipc-schema.json`); same-major peers only.
-pub const IPC_SCHEMA_VERSION: &str = "1.5.0";
+pub const IPC_SCHEMA_VERSION: &str = "1.6.0";
 /// Pipe name prefix; the current user's SID string completes the name.
 pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
 
@@ -82,6 +82,7 @@ pub trait IpcClient {
 }
 
 type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
+type ClickHandler = Box<dyn Fn() + Send + Sync>;
 type FocusHandler = Box<dyn Fn(Option<bool>) + Send + Sync>;
 
 /// One `tip_focus` line: thread `tid` of process `pid` gained or lost the
@@ -150,6 +151,8 @@ struct Shared {
     tip_owners: Mutex<TipOwners>,
     /// Told the new [`ShellIpc::tip_active`] after every report.
     on_tip_focus: Mutex<Option<FocusHandler>>,
+    /// Told about a click on the mode in the taskbar.
+    on_next_mode: Mutex<Option<ClickHandler>>,
 }
 
 impl Shared {
@@ -226,6 +229,7 @@ impl ShellIpc {
                 events: Mutex::new(Vec::new()),
                 tip_owners: Mutex::default(),
                 on_tip_focus: Mutex::new(None),
+                on_next_mode: Mutex::new(None),
             }),
         };
         ipc.shared.weigh_sandboxes();
@@ -284,6 +288,13 @@ impl ShellIpc {
     /// owner queries.
     pub fn on_tip_focus(&self, handler: impl Fn(Option<bool>) + Send + Sync + 'static) {
         if let Ok(mut slot) = self.shared.on_tip_focus.lock() {
+            *slot = Some(Box::new(handler));
+        }
+    }
+
+    /// `handler` runs on a pipe thread.
+    pub fn on_next_mode(&self, handler: impl Fn() + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.shared.on_next_mode.lock() {
             *slot = Some(Box::new(handler));
         }
     }
@@ -737,6 +748,12 @@ mod win {
                         }
                         owners.note(focus);
                     });
+                } else if parse_tip_message(line.trim(), "next_mode").is_some() {
+                    if let Ok(handler) = shared.on_next_mode.lock() {
+                        if let Some(handler) = handler.as_ref() {
+                            handler();
+                        }
+                    }
                 } else if sandbox.is_some() {
                     // Nothing else is taken from there.
                 } else if let Some(word) = parse_word_restored(line.trim()) {
@@ -873,7 +890,7 @@ mod tests {
         let value: serde_json::Value =
             serde_json::from_str(&settings_wire_line(&settings, false)).unwrap();
         assert_eq!(value["type"], "settings");
-        assert_eq!(value["schema_version"], "1.5.0");
+        assert_eq!(value["schema_version"], "1.6.0");
         assert_eq!(value["enabled"], true);
         assert_eq!(value["method"], "simple-telex");
         assert_eq!(value["mode"], "ev");
@@ -918,7 +935,7 @@ mod tests {
     fn shortcuts_go_out_as_pairs() {
         assert_eq!(
             shortcuts_wire_line(&[("ko".into(), "không".into())]),
-            r#"{"entries":[["ko","không"]],"schema_version":"1.5.0","type":"shortcuts"}"#
+            r#"{"entries":[["ko","không"]],"schema_version":"1.6.0","type":"shortcuts"}"#
         );
     }
 
@@ -1033,7 +1050,7 @@ mod tests {
     #[test]
     fn tip_focus_parses_whole_or_not_at_all() {
         let line =
-            r#"{"type":"tip_focus","schema_version":"1.5.0","pid":7,"tid":8,"seq":9,"owns":true}"#;
+            r#"{"type":"tip_focus","schema_version":"1.6.0","pid":7,"tid":8,"seq":9,"owns":true}"#;
         let expected = TipFocus {
             pid: 7,
             tid: 8,
@@ -1041,7 +1058,7 @@ mod tests {
             owns: true,
         };
         assert_eq!(parse_tip_focus(line), Some(expected));
-        assert_eq!(parse_tip_focus(&line.replace("1.5.0", "2.0.0")), None);
+        assert_eq!(parse_tip_focus(&line.replace("1.6.0", "2.0.0")), None);
         assert_eq!(parse_tip_focus(&line.replace("7", "-7")), None);
     }
 
@@ -1087,7 +1104,7 @@ mod tests {
             concat!(
                 r#"{"type":"tip_activation","schema_version":"1.0.0","pid":7,"active":true,"profile_langid":1066}"#,
                 "\n",
-                r#"{"type":"tip_focus","schema_version":"1.5.0","pid":7,"tid":8,"seq":1,"owns":true}"#,
+                r#"{"type":"tip_focus","schema_version":"1.6.0","pid":7,"tid":8,"seq":1,"owns":true}"#,
                 "\n",
             )
             .as_bytes(),
