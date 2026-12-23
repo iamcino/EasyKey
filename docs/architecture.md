@@ -26,9 +26,9 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - **Engine (`easykey-engine`):** pure Rust, no OS calls, no file I/O.
   Inputs are key events plus a `Context` (`spec.md` §1). Corpus cases
   run against it directly (R-ARCH-3).
-- **TIP (`easykey2-tip.dll`):** loaded in-proc into every TSF host. It
+- **TIP (`easykey-tip.dll`):** loaded in-proc into every TSF host. It
   is thin: it maps engine `Edit`s to composition ranges.
-- **Shell (`easykey2.exe`):** one per user session, at medium IL. It
+- **Shell (`EasyKey.exe`):** one per user session, at medium IL. It
   hosts the tray, Settings, the hook fallback, the settings store, the
   IPC server, the Legacy guard, the migrator, the private-dictionary
   owner and the updater client.
@@ -169,7 +169,7 @@ The owner may rename them before the first release (R-NAME-5).
 | Settings root | `HKCU\Software\EasyKey` | `HKCU\Software\EasyKey2` |
 | Autostart | `HKCU\…\Run\EasyKey` | `HKCU\…\Run\EasyKey2` |
 | Install dir | `%LOCALAPPDATA%\Programs\EasyKey` | `%ProgramFiles%\EasyKey\<version>\` |
-| Image | `EasyKey.exe` | `easykey2.exe`, `easykey2-tip.dll` |
+| Image | `EasyKey.exe` | `EasyKey.exe`, `easykey-tip.dll` |
 | Update package | — | `%LOCALAPPDATA%\EasyKey\update\` |
 | Kill switch | — | `HKCU\Software\EasyKey2` `PassThrough` (DWORD) and `PassThroughFor` (the version it was set for) |
 | Files still in use | — | `%ProgramFiles%\EasyKey.old\`, deleted at the next restart |
@@ -182,8 +182,10 @@ The owner may rename them before the first release (R-NAME-5).
 Folders are called EasyKey, because people see them. Someone may keep
 Legacy, which is one file, in a folder of the same name: only folders named
 like a version are removed from the install folder, and a copy of Legacy in
-the data folder stays. Programs and registry entries keep `EasyKey2` for
-good, so that the Legacy guard is never in doubt.
+the data folder stays. The program is called `EasyKey.exe`, as Legacy
+was before it took the name `EasyKey Legacy.exe`. Old copies keep the old
+name, so the Legacy guard goes by the folder: ours always runs from
+`EasyKey\<version>\`. Registry entries keep `EasyKey2` for good.
 
 ## 8. Settings migration mechanics
 

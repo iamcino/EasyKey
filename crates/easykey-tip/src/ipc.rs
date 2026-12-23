@@ -298,7 +298,7 @@ mod client {
     pub fn spawn(feed: SettingsFeed) {
         STARTED.call_once(|| {
             let _ = std::thread::Builder::new()
-                .name("easykey2-tip-ipc".into())
+                .name("easykey-tip-ipc".into())
                 .spawn(move || run(feed));
         });
     }
@@ -489,7 +489,7 @@ mod client {
         let out = OUT.get_or_init(|| {
             let (sender, messages) = channel::<IpcMessage>();
             std::thread::Builder::new()
-                .name("easykey2-tip-send".into())
+                .name("easykey-tip-send".into())
                 .spawn(move || {
                     for message in messages {
                         let _ = send_now(&message);

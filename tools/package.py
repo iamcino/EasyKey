@@ -124,17 +124,17 @@ def build(arch, version, target, args, env):
     shutil.rmtree(payload, ignore_errors=True)
     payload.mkdir(parents=True)
     built = cargo(arch, target, args.dev, env, "easykey2", "easykey-tip")
-    shutil.copy(built / "easykey2.exe", payload / "easykey2.exe")
-    tip = payload / "easykey2-tip.dll"
+    shutil.copy(built / "easykey2.exe", payload / "EasyKey.exe")
+    tip = payload / "easykey-tip.dll"
     if arch == "arm64":
-        shutil.copy(built / "easykey2_tip.dll", payload / "easykey2-tip-arm64.dll")
+        shutil.copy(built / "easykey2_tip.dll", payload / "easykey-tip-arm64.dll")
         x64 = cargo("x64", target, args.dev, env, "easykey-tip")
-        shutil.copy(x64 / "easykey2_tip.dll", payload / "easykey2-tip-x64.dll")
+        shutil.copy(x64 / "easykey2_tip.dll", payload / "easykey-tip-x64.dll")
         entry_dll(target / "entry", tip)
     else:
         shutil.copy(built / "easykey2_tip.dll", tip)
     x86 = cargo("x86", target, args.dev, env, "easykey-tip")
-    shutil.copy(x86 / "easykey2_tip.dll", payload / "easykey2-tip32.dll")
+    shutil.copy(x86 / "easykey2_tip.dll", payload / "easykey-tip32.dll")
     if args.tip:
         shutil.copy(args.tip, tip)
     for file in sorted(payload.iterdir()):

@@ -120,9 +120,9 @@ jobs:
         shell: pwsh
         run: |
           Start-Sleep 15
-          $before = Get-Process easykey2
+          $before = Get-Process EasyKey
           Start-Sleep 20
-          $after = Get-Process easykey2
+          $after = Get-Process EasyKey
           $busy = ($after.TotalProcessorTime - $before.TotalProcessorTime).TotalMilliseconds
           "{0:n1} MB private, {1:n1} MB in memory, {2} threads, {3} handles, {4} ms of 20 s busy" -f ($after.PrivateMemorySize64 / 1MB), ($after.WorkingSet64 / 1MB), $after.Threads.Count, $after.HandleCount, $busy
           Get-Item dist/EasyKey-Setup-*.exe | ForEach-Object { "{0}: {1:n1} MB" -f $_.Name, ($_.Length / 1MB) }
@@ -168,14 +168,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $shell = Get-Process easykey2
+          $shell = Get-Process EasyKey
           $path = $shell.Path
           $shell | Stop-Process
           $shell | Wait-Process
           Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{}'
           Start-Process $path -ArgumentList "--tray"
           Start-Sleep 5
-          Get-Process easykey2 | Format-List Path
+          Get-Process EasyKey | Format-List Path
       - name: Type without choosing a keyboard
         timeout-minutes: 4
         if: ${{ !cancelled() }}
@@ -298,14 +298,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $shell = Get-Process easykey2
+          $shell = Get-Process EasyKey
           $path = $shell.Path
           $shell | Stop-Process
           $shell | Wait-Process
           Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{"choose_keyboard":false}'
           Start-Process $path -ArgumentList "--tray"
           Start-Sleep 5
-          Get-Process easykey2 | Format-List Path
+          Get-Process EasyKey | Format-List Path
       - name: Type into a Store app
         timeout-minutes: 4
         if: ${{ !cancelled() }}

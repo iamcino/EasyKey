@@ -6,11 +6,11 @@
 pub const INSTALL_DIR: &str = "EasyKey";
 /// Files a host still holds wait here until the next restart.
 pub const LEFTOVERS_DIR: &str = "EasyKey.old";
-pub const SHELL_EXE: &str = "easykey2.exe";
-pub const TIP_DLL: &str = "easykey2-tip.dll";
+pub const SHELL_EXE: &str = "EasyKey.exe";
+pub const TIP_DLL: &str = "easykey-tip.dll";
 /// The same text service for 32-bit apps.
-pub const TIP32_DLL: &str = "easykey2-tip32.dll";
-pub const SETUP_EXE: &str = "easykey2-setup.exe";
+pub const TIP32_DLL: &str = "easykey-tip32.dll";
+pub const SETUP_EXE: &str = "EasyKey-Setup.exe";
 
 /// Final. Legacy 1.6.0 looks for it to see that a move
 /// finished, so it is written last and removed first.

@@ -484,16 +484,16 @@ mod tests {
     fn windows_is_told_the_dll_for_every_kind_of_app() {
         for (own, entry) in [
             (
-                r"C:\EasyKey\2.0.0\easykey2-tip.dll",
-                r"C:\EasyKey\2.0.0\easykey2-tip.dll",
+                r"C:\EasyKey\2.0.0\easykey-tip.dll",
+                r"C:\EasyKey\2.0.0\easykey-tip.dll",
             ),
             (
-                r"C:\EasyKey\2.0.0\easykey2-tip-arm64.dll",
-                r"C:\EasyKey\2.0.0\easykey2-tip.dll",
+                r"C:\EasyKey\2.0.0\easykey-tip-arm64.dll",
+                r"C:\EasyKey\2.0.0\easykey-tip.dll",
             ),
             (
-                r"C:\EasyKey\2.0.0\easykey2-tip-x64.dll",
-                r"C:\EasyKey\2.0.0\easykey2-tip.dll",
+                r"C:\EasyKey\2.0.0\easykey-tip-x64.dll",
+                r"C:\EasyKey\2.0.0\easykey-tip.dll",
             ),
         ] {
             assert_eq!(entry_dll(own), entry);
