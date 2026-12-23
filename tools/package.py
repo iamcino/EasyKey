@@ -152,7 +152,7 @@ def build(arch, version, target, args, env):
 
 
 def check_names(version, names):
-    """What an old 1.x updater would pick up must not exist (R-NAME-4)."""
+    """What an old 1.x updater would pick up must not be in a release (R-NAME-4)."""
     assert version.startswith("2."), f"not a 2.x version: {version}"
     clash = FORBIDDEN & {name.lower() for name in names}
     assert not clash, f"names 1.x looks for: {clash}"
@@ -218,8 +218,11 @@ def main():
         encoding="utf-8",
     )
     files.append((update, update.name))
-    check_names(version, [file.name for file, _ in files])
-    (args.out / "SHA256SUMS.txt").write_text(
+    sums = args.out / "SHA256SUMS.txt"
+    # The program inside the installers may be EasyKey.exe; a release has no
+    # such file of its own.
+    check_names(version, [file.name for file in [*installers.values(), update, sums]])
+    sums.write_text(
         "".join(f"{sha256(file)}  {name}\n" for file, name in files), encoding="utf-8"
     )
 
