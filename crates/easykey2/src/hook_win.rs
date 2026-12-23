@@ -320,6 +320,8 @@ pub struct HookRuntime {
     focus_is_plain_text: AtomicBool,
     /// UI Automation verdict for fields without a window of their own.
     password_gate: Mutex<PasswordGate>,
+    /// Tab was what may have moved the focus last.
+    moved_by_tab: AtomicBool,
     /// Legacy guard holds: the switch chord and input belong to Legacy.
     legacy_hold: AtomicBool,
     /// This version is marked bad (R-UPD-4): keys go through untouched.
@@ -338,6 +340,7 @@ impl HookRuntime {
             focus_is_password: AtomicBool::new(false),
             focus_is_plain_text: AtomicBool::new(false),
             password_gate: Mutex::new(PasswordGate::default()),
+            moved_by_tab: AtomicBool::new(false),
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
             switch_chord: Mutex::new(None),
@@ -376,7 +379,7 @@ impl HookRuntime {
         let enabled = LatchedPath::new().begin(inputs).path == ActivePath::Hook;
         if self.enabled.swap(enabled, Ordering::SeqCst) != enabled {
             self.reset_driver();
-            self.focus_may_move();
+            self.focus_may_move(false);
         }
     }
 
@@ -457,7 +460,7 @@ impl HookRuntime {
             .lock()
             .is_ok_and(|gate| gate.is_stale_for(focus as usize));
         if stale {
-            self.focus_may_move();
+            self.focus_may_move(false);
         }
     }
 
@@ -468,10 +471,11 @@ impl HookRuntime {
     }
 
     /// Focus moved or is about to: drop the old verdict, ask again.
-    fn focus_may_move(&self) {
+    fn focus_may_move(&self, tab: bool) {
         if !self.password_check_on() {
             return;
         }
+        self.moved_by_tab.store(tab, Ordering::SeqCst);
         if let Ok(mut gate) = self.password_gate.lock() {
             gate.invalidate(now_ms());
         }
@@ -518,7 +522,7 @@ impl HookRuntime {
             })
         };
         if vk == VK_TAB as u32 {
-            self.focus_may_move();
+            self.focus_may_move(true);
         }
         let key = translate_hook_key(vk, scan, down);
         if raw {
@@ -644,6 +648,7 @@ pub(crate) struct PasswordQuestion {
     pub waiting_since: Option<u64>,
     /// See [`PasswordGate::knows`].
     pub known: bool,
+    pub tab: bool,
 }
 
 /// `None` while no check is wanted.
@@ -658,6 +663,7 @@ pub(crate) fn password_question() -> Option<PasswordQuestion> {
         generation: gate.generation(),
         window,
         known: gate.knows(window),
+        tab: runtime.moved_by_tab.load(Ordering::SeqCst),
         waiting_since: gate.waiting_since(),
     })
 }
@@ -743,7 +749,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     {
         if let Some(runtime) = shared() {
             runtime.reset_pending.store(true, Ordering::SeqCst);
-            runtime.focus_may_move();
+            runtime.focus_may_move(false);
         }
     }
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)

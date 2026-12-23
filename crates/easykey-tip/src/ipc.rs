@@ -288,6 +288,15 @@ mod client {
         });
     }
 
+    /// Something the host did not let the TIP do. Says what, never which text.
+    /// The first few times only: the caller is waiting.
+    pub fn trouble(what: &str, code: i32) {
+        static SAID: AtomicU64 = AtomicU64::new(0);
+        if SAID.fetch_add(1, Ordering::Relaxed) < 20 {
+            log(&format!("trouble: {what} code={code:#010x}"));
+        }
+    }
+
     const LOG_LIMIT: u64 = 256 * 1024;
 
     fn log(line: &str) {
@@ -546,7 +555,9 @@ mod client {
 }
 
 #[cfg(windows)]
-pub use client::{report_focus, report_restored, spawn as spawn_pipe_client};
+pub use client::{
+    report_focus, report_restored, spawn as spawn_pipe_client, trouble as report_trouble,
+};
 
 #[cfg(test)]
 mod tests {

@@ -64,6 +64,9 @@ pub struct Session {
     engine: Engine,
     ctx: Context,
     visible: String,
+    /// What the document shows of this word while no composition holds it:
+    /// the host typed the keys itself, or ended the composition.
+    loose: Option<String>,
     pub dead: bool,
     pub pass_through: bool,
     /// Setting "Auto-raw in password fields" (default on).
@@ -111,6 +114,7 @@ impl Session {
             engine: Engine::new(ctx),
             ctx,
             visible: String::new(),
+            loose: None,
             dead: false,
             pass_through,
             raw_password: true,
@@ -206,6 +210,51 @@ impl Session {
         self.engine.set_private_words(self.words.clone());
         self.engine.set_shortcuts(self.shortcuts.clone());
         self.visible.clear();
+        self.loose = None;
+    }
+
+    pub fn is_loose(&self) -> bool {
+        self.loose.is_some()
+    }
+
+    /// The word as the document has it now.
+    pub fn shown(&self) -> String {
+        match &self.loose {
+            Some(text) => text.clone(),
+            None => convert_code_table(&self.visible, self.ctx.code_table),
+        }
+    }
+
+    /// The text that the next composition has to take over.
+    pub fn take_loose(&mut self) -> Option<String> {
+        self.loose.take()
+    }
+
+    /// The host is too busy to say or change anything and types this key
+    /// itself. The word is followed all the same, and gets its marks with
+    /// the next key that the host has time for.
+    pub fn hold(&mut self, key: Key) {
+        let shown = self.shown();
+        let action = self.feed_engine(key);
+        self.host_typed(shown, key, &action);
+    }
+
+    /// The host typed `key` after `shown`; `action` was not carried out.
+    pub fn host_typed(&mut self, mut shown: String, key: Key, action: &SessionAction) {
+        match (key, action) {
+            (Key::Char(c), SessionAction::Update(_)) => {
+                shown.push(c);
+                self.loose = Some(shown);
+            }
+            _ => self.reset(),
+        }
+    }
+
+    /// The host ended the composition, but the caret is still at the word.
+    pub fn let_go(&mut self) {
+        if !self.visible.is_empty() {
+            self.loose = Some(self.shown());
+        }
     }
 
     /// `None` is any key that is not text: an arrow, a function key, a
@@ -409,6 +458,43 @@ mod tests {
             s.feed(Key::Char(' ')),
             SessionAction::Commit("tiếng ".into())
         );
+    }
+
+    #[test]
+    fn keys_the_host_typed_itself_get_their_marks_later() {
+        let mut s = Session::new(Context::default(), false);
+        for c in "vie".chars() {
+            s.hold(Key::Char(c));
+        }
+        assert!(s.is_loose());
+        assert_eq!(s.take_loose().as_deref(), Some("vie"));
+        assert_eq!(
+            type_str(&mut s, "etj"),
+            SessionAction::Update("việt".into())
+        );
+
+        // The word ended before the host had time.
+        let mut s = Session::new(Context::default(), false);
+        s.hold(Key::Char('a'));
+        s.hold(Key::Char(' '));
+        assert!(!s.is_loose() && s.visible().is_empty());
+    }
+
+    #[test]
+    fn a_composition_that_the_host_ended_goes_on() {
+        let mut s = Session::new(Context::default(), false);
+        s.let_go();
+        assert!(!s.is_loose(), "no word, nothing to go on with");
+        type_str(&mut s, "tieen");
+        s.let_go();
+        assert_eq!(s.take_loose().as_deref(), Some("tiên"));
+        assert_eq!(
+            type_str(&mut s, "gs"),
+            SessionAction::Update("tiếng".into())
+        );
+        s.let_go();
+        s.reset();
+        assert!(!s.is_loose());
     }
 
     #[test]

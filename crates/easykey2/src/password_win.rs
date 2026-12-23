@@ -182,6 +182,7 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
             for_ms: crate::hook_win::now_ms().saturating_sub(since),
             waiting: question.waiting_since.is_some(),
             known: question.known,
+            tab: question.tab,
             slow: memory.slow_at.is_some_and(|at| at.elapsed() < SLOW_FOR),
         };
         if let Some(answer) = judge(reply, asked) {

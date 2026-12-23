@@ -1383,12 +1383,16 @@ fn letters_core(word: &str) -> &str {
 /// What the Telex keys `word` give in Vietnamese at a word break, if that
 /// is a real syllable, and whether the tone was typed before the end.
 /// The language choice is left out: this is how the pair list is built.
+/// Words that need a late mark key have a list of their own.
 pub fn vietnamese_reading(word: &str) -> Option<(String, bool)> {
     let raw: Vec<char> = word.chars().collect();
     let ctx = Context {
         dictionary: true,
         ..Context::default()
     };
+    if late_marks(&raw, &ctx).is_some() {
+        return None;
+    }
     let reading = compose_word_at(&raw, &ctx, true);
     let early = tone_before_final(&raw, &ctx, true).is_some();
     (reading != word && dict::is_vietnamese(&reading)).then_some((reading, early))

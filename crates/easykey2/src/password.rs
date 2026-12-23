@@ -27,6 +27,10 @@ const BUSY_WAIT_KNOWN_MS: u64 = 10_000;
 /// answer: not every Tab or click goes to another field.
 const SAME_FIELD_WAIT_MS: u64 = 200;
 const SAME_FIELD_WAIT_SLOW_MS: u64 = 1000;
+/// Tab nearly always goes to another field, so the one from before is
+/// believed later than after a click.
+const SAME_FIELD_WAIT_TAB_MS: u64 = 800;
+const SAME_FIELD_WAIT_TAB_SLOW_MS: u64 = 3000;
 /// And how often it must have said so: on a slow computer that takes longer.
 const SAME_FIELD_TIMES: u32 = 10;
 /// An app builds its automation tree on the first question and may
@@ -69,6 +73,8 @@ pub struct Asked {
     pub known: bool,
     /// The app was slow to answer just now.
     pub slow: bool,
+    /// The key was Tab.
+    pub tab: bool,
 }
 
 /// The answer to take from `reply`, or `None` to ask again.
@@ -83,10 +89,11 @@ pub fn judge(reply: Reply, asked: Asked) -> Option<Answer> {
             maybe_old,
             first_contact,
         } => {
-            let wait = if asked.slow {
-                SAME_FIELD_WAIT_SLOW_MS
-            } else {
-                SAME_FIELD_WAIT_MS
+            let wait = match (asked.tab, asked.slow) {
+                (false, false) => SAME_FIELD_WAIT_MS,
+                (false, true) => SAME_FIELD_WAIT_SLOW_MS,
+                (true, false) => SAME_FIELD_WAIT_TAB_MS,
+                (true, true) => SAME_FIELD_WAIT_TAB_SLOW_MS,
             };
             let too_soon = asked.for_ms < wait || asked.attempt < SAME_FIELD_TIMES;
             (asked.waiting && maybe_old && too_soon)
@@ -211,6 +218,7 @@ mod tests {
             waiting,
             known,
             slow: false,
+            tab: false,
         }
     }
 
@@ -273,7 +281,19 @@ mod tests {
             ..asked(20, true, 999, true)
         };
         assert_eq!(judge(field(false, true), slow), None);
-        // Tab stayed in the field, or nothing moved at all.
+        for (slow, wait) in [(false, 800), (true, 3000)] {
+            let after = |for_ms| Asked {
+                slow,
+                tab: true,
+                ..asked(50, true, for_ms, true)
+            };
+            assert_eq!(judge(field(false, true), after(wait - 1)), None);
+            assert_eq!(
+                judge(field(false, true), after(wait)),
+                Some(Answer::NotPassword)
+            );
+        }
+        // The click stayed in the field, or nothing moved at all.
         assert_eq!(
             judge(field(false, true), asked(10, true, 200, false)),
             Some(Answer::NotPassword)
