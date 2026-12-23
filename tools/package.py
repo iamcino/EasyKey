@@ -73,12 +73,11 @@ def workspace_version():
 
 def cargo(target, dev, env, *packages):
     command = ["cargo", "build", "--locked"]
-    if not dev:
-        command.append("--release")
+    command += ["--profile", "trial"] if dev else ["--release"]
     for package in packages:
         command += ["-p", package]
     subprocess.run(command, cwd=ROOT, env={**os.environ, **env}, check=True)
-    return target / ("debug" if dev else "release")
+    return target / ("trial" if dev else "release")
 
 
 def check_names(version, names):
@@ -108,7 +107,7 @@ def main():
     parser.add_argument("--timestamp", default="", help="RFC 3161 server; needed for a release")
     parser.add_argument("--tag", help="the release tag; must match the workspace version")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
-    parser.add_argument("--dev", action="store_true", help="unoptimised, for tests")
+    parser.add_argument("--dev", action="store_true", help="quicker to build, for tests")
     parser.add_argument("--package-version", help="tests only: relabel the same binaries")
     parser.add_argument("--tip", type=Path, help="tests only: replace the text service")
     args = parser.parse_args()

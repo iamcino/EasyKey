@@ -183,8 +183,7 @@ impl Tip {
     /// unless Windows keeps this process's keys from it.
     fn leaves_to_hook(&self, context: &ITfContext) -> bool {
         self.hook_reaches.get()
-            && unsafe { context.GetStatus() }
-                .is_ok_and(|status| status.dwStaticFlags & TS_SS_TRANSITORY != 0)
+            && unsafe { context.GetStatus() }.is_ok_and(|status| is_stand_in(status.dwStaticFlags))
     }
 
     /// The contexts of some document changed; look at the focused one again.
@@ -476,6 +475,12 @@ unsafe fn input_scopes(context: &ITfContext, ec: u32) -> Result<Vec<i32>> {
         .collect();
     CoTaskMemFree(Some(list as *const c_void));
     Ok(scopes)
+}
+
+/// Does Windows stand in for a text store here? Chromium calls its own store
+/// transitory as well, but only a real one says that it hides no text.
+fn is_stand_in(static_flags: u32) -> bool {
+    static_flags & (TS_SS_TRANSITORY | TS_SS_NOHIDDENTEXT) == TS_SS_TRANSITORY
 }
 
 /// The context sits on a native `Edit` with `ES_PASSWORD`.

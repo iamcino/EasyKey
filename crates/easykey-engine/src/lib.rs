@@ -1290,6 +1290,91 @@ fn tone_before_final(raw: &[char], ctx: &Context, at_break: bool) -> Option<Vec<
     tone_last()
 }
 
+/// A mark key typed after the letters it belongs to (spec.md 2.1): `haua`,
+/// `nguoiw` and `dungd` are `hâu`, `ngươi` and `đung`.
+///
+/// Returns the keys with each mark key where the letter rules expect it, or
+/// `None` to keep them. Only the dictionary can tell such a word from a
+/// foreign one (`data`), so nothing happens without it, nor while the keys as
+/// they are already give a syllable.
+fn late_marks(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
+    // `nghieengs` has 9 keys; one tone and two marks may be late.
+    if !ctx.dictionary || raw.len() < 3 || raw.len() > 10 {
+        return None;
+    }
+    let lower: Vec<char> = raw.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let vowel = lower.iter().position(|&c| is_vowel(c))?;
+    let could_be_late = |i: usize| match lower[i] {
+        'd' => lower[0] == 'd' && vowel == 1,
+        'w' => i > vowel + 1,
+        c => matches!(c, 'a' | 'e' | 'o') && lower[vowel..i - 1].contains(&c),
+    };
+    if !(vowel + 1..lower.len()).any(could_be_late) || reads_as_syllable(&lower, ctx) {
+        return None;
+    }
+    let mut keys = raw.to_vec();
+    move_marks(&mut keys, vowel, 2, ctx).then_some(keys)
+}
+
+/// Moves up to `most` late mark keys to a place where the word is a syllable.
+fn move_marks(keys: &mut Vec<char>, vowel: usize, most: usize, ctx: &Context) -> bool {
+    // One key first: two are only moved when one is not enough.
+    for depth in 1..=most {
+        for from in (vowel + 1..keys.len()).rev() {
+            let mark = keys[from].to_ascii_lowercase();
+            if !matches!(mark, 'a' | 'e' | 'o' | 'w' | 'd') {
+                continue;
+            }
+            for to in 1..from {
+                let before = keys[to - 1].to_ascii_lowercase();
+                let fits = match mark {
+                    'd' => to == 1 && before == 'd',
+                    'w' => to > vowel && matches!(before, 'a' | 'o' | 'u'),
+                    _ => to > vowel && before == mark,
+                };
+                if !fits {
+                    continue;
+                }
+                let key = keys.remove(from);
+                keys.insert(to, key);
+                let vowel = vowel + usize::from(mark == 'd');
+                let found = if depth == 1 {
+                    reads_as_syllable(keys, ctx)
+                } else {
+                    move_marks(keys, vowel, depth - 1, ctx)
+                };
+                if found {
+                    return true;
+                }
+                let key = keys.remove(to);
+                keys.insert(from, key);
+            }
+        }
+    }
+    false
+}
+
+/// The same late mark key once more takes it back (`hauaa` types `haua`), as
+/// it does right after its letter.
+fn undoes_late_mark(core: &[char], ctx: &Context) -> bool {
+    let [before @ .., last] = core else {
+        return false;
+    };
+    before.last().is_some_and(|key| {
+        matches!(key.to_ascii_lowercase(), 'a' | 'e' | 'o' | 'w' | 'd')
+            && key.eq_ignore_ascii_case(last)
+    }) && late_marks(before, ctx).is_some()
+}
+
+/// Do these keys give a Vietnamese syllable, wherever the tone was typed?
+fn reads_as_syllable(keys: &[char], ctx: &Context) -> bool {
+    let lower: Vec<char> = keys.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let tone_last = tone_before_final(&lower, ctx, true);
+    let word =
+        compose_telex_word_smart(tone_last.as_deref().unwrap_or(&lower), true, Marks::of(ctx));
+    dict::is_vietnamese(&word)
+}
+
 /// Letters of a word without the digits or signs around them.
 fn letters_core(word: &str) -> &str {
     word.trim_matches(|c: char| !c.is_alphabetic())
@@ -1343,6 +1428,17 @@ fn compose_keys(raw: &[char], ctx: &Context, at_break: bool) -> String {
                 return raw.iter().collect();
             }
             let mut out: String = raw[..f].iter().collect();
+            if undoes_late_mark(core, ctx) {
+                out.extend(&raw[f..l]);
+                return out;
+            }
+            // An English word (`theme`) shows its keys until the word break.
+            let wait = !at_break && ctx.dictionary && {
+                let keys: String = core.iter().collect();
+                dict::is_english(&keys.to_ascii_lowercase())
+            };
+            let moved = late_marks(core, ctx).filter(|_| !wait);
+            let core = moved.as_deref().unwrap_or(core);
             let tone_last = tone_before_final(core, ctx, at_break);
             out.push_str(&compose_telex_word_smart(
                 tone_last.as_deref().unwrap_or(core),
@@ -2062,6 +2158,13 @@ impl Engine {
         // `file cos` is `file có`.
         let mixed = self.ctx.mode == Mode::Ev;
         let core: Vec<char> = keys.chars().collect();
+        let borrowed = self.previous == Some(Lang::Vi)
+            && (mixed || dict::pair_choice(&keys, false) == Some(Lang::En))
+            && dict::is_borrowed(&keys, &self.word_before());
+        if borrowed || (late_marks(&core, &self.ctx).is_some() && !self.is_late_vietnamese(&keys)) {
+            // The sentence goes on in its own language.
+            return (raw, self.previous.or(Some(Lang::En)));
+        }
         let early = tone_before_final(&core, &self.ctx, true).is_some();
         let lang = match self.previous {
             Some(Lang::Vi) => Lang::Vi,
@@ -2080,6 +2183,33 @@ impl Engine {
             Lang::Vi => (composed, Some(lang)),
             Lang::En => (raw, Some(lang)),
         }
+    }
+
+    /// An English word that is also a syllable with a late mark key: did the
+    /// person mean `đi` with `did`? Not for a name (`Maya`).
+    fn is_late_vietnamese(&self, keys: &str) -> bool {
+        let first = self.raw.iter().position(|c| c.is_alphabetic());
+        let name = first.is_some_and(|i| {
+            self.raw[i].is_uppercase() && self.raw[i + 1..].iter().any(|c| c.is_lowercase())
+        });
+        match self.previous {
+            Some(Lang::Vi) => !name && dict::is_late_vietnamese(keys, &self.word_before()),
+            Some(Lang::En) => false,
+            None => self.ctx.mode == Mode::V && matches!(keys, "did" | "dad" | "dads"),
+        }
+    }
+
+    /// The word before this one in lower case, if one space is between them.
+    fn word_before(&self) -> String {
+        let Some((' ', before)) = self.doc[..self.word_start]
+            .split_last()
+            .map(|(last, before)| (*last, before))
+        else {
+            return String::new();
+        };
+        let start = before.iter().rposition(|c| !c.is_alphabetic());
+        let word = &before[start.map_or(0, |i| i + 1)..];
+        word.iter().flat_map(|c| c.to_lowercase()).collect()
     }
 
     fn sync_word_at(&mut self, at_break: bool) -> (usize, String) {

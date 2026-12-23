@@ -42,6 +42,12 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
 - A repeated modifier cancels and leaves the literal letters:
   `meee → mee`, `maaa → maa`, `maww → maw`, `dddi → ddi`,
   `ddddi → dđi`.
+- Fast typing overlaps keys, so the key of a mark may come after the rest
+  of the syllable, before or after the tone, and up to two may:
+  `hauaf → hầu`, `loixo → lỗi`, `chamaj → chậm`, `nguoiwf → người`,
+  `dungsd → đúng`, `dodoj → độ`. Only with the dictionary layer (§4), and
+  only if the result is a syllable and the keys as typed give none. The same
+  key once more takes the mark back: `hauaa → haua`.
 - Tone-first ordering does not compose in strict mode: `mese`, `masa`,
   `moso` stay literal.
 
@@ -395,6 +401,15 @@ smart typing is on, outside E mode and password fields.
     sentences borrow words such as `list` and `mix`.
   - The setting "Correct the word before once it is clear" (default on)
     turns both directions off.
+  - A Vietnamese sentence borrows English words. Those whose Vietnamese
+    reading is rare or no word at all stay English after a Vietnamese word
+    too: `bài test`. This is a reviewed list (`BORROWED`), with the words
+    that make each one Vietnamese all the same: `bánh tét`, `hai lít`. V mode
+    does so only for pairs that are English there on their own.
+  - An English word that would be a syllable only with a late mark key (§2.1)
+    stays as typed (`theme`, `manga`). After a Vietnamese word a reviewed
+    list (`LATE_VIETNAMESE`) is read as Vietnamese: `có there → có thể`. It
+    shows its keys until the word break.
 - (d) A tone typed before the final (§2.2) is accepted for every
   syllable, including the clusters §2.2 leaves literal: `casc → các`,
   `phast → phát`, `nafy → này`.

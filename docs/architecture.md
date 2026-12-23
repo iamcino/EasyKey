@@ -47,7 +47,8 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
   other sandboxes) can neither get settings nor report. Its TIP stands
   aside and the hook types there.
 - Older text boxes have no text store. Windows stands in for one there
-  (a "transitory" context), but Enter, Backspace and arrow keys overtake
+  (a "transitory" context that does not claim to show all its text; the
+  store of Chromium calls itself transitory too, but does claim it), but Enter, Backspace and arrow keys overtake
   the word, and the text before the caret is hidden. The TIP stands aside
   and the hook types there. The one exception is a program run as
   administrator while EasyKey is not: the hook cannot see its keys, so the
