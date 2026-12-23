@@ -19,8 +19,10 @@
 
 #![cfg(windows)]
 
+use crate::apps::Reach;
 use crate::hook::{
-    is_password_control, modifier_bit, HookDriver, HookKey, ModifierTap, OutputPlan, SwitchChord,
+    is_password_control, modifier_bit, ChatWatch, HookDriver, HookKey, ModifierTap, OutputPlan,
+    SwitchChord,
 };
 use crate::password::{Answer, PasswordGate};
 use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
@@ -35,9 +37,10 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, HKL,
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MAPVK_VK_TO_VSC_EX, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_HOME,
-    VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NUMLOCK, VK_PRIOR,
-    VK_RCONTROL, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP,
+    MAPVK_VK_TO_VSC_EX, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE,
+    VK_HOME, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NUMLOCK,
+    VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT,
+    VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
@@ -121,6 +124,21 @@ fn host_reads(vk: u32, scan: u32, c: char) -> bool {
         ))
     };
     unicode_char_in(layout, vk, scan) == Some(c)
+}
+
+/// Japanese, Chinese or Korean is chosen for the app in front: its own
+/// keyboard reads the letters there.
+fn another_language_types() -> bool {
+    const CHINESE: usize = 0x04;
+    const JAPANESE: usize = 0x11;
+    const KOREAN: usize = 0x12;
+    let layout = unsafe {
+        GetKeyboardLayout(GetWindowThreadProcessId(
+            GetForegroundWindow(),
+            std::ptr::null_mut(),
+        ))
+    };
+    [CHINESE, JAPANESE, KOREAN].contains(&(layout as usize & 0x3FF))
 }
 
 fn to_unicode_char(vk: u32, scan: u32) -> Option<char> {
@@ -327,7 +345,9 @@ pub struct HookRuntime {
     /// This version is marked bad (R-UPD-4): keys go through untouched.
     pass_through: AtomicBool,
     switch_chord: Mutex<Option<SwitchChord>>,
+    convert_chord: Mutex<Option<SwitchChord>>,
     modifier_tap: Mutex<ModifierTap>,
+    chat: Mutex<ChatWatch>,
 }
 
 impl HookRuntime {
@@ -344,7 +364,9 @@ impl HookRuntime {
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
             switch_chord: Mutex::new(None),
+            convert_chord: Mutex::new(None),
             modifier_tap: Mutex::default(),
+            chat: Mutex::default(),
         }
     }
 
@@ -355,6 +377,9 @@ impl HookRuntime {
         }
         if let Ok(mut chord) = self.switch_chord.lock() {
             *chord = SwitchChord::parse(&settings.switch_keys);
+        }
+        if let Ok(mut chord) = self.convert_chord.lock() {
+            *chord = SwitchChord::parse(&settings.convert_keys);
         }
     }
 
@@ -405,8 +430,8 @@ impl HookRuntime {
     }
 
     /// Switch chord check on the raw key-down, before translation.
-    fn take_switch_chord(&self, vk: u32) -> bool {
-        let chord = self.switch_chord.lock().ok().and_then(|chord| *chord);
+    fn takes_chord(&self, chord: &Mutex<Option<SwitchChord>>, vk: u32) -> bool {
+        let chord = chord.lock().ok().and_then(|chord| *chord);
         let Some(chord) = chord.filter(|chord| chord.vk == vk) else {
             return false;
         };
@@ -490,17 +515,74 @@ impl HookRuntime {
             return false;
         }
         let legacy = self.legacy_hold.load(Ordering::SeqCst);
+        if self.reach() == Reach::Nothing {
+            return false;
+        }
         if self.take_modifier_chord(vk, down) && !legacy {
             self.switch_mode();
         }
+        let chat = self.watch_chat(vk, down);
         if !down {
             return false;
         }
-        if !legacy && self.take_switch_chord(vk) {
+        if !legacy && self.takes_chord(&self.switch_chord, vk) {
             self.switch_mode();
             return true;
         }
+        if self.reach() != Reach::Game && self.takes_chord(&self.convert_chord, vk) {
+            hide_the_chord();
+            if let Some(handler) = CONVERT_HANDLER.get() {
+                handler();
+            }
+            return true;
+        }
+        if chat == Some(false) && vk == VK_ESCAPE as u32 {
+            // The game closes its chat with this key, so it must get it.
+            self.reset_driver();
+            tell_chat(false);
+            return false;
+        }
+        let swallowed = (chat.is_some() || self.reach() != Reach::Game) && self.type_key(vk, scan);
+        if let Some(open) = chat {
+            // After the key: Enter still ends the last word of the chat.
+            tell_chat(open);
+        }
+        swallowed
+    }
+
+    fn reach(&self) -> Reach {
+        self.chat
+            .lock()
+            .map_or(Reach::Everything, |chat| chat.reach())
+    }
+
+    /// Did this key open (`true`) or close the chat of a game?
+    fn watch_chat(&self, vk: u32, down: bool) -> Option<bool> {
+        let enter = vk == VK_RETURN as u32;
+        if !enter && !(down && vk == VK_ESCAPE as u32) {
+            return None;
+        }
+        // Alt+Enter is full screen.
+        if [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(modifier_down)
+        {
+            return None;
+        }
+        let mut chat = self.chat.lock().ok()?;
+        if enter {
+            chat.enter(down)
+        } else {
+            chat.leave().then_some(false)
+        }
+    }
+
+    fn type_key(&self, vk: u32, scan: u32) -> bool {
         if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
+            return false;
+        }
+        if another_language_types() {
+            self.reset_driver();
             return false;
         }
         self.observe_focus();
@@ -524,7 +606,11 @@ impl HookRuntime {
         if vk == VK_TAB as u32 {
             self.focus_may_move(true);
         }
-        let key = translate_hook_key(vk, scan, down);
+        let key = translate_hook_key(vk, scan, true);
+        if self.chat.lock().is_ok_and(|mut chat| chat.in_command(key)) {
+            self.reset_driver();
+            return false;
+        }
         if raw {
             match self.driver.lock() {
                 Ok(mut driver) if waiting => driver.hold(key),
@@ -590,6 +676,28 @@ pub fn set_switch_handler(handler: SwitchHandler) {
     let _ = SWITCH_HANDLER.set(handler);
 }
 
+static CONVERT_HANDLER: OnceLock<SwitchHandler> = OnceLock::new();
+
+/// Register the shell callback for the keys that convert the copied text.
+pub fn set_convert_handler(handler: SwitchHandler) {
+    let _ = CONVERT_HANDLER.set(handler);
+}
+
+type ChatHandler = Box<dyn Fn(bool) + Send + Sync>;
+static CHAT_HANDLER: OnceLock<ChatHandler> = OnceLock::new();
+
+/// Register the shell callback for the chat of a game that opens (`true`)
+/// or closes. The shell answers with [`refresh_shared`].
+pub fn set_chat_handler(handler: ChatHandler) {
+    let _ = CHAT_HANDLER.set(handler);
+}
+
+fn tell_chat(open: bool) {
+    if let Some(handler) = CHAT_HANDLER.get() {
+        handler(open);
+    }
+}
+
 type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
 static RESTORED_HANDLER: OnceLock<RestoredHandler> = OnceLock::new();
 
@@ -633,8 +741,11 @@ pub fn set_pass_through_shared(on: bool) {
 /// Push settings to the installed hook (no-op before install). Called
 /// from every settings write path so tray/Settings/switch-chord mode
 /// changes reach the hook engine.
-pub fn refresh_shared(settings: &Settings) {
+pub fn refresh_shared(settings: &Settings, reach: Reach) {
     if let Some(runtime) = shared() {
+        if let Ok(mut chat) = runtime.chat.lock() {
+            chat.set_reach(reach);
+        }
         runtime.refresh(settings);
     }
 }
@@ -749,6 +860,9 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     {
         if let Some(runtime) = shared() {
             runtime.reset_pending.store(true, Ordering::SeqCst);
+            if runtime.chat.lock().is_ok_and(|mut chat| chat.leave()) {
+                tell_chat(false);
+            }
             runtime.focus_may_move(false);
         }
     }

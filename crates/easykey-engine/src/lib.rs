@@ -1992,13 +1992,17 @@ impl Engine {
     }
 
     fn macro_expansion(&self, trigger: char) -> Option<String> {
-        // Expansion on space, `. , ! :` and Enter; Tab never triggers
+        // Expansion on space, Enter and the marks that end a word; an
+        // apostrophe (`it's`), `(`, `-`, `/` and Tab never trigger
         // (spec.md section 3.4). Esc freezes the word first, so a
         // frozen word never expands. Password fields never expand.
         if self.frozen || self.ctx.password {
             return None;
         }
-        if !matches!(trigger, ' ' | '.' | ',' | '!' | ':' | '\r') {
+        if !matches!(
+            trigger,
+            ' ' | '.' | ',' | '!' | '?' | ':' | ';' | ')' | '"' | '\r'
+        ) {
             return None;
         }
         if self.ctx.mode == Mode::E && !self.ctx.shortcuts_in_english {

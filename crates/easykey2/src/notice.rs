@@ -27,6 +27,10 @@ pub fn method_text(settings: &Settings) -> &'static str {
 
 pub fn encoding_text(settings: &Settings) -> &'static str {
     match settings.encoding {
+        Encoding::Unicode if settings.combining_marks => match settings.ui_language {
+            UiLanguage::English => "Unicode combining",
+            _ => "Unicode tổ hợp",
+        },
         Encoding::Unicode => "Unicode",
         Encoding::Tcvn3 => "TCVN3",
         Encoding::VniWindows => "VNI Windows",

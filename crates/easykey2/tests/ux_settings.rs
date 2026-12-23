@@ -1,4 +1,4 @@
-use easykey2::settings::{MemorySettingsStore, SettingsStore, ShortcutEntry};
+use easykey2::settings::{MemorySettingsStore, Mode, SettingsStore, ShortcutEntry};
 use easykey2::{wire_settings_window, SettingsWindow, ShellState};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::platform::{PointerEventButton, WindowEvent};
@@ -110,15 +110,18 @@ fn shortcut_and_game_sheets_validate_add_and_remove_through_settings() {
     assert!(shell.settings.borrow().shortcuts.is_empty());
     assert!(store.load().unwrap().settings.shortcuts.is_empty());
 
-    ui.invoke_game_add("game.exe".into());
+    shell.settings.borrow_mut().game_mode_apps.clear();
+    ui.invoke_app_add("game.exe".into(), false);
     assert_eq!(shell.settings.borrow().game_mode_apps, ["game.exe"]);
-    ui.invoke_game_add("GAME.EXE".into());
+    ui.invoke_app_add("GAME.EXE".into(), false);
     assert_eq!(
         shell.settings.borrow().game_mode_apps.len(),
         1,
         "game exe matching is case-insensitive on Windows"
     );
-    ui.invoke_game_remove("game.exe".into());
+    ui.invoke_app_add("Game.exe".into(), true);
+    assert!(!ui.get_app_error().is_empty(), "never on both lists");
+    ui.invoke_app_remove("game.exe".into(), false);
     assert!(shell.settings.borrow().game_mode_apps.is_empty());
 }
 
@@ -378,28 +381,49 @@ fn the_encoding_is_chosen_for_every_app_or_for_the_one_in_front() {
 }
 
 #[test]
-fn the_app_in_front_becomes_a_game_and_back() {
+fn the_app_in_front_is_typed_in_or_a_game_or_off() {
+    use easykey2::apps::Reach;
     let (ui, shell, store) = shell_with_memory_store();
     ui.show().unwrap();
     ui.set_page(2);
     let row =
-        |ui: &SettingsWindow| ElementHandle::find_by_accessible_label(ui, "Coi là game").next();
+        |ui: &SettingsWindow| ElementHandle::find_by_accessible_label(ui, "Dùng ở đây").next();
     assert!(row(&ui).is_none(), "no app was in front yet");
 
     shell.app_in_front(word());
     easykey2::apply_front_to_window(&ui, &shell);
-    let game = row(&ui).expect("the row is there once an app is known");
-    click_at(&game, ui.window(), 0.04, 0.5);
+    assert!(row(&ui).is_some(), "the row is there once an app is known");
+    let games = shell.settings.borrow().game_mode_apps.len();
+
+    ui.invoke_use_here(1);
     assert_eq!(
-        store.load().unwrap().settings.game_mode_apps,
+        store.load().unwrap().settings.game_mode_apps[games..],
         ["winword.exe"]
     );
-    assert!(ui.get_app_is_game());
-    click_at(&game, ui.window(), 0.04, 0.5);
-    assert!(store.load().unwrap().settings.game_mode_apps.is_empty());
-    assert!(!ui.get_app_is_game());
-}
+    assert_eq!(ui.get_app_use(), 1);
+    assert_eq!(shell.reach(), Reach::Game);
+    assert_eq!(shell.engine_settings().mode, Mode::English);
 
+    // Enter opens the chat; so do the switch keys, in the mode in use.
+    shell.chat(true);
+    assert_eq!(shell.engine_settings().mode, Mode::Vietnamese);
+    shell.chat(false);
+    shell.switch_keys();
+    assert_eq!(shell.reach(), Reach::Chat);
+    assert_eq!(shell.engine_settings().mode, Mode::Vietnamese);
+    shell.switch_keys();
+    assert_eq!(shell.engine_settings().mode, Mode::Mixed);
+
+    ui.invoke_use_here(2);
+    assert_eq!(store.load().unwrap().settings.game_mode_apps.len(), games);
+    assert_eq!(ui.get_app_use(), 2);
+    assert_eq!(shell.reach(), Reach::Nothing);
+    assert_eq!(shell.engine_settings().mode, Mode::English);
+
+    ui.invoke_use_here(0);
+    assert_eq!(shell.reach(), Reach::Everything);
+    assert_eq!(shell.engine_settings().mode, Mode::Mixed);
+}
 #[test]
 fn escape_goes_back_page_by_page_and_then_closes() {
     let (ui, _shell, _store) = shell_with_memory_store();
@@ -430,4 +454,69 @@ fn the_style_is_saved_and_shown() {
     assert_eq!(store.load().unwrap().settings.style, Style::Cinder);
     assert_eq!(ui.get_look(), 1);
     assert_eq!(ui.global::<easykey2::Theme>().get_family(), 0);
+}
+
+#[test]
+fn a_shortcut_file_asks_before_it_touches_a_list() {
+    let (ui, shell, store) = shell_with_memory_store();
+    let count = || store.load().unwrap().settings.shortcuts.len();
+    ui.show().unwrap();
+    easykey2::offer_shortcut_file(&ui, &shell, b"nothing here");
+    assert!(ui.get_shortcut_file_status().contains("ko:không"));
+
+    easykey2::offer_shortcut_file(&ui, &shell, "ko:không\ndc:được".as_bytes());
+    assert_eq!(count(), 2, "an empty list takes the file as it is");
+
+    let file = "ko:khác\nvn:Việt Nam".as_bytes();
+    easykey2::offer_shortcut_file(&ui, &shell, file);
+    assert_eq!(count(), 2);
+    assert!(!ui.get_shortcut_file_question().is_empty());
+    press_key(ui.window(), slint::platform::Key::Escape);
+    assert!(ui.get_shortcut_file_question().is_empty());
+    assert_eq!(count(), 2, "Esc changes nothing");
+
+    easykey2::offer_shortcut_file(&ui, &shell, file);
+    ui.invoke_shortcut_file_answered(false);
+    assert_eq!(count(), 3);
+    assert_eq!(shell.settings.borrow().shortcuts[0].replacement, "không");
+    assert_eq!(
+        ui.get_shortcut_file_status(),
+        "Đã nạp 1 mục, 1 mục đã có sẵn"
+    );
+    easykey2::offer_shortcut_file(&ui, &shell, file);
+    ui.invoke_shortcut_file_answered(true);
+    assert_eq!(count(), 2);
+    assert_eq!(shell.settings.borrow().shortcuts[0].replacement, "khác");
+}
+
+#[test]
+fn the_convert_keys_are_optional_and_never_the_switch_keys() {
+    use easykey2::put_keys;
+    let mut settings = easykey2::settings::Settings::default();
+    assert!(put_keys(&mut settings, true, "Alt+Z").is_some());
+    assert!(put_keys(&mut settings, true, "Ctrl+Shift").is_some());
+    assert!(settings.convert_keys.is_empty());
+    assert_eq!(put_keys(&mut settings, true, "ctrl+alt+u"), None);
+    assert_eq!(settings.convert_keys, "Ctrl+Alt+U");
+    assert!(put_keys(&mut settings, false, "Ctrl+Alt+U").is_some());
+    assert!(put_keys(&mut settings, false, "").is_some());
+    assert_eq!(settings.switch_keys, "Alt+Z");
+    assert_eq!(put_keys(&mut settings, false, "Ctrl+Alt+Shift"), None);
+    assert_eq!(put_keys(&mut settings, true, ""), None);
+    assert!(settings.convert_keys.is_empty());
+}
+
+#[test]
+fn copied_text_becomes_unicode() {
+    use easykey2::settings::Encoding;
+    let settings = easykey2::settings::Settings::default();
+    let text = "Cộng hoà xã hội chủ nghĩa Việt Nam";
+    for encoding in [Encoding::Tcvn3, Encoding::VniWindows] {
+        let copied = easykey2::convert::encode(text, encoding);
+        let (converted, _) = easykey2::convert_copied(&settings, Some(&copied));
+        assert_eq!(converted.as_deref(), Some(text));
+    }
+    for copied in [None, Some(" "), Some(text), Some("plain")] {
+        assert_eq!(easykey2::convert_copied(&settings, copied).0, None);
+    }
 }

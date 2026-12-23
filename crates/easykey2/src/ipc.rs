@@ -299,7 +299,10 @@ fn settings_wire_line(settings: &Settings) -> String {
         "free_mark": settings.free_mark,
         "smart_typing": settings.smart_typing,
         "modern_marks": settings.modern_marks,
-        "code_table": settings.encoding.as_wire(),
+        "code_table": match crate::hook::code_table(settings) {
+            easykey_engine::CodeTable::UnicodeCombining => "unicode-combining",
+            _ => settings.encoding.as_wire(),
+        },
         "pass_through": false,
         // Always: older text services still ask.
         "raw_password": true,

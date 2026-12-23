@@ -216,6 +216,7 @@ fn restyle(text: String, letter_case: i32, strip_marks: bool) -> String {
                     .collect::<Vec<_>>()
             })
             .collect(),
+        4 => sentences(&text),
         _ => text,
     };
     if strip_marks {
@@ -223,6 +224,24 @@ fn restyle(text: String, letter_case: i32, strip_marks: bool) -> String {
     } else {
         text
     }
+}
+
+/// Small letters, but a capital where a sentence or a line starts.
+fn sentences(text: &str) -> String {
+    let mut start = true;
+    let mut ended = false;
+    text.to_lowercase()
+        .chars()
+        .flat_map(|c| {
+            // `3.5` and `cino.work` go on; `. ` ends the sentence.
+            start |= c == '\n' || (ended && c.is_whitespace());
+            ended = matches!(c, '.' | '!' | '?') || (ended && matches!(c, '"' | ')' | '”' | '’'));
+            let capital = start && c.is_alphabetic();
+            start &= !c.is_alphanumeric();
+            let upper = capital.then(|| c.to_uppercase());
+            upper.into_iter().flatten().chain((!capital).then_some(c))
+        })
+        .collect()
 }
 
 fn without_marks(letter: char) -> char {
@@ -262,13 +281,16 @@ pub fn wire(ui: &ConvertWindow) {
         let text = ui.get_source();
         let from = pick(ui.get_from() - 1).copied();
         let from = from.unwrap_or_else(|| detect(&text));
-        let to = pick(ui.get_to()).copied().unwrap_or_default();
+        let to = match ui.get_to() {
+            3 => CodeTable::UnicodeCombining,
+            to => code_table(pick(to).copied().unwrap_or_default()),
+        };
         let shown = restyle(
             decode(&text, from),
             ui.get_letter_case(),
             ui.get_strip_marks(),
         );
-        ui.set_result(encode(&shown, to).into());
+        ui.set_result(convert_code_table(&shown, to).into());
         let found = ENCODINGS.iter().position(|encoding| *encoding == from);
         ui.set_found(match found {
             Some(at) if !text.is_empty() => at as i32,
@@ -324,6 +346,13 @@ mod tests {
         assert_eq!(done(1, false), "(ĐƯỜNG) ĂN ỨNG Ý");
         assert_eq!(done(2, false), "(đường) ăn ứng ý");
         assert_eq!(done(3, false), "(Đường) Ăn Ứng Ý");
+        assert_eq!(done(4, false), "(Đường) ăn ứng ý");
+        let done = |text: &str| restyle(text.into(), 4, false);
+        assert_eq!(
+            done("ĐI CHỢ. mua 3.5 CÂN \"cá!\" rồi VỀ\n- nấu ăn? ừ"),
+            "Đi chợ. Mua 3.5 cân \"cá!\" Rồi về\n- Nấu ăn? Ừ"
+        );
+        let done = |case, strip| restyle("(Đường) ăn ỨNG Ý".into(), case, strip);
         assert_eq!(done(0, true), "(Duong) an UNG Y");
         for letter in LETTERS.chars() {
             assert!(without_marks(letter).is_ascii(), "{letter}");

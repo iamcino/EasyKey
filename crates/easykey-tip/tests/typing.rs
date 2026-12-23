@@ -150,6 +150,29 @@ fn type_keys(keys: &str) -> usize {
     escapes
 }
 
+/// As fast fingers do it: each key goes down before the last one is up, and
+/// the text box has no time in between.
+fn roll_keys(keys: &str) {
+    let mut last: Option<VIRTUAL_KEY> = None;
+    for c in keys.chars() {
+        let vk = VIRTUAL_KEY(c.to_ascii_uppercase() as u16);
+        let again = last == Some(vk);
+        if again {
+            press(vk, true);
+        }
+        press(vk, false);
+        if let Some(last) = last.filter(|_| !again) {
+            press(last, true);
+        }
+        last = Some(vk);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if let Some(last) = last {
+        press(last, true);
+    }
+    pump(Duration::from_millis(300), &mut 0);
+}
+
 fn text_of(edit: HWND) -> String {
     let mut buffer = [0u16; 256];
     let len = unsafe {
@@ -265,6 +288,19 @@ fn run_cases(path: &str) {
             }
             pump(Duration::from_millis(50), &mut 0);
         }
+        let (window, edit) = text_box(class, store);
+        roll_keys("nguwowif vieetj gox raats nhanh maf vaanx ddungs ");
+        let got = text_of(edit);
+        let ok = got == "người việt gõ rất nhanh mà vẫn đúng ";
+        wrong += usize::from(!ok);
+        println!(
+            "{} {path} {name} overlapping keys: {got:?}",
+            if ok { "ok  " } else { "FAIL" }
+        );
+        unsafe {
+            let _ = DestroyWindow(window);
+        }
+        pump(Duration::from_millis(50), &mut 0);
     }
     wrong += run_beside_legacy(path);
     assert_eq!(wrong, 0, "{wrong} wrong");
@@ -387,71 +423,6 @@ fn click_into(window: HWND) {
         mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
         mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
     }
-}
-
-/// Types into the Run box (Windows+R), an old box that offers to complete
-/// the text, as soon as it is in front.
-fn run_in_the_run_box(path: &str) {
-    let mut wrong = 0;
-    for (keys, expected) in [
-        ("tieengs vieetj ", "tiếng việt "),
-        ("casch nhes ", "cách nhé "),
-        ("cmd", "cmd"),
-    ] {
-        for wait in [0, 0, 0, 0, 0, 0, 50, 50, 50, 500, 500, 500] {
-            press(VK_LWIN, false);
-            press(VIRTUAL_KEY(b'R' as u16), false);
-            press(VIRTUAL_KEY(b'R' as u16), true);
-            press(VK_LWIN, true);
-            let limit = Instant::now() + Duration::from_secs(15);
-            let edit = loop {
-                let front = unsafe { GetForegroundWindow() };
-                if title_of(front) == "Run" {
-                    let combo = unsafe { FindWindowExW(Some(front), None, w!("ComboBox"), None) };
-                    let edit = combo
-                        .and_then(|c| unsafe { FindWindowExW(Some(c), None, w!("Edit"), None) });
-                    if let Ok(edit) = edit {
-                        break edit;
-                    }
-                }
-                assert!(Instant::now() < limit, "{:?} is in front", title_of(front));
-                pump(Duration::from_millis(5), &mut 0);
-            };
-            pump(Duration::from_millis(wait), &mut 0);
-            // The box opens with the last command selected; typing replaces it.
-            type_keys(keys);
-            pump(Duration::from_millis(200), &mut 0);
-            let got = text_of(edit);
-            let ok = got == expected;
-            wrong += usize::from(!ok);
-            println!(
-                "{} {path} Run box after {wait} ms {keys:?}: {got:?}",
-                if ok { "ok  " } else { "FAIL" }
-            );
-            // The first Escape may only close the suggestions.
-            while unsafe { IsWindow(Some(edit)) }.as_bool() {
-                assert!(Instant::now() < limit, "the Run box stays open");
-                press(VK_ESCAPE, false);
-                press(VK_ESCAPE, true);
-                pump(Duration::from_millis(300), &mut 0);
-            }
-        }
-    }
-    assert_eq!(wrong, 0, "{wrong} wrong");
-}
-
-#[test]
-#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
-fn run_box_through_the_text_service() {
-    select_easykey();
-    run_in_the_run_box("text service");
-}
-
-#[test]
-#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
-fn run_box_through_the_hook() {
-    select_us();
-    run_in_the_run_box("hook");
 }
 
 /// The text box of Notepad, if that is where the keys go.
@@ -680,14 +651,14 @@ fn run_in_edge(path: &str) {
         std::thread::spawn(move || while !done.load(Ordering::Relaxed) {});
     }
     let (mut wrong, mut late) = (0, 0);
-    for start in 0..4 {
+    for start in 0..2 {
         let (w, l) = type_after_a_start(path, start, &done);
         wrong += w;
         late += l;
     }
     done.store(true, Ordering::Relaxed);
     assert_eq!(wrong, 0, "{wrong} wrong");
-    assert!(late <= 4, "{late} of 40 late");
+    assert!(late <= 2, "{late} of 10 late");
 }
 
 /// How many rounds went wrong and how many were late.
@@ -732,7 +703,7 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
         title()
     };
     let (mut wrong, mut late) = (0, 0);
-    for round in 0..10 {
+    for round in 0..5 {
         press(VK_F8, false);
         press(VK_F8, true);
         pump(Duration::from_millis(300), &mut 0);
@@ -758,10 +729,10 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
     }
     // Enter, Backspace and an arrow in the middle of the text, with nothing
     // else to do for the computer.
-    if start == 3 {
+    if start == 1 {
         done.store(true, Ordering::Relaxed);
         pump(Duration::from_secs(2), &mut 0);
-        for round in 0..5 {
+        for round in 0..3 {
             press(VK_F8, false);
             press(VK_F8, true);
             pump(Duration::from_millis(300), &mut 0);

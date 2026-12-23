@@ -214,8 +214,8 @@ Simple Telex = Telex in the engine.
 
 ### 3.4 Shortcuts / macro
 - The table is empty by default and persisted per user.
-- Expansion happens on space, `. , ! :` and Enter. Tab does not
-  trigger. Esc cancels the expansion.
+- Expansion happens on space, Enter and `. , ! ? : ; ) "`. Tab, `(`, `-`,
+  `/` and an apostrophe (`it's`) do not trigger. Esc cancels the expansion.
 - A shortcut matches only the exact lowercase whole word: `KO`, `Ko`,
   `kO` and `xko` stay literal.
 - Active in V and EV modes. In E mode it is active only when "Also use
@@ -223,7 +223,10 @@ Simple Telex = Telex in the engine.
 - Example: `ko␠ → khong␠` (the table entry was `ko → khong`).
 - "Match capitalization" (default OFF): `Ko␠ → Không␠`, `KO␠ → KHÔNG␠`;
   `kO` stays literal. An entry that is written with capitals itself wins.
-- UNOBSERVED: Delete, Import and Export in the table UI.
+- The table is saved to and loaded from a text file, one `ko:không` on
+  each line (UTF-8 or UTF-16; `;` starts a note). A table that has entries
+  is not touched before the person chose between adding and replacing;
+  adding keeps the entries that are there.
 
 #### 3.4.1 Abbreviated consonants
 Three settings, default OFF, for Telex and VNI.
@@ -270,7 +273,12 @@ One setting, default OFF.
 - After the switch keys a short notice names
   the new mode, the input method and the encoding near the bottom of the
   screen in use (on by default; in English mode it names the way back) and Windows beeps (off by default). The notice never takes the
-  focus or a click.
+  focus or a click, and stays away while a game, a film or a presentation
+  has the whole screen.
+- Where an app runs as administrator and EasyKey does not, a notice says so
+  once for each app.
+- While Japanese, Chinese or Korean is chosen in Windows for the app in front, the
+  hook leaves its keys alone.
 
 ### 3.6 Per-app memory
 - With "Remember per app" ON, each app restores its own mode on focus.
@@ -292,11 +300,14 @@ One setting, default OFF.
 - Output tables: Unicode (default), TCVN3 ABC, VNI Windows, Unicode
   combining.
 - The per-table codepoints are pinned in `cases-probe.jsonl` (76 rows),
-  gate C-CODETBL. The rows cover only some letters. For the others VNI
+  gate C-CODETBL. Unicode combining is Unicode with "Unicode tổ hợp" on
+  (Typing page). The rows cover only some letters. For the others VNI
   Windows follows the published set: ẳ ẵ ặ are `aú aü aë`, í ì ỉ ĩ ị
   are `í ì æ ó ò`, ỵ is `î`.
 - "Convert text" turns text between the tables. It
   recognises the old table by which reading gives Vietnamese words.
+- The convert keys (none at first, Typing page) turn the copied text into
+  Unicode in place and say from which table, or why nothing was done.
 - The engine produces Unicode NFC. Conversion to the table is a pure
   function at the shell edge.
 - The TSF path sends non-Unicode tables as the same code units that
@@ -312,13 +323,17 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
   value row ("Keys go straight to the game; chat still types
   Vietnamese").
 - The 1.x button interaction is **UNOBSERVED**.
-- 2.0 contract: a listed game starts in English each time it comes to
-  the front, and nothing of EasyKey touches a key then, on either path.
-  The switch keys turn Vietnamese on for the chat and off again; that
-  choice is not remembered. EasyKey does not guess whether a chat box is
-  open, and does not promise to.
-- A list entry is an exe name, or a full path for that one file. "Treat as
-  a game" on the Apps page turns it on or off for the app in front.
+- 2.0 contract: in a listed game nothing of EasyKey touches a key, on
+  either path, until the chat is open. Enter opens the chat and typing goes
+  on in the mode of that app; the next Enter, Esc or a click closes it.
+  Alt+Enter and Ctrl+Enter do not count. For games that open the chat with
+  another key, the switch keys open it too.
+- A chat command (`/w`) stays as typed up to the space after it.
+- A list entry is an exe name, or a full path for that one file. "Use here"
+  on the Apps page chooses for the app in front: type, game or off.
+- Off: EasyKey leaves every key alone there, the switch keys too. KeePass,
+  KeePassXC, Bitwarden and 1Password are off from the start; League of
+  Legends and TFT are games from the start.
 - Written new for 2.0; no 1.x code was ported for it.
 - In English mode outside games the hook also leaves every key alone,
   unless shortcuts are on in English mode.

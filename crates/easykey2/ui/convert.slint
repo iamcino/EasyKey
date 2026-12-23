@@ -192,19 +192,21 @@ export component ConvertWindow inherits Window {
     // 0 is automatic, then as in `to`.
     in-out property <int> from: 0;
     in-out property <int> to: 0;
-    // 0 as it is, 1 capitals, 2 small letters, 3 a capital for each word.
+    // 0 as it is, 1 capitals, 2 small letters, 3 a capital for each word,
+    // 4 for each sentence.
     in-out property <int> letter-case: 0;
     in-out property <bool> strip-marks: false;
     // What the text is written in, as in `to`; -1 while there is no text.
     in property <int> found: -1;
-    property <[string]> names: ["Unicode", "TCVN3", "VNI Windows"];
+    property <[string]> names: ["Unicode", "TCVN3", "VNI Windows", Lang.t("Tổ hợp", "Combining")];
     property <bool> copied;
 
     changed result => { root.copied = false; }
 
     function swap() {
         let from = root.from > 0 ? root.from - 1 : max(root.found, 0);
-        root.from = root.to + 1;
+        // Unicode is read with its marks together or apart.
+        root.from = root.to == 3 ? 1 : root.to + 1;
         root.to = from;
         if (root.result != "") { root.source = root.result; }
         root.convert();
@@ -291,11 +293,12 @@ export component ConvertWindow inherits Window {
                             title: Lang.t("Sang", "To");
                             note: root.to == 1 ? Lang.t("Dùng phông .VnTime, .VnArial", "Use .VnTime, .VnArial")
                                 : root.to == 2 ? Lang.t("Dùng phông VNI-Times", "Use VNI-Times")
+                                : root.to == 3 ? Lang.t("Unicode, dấu tách rời khỏi chữ", "Unicode, marks apart from letters")
                                 : "";
                             focused: result-box.has-focus;
                             Segmented {
                                 accessible-label: Lang.t("Sang", "To");
-                                options: root.names;
+                                options: [root.names[0], root.names[1], "VNI", root.names[3]];
                                 current <=> root.to;
                                 selected => { root.convert(); }
                             }
@@ -328,6 +331,7 @@ export component ConvertWindow inherits Window {
                             options: [
                                 Lang.t("Giữ nguyên", "As they are"), Lang.t("CHỮ HOA", "CAPITALS"),
                                 Lang.t("chữ thường", "small"), Lang.t("Hoa Đầu Từ", "Each Word"),
+                                Lang.t("Hoa đầu câu", "Sentence"),
                             ];
                             current <=> root.letter-case;
                             selected => { root.convert(); }

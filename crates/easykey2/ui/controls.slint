@@ -306,6 +306,9 @@ export component EasyKeyConfirmSheet inherits Rectangle {
     in property <string> cancel-text: Lang.t("Huỷ", "Cancel");
     callback confirmed();
     callback cancelled();
+    /// Esc, where the second button does something too.
+    callback dismissed();
+    in property <bool> asks: false;
     out property <bool> confirm-has-focus: confirm-button.has-focus;
     out property <bool> cancel-has-focus: cancel-button.has-focus;
 
@@ -324,7 +327,7 @@ export component EasyKeyConfirmSheet inherits Rectangle {
         height: 100%;
         capture-key-pressed(event) => {
             if (event.text == Key.Escape) {
-                root.cancelled();
+                if (root.asks) { root.dismissed(); } else { root.cancelled(); }
                 return accept;
             }
             if (event.text == Key.Tab || event.text == Key.Backtab) {

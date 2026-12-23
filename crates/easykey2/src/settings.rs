@@ -105,6 +105,8 @@ pub struct Settings {
     pub default_mode: Mode,
     pub default_encoding: Encoding,
     pub app_choices: Vec<AppChoice>,
+    /// Unicode with the tone as a character of its own.
+    pub combining_marks: bool,
     pub free_mark: bool,
     pub shortcuts: Vec<ShortcutEntry>,
     pub shortcuts_enabled: bool,
@@ -134,7 +136,12 @@ pub struct Settings {
     pub modern_marks: bool,
     pub only_two_modes: bool,
     pub switch_keys: String,
+    /// Turns the copied text into Unicode. Empty: no keys.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub convert_keys: String,
     pub game_mode_apps: Vec<String>,
+    /// Apps EasyKey leaves alone.
+    pub off_apps: Vec<String>,
     pub onboarding_completed: bool,
     pub legacy_import_requested: bool,
 }
@@ -149,6 +156,7 @@ impl Default for Settings {
             default_mode: Mode::Vietnamese,
             default_encoding: Encoding::Unicode,
             app_choices: Vec::new(),
+            combining_marks: false,
             free_mark: false,
             shortcuts: Vec::new(),
             shortcuts_enabled: true,
@@ -177,7 +185,19 @@ impl Default for Settings {
             modern_marks: false,
             only_two_modes: false,
             switch_keys: "Alt+Z".into(),
-            game_mode_apps: Vec::new(),
+            convert_keys: String::new(),
+            game_mode_apps: ["League of Legends.exe", "TFTClient-Win64-Shipping.exe"]
+                .map(String::from)
+                .to_vec(),
+            // They type names and passwords into other apps by themselves.
+            off_apps: [
+                "KeePass.exe",
+                "KeePassXC.exe",
+                "Bitwarden.exe",
+                "1Password.exe",
+            ]
+            .map(String::from)
+            .to_vec(),
             onboarding_completed: false,
             legacy_import_requested: false,
         }
@@ -373,14 +393,15 @@ fn obj_app_choices(
 fn obj_string_list(
     obj: &Map<String, Value>,
     key: &'static str,
+    default: Vec<String>,
     repairs: &mut Vec<SettingsRepair>,
 ) -> Vec<String> {
     let Some(value) = obj.get(key) else {
-        return Vec::new();
+        return default;
     };
     let Some(rows) = value.as_array() else {
         repair(key, "wrong-type", repairs);
-        return Vec::new();
+        return default;
     };
     let mut out = Vec::new();
     let mut dropped = false;
@@ -449,6 +470,12 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             "input_method",
             defaults.input_method,
             InputMethod::parse_wire,
+            &mut repairs,
+        ),
+        combining_marks: obj_bool(
+            obj,
+            "combining_marks",
+            defaults.combining_marks,
             &mut repairs,
         ),
         free_mark: obj_bool(obj, "free_mark", defaults.free_mark, &mut repairs),
@@ -543,7 +570,14 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
         modern_marks: obj_bool(obj, "modern_marks", defaults.modern_marks, &mut repairs),
         only_two_modes: obj_bool(obj, "only_two_modes", defaults.only_two_modes, &mut repairs),
         switch_keys: obj_string(obj, "switch_keys", &defaults.switch_keys, &mut repairs),
-        game_mode_apps: obj_string_list(obj, "game_mode_apps", &mut repairs),
+        convert_keys: obj_string(obj, "convert_keys", &defaults.convert_keys, &mut repairs),
+        game_mode_apps: obj_string_list(
+            obj,
+            "game_mode_apps",
+            defaults.game_mode_apps,
+            &mut repairs,
+        ),
+        off_apps: obj_string_list(obj, "off_apps", defaults.off_apps, &mut repairs),
         onboarding_completed: obj_bool(
             obj,
             "onboarding_completed",
