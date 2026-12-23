@@ -30,15 +30,16 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, HKL,
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MAPVK_VK_TO_VSC_EX, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
-    VK_MENU, VK_NUMLOCK, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB,
+    MAPVK_VK_TO_VSC_EX, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_HOME,
+    VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NUMLOCK, VK_PRIOR,
+    VK_RCONTROL, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
-    GetWindowThreadProcessId, SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx,
-    GUITHREADINFO, GWL_STYLE, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN, WM_RBUTTONDOWN,
-    WM_SYSKEYDOWN, WM_XBUTTONDOWN,
+    GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SetWindowsHookExW,
+    UnhookWindowsHookEx, GUITHREADINFO, GWL_STYLE, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT,
+    SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+    WM_MBUTTONDOWN, WM_NCLBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 
 /// Marker placed in `dwExtraInfo` on our own injected input so the
@@ -188,6 +189,55 @@ pub fn send_output_plan(plan: &OutputPlan) {
             );
         }
     }
+}
+
+/// The text box of Notepad on Windows 11. While it checks spelling it falls
+/// behind and reads all characters of one `SendInput` as the last of them.
+/// A posted message carries its own character.
+fn takes_posted_keys(control: HWND) -> Option<HWND> {
+    (class_name(control) == "RichEditD2DPT").then_some(control)
+}
+
+/// [`send_output_plan`] with messages posted to `control`. False when
+/// Windows refuses the first one; nothing is typed then.
+fn post_output_plan(control: HWND, plan: &OutputPlan) -> bool {
+    let taps = std::iter::repeat_n(VK_BACK, plan.backspaces).flat_map(posted_tap);
+    let text = plan.text.encode_utf16().map(|c| (WM_CHAR, c as usize, 1));
+    let messages = taps
+        .chain(text)
+        .chain(plan.tap_vk.into_iter().flat_map(posted_tap));
+    for (index, (message, wparam, lparam)) in messages.enumerate() {
+        let posted = unsafe { PostMessageW(control, message, wparam, lparam) } != 0;
+        if !posted && index == 0 {
+            return false;
+        }
+    }
+    true
+}
+
+const CARET_KEYS: [u16; 9] = [
+    VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_DELETE,
+];
+
+/// One of [`CARET_KEYS`] by itself. With Shift or Ctrl held it is left to
+/// the app, which reads those keys from its own queue.
+fn moves_the_caret(vk: u32) -> bool {
+    CARET_KEYS.iter().any(|key| u32::from(*key) == vk)
+        && ![VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(modifier_down)
+}
+
+/// The two messages of one key press, as the keyboard would send them.
+fn posted_tap(vk: u16) -> [(u32, usize, isize); 2] {
+    let scan = unsafe { MapVirtualKeyW(vk.into(), MAPVK_VK_TO_VSC_EX) } & 0xFF;
+    let extended = CARET_KEYS.contains(&vk);
+    let down = 1 | scan << 16 | u32::from(extended) << 24;
+    let up = down | 0xC000_0000;
+    [
+        (WM_KEYDOWN, vk.into(), down as isize),
+        (WM_KEYUP, vk.into(), up as isize),
+    ]
 }
 
 fn push_vk_tap(inputs: &mut Vec<INPUT>, vk: u16) {
@@ -408,15 +458,6 @@ impl HookRuntime {
         crate::password_win::request();
     }
 
-    /// Password fields never compose: raw keys reach the host.
-    fn in_password_field(&self) -> bool {
-        self.focus_is_password.load(Ordering::SeqCst)
-            || self
-                .password_gate
-                .lock()
-                .map_or(true, |gate| gate.holds_raw(now_ms()))
-    }
-
     fn on_hook_event(&self, vk: u32, scan: u32, down: bool, extra_info: usize, flags: u32) -> bool {
         // Swallow only owned keystrokes the driver consumes.
         // Everything else (ups, our own echoes, pass-through path,
@@ -437,17 +478,25 @@ impl HookRuntime {
             return false;
         }
         self.observe_focus();
-        let raw = self.in_password_field();
+        let posts_to = takes_posted_keys(focused_control());
+        // Password fields never compose: raw keys reach the host.
+        let (raw, waiting) = if self.focus_is_password.load(Ordering::SeqCst) {
+            (true, false)
+        } else if posts_to.is_some() {
+            // The box owns a window, so that check has the answer. The other
+            // one waits for the app, which may be busy.
+            (false, false)
+        } else {
+            // One look for both: the answer may come at any moment.
+            self.password_gate.lock().map_or((true, false), |gate| {
+                (gate.holds_raw(now_ms()), gate.is_waiting())
+            })
+        };
         if vk == VK_TAB as u32 {
             self.focus_may_move();
         }
         let key = translate_hook_key(vk, scan, down);
         if raw {
-            let waiting = !self.focus_is_password.load(Ordering::SeqCst)
-                && self
-                    .password_gate
-                    .lock()
-                    .is_ok_and(|gate| gate.is_waiting());
             match self.driver.lock() {
                 Ok(mut driver) if waiting => driver.hold(key),
                 Ok(mut driver) => driver.reset(),
@@ -456,6 +505,7 @@ impl HookRuntime {
             return false;
         }
         let plan = match self.driver.lock() {
+            Ok(driver) if driver.leaves_keys_alone() => return false,
             Ok(mut driver) => {
                 let plan = driver.feed(key).1;
                 if let (Some(word), Some(handler)) =
@@ -467,6 +517,30 @@ impl HookRuntime {
             }
             Err(_) => return false,
         };
+        if let Some(control) = posts_to {
+            // Posted keys overtake real ones, so every key that types goes
+            // the same way, also one that changes nothing before it.
+            let plan = match key {
+                HookKey::Back if !plan.suppressed => OutputPlan {
+                    backspaces: 1,
+                    suppressed: true,
+                    ..plan
+                },
+                HookKey::Command if moves_the_caret(vk) => OutputPlan {
+                    tap_vk: Some(vk as u16),
+                    suppressed: true,
+                    ..plan
+                },
+                _ => plan,
+            };
+            if !plan.suppressed {
+                return false;
+            }
+            if !post_output_plan(control, &plan) {
+                send_output_plan(&plan);
+            }
+            return true;
+        }
         if !plan.suppressed || plan.plain.is_some_and(|c| host_reads(vk, scan, c)) {
             return false;
         }
@@ -576,18 +650,19 @@ fn focused_control() -> HWND {
     }
 }
 
+fn class_name(hwnd: HWND) -> String {
+    let mut class = [0u16; 128];
+    let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+    String::from_utf16_lossy(&class[..len.max(0) as usize])
+}
+
 fn control_is_password(hwnd: HWND) -> bool {
     const EM_GETPASSWORDCHAR: u32 = 0x00D2;
     if hwnd.is_null() {
         return false;
     }
     unsafe {
-        let mut class = [0u16; 128];
-        let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
-        if len <= 0 {
-            return false;
-        }
-        let class = String::from_utf16_lossy(&class[..len as usize]);
+        let class = class_name(hwnd);
         if !class.to_ascii_lowercase().contains("edit") {
             return false;
         }

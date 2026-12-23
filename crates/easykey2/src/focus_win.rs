@@ -37,6 +37,10 @@ const NOT_APPS: [&str; 9] = [
     "#32768",
 ];
 
+/// The windows of Explorer that a person works in: folders and dialogs such
+/// as Run. Its others are the desktop, the taskbar and what they open.
+const EXPLORER_APPS: [&str; 3] = ["CabinetWClass", "ExploreWClass", "#32770"];
+
 type Handler = Box<dyn Fn(FrontApp)>;
 
 thread_local! {
@@ -114,7 +118,10 @@ fn tell(window: HWND, first_try: bool) {
     }
     // A process that keeps its path to itself is still told apart from the
     // others by its window class.
-    let path = image_path(pid).unwrap_or(class);
+    let path = image_path(pid).unwrap_or_else(|| class.clone());
+    if is_desktop(&path, &class) {
+        return;
+    }
     let title = description(&path).unwrap_or_else(|| stem(&path));
     let app = FrontApp {
         path,
@@ -129,6 +136,16 @@ fn tell(window: HWND, first_try: bool) {
             }
         }
     });
+}
+
+/// Is this window the desktop, the taskbar, the Start menu or a panel of
+/// theirs?
+fn is_desktop(path: &str, class: &str) -> bool {
+    match stem(&path.to_ascii_lowercase()).as_str() {
+        "explorer" => !EXPLORER_APPS.contains(&class),
+        "startmenuexperiencehost" | "shellexperiencehost" => true,
+        _ => false,
+    }
 }
 
 fn class_name(window: HWND) -> String {
@@ -235,6 +252,17 @@ fn description(path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_is_not_an_app_but_folders_are() {
+        let explorer = r"C:\Windows\explorer.exe";
+        for class in ["Progman", "WorkerW", "Xaml_WindowedPopupClass"] {
+            assert!(is_desktop(explorer, class), "{class}");
+            assert!(!is_desktop(r"C:\Windows\notepad.exe", class), "{class}");
+        }
+        assert!(!is_desktop(r"C:\WINDOWS\Explorer.EXE", "CabinetWClass"));
+        assert!(!is_desktop(explorer, "#32770"));
+    }
 
     #[test]
     fn windows_programs_have_a_name_to_show() {
