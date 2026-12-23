@@ -93,7 +93,7 @@ Design:
 | R-ARCH-1 | **TSF-primary:** a TSF text input processor (TIP) is the core path. It composes through the host text store, and its real word boundaries feed the dictionary layer. |
 | R-ARCH-2 | **Hook fallback in the same product only:** a low-level keyboard hook + SendInput path for surfaces with no TSF text store. Exactly one path owns a composition. The path is decided at focus or composition start and never switches mid-composition. Tray and Settings show the active path and the reason for it. |
 | R-ARCH-3 | One **pure Rust engine crate** with no OS calls, shared by both shells. Corpus cases run against the engine directly. The shells are thin OS adapters. |
-| R-ARCH-4 | **Double-composition guard:** 2.0 refuses to compose while a Legacy process runs, detected by observable Run value and image path. It shows a notice instead. |
+| R-ARCH-4 | **Double-composition guard:** 2.0 refuses to compose while a Legacy process runs, detected by the name of its program, in any folder. It shows a notice instead. |
 | R-ARCH-5 | **Ported owner-code features** inside the 2.0 architecture: game mode, password-field detection, mixed E-V (R-LIC-2). Their 2.0 behavior is pinned by observed cases (`spec.md` §3.9-3.11). |
 
 ## 7. Dictionaries (EN / VI / EN-VI, on-device)

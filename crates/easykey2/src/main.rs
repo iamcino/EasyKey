@@ -244,6 +244,12 @@ fn main() -> Result<(), slint::PlatformError> {
         // runs; it is looked for each time another app
         // comes to the front.
         shell.legacy_running.set(legacy_detection.running);
+        if legacy_detection.running && shell.settings.borrow().warn_other_ime {
+            notice_window.tell(
+                &easykey2::legacy_running_text(&shell.settings.borrow()),
+                ui.global::<easykey2::Theme>().get_dark(),
+            );
+        }
         {
             let weak = std::sync::Mutex::new(ui.as_weak());
             shell.ipc.on_tip_focus(move |tip_active| {
@@ -291,6 +297,15 @@ fn main() -> Result<(), slint::PlatformError> {
                     runtime.set_legacy_hold(detection.running, latch.hook_enabled(inputs));
                     if let Some(tray) = tray_cell.borrow_mut().as_mut() {
                         tray.set_legacy_notice(detection.notice(), &shell.settings.borrow());
+                    }
+                    let settings = shell.settings.borrow();
+                    if let (true, true, Some(ui)) =
+                        (detection.running, settings.warn_other_ime, weak.upgrade())
+                    {
+                        notice_window.tell(
+                            &easykey2::legacy_running_text(&settings),
+                            ui.global::<easykey2::Theme>().get_dark(),
+                        );
                     }
                     tracing::info!(legacy_running = detection.running, "Legacy guard changed");
                 }

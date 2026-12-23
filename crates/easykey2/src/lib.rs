@@ -123,7 +123,13 @@ impl<S: SettingsStore> ShellState<S> {
     /// The settings as the engines get them, for the app in front.
     pub fn engine_settings(&self) -> Settings {
         let settings = self.settings.borrow();
-        settings.for_engines(self.front.borrow().as_ref())
+        let mut settings = settings.for_engines(self.front.borrow().as_ref());
+        if self.legacy_running.get() {
+            // The text service leaves every key to Legacy (R-ARCH-4).
+            settings.mode = Mode::English;
+            settings.shortcuts_in_english = false;
+        }
+        settings
     }
 
     fn publish_settings(&self) {
@@ -180,6 +186,14 @@ pub fn other_keyboard_text(settings: &Settings, name: &str) -> String {
     )
 }
 
+pub fn legacy_running_text(settings: &Settings) -> String {
+    localized(
+        settings,
+        "EasyKey Legacy đang chạy. Tắt nó để gõ bằng EasyKey",
+        "EasyKey Legacy is running. Quit it to type with EasyKey",
+    )
+}
+
 /// The "Typing in now" row: which app, by which way, and why.
 pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &ShellState<S>) {
     let settings = shell.settings.borrow();
@@ -191,11 +205,7 @@ pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &Shel
     let (path, reason) = if shell.legacy_running.get() {
         (
             localized(&settings, "Tạm dừng", "Paused"),
-            localized(
-                &settings,
-                "EasyKey Legacy đang chạy. Tắt nó để gõ bằng EasyKey",
-                "EasyKey Legacy is running. Quit it to type with EasyKey",
-            ),
+            legacy_running_text(&settings),
         )
     } else if front.as_ref().is_some_and(|app| settings.is_game(app)) {
         (

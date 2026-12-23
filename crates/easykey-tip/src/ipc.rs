@@ -288,6 +288,8 @@ mod client {
         });
     }
 
+    const LOG_LIMIT: u64 = 256 * 1024;
+
     fn log(line: &str) {
         // Best-effort receipt log so a test can prove the TIP, not the
         // hook, received a snapshot. Never on the key path, never
@@ -299,12 +301,19 @@ mod client {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
+            // Every app writes here, some of them for days.
+            let full = std::fs::metadata(&path).is_ok_and(|file| file.len() > LOG_LIMIT);
+            if full {
+                let _ = std::fs::remove_file(&path);
+            }
             if let Ok(mut f) = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(path)
             {
-                let _ = writeln!(f, "pid={} {line}", std::process::id());
+                // In one piece, or the lines of two apps mix.
+                let line = format!("pid={} {line}\n", std::process::id());
+                let _ = f.write_all(line.as_bytes());
             }
         }
     }

@@ -97,10 +97,10 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 
 ## 5. Legacy guard
 
-- If a process whose image is under `%LOCALAPPDATA%\Programs\EasyKey\`
-  runs, or `HKCU\…\Run\EasyKey` points there, both paths go
-  pass-through.
-- The tray shows "EasyKey Legacy is running".
+- Legacy is one file that runs from any folder. While a program named
+  `EasyKey.exe` runs, or `EasyKey (1).exe` and the like, both paths go
+  pass-through. That it starts with Windows does not count.
+- The tray, Settings and a notice say that EasyKey Legacy is running.
 - Detection is read-only (R-ARCH-4, R-NAME-6).
 
 ---

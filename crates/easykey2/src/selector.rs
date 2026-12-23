@@ -419,10 +419,7 @@ mod tests {
     #[test]
     fn legacy_running_hook_inactive_and_notice_state() {
         use crate::legacy_guard;
-        let detection = legacy_guard::legacy_running(
-            &[r"C:\Users\someone\AppData\Local\Programs\EasyKey\EasyKey.exe"],
-            false,
-        );
+        let detection = legacy_guard::legacy_running(&[r"D:\Tools\EasyKey.exe"]);
         assert!(detection.running);
         assert_eq!(
             detection.notice(),
