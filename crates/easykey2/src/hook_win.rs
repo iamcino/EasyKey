@@ -24,9 +24,12 @@ use crate::password::{Answer, PasswordGate};
 use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
 use crate::settings::Settings;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, HKL,
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
@@ -35,11 +38,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_RCONTROL, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
-    GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SetWindowsHookExW,
-    UnhookWindowsHookEx, GUITHREADINFO, GWL_STYLE, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT,
-    SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
-    WM_MBUTTONDOWN, WM_NCLBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
+    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+    GetWindowLongW, GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SetWindowsHookExW,
+    GUITHREADINFO, GWL_STYLE, HC_ACTION, KBDLLHOOKSTRUCT, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN,
+    WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 
 /// Marker placed in `dwExtraInfo` on our own injected input so the
@@ -288,16 +291,13 @@ pub fn is_injected_echo(extra_info: usize, _flags: u32) -> bool {
     extra_info == INJECTED_MAGIC
 }
 
-/// Runtime state behind the `WH_KEYBOARD_LL` callback: the driver,
-/// the path-ownership flag from the selector latch, and the hook
-/// handle. `enabled` mirrors `LatchedPath` for the current
-/// composition: while false the callback passes everything through
-/// (TIP owns input, or the Legacy guard holds).
+/// Runtime state behind the `WH_KEYBOARD_LL` callback: the driver and the
+/// path-ownership flag from the selector latch. `enabled` mirrors
+/// `LatchedPath` for the current composition: while false the callback passes
+/// everything through (TIP owns input, or the Legacy guard holds).
 pub struct HookRuntime {
     pub driver: Mutex<HookDriver>,
     pub enabled: AtomicBool,
-    handle: AtomicUsize,
-    mouse_handle: AtomicUsize,
     /// Set by the mouse hook on any button press: the caret may have
     /// moved, so the next keystroke starts a fresh word.
     reset_pending: AtomicBool,
@@ -321,8 +321,6 @@ impl HookRuntime {
         HookRuntime {
             driver: Mutex::new(driver),
             enabled: AtomicBool::new(false),
-            handle: AtomicUsize::new(0),
-            mouse_handle: AtomicUsize::new(0),
             reset_pending: AtomicBool::new(false),
             last_focus: AtomicUsize::new(0),
             focus_is_password: AtomicBool::new(false),
@@ -382,38 +380,6 @@ impl HookRuntime {
     pub fn init_from_latch(&self, latch: &LatchedPath, inputs: SelectorInputs) {
         self.enabled
             .store(latch.hook_enabled(inputs), Ordering::SeqCst);
-    }
-
-    /// Install the low-level hook for this process. The runtime must
-    /// be shared (leaked `Arc`) before calling: see
-    /// `install_for_shared`.
-    pub fn install(&self) -> bool {
-        unsafe {
-            let installed = SetWindowsHookExW(
-                WH_KEYBOARD_LL,
-                Some(low_level_proc),
-                std::ptr::null_mut(),
-                0,
-            );
-            if installed.is_null() {
-                return false;
-            }
-            self.handle.store(installed as usize, Ordering::SeqCst);
-            let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), std::ptr::null_mut(), 0);
-            self.mouse_handle.store(mouse as usize, Ordering::SeqCst);
-            true
-        }
-    }
-
-    pub fn uninstall(&self) {
-        for slot in [&self.handle, &self.mouse_handle] {
-            let handle = slot.swap(0, Ordering::SeqCst) as HHOOK;
-            if !handle.is_null() {
-                unsafe {
-                    UnhookWindowsHookEx(handle);
-                }
-            }
-        }
     }
 
     fn reset_driver(&self) {
@@ -595,7 +561,7 @@ pub fn set_restored_handler(handler: RestoredHandler) {
 }
 
 /// Give the installed hook the user's own words.
-pub fn set_words_shared(words: std::sync::Arc<easykey_engine::private::PrivateWords>) {
+pub fn set_words_shared(words: Arc<easykey_engine::private::PrivateWords>) {
     if let Some(runtime) = shared() {
         if let Ok(mut driver) = runtime.driver.lock() {
             driver.set_words(words);
@@ -605,8 +571,8 @@ pub fn set_words_shared(words: std::sync::Arc<easykey_engine::private::PrivateWo
 
 fn shared() -> Option<&'static HookRuntime> {
     let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
-    // SAFETY: the pointer comes from an `Arc` the shell keeps alive
-    // for its whole lifetime (see `install_for_shared`).
+    // SAFETY: the pointer comes from an `Arc` that is never released
+    // (see `install_for_shared`).
     unsafe { ptr.as_ref() }
 }
 
@@ -741,14 +707,33 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
 }
 
-/// Share the runtime with the hook callback, then install. The
-/// caller keeps the `Arc` alive for the shell lifetime; the atomic
-/// carries a raw pointer that is never dereferenced after drop
-/// because `uninstall` runs before the shell exits.
-pub fn install_for_shared(runtime: &std::sync::Arc<HookRuntime>) -> bool {
-    SHARED_RUNTIME.store(std::sync::Arc::as_ptr(runtime) as usize, Ordering::SeqCst);
+/// Share the runtime with the hook callbacks, then install them. Returns
+/// once they are in place, or false when Windows refuses the keyboard one.
+/// They stay until the process ends, and so does the runtime.
+///
+/// Windows holds the pointer still until the mouse hook has returned, and it
+/// calls the hooks on the thread that installed them. So they get a thread
+/// that does nothing else: on the one that draws, each frame of our own
+/// windows would make the pointer stutter.
+pub fn install_for_shared(runtime: &Arc<HookRuntime>) -> bool {
+    SHARED_RUNTIME.store(Arc::into_raw(runtime.clone()) as usize, Ordering::SeqCst);
     crate::password_win::start();
-    runtime.install()
+    let (installed, answer) = std::sync::mpsc::channel();
+    let thread = std::thread::Builder::new()
+        .name("easykey2-hooks".into())
+        .spawn(move || unsafe {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            let none = std::ptr::null_mut();
+            let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_proc), none, 0);
+            if !keyboard.is_null() {
+                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), none, 0);
+            }
+            let _ = installed.send(!keyboard.is_null());
+            // Windows runs the hooks inside this call.
+            let mut message: MSG = std::mem::zeroed();
+            while GetMessageW(&mut message, none, 0, 0) > 0 {}
+        });
+    thread.is_ok() && answer.recv().unwrap_or(false)
 }
 
 unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -783,6 +768,42 @@ mod tests {
     use crate::hook::HookDriver;
     use crate::settings::Settings;
     use std::sync::atomic::Ordering;
+
+    /// Windows holds the pointer still while a mouse hook is not answered.
+    #[test]
+    fn the_pointer_does_not_wait_for_the_thread_that_draws() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT,
+        };
+        let runtime = Arc::new(HookRuntime::new(HookDriver::new(&Settings::default())));
+        assert!(install_for_shared(&runtime));
+        // This thread, which installed the hooks, is busy from here on.
+        let moves = std::thread::spawn(|| {
+            let started = std::time::Instant::now();
+            for step in 0..20 {
+                let input = INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT {
+                            dx: if step % 2 == 0 { 1 } else { -1 },
+                            dy: 0,
+                            mouseData: 0,
+                            dwFlags: MOUSEEVENTF_MOVE,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                };
+                let size = std::mem::size_of::<INPUT>() as i32;
+                assert_eq!(unsafe { SendInput(1, &input, size) }, 1);
+            }
+            started.elapsed()
+        });
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let took = moves.join().unwrap();
+        println!("20 moves took {took:?}");
+        assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+    }
 
     #[test]
     fn latch_init_sets_enabled_correctly() {

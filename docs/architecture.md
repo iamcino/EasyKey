@@ -55,6 +55,9 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
   fields).
+- The keyboard and mouse hooks run on a thread of their own. Windows waits
+  for them before it moves the pointer, so they must never wait for a window
+  of EasyKey to draw.
 - Nothing polls. The app in front comes from a Windows event, and EasyKey
   Legacy is looked for each time another app comes to the front.
 - If no TIP is active (no text store, elevated without TIP, console
