@@ -150,6 +150,29 @@ fn type_keys(keys: &str) -> usize {
     escapes
 }
 
+/// As fast fingers do it: each key goes down before the last one is up, and
+/// the text box has no time in between.
+fn roll_keys(keys: &str) {
+    let mut last: Option<VIRTUAL_KEY> = None;
+    for c in keys.chars() {
+        let vk = VIRTUAL_KEY(c.to_ascii_uppercase() as u16);
+        let again = last == Some(vk);
+        if again {
+            press(vk, true);
+        }
+        press(vk, false);
+        if let Some(last) = last.filter(|_| !again) {
+            press(last, true);
+        }
+        last = Some(vk);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if let Some(last) = last {
+        press(last, true);
+    }
+    pump(Duration::from_millis(300), &mut 0);
+}
+
 fn text_of(edit: HWND) -> String {
     let mut buffer = [0u16; 256];
     let len = unsafe {
@@ -265,6 +288,19 @@ fn run_cases(path: &str) {
             }
             pump(Duration::from_millis(50), &mut 0);
         }
+        let (window, edit) = text_box(class, store);
+        roll_keys("nguwowif vieetj gox raats nhanh maf vaanx ddungs ");
+        let got = text_of(edit);
+        let ok = got == "người việt gõ rất nhanh mà vẫn đúng ";
+        wrong += usize::from(!ok);
+        println!(
+            "{} {path} {name} overlapping keys: {got:?}",
+            if ok { "ok  " } else { "FAIL" }
+        );
+        unsafe {
+            let _ = DestroyWindow(window);
+        }
+        pump(Duration::from_millis(50), &mut 0);
     }
     wrong += run_beside_legacy(path);
     assert_eq!(wrong, 0, "{wrong} wrong");
