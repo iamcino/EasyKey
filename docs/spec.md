@@ -602,7 +602,7 @@ The row format and the checker are in
 | C-SURFACE | App-compat matrix ([`architecture.md`](architecture.md) §9) every cell pinned or UNOBSERVED-with-proof; surface cases in corpus | TSF + hook done |
 | C-PASSWORD | Native/WinForms/browser-UIA cells pinned; fail-safe raw proven; no composed text in logs | ported features done |
 | C-GAME | Game mode button + list behavior probed and pinned | ported features done |
-| C-PERF | Engine p99 per key < 50 µs on the corpus replay (CI, release build); TIP keystroke round-trip measured on Windows; idle tray 0 wakeups/s | release |
+| C-PERF | Engine p99 per key < 50 µs on the corpus replay and no single key over 5 ms in a held-down key or a jumble of vowels (CI, release build); TIP keystroke round-trip measured on Windows; idle tray 0 wakeups/s | release |
 | C-MIG | Settings migration state cases on Windows with a seeded Legacy root: opt-in only, each pinned item imported, never-carry items at 2.0 defaults, out-of-range skipped, shortcut collision keeps 2.0, idempotent re-run, crash rollback, Undo byte-exact, Legacy write attempt fails, no shortcut text in logs (design `settings-migration.md` §8) | release |
 | C-PDICT | Private dictionary: kinds on `surface: tsf`/`hook`, precedence (password, E mode) rows, off-by-default equality, import merge/replace/invalid, atomic write under crash, marker word absent from host crash dump, logs and network capture, lookup within C-PERF at 50 000 entries (design `private-dictionary.md` §10) | release |
 | C-UX | UX-IME-01, DIALOG-01, FOCUS-01, ANNOUNCE-01, MOTION-01 behavior tests pass in the real Slint shell | release |

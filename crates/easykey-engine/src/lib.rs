@@ -1369,12 +1369,33 @@ fn late_marks(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
     if !(vowel + 1..lower.len()).any(could_be_late) || reads_as_syllable(&lower, ctx) {
         return None;
     }
+    // Moving keys never changes how many there are, and no syllable takes more
+    // than these (`xooong` is `xoong`). A key that is held down stops here.
+    let too_many = [('a', 2), ('e', 2), ('o', 3), ('d', 2), ('w', 3)]
+        .iter()
+        .any(|&(key, most)| lower.iter().filter(|&&c| c == key).count() > most);
+    if too_many {
+        return None;
+    }
     let mut keys = raw.to_vec();
-    move_marks(&mut keys, vowel, 2, ctx).then_some(keys)
+    let mut tries = MOST_TRIES;
+    move_marks(&mut keys, vowel, 2, &mut tries, ctx).then_some(keys)
 }
 
+/// More than any syllable needs, wherever its mark keys are typed.
+const MOST_TRIES: u32 = 60;
+
 /// Moves up to `most` late mark keys to a place where the word is a syllable.
-fn move_marks(keys: &mut Vec<char>, vowel: usize, most: usize, ctx: &Context) -> bool {
+///
+/// Each try reads the whole word, so a jumble of vowels must not go through
+/// them all while the next key waits. `tries` counts down over both levels.
+fn move_marks(
+    keys: &mut Vec<char>,
+    vowel: usize,
+    most: usize,
+    tries: &mut u32,
+    ctx: &Context,
+) -> bool {
     // One key first: two are only moved when one is not enough.
     for depth in 1..=most {
         for from in (vowel + 1..keys.len()).rev() {
@@ -1389,16 +1410,24 @@ fn move_marks(keys: &mut Vec<char>, vowel: usize, most: usize, ctx: &Context) ->
                     'w' => to > vowel && matches!(before, 'a' | 'o' | 'u'),
                     _ => to > vowel && before == mark,
                 };
-                if !fits {
+                // Between two of the same key it is the word just tried.
+                let tried = to > vowel + 1 && keys[to - 1] == keys[from] && {
+                    keys[to - 2].eq_ignore_ascii_case(&mark)
+                };
+                if !fits || tried {
                     continue;
+                }
+                if *tries == 0 {
+                    return false;
                 }
                 let key = keys.remove(from);
                 keys.insert(to, key);
                 let vowel = vowel + usize::from(mark == 'd');
                 let found = if depth == 1 {
+                    *tries -= 1;
                     reads_as_syllable(keys, ctx)
                 } else {
-                    move_marks(keys, vowel, depth - 1, ctx)
+                    move_marks(keys, vowel, depth - 1, tries, ctx)
                 };
                 if found {
                     return true;

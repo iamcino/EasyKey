@@ -18,7 +18,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::time::Instant;
 
-use easykey_engine::Engine;
+use easykey_engine::{Context, Engine, Key};
 
 #[path = "shared/corpus_case.rs"]
 mod corpus_case;
@@ -184,7 +184,11 @@ fn main() {
         "ek-bench: per-key(windowed, ns) p50={} mean={} p99={} max={} slowest_window_ends_at={}",
         p50, mean, p99, max, slowest.0
     );
-    let pass = passes(p99, bar_us);
+    // The windows above hide one slow key among many. A key that is held down
+    // or a jumble of vowels must not make the next one wait either.
+    let (word, slowest_key) = slowest_jumble();
+    println!("ek-bench: slowest single key {slowest_key} ns, in {word:?}");
+    let pass = passes(p99, bar_us) && slowest_key <= SINGLE_KEY_BAR_NS;
     println!(
         "ek-bench: p99={:.3}us bar={}us result={}",
         p99_us,
@@ -197,6 +201,43 @@ fn main() {
     if !pass {
         std::process::exit(1);
     }
+}
+
+const SINGLE_KEY_BAR_NS: u64 = 5_000_000;
+
+/// The key that takes longest in words nobody means to type. Each key counts
+/// with its best of five runs, so a busy machine does not fail the gate.
+fn slowest_jumble() -> (&'static str, u64) {
+    let context = Context {
+        dictionary: true,
+        ..Context::default()
+    };
+    let words = [
+        "aaaaaaaaaaaa",
+        "oooooooooooo",
+        "aeaeaeaeaeae",
+        "owowowowowow",
+        "gioaadwo ",
+        "ngdamaewa ",
+        "quooadawww ",
+    ];
+    let mut slowest = ("", 0);
+    for word in words {
+        let mut best = vec![u64::MAX; word.len()];
+        for _ in 0..5 {
+            let mut engine = Engine::new(context);
+            for (c, best) in word.chars().zip(&mut best) {
+                let start = Instant::now();
+                engine.feed(Key::Char(c));
+                *best = (*best).min(start.elapsed().as_nanos() as u64);
+            }
+        }
+        let worst = best.into_iter().max().unwrap_or(0);
+        if worst > slowest.1 {
+            slowest = (word, worst);
+        }
+    }
+    slowest
 }
 
 /// The C-PERF gate: p99 at or under the bar passes.
