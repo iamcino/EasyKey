@@ -384,6 +384,9 @@ export component ShortcutsPage inherits VerticalLayout {
     in-out property <bool> sentence-caps;
     in property <string> shortcut-count;
     callback bool-setting-changed(string, bool);
+    in property <string> file-status;
+    callback load();
+    callback save();
     callback open-shortcut-list();
 
     spacing: Theme.sp-3;
@@ -402,6 +405,20 @@ export component ShortcutsPage inherits VerticalLayout {
             subtitle: Lang.t("Sửa, thêm hoặc xoá mục", "Edit, add or remove entries");
             value: root.shortcut-count;
             clicked => { root.open-shortcut-list(); }
+        }
+        RowSeparator { }
+        EasyKeyRow {
+            title: Lang.t("Dùng ở máy khác", "Use on another computer");
+            subtitle: root.file-status != "" ? root.file-status
+                : Lang.t("Lưu bảng ra file, hoặc nạp từ file", "Save the list to a file, or load one");
+            PillButton {
+                text: Lang.t("Nạp", "Load");
+                clicked => { root.load(); }
+            }
+            PillButton {
+                text: Lang.t("Lưu", "Save");
+                clicked => { root.save(); }
+            }
         }
         RowSeparator { }
         EasyKeyToggleRow {
@@ -725,6 +742,8 @@ export component AdvancedPage inherits VerticalLayout {
     in-out property <bool> only-two-modes;
     callback bool-setting-changed(string, bool);
     callback open-spelling();
+    in property <[string]> convert-keys;
+    callback change-convert-keys();
 
     in-out property <bool> smart-typing;
     in-out property <bool> esc-restore;
@@ -776,6 +795,26 @@ export component AdvancedPage inherits VerticalLayout {
             subtitle: Lang.t("Chỉ bật khi phần mềm của bạn cần dấu tách rời khỏi chữ", "Only for programs that want the marks apart from the letters");
             checked <=> root.combining-marks;
             toggled(v) => { root.bool-setting-changed("combining_marks", v); }
+        }
+    }
+
+    GroupBox {
+        title: Lang.t("Chuyển mã", "Convert text");
+        EasyKeyRow {
+            title: Lang.t("Phím chuyển mã nhanh", "Convert keys");
+            subtitle: Lang.t("Đổi chữ vừa sao chép sang Unicode để dán", "Turns the copied text into Unicode, to paste");
+            HorizontalLayout {
+                spacing: Theme.sp-1;
+                for key[i] in root.convert-keys: HorizontalLayout {
+                    spacing: Theme.sp-1;
+                    if i > 0: KeycapPlus { }
+                    Badge { text: key; color: Theme.label; tone: BadgeTone.neutral; }
+                }
+            }
+            PillButton {
+                text: root.convert-keys.length == 0 ? Lang.t("Đặt", "Set") : Lang.t("Đổi", "Change");
+                clicked => { root.change-convert-keys(); }
+            }
         }
     }
 

@@ -136,6 +136,9 @@ pub struct Settings {
     pub modern_marks: bool,
     pub only_two_modes: bool,
     pub switch_keys: String,
+    /// Turns the copied text into Unicode. Empty: no keys.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub convert_keys: String,
     pub game_mode_apps: Vec<String>,
     /// Apps EasyKey leaves alone.
     pub off_apps: Vec<String>,
@@ -182,6 +185,7 @@ impl Default for Settings {
             modern_marks: false,
             only_two_modes: false,
             switch_keys: "Alt+Z".into(),
+            convert_keys: String::new(),
             game_mode_apps: ["League of Legends.exe", "TFTClient-Win64-Shipping.exe"]
                 .map(String::from)
                 .to_vec(),
@@ -566,6 +570,7 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
         modern_marks: obj_bool(obj, "modern_marks", defaults.modern_marks, &mut repairs),
         only_two_modes: obj_bool(obj, "only_two_modes", defaults.only_two_modes, &mut repairs),
         switch_keys: obj_string(obj, "switch_keys", &defaults.switch_keys, &mut repairs),
+        convert_keys: obj_string(obj, "convert_keys", &defaults.convert_keys, &mut repairs),
         game_mode_apps: obj_string_list(
             obj,
             "game_mode_apps",

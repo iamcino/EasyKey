@@ -223,7 +223,10 @@ Simple Telex = Telex in the engine.
 - Example: `ko␠ → khong␠` (the table entry was `ko → khong`).
 - "Match capitalization" (default OFF): `Ko␠ → Không␠`, `KO␠ → KHÔNG␠`;
   `kO` stays literal. An entry that is written with capitals itself wins.
-- UNOBSERVED: Delete, Import and Export in the table UI.
+- The table is saved to and loaded from a text file, one `ko:không` on
+  each line (UTF-8 or UTF-16; `;` starts a note). A table that has entries
+  is not touched before the person chose between adding and replacing;
+  adding keeps the entries that are there.
 
 #### 3.4.1 Abbreviated consonants
 Three settings, default OFF, for Telex and VNI.
@@ -303,6 +306,8 @@ One setting, default OFF.
   are `í ì æ ó ò`, ỵ is `î`.
 - "Convert text" turns text between the tables. It
   recognises the old table by which reading gives Vietnamese words.
+- The convert keys (none at first, Typing page) turn the copied text into
+  Unicode in place and say from which table, or why nothing was done.
 - The engine produces Unicode NFC. Conversion to the table is a pure
   function at the shell edge.
 - The TSF path sends non-Unicode tables as the same code units that

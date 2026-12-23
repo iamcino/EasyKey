@@ -27,6 +27,11 @@ export component HotkeyCaptureWindow inherits Window {
     };
     in-out property <string> hotkey-text: "Alt+Z";
     in-out property <string> conflict-text: "";
+    // The keys that convert the copied text, not the switch keys.
+    in property <bool> for-convert: false;
+    changed hotkey-text => { root.conflict-text = ""; }
+    callback remove-hotkey();
+    in property <bool> can-remove: false;
     callback close-window();
     callback drag-window();
     callback save-hotkey(string);
@@ -114,21 +119,22 @@ export component HotkeyCaptureWindow inherits Window {
                 VerticalLayout {
                     spacing: 5px;
                     Text {
-                        text: Lang.t("Đổi phím chuyển", "Change switch keys");
+                        text: root.for-convert ? Lang.t("Phím chuyển mã nhanh", "Convert keys") : Lang.t("Đổi phím chuyển", "Change switch keys");
                         color: Theme.label;
                         font-size: Theme.fs-title;
                         font-weight: 600;
                         wrap: word-wrap;
                     }
                     Text {
-                        text: Lang.t("Bấm tổ hợp bạn muốn, ví dụ Alt + Z hoặc Ctrl + Alt + Shift, rồi bấm Lưu. Esc để giữ như cũ.", "Press the keys you want, such as Alt + Z or Ctrl + Alt + Shift, then Save. Esc keeps the old ones.");
+                        text: root.for-convert ? Lang.t("Bấm tổ hợp bạn muốn, ví dụ Ctrl + Alt + U, rồi bấm Lưu. Esc để giữ như cũ.", "Press the keys you want, such as Ctrl + Alt + U, then Save. Esc keeps things as they are.")
+                            : Lang.t("Bấm tổ hợp bạn muốn, ví dụ Alt + Z hoặc Ctrl + Alt + Shift, rồi bấm Lưu. Esc để giữ như cũ.", "Press the keys you want, such as Alt + Z or Ctrl + Alt + Shift, then Save. Esc keeps the old ones.");
                         color: Theme.label2;
                         font-size: Theme.fs-body;
                         wrap: word-wrap;
                     }
                 }
                 key-field := EasyKeyTextField {
-                    placeholder: "Alt+Z";
+                    placeholder: root.for-convert ? "Ctrl+Alt+U" : "Alt+Z";
                     text <=> root.hotkey-text;
                     read-only: true;
                     submit-on-enter: true;
@@ -149,6 +155,10 @@ export component HotkeyCaptureWindow inherits Window {
                         text: Lang.t("Lưu", "Save");
                         primary: true;
                         clicked => { root.save-hotkey(root.hotkey-text); }
+                    }
+                    if root.can-remove: PillButton {
+                        text: Lang.t("Bỏ phím", "Remove");
+                        clicked => { root.remove-hotkey(); }
                     }
                     PillButton {
                         text: Lang.t("Huỷ", "Cancel");

@@ -345,6 +345,7 @@ pub struct HookRuntime {
     /// This version is marked bad (R-UPD-4): keys go through untouched.
     pass_through: AtomicBool,
     switch_chord: Mutex<Option<SwitchChord>>,
+    convert_chord: Mutex<Option<SwitchChord>>,
     modifier_tap: Mutex<ModifierTap>,
     chat: Mutex<ChatWatch>,
 }
@@ -363,6 +364,7 @@ impl HookRuntime {
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
             switch_chord: Mutex::new(None),
+            convert_chord: Mutex::new(None),
             modifier_tap: Mutex::default(),
             chat: Mutex::default(),
         }
@@ -375,6 +377,9 @@ impl HookRuntime {
         }
         if let Ok(mut chord) = self.switch_chord.lock() {
             *chord = SwitchChord::parse(&settings.switch_keys);
+        }
+        if let Ok(mut chord) = self.convert_chord.lock() {
+            *chord = SwitchChord::parse(&settings.convert_keys);
         }
     }
 
@@ -425,8 +430,8 @@ impl HookRuntime {
     }
 
     /// Switch chord check on the raw key-down, before translation.
-    fn take_switch_chord(&self, vk: u32) -> bool {
-        let chord = self.switch_chord.lock().ok().and_then(|chord| *chord);
+    fn takes_chord(&self, chord: &Mutex<Option<SwitchChord>>, vk: u32) -> bool {
+        let chord = chord.lock().ok().and_then(|chord| *chord);
         let Some(chord) = chord.filter(|chord| chord.vk == vk) else {
             return false;
         };
@@ -520,8 +525,15 @@ impl HookRuntime {
         if !down {
             return false;
         }
-        if !legacy && self.take_switch_chord(vk) {
+        if !legacy && self.takes_chord(&self.switch_chord, vk) {
             self.switch_mode();
+            return true;
+        }
+        if self.reach() != Reach::Game && self.takes_chord(&self.convert_chord, vk) {
+            hide_the_chord();
+            if let Some(handler) = CONVERT_HANDLER.get() {
+                handler();
+            }
             return true;
         }
         if chat == Some(false) && vk == VK_ESCAPE as u32 {
@@ -662,6 +674,13 @@ static SWITCH_HANDLER: OnceLock<SwitchHandler> = OnceLock::new();
 /// which feeds it back to the driver.
 pub fn set_switch_handler(handler: SwitchHandler) {
     let _ = SWITCH_HANDLER.set(handler);
+}
+
+static CONVERT_HANDLER: OnceLock<SwitchHandler> = OnceLock::new();
+
+/// Register the shell callback for the keys that convert the copied text.
+pub fn set_convert_handler(handler: SwitchHandler) {
+    let _ = CONVERT_HANDLER.set(handler);
 }
 
 type ChatHandler = Box<dyn Fn(bool) + Send + Sync>;

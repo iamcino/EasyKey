@@ -32,6 +32,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Engine, shell and TIP tests
         run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip
+      - name: How long a key and a pointer move take
+        run: cargo test --locked -p easykey2 --lib the_pointer_does_not_wait -- --nocapture
       - name: Password probe against real windows
         run: cargo test --locked -p easykey2 --lib live_probe -- --ignored --nocapture
   installer:

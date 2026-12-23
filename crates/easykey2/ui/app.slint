@@ -91,6 +91,17 @@ export component SettingsWindow inherits Window {
     callback tray-action(int);
     in property <[string]> switch-keys: ["Alt", "Z"];
     callback change-switch-keys();
+    // The keys that convert the copied text, none at first.
+    in property <[string]> convert-keys: [];
+    callback change-convert-keys();
+    callback convert-by-keys();
+    // Shortcuts from and to a file.
+    callback load-shortcuts();
+    callback save-shortcuts();
+    in-out property <string> shortcut-file-status;
+    // Not empty: ask whether the file takes the place of the list.
+    in-out property <string> shortcut-file-question;
+    callback shortcut-file-answered(/* replace */ bool);
     // From the hook and the TIPs, handled on the event loop.
     callback switched-by-keys();
     callback tip-focus-changed();
@@ -283,6 +294,9 @@ export component SettingsWindow inherits Window {
                             sentence-caps <=> root.sentence-caps;
                             shortcut-count: root.shortcut-count;
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
+                            file-status: root.shortcut-file-status;
+                            load => { root.load-shortcuts(); }
+                            save => { root.save-shortcuts(); }
                             open-shortcut-list => { root.shortcut-sheet-open = true; root.open-shortcut-list(); }
                         }
                     }
@@ -337,6 +351,8 @@ export component SettingsWindow inherits Window {
                         top-inset: 4px;
                         AdvancedPage {
                             smart-typing <=> root.smart-typing;
+                            convert-keys: root.convert-keys;
+                            change-convert-keys => { root.change-convert-keys(); }
                             esc-restore <=> root.esc-restore;
                             modern-marks <=> root.modern-marks;
                             free-mark <=> root.free-mark;
@@ -473,6 +489,16 @@ export component SettingsWindow inherits Window {
         add(t, _) => { root.app-add(t, true); }
         remove(t) => { root.app-remove(t, true); }
         close => { root.off-sheet-open = false; root.app-error = ""; }
+    }
+    if root.shortcut-file-question != "": EasyKeyConfirmSheet {
+        heading: Lang.t("Thêm vào hay thay toàn bộ?", "Add or replace?");
+        body: root.shortcut-file-question;
+        confirm-text: Lang.t("Thay toàn bộ", "Replace all");
+        cancel-text: Lang.t("Thêm vào", "Add");
+        asks: true;
+        confirmed => { root.shortcut-file-question = ""; root.shortcut-file-answered(true); }
+        cancelled => { root.shortcut-file-question = ""; root.shortcut-file-answered(false); }
+        dismissed => { root.shortcut-file-question = ""; }
     }
     if root.reset-confirm-open: EasyKeyConfirmSheet {
         heading: Lang.t("Đặt lại mọi cài đặt?", "Reset all settings?");

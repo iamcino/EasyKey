@@ -455,3 +455,68 @@ fn the_style_is_saved_and_shown() {
     assert_eq!(ui.get_look(), 1);
     assert_eq!(ui.global::<easykey2::Theme>().get_family(), 0);
 }
+
+#[test]
+fn a_shortcut_file_asks_before_it_touches_a_list() {
+    let (ui, shell, store) = shell_with_memory_store();
+    let count = || store.load().unwrap().settings.shortcuts.len();
+    ui.show().unwrap();
+    easykey2::offer_shortcut_file(&ui, &shell, b"nothing here");
+    assert!(ui.get_shortcut_file_status().contains("ko:không"));
+
+    easykey2::offer_shortcut_file(&ui, &shell, "ko:không\ndc:được".as_bytes());
+    assert_eq!(count(), 2, "an empty list takes the file as it is");
+
+    let file = "ko:khác\nvn:Việt Nam".as_bytes();
+    easykey2::offer_shortcut_file(&ui, &shell, file);
+    assert_eq!(count(), 2);
+    assert!(!ui.get_shortcut_file_question().is_empty());
+    press_key(ui.window(), slint::platform::Key::Escape);
+    assert!(ui.get_shortcut_file_question().is_empty());
+    assert_eq!(count(), 2, "Esc changes nothing");
+
+    easykey2::offer_shortcut_file(&ui, &shell, file);
+    ui.invoke_shortcut_file_answered(false);
+    assert_eq!(count(), 3);
+    assert_eq!(shell.settings.borrow().shortcuts[0].replacement, "không");
+    assert_eq!(
+        ui.get_shortcut_file_status(),
+        "Đã nạp 1 mục, 1 mục đã có sẵn"
+    );
+    easykey2::offer_shortcut_file(&ui, &shell, file);
+    ui.invoke_shortcut_file_answered(true);
+    assert_eq!(count(), 2);
+    assert_eq!(shell.settings.borrow().shortcuts[0].replacement, "khác");
+}
+
+#[test]
+fn the_convert_keys_are_optional_and_never_the_switch_keys() {
+    use easykey2::put_keys;
+    let mut settings = easykey2::settings::Settings::default();
+    assert!(put_keys(&mut settings, true, "Alt+Z").is_some());
+    assert!(put_keys(&mut settings, true, "Ctrl+Shift").is_some());
+    assert!(settings.convert_keys.is_empty());
+    assert_eq!(put_keys(&mut settings, true, "ctrl+alt+u"), None);
+    assert_eq!(settings.convert_keys, "Ctrl+Alt+U");
+    assert!(put_keys(&mut settings, false, "Ctrl+Alt+U").is_some());
+    assert!(put_keys(&mut settings, false, "").is_some());
+    assert_eq!(settings.switch_keys, "Alt+Z");
+    assert_eq!(put_keys(&mut settings, false, "Ctrl+Alt+Shift"), None);
+    assert_eq!(put_keys(&mut settings, true, ""), None);
+    assert!(settings.convert_keys.is_empty());
+}
+
+#[test]
+fn copied_text_becomes_unicode() {
+    use easykey2::settings::Encoding;
+    let settings = easykey2::settings::Settings::default();
+    let text = "Cộng hoà xã hội chủ nghĩa Việt Nam";
+    for encoding in [Encoding::Tcvn3, Encoding::VniWindows] {
+        let copied = easykey2::convert::encode(text, encoding);
+        let (converted, _) = easykey2::convert_copied(&settings, Some(&copied));
+        assert_eq!(converted.as_deref(), Some(text));
+    }
+    for copied in [None, Some(" "), Some(text), Some("plain")] {
+        assert_eq!(easykey2::convert_copied(&settings, copied).0, None);
+    }
+}

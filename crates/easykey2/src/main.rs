@@ -35,10 +35,6 @@ fn notice_look(ui: &SettingsWindow) -> easykey2::notice::Look {
     }
 }
 
-fn canonical_hotkey(text: &str) -> Option<String> {
-    easykey2::hook::SwitchChord::parse(text).map(|chord| chord.to_string())
-}
-
 fn main() -> Result<(), slint::PlatformError> {
     init_tracing();
     let smoke = std::env::args().any(|arg| arg == "--smoke");
@@ -189,6 +185,28 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             });
         }
+
+        {
+            let weak = std::sync::Mutex::new(ui.as_weak());
+            easykey2::hook_win::set_convert_handler(Box::new(move || {
+                let Ok(weak) = weak.lock() else { return };
+                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_convert_by_keys());
+            }));
+            let shell = shell.clone();
+            let weak = ui.as_weak();
+            let notice_window = notice_window.clone();
+            ui.on_convert_by_keys(move || {
+                use easykey2::files_win::{copied_text, copy_text};
+                let copied = copied_text();
+                let (text, message) =
+                    easykey2::convert_copied(&shell.settings.borrow(), copied.as_deref());
+                let done = text.is_none_or(|text| copy_text(&text));
+                if let (true, Some(ui)) = (done, weak.upgrade()) {
+                    notice_window.tell(&message, notice_look(&ui));
+                }
+            });
+        }
+        wire_shortcut_files(&ui, &shell);
 
         // The hook sees the chat of a game open and close.
         {
@@ -681,6 +699,7 @@ fn release_hotkey_dialog(cell: Rc<RefCell<Option<HeldHotkeyDialog>>>) {
 fn open_hotkey_capture(
     shell: Rc<ShellState<easykey2::settings::registry::RegistrySettingsStore>>,
     cell: Rc<RefCell<Option<HeldHotkeyDialog>>>,
+    for_convert: bool,
     refocus_opener: Rc<dyn Fn()>,
 ) {
     if let Some(held) = cell.borrow().as_ref() {
@@ -692,7 +711,17 @@ fn open_hotkey_capture(
     };
     apply_theme_to_component(&dialog, &shell.settings.borrow());
     easykey2::apply_windows_motion_preference(&dialog);
-    dialog.set_hotkey_text(shell.settings.borrow().switch_keys.clone().into());
+    {
+        let settings = shell.settings.borrow();
+        let keys = if for_convert {
+            &settings.convert_keys
+        } else {
+            &settings.switch_keys
+        };
+        dialog.set_hotkey_text(keys.into());
+        dialog.set_for_convert(for_convert);
+        dialog.set_can_remove(for_convert && !keys.is_empty());
+    }
 
     let weak_dialog = dialog.as_weak();
     let weak_dialog_for_drag = weak_dialog.clone();
@@ -707,10 +736,15 @@ fn open_hotkey_capture(
         let shell = shell.clone();
         Rc::new(move |save: bool, text: String| {
             if save {
-                if let Some(text) = canonical_hotkey(text.trim()) {
-                    shell.settings.borrow_mut().switch_keys = text;
-                    shell.save_and_publish();
+                let problem =
+                    easykey2::put_keys(&mut shell.settings.borrow_mut(), for_convert, &text);
+                if let Some(problem) = problem {
+                    if let Some(dialog) = weak_dialog.upgrade() {
+                        dialog.set_conflict_text(problem.into());
+                    }
+                    return;
                 }
+                shell.save_and_publish();
             }
             if let Some(dialog) = weak_dialog.upgrade() {
                 let _ = dialog.hide();
@@ -726,6 +760,10 @@ fn open_hotkey_capture(
     dialog.on_save_hotkey({
         let finish = finish.clone();
         move |text| finish.as_ref()(true, text.to_string())
+    });
+    dialog.on_remove_hotkey({
+        let finish = finish.clone();
+        move || finish.as_ref()(true, String::new())
     });
     dialog.on_cancel(move || finish.as_ref()(false, String::new()));
 
@@ -749,19 +787,64 @@ fn wire_hotkey_capture(
     cell: Rc<RefCell<Option<HeldHotkeyDialog>>>,
 ) {
     let weak_settings = settings_window.as_weak();
-    settings_window.on_change_switch_keys(move || {
+    let change = move |for_convert: bool| {
         let weak_settings = weak_settings.clone();
         let saved = shell.clone();
         open_hotkey_capture(
             shell.clone(),
             cell.clone(),
+            for_convert,
             Rc::new(move || {
                 if let Some(settings_ui) = weak_settings.upgrade() {
-                    settings_ui.set_switch_keys(switch_key_names(&saved.settings.borrow()));
+                    apply_settings_to_window(&settings_ui, &saved.settings.borrow());
+                    settings_ui.invoke_settings_applied();
                     cino_ui::window::bring_to_front(settings_ui.window());
                 }
             }),
         );
+    };
+    let change = Rc::new(change);
+    settings_window.on_change_switch_keys({
+        let change = change.clone();
+        move || change(false)
+    });
+    settings_window.on_change_convert_keys(move || change(true));
+}
+
+#[cfg(windows)]
+fn wire_shortcut_files(ui: &SettingsWindow, shell: &Rc<Shell>) {
+    use easykey2::files_win::choose_text_file;
+    {
+        let shell = shell.clone();
+        let weak = ui.as_weak();
+        ui.on_load_shortcuts(move || {
+            let (Some(path), Some(ui)) = (choose_text_file(None), weak.upgrade()) else {
+                return;
+            };
+            // Far more than any list; a film is not read into memory.
+            const MAX_SIZE: u64 = 16 << 20;
+            let small = std::fs::metadata(&path).is_ok_and(|file| file.len() <= MAX_SIZE);
+            let bytes = small.then(|| std::fs::read(&path).ok()).flatten();
+            easykey2::offer_shortcut_file(&ui, &shell, &bytes.unwrap_or_default());
+        });
+    }
+    let shell = shell.clone();
+    let weak = ui.as_weak();
+    ui.on_save_shortcuts(move || {
+        let (Some(path), Some(ui)) = (choose_text_file(Some("go-tat.txt")), weak.upgrade()) else {
+            return;
+        };
+        let settings = shell.settings.borrow();
+        let written = std::fs::write(path, easykey2::shortcut_file::write(&settings.shortcuts));
+        let english = settings.ui_language == UiLanguage::English;
+        let count = settings.shortcuts.len();
+        let status = match (written.is_ok(), english) {
+            (true, false) => format!("Đã lưu {count} mục"),
+            (true, true) => format!("{count} saved"),
+            (false, false) => "Không ghi được file ở chỗ đó".into(),
+            (false, true) => "The file could not be written there".into(),
+        };
+        ui.set_shortcut_file_status(status.into());
     });
 }
 
@@ -804,6 +887,7 @@ fn wire_onboarding(
             open_hotkey_capture(
                 shell.clone(),
                 hotkey_cell.clone(),
+                false,
                 Rc::new(move || {
                     let keys = switch_key_names(&saved.settings.borrow());
                     if let Some(settings_ui) = weak_settings.upgrade() {

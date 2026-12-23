@@ -1,6 +1,8 @@
 pub mod apps;
 pub mod convert;
 #[cfg(windows)]
+pub mod files_win;
+#[cfg(windows)]
 pub mod focus_win;
 pub mod hook;
 #[cfg(windows)]
@@ -15,6 +17,7 @@ pub mod password;
 pub mod password_win;
 pub mod selector;
 pub mod settings;
+pub mod shortcut_file;
 #[cfg(windows)]
 pub mod system_win;
 pub mod tray;
@@ -49,6 +52,8 @@ pub struct ShellState<S: SettingsStore> {
     front_by_tip: Cell<bool>,
     /// The chat of the game in front is open.
     chat_open: Cell<bool>,
+    /// Read from a file, while the person is asked what to do with it.
+    shortcut_file: RefCell<Vec<settings::ShortcutEntry>>,
     /// EasyKey Legacy runs, so EasyKey types nowhere (R-ARCH-4).
     pub legacy_running: Cell<bool>,
     /// Another Vietnamese keyboard that runs next to EasyKey.
@@ -78,6 +83,7 @@ impl<S: SettingsStore> ShellState<S> {
             front: RefCell::new(None),
             front_by_tip: Cell::new(false),
             chat_open: Cell::new(false),
+            shortcut_file: RefCell::default(),
             legacy_running: Cell::new(false),
             other_keyboard: Cell::new(None),
         };
@@ -343,14 +349,8 @@ fn put_shortcut(
     trigger: &str,
     replacement: &str,
 ) {
-    // Matching is lowercase.
-    let trigger = trigger.trim().to_lowercase();
-    let replacement = replacement.trim().to_owned();
-    let invalid = trigger.is_empty()
-        || trigger.len() > 256
-        || replacement.is_empty()
-        || replacement.len() > 4096
-        || trigger.chars().any(char::is_whitespace);
+    let entry = shortcut_file::entry(trigger, replacement);
+    let trigger = entry.as_ref().map_or("", |entry| &entry.trigger);
     let (at, taken) = {
         let settings = shell.settings.borrow();
         let at = old.and_then(|old| {
@@ -366,7 +366,7 @@ fn put_shortcut(
             .any(|(index, entry)| entry.trigger == trigger && Some(index) != at);
         (at, taken)
     };
-    let problem = if invalid {
+    let problem = if entry.is_none() {
         Some((
             "Nhập đủ hai ô. Chữ tắt không có dấu cách.",
             "Fill in both fields. The short form has no spaces.",
@@ -383,11 +383,8 @@ fn put_shortcut(
         ui.set_shortcut_error(localized(&shell.settings.borrow(), vi, en).into());
         return;
     }
-    let display = shortcut_display(&trigger, &replacement);
-    let entry = crate::settings::ShortcutEntry {
-        trigger,
-        replacement,
-    };
+    let Some(entry) = entry else { return };
+    let display = shortcut_display(&entry.trigger, &entry.replacement);
     {
         let mut settings = shell.settings.borrow_mut();
         match at {
@@ -400,6 +397,98 @@ fn put_shortcut(
     ui.set_shortcut_error("".into());
     ui.set_shortcut_highlight(display.into());
     ui.invoke_settings_applied();
+}
+
+/// A file with shortcuts was read. A list that has some already is not
+/// touched before the person has said how.
+pub fn offer_shortcut_file(
+    ui: &SettingsWindow,
+    shell: &ShellState<impl SettingsStore + 'static>,
+    bytes: &[u8],
+) {
+    let Some(read) = shortcut_file::read(bytes) else {
+        let message = localized(
+            &shell.settings.borrow(),
+            "File này không có chữ tắt nào. Mỗi dòng cần có dạng ko:không",
+            "This file has no shortcuts. Each line has to look like ko:không",
+        );
+        ui.set_shortcut_file_status(message.into());
+        return;
+    };
+    let count = shell.settings.borrow().shortcuts.len();
+    if count == 0 {
+        put_shortcut_file(ui, shell, read, false);
+        return;
+    }
+    let question = localized(
+        &shell.settings.borrow(),
+        &format!(
+            "File có {} mục, bảng đang có {count} mục. Khi thêm vào, chữ tắt đã có giữ nội dung cũ.",
+            read.len()
+        ),
+        &format!(
+            "The file has {} entries and your list has {count}. Adding keeps the text of short forms you already have.",
+            read.len()
+        ),
+    );
+    shell.shortcut_file.replace(read);
+    ui.set_shortcut_file_question(question.into());
+}
+
+fn put_shortcut_file(
+    ui: &SettingsWindow,
+    shell: &ShellState<impl SettingsStore + 'static>,
+    read: Vec<settings::ShortcutEntry>,
+    replace: bool,
+) {
+    let total = read.len();
+    let added = shortcut_file::put(&mut shell.settings.borrow_mut(), read, replace);
+    shell.save_and_publish();
+    apply_settings_to_window(ui, &shell.settings.borrow());
+    let known = total - added;
+    let message = localized(
+        &shell.settings.borrow(),
+        &match known {
+            0 => format!("Đã nạp {added} mục"),
+            _ => format!("Đã nạp {added} mục, {known} mục đã có sẵn"),
+        },
+        &match known {
+            0 => format!("{added} added"),
+            _ => format!("{added} added, {known} were there already"),
+        },
+    );
+    ui.set_shortcut_file_status(message.into());
+    ui.invoke_settings_applied();
+}
+
+/// What the "convert" keys do with the copied text: the text to put in its
+/// place, if any, and what to tell the person.
+pub fn convert_copied(settings: &Settings, copied: Option<&str>) -> (Option<String>, String) {
+    let Some(text) = copied.filter(|text| !text.trim().is_empty()) else {
+        let message = localized(settings, "Bạn chưa sao chép chữ nào", "No text is copied");
+        return (None, message);
+    };
+    let from = convert::detect(text);
+    let converted = convert::decode(text, from);
+    if converted == text {
+        let message = localized(
+            settings,
+            "Chữ đã sao chép vốn là Unicode",
+            "The copied text is Unicode already",
+        );
+        return (None, message);
+    }
+    let from = match from {
+        Encoding::Unicode => localized(settings, "Unicode tổ hợp", "Unicode combining"),
+        Encoding::Tcvn3 => "TCVN3".into(),
+        Encoding::VniWindows => "VNI Windows".into(),
+    };
+    let message = localized(
+        settings,
+        &format!("Đã chuyển {from} sang Unicode, bạn dán được rồi"),
+        &format!("{from} is now Unicode, ready to paste"),
+    );
+    (Some(converted), message)
 }
 
 fn word_display(word: &str, rule: WordRule, vi: bool) -> String {
@@ -594,18 +683,67 @@ fn accent_hex(settings: &Settings, dark: bool) -> String {
     })
 }
 
-/// The switch keys one by one, for the key caps next to "Change".
-pub fn switch_key_names(settings: &Settings) -> slint::ModelRc<slint::SharedString> {
-    let keys: Vec<slint::SharedString> = settings
-        .switch_keys
+fn key_names(keys: &str) -> slint::ModelRc<slint::SharedString> {
+    let keys: Vec<slint::SharedString> = keys
         .split('+')
-        .map(|key| key.trim().into())
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .map(Into::into)
         .collect();
     slint::ModelRc::new(slint::VecModel::from(keys))
 }
 
+/// Take the keys chosen in the capture window, or say why not. No keys at
+/// all is a choice for converting only.
+pub fn put_keys(settings: &mut Settings, for_convert: bool, text: &str) -> Option<String> {
+    let text = text.trim();
+    let chord = hook::SwitchChord::parse(text);
+    let other = if for_convert {
+        &settings.switch_keys
+    } else {
+        &settings.convert_keys
+    };
+    if chord.is_some() && chord == hook::SwitchChord::parse(other) {
+        return Some(localized(
+            settings,
+            "EasyKey đang dùng tổ hợp này cho việc khác.",
+            "EasyKey uses these keys for something else.",
+        ));
+    }
+    match chord {
+        Some(chord) if for_convert && chord.vk == 0 => Some(localized(
+            settings,
+            "Thêm một phím chữ, ví dụ Ctrl + Alt + U.",
+            "Add a letter, such as Ctrl + Alt + U.",
+        )),
+        Some(chord) if for_convert => {
+            settings.convert_keys = chord.to_string();
+            None
+        }
+        Some(chord) => {
+            settings.switch_keys = chord.to_string();
+            None
+        }
+        None if for_convert && text.is_empty() => {
+            settings.convert_keys.clear();
+            None
+        }
+        None => Some(localized(
+            settings,
+            "EasyKey không dùng được tổ hợp này. Thử Alt + Z hoặc Ctrl + Shift.",
+            "EasyKey cannot use these keys. Try Alt + Z or Ctrl + Shift.",
+        )),
+    }
+}
+
+/// The switch keys one by one, for the key caps next to "Change".
+pub fn switch_key_names(settings: &Settings) -> slint::ModelRc<slint::SharedString> {
+    key_names(&settings.switch_keys)
+}
+
 pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     ui.set_switch_keys(switch_key_names(settings));
+    ui.set_convert_keys(key_names(&settings.convert_keys));
     ui.set_mode(match settings.mode {
         Mode::Vietnamese => 0,
         Mode::Mixed => 1,
@@ -1034,6 +1172,16 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
         ui.on_shortcut_edit(move |old, trigger, replacement| {
             if let Some(ui) = weak.upgrade() {
                 put_shortcut(&ui, &shell, Some(&old), &trigger, &replacement);
+            }
+        });
+    }
+    {
+        let shell = shell.clone();
+        let weak = ui.as_weak();
+        ui.on_shortcut_file_answered(move |replace| {
+            let read = shell.shortcut_file.take();
+            if let Some(ui) = weak.upgrade() {
+                put_shortcut_file(&ui, &shell, read, replace);
             }
         });
     }
