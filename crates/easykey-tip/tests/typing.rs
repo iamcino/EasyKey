@@ -652,9 +652,19 @@ fn run_in_notepad(path: &str, langid: u16) {
             let host = if busy { "busy Notepad" } else { "Notepad" };
             score.judge(&format!("{path} {host} {keys:?}"), || {
                 to_front();
-                type_keys("@<");
-                // The box must be empty before Notepad stops.
-                pump(Duration::from_millis(300), &mut 0);
+                // The box must be empty before the first key: a slow Notepad may
+                // still be reading the keys of the case before.
+                let limit = Instant::now() + Duration::from_secs(30);
+                loop {
+                    type_keys("@<");
+                    pump(Duration::from_millis(300), &mut 0);
+                    let left = focused_box().map(text_of);
+                    if left.as_deref() == Some("") {
+                        break;
+                    }
+                    assert!(Instant::now() < limit, "Notepad keeps {left:?}");
+                    pump(Duration::from_millis(700), &mut 0);
+                }
                 if busy {
                     unsafe { SuspendThread(ui) };
                 }
@@ -681,14 +691,18 @@ fn run_in_notepad(path: &str, langid: u16) {
                     pump(Duration::from_millis(200), &mut 0);
                 }
                 // Read from the box itself: Notepad does not save every time.
-                let limit = Instant::now() + Duration::from_secs(2);
+                // On a loaded computer it stands still for seconds.
+                let typed = Instant::now();
                 let got = loop {
                     pump(Duration::from_millis(200), &mut 0);
                     let text = focused_box().map(text_of);
-                    if text.as_deref() == Some(expected) || Instant::now() > limit {
+                    if text.as_deref() == Some(expected) || typed.elapsed().as_secs() >= 10 {
                         break text;
                     }
                 };
+                if typed.elapsed().as_secs() >= 2 {
+                    println!("Notepad took {:?}", typed.elapsed());
+                }
                 if !title().contains(&name) {
                     DISTURBED.store(true, Ordering::Relaxed);
                 }
