@@ -14,6 +14,7 @@ fn main() {
         .with_edition((1, 19));
     slint_build::compile_with_config("ui/setup.slint", config).unwrap();
     write_package();
+    describe_file();
 }
 
 /// `tools/package.py` builds and signs the shell and the text service, then
@@ -47,4 +48,19 @@ fn write_package() {
         format!("const PACKAGE: Option<Package<'static>> = {package};\n"),
     )
     .unwrap();
+}
+
+/// The icon and the names that Windows shows for the file.
+fn describe_file() {
+    println!("cargo:rerun-if-changed=../../assets/easykey.ico");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    winresource::WindowsResource::new()
+        .set_icon("../../assets/easykey.ico")
+        .set("FileDescription", "EasyKey Setup")
+        .set("ProductName", "EasyKey")
+        .set("LegalCopyright", "© Cino")
+        .compile()
+        .expect("Windows resources");
 }
