@@ -195,7 +195,14 @@ jobs:
           $setup = Start-Process (Get-Item dist/EasyKey-Setup-*.exe) -ArgumentList "--silent" -PassThru
           $null = $setup.Handle
           if (-not $setup.WaitForExit(120000)) { throw "Installer did not end" }
-          if ($setup.ExitCode) { throw "Installer ended with $($setup.ExitCode)" }
+          if ($setup.ExitCode) {
+            # 1 to 5: from regsvr32, for example 3 if the DLL does not open.
+            Get-ChildItem target/payload/*/*.dll | ForEach-Object {
+              $try = Start-Process regsvr32 "/s `"$_`"" -Wait -PassThru
+              "$($_.Name): $($try.ExitCode)"
+            }
+            throw "Installer ended with $($setup.ExitCode)"
+          }
       - name: Build the typing test
         run: cargo test --locked -p easykey-tip --test typing --no-run
       - name: Which Notepad

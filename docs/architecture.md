@@ -239,8 +239,9 @@ command line), `tools/package.py` (build and sign).
 - Both hold the 32-bit text service, which gets a class of its own in the
   32-bit part of the registry; all else is registered once for all apps.
 - On ARM64, Windows loads the same DLL into ARM64 and x64 apps. It is an
-  "Arm64X pure forwarder": without code, it names the ARM64 or the x64
-  text service beside it.
+  "Arm64X" file, with a small part for each kind of app
+  (`crates/easykey-tip/arm64x`). That part opens the ARM64 or the x64 text
+  service beside it, by its full path.
 - The C runtime is inside every file: a new PC may not have it.
 - Two processes. The one the person starts does the per-user steps, so
   they reach the right account when someone else's password approved the

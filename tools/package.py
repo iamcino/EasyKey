@@ -91,39 +91,31 @@ def cargo(arch, target, dev, env, *packages):
     return target / TRIPLE[arch] / ("trial" if dev else "release")
 
 
-FORWARDED = ["DllCanUnloadNow", "DllGetClassObject", "DllRegisterServer", "DllUnregisterServer"]
+ENTRY = ROOT / "crates" / "easykey-tip" / "arm64x" / "entry.c"
+EXPORTS = ["DllCanUnloadNow", "DllGetClassObject", "DllRegisterServer", "DllUnregisterServer"]
 
 
-def forwarder(folder, out):
-    """The DLL that Windows on ARM64 loads for ARM64 and for x64 apps alike.
-
-    It has no code of its own and names the DLL beside it that has, one for
-    each kind of app: an "Arm64X pure forwarder".
-    """
+def entry_dll(folder, out):
+    """Builds entry.c for ARM64 and for x64 apps, both in one "Arm64X" file."""
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "empty.c").write_text("")
-    for arch in ("arm64", "x64"):
-        lines = [f"    {name} = easykey2-tip-{arch}.{name}" for name in FORWARDED]
-        (folder / f"{arch}.def").write_text("EXPORTS\n" + "\n".join(lines) + "\n")
+    (folder / "entry.def").write_text("EXPORTS\n" + "".join(f"    {name} PRIVATE\n" for name in EXPORTS))
     installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
     found = subprocess.run(
         [installer, "-latest", "-products", "*", "-property", "installationPath"],
         capture_output=True, text=True, check=True,
     ).stdout.strip()
-    host = "arm64" if platform.machine() == "ARM64" else "x64_arm64"
+    here = platform.machine() == "ARM64"
     script = folder / "build.cmd"
     script.write_text("\n".join([
         "@echo off",
-        f'call "{found}\\VC\\Auxiliary\\Build\\vcvarsall.bat" {host} || exit /b 1',
-        "cl /nologo /c /Foarm64.obj empty.c || exit /b 1",
-        "cl /nologo /c /arm64EC /Fox64.obj empty.c || exit /b 1",
-        "lib /nologo /machine:arm64 /ignore:4104 /def:arm64.def /out:arm64.lib || exit /b 1",
-        "lib /nologo /machine:x64 /ignore:4104 /def:x64.def /out:x64.lib || exit /b 1",
-        "link /nologo /dll /noentry /ignore:4104 /machine:arm64x /defArm64Native:arm64.def /def:x64.def"
-        " arm64.obj x64.obj /out:forwarder.dll arm64.lib x64.lib || exit /b 1",
+        f'call "{found}\\VC\\Auxiliary\\Build\\vcvarsall.bat" {"arm64" if here else "x64_arm64"} || exit /b 1',
+        f'cl /nologo /c /O1 /MT /W3 /WX /Foarm64.obj "{ENTRY}" || exit /b 1',
+        f'cl /nologo /c /O1 /MT /W3 /WX /arm64EC /Fox64.obj "{ENTRY}" || exit /b 1',
+        "link /nologo /dll /machine:arm64x /defArm64Native:entry.def /def:entry.def"
+        " arm64.obj x64.obj /out:entry.dll || exit /b 1",
     ]) + "\n")
     subprocess.run(["cmd", "/c", script.name], cwd=folder, check=True)
-    shutil.copy(folder / "forwarder.dll", out)
+    shutil.copy(folder / "entry.dll", out)
 
 
 def build(arch, version, target, args, env):
@@ -138,7 +130,7 @@ def build(arch, version, target, args, env):
         shutil.copy(built / "easykey2_tip.dll", payload / "easykey2-tip-arm64.dll")
         x64 = cargo("x64", target, args.dev, env, "easykey-tip")
         shutil.copy(x64 / "easykey2_tip.dll", payload / "easykey2-tip-x64.dll")
-        forwarder(target / "forwarder", tip)
+        entry_dll(target / "entry", tip)
     else:
         shutil.copy(built / "easykey2_tip.dll", tip)
     x86 = cargo("x86", target, args.dev, env, "easykey-tip")
