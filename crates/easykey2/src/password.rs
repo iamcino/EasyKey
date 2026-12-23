@@ -26,6 +26,7 @@ const BUSY_WAIT_KNOWN_MS: u64 = 10_000;
 /// busy browser names it for a while after Tab. After this it is the
 /// answer: not every Tab or click goes to another field.
 const SAME_FIELD_WAIT_MS: u64 = 200;
+const SAME_FIELD_WAIT_SLOW_MS: u64 = 1000;
 /// And how often it must have said so: on a slow computer that takes longer.
 const SAME_FIELD_TIMES: u32 = 10;
 /// An app builds its automation tree on the first question and may
@@ -48,37 +49,48 @@ pub enum Reply {
     Field {
         is_password: bool,
         is_edit: bool,
-        /// The element the last answer was about, or it may be.
-        same_as_before: bool,
+        /// This may be the field from before: it is the one the last answer
+        /// was about, or the app has not told of a move since.
+        maybe_old: bool,
         /// This app has not named a field before.
         first_contact: bool,
     },
 }
 
-/// The answer to take from `reply`, or `None` to ask again. `attempt`
-/// counts from 0; `waiting` says that a key or click may have moved the
-/// focus since the last answer, `asked_for_ms` how long ago; `known` that
-/// the window has answered before.
-pub fn judge(
-    reply: Reply,
-    attempt: u32,
-    waiting: bool,
-    asked_for_ms: u64,
-    known: bool,
-) -> Option<Answer> {
+/// The question a [`Reply`] is about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// How often before, and how long ago first.
+    pub attempt: u32,
+    pub for_ms: u64,
+    /// A key or click may have moved the focus since the last answer.
+    pub waiting: bool,
+    /// The window has answered before.
+    pub known: bool,
+    /// The app was slow to answer just now.
+    pub slow: bool,
+}
+
+/// The answer to take from `reply`, or `None` to ask again.
+pub fn judge(reply: Reply, asked: Asked) -> Option<Answer> {
     let ask_again = match reply {
-        Reply::Busy if known => asked_for_ms < BUSY_WAIT_KNOWN_MS,
-        Reply::Busy => asked_for_ms < BUSY_WAIT_MS,
-        Reply::Failed => attempt < RETRIES,
+        Reply::Busy if asked.known => asked.for_ms < BUSY_WAIT_KNOWN_MS,
+        Reply::Busy => asked.for_ms < BUSY_WAIT_MS,
+        Reply::Failed => asked.attempt < RETRIES,
         Reply::Field {
             is_password,
             is_edit,
-            same_as_before,
+            maybe_old,
             first_contact,
         } => {
-            let too_soon = asked_for_ms < SAME_FIELD_WAIT_MS || attempt < SAME_FIELD_TIMES;
-            (waiting && same_as_before && too_soon)
-                || (first_contact && !is_password && !is_edit && attempt < RETRIES)
+            let wait = if asked.slow {
+                SAME_FIELD_WAIT_SLOW_MS
+            } else {
+                SAME_FIELD_WAIT_MS
+            };
+            let too_soon = asked.for_ms < wait || asked.attempt < SAME_FIELD_TIMES;
+            (asked.waiting && maybe_old && too_soon)
+                || (first_contact && !is_password && !is_edit && asked.attempt < RETRIES)
         }
     };
     if ask_again {
@@ -192,6 +204,16 @@ impl PasswordGate {
 mod tests {
     use super::*;
 
+    fn asked(attempt: u32, waiting: bool, for_ms: u64, known: bool) -> Asked {
+        Asked {
+            attempt,
+            for_ms,
+            waiting,
+            known,
+            slow: false,
+        }
+    }
+
     #[test]
     fn password_answer_holds_raw_until_focus_moves() {
         let mut gate = PasswordGate::default();
@@ -218,41 +240,46 @@ mod tests {
 
     #[test]
     fn a_busy_app_is_asked_again_before_it_counts_as_silent() {
-        assert_eq!(judge(Reply::Busy, 0, true, 150, false), None);
-        assert_eq!(judge(Reply::Busy, 6, true, 999, false), None);
+        assert_eq!(judge(Reply::Busy, asked(0, true, 150, false)), None);
+        assert_eq!(judge(Reply::Busy, asked(6, true, 999, false)), None);
         assert_eq!(
-            judge(Reply::Busy, 7, true, 1000, false),
+            judge(Reply::Busy, asked(7, true, 1000, false)),
             Some(Answer::Unavailable)
         );
-        assert_eq!(judge(Reply::Failed, 0, true, 5, false), None);
+        assert_eq!(judge(Reply::Failed, asked(0, true, 5, false)), None);
         assert_eq!(
-            judge(Reply::Failed, 3, true, 5, false),
+            judge(Reply::Failed, asked(3, true, 5, false)),
             Some(Answer::Unavailable)
         );
     }
 
     #[test]
     fn the_field_from_before_is_not_believed_right_after_tab() {
-        let field = |is_password, same_as_before| Reply::Field {
+        let field = |is_password, maybe_old| Reply::Field {
             is_password,
             is_edit: true,
-            same_as_before,
+            maybe_old,
             first_contact: false,
         };
-        assert_eq!(judge(field(false, true), 0, true, 15, false), None);
-        assert_eq!(judge(field(true, true), 0, true, 15, false), None);
+        assert_eq!(judge(field(false, true), asked(0, true, 15, false)), None);
+        assert_eq!(judge(field(true, true), asked(0, true, 15, false)), None);
         assert_eq!(
-            judge(field(true, false), 1, true, 35, false),
+            judge(field(true, false), asked(1, true, 35, false)),
             Some(Answer::Password)
         );
-        assert_eq!(judge(field(false, true), 3, true, 400, false), None);
+        assert_eq!(judge(field(false, true), asked(3, true, 400, false)), None);
+        let slow = Asked {
+            slow: true,
+            ..asked(20, true, 999, true)
+        };
+        assert_eq!(judge(field(false, true), slow), None);
         // Tab stayed in the field, or nothing moved at all.
         assert_eq!(
-            judge(field(false, true), 10, true, 200, false),
+            judge(field(false, true), asked(10, true, 200, false)),
             Some(Answer::NotPassword)
         );
         assert_eq!(
-            judge(field(false, true), 0, false, 0, false),
+            judge(field(false, true), asked(0, false, 0, false)),
             Some(Answer::NotPassword)
         );
     }
@@ -262,11 +289,14 @@ mod tests {
         let page = Reply::Field {
             is_password: false,
             is_edit: false,
-            same_as_before: false,
+            maybe_old: false,
             first_contact: true,
         };
-        assert_eq!(judge(page, 2, false, 120, false), None);
-        assert_eq!(judge(page, 3, false, 180, false), Some(Answer::NotPassword));
+        assert_eq!(judge(page, asked(2, false, 120, false)), None);
+        assert_eq!(
+            judge(page, asked(3, false, 180, false)),
+            Some(Answer::NotPassword)
+        );
     }
 
     #[test]
@@ -279,9 +309,9 @@ mod tests {
         assert!(gate.holds_raw(PENDING_CAP_MS, 7));
         assert!(!gate.holds_raw(PENDING_CAP_MS, 8), "another window");
         assert!(!gate.holds_raw(PENDING_CAP_KNOWN_MS, 7));
-        assert_eq!(judge(Reply::Busy, 30, true, 9_999, true), None);
+        assert_eq!(judge(Reply::Busy, asked(30, true, 9_999, true)), None);
         assert_eq!(
-            judge(Reply::Busy, 30, true, 10_000, true),
+            judge(Reply::Busy, asked(30, true, 10_000, true)),
             Some(Answer::Unavailable)
         );
     }

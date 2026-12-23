@@ -328,8 +328,8 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     `IsPassword`. It reads no name, value or text.
   - While that answer is on its way, keys stay raw. A busy app is
     asked again for 1 s, or 10 s when its window has answered before. One
-    that still names the field from before the Tab or click is asked again
-    for 200 ms, longer on a slow computer.
+    that still names the field from before the Tab or click, or has not
+    told of a move, is asked again for 200 ms, or 1 s when it was slow.
     If it is no password field, the next key puts the marks right. In a
     password field the keys are forgotten.
     An app that gives no answer then types normally.

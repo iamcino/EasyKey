@@ -7,11 +7,11 @@
 
 #![cfg(windows)]
 
-use crate::password::{judge, Reply};
+use crate::password::{judge, Asked, Reply};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Once;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::Interface;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
@@ -37,6 +37,13 @@ const SAME_FIELD_DELAY: Duration = Duration::from_millis(15);
 /// The app did not answer within [`CALL_TIMEOUT_MS`].
 const UIA_E_TIMEOUT: u32 = 0x8013_1505;
 
+/// An answer that takes longer comes from a busy app, and one that was busy
+/// stays so for a while.
+const SLOW_CALL: Duration = Duration::from_millis(50);
+const SLOW_FOR: Duration = Duration::from_secs(5);
+
+/// When an app last told of a focus move.
+static MOVED_AT: AtomicU64 = AtomicU64::new(0);
 static WORKER_THREAD: AtomicU32 = AtomicU32::new(0);
 static STARTED: Once = Once::new();
 
@@ -69,8 +76,12 @@ unsafe extern "system" fn on_focus_event(
     _object: i32,
     _child: i32,
     _thread: u32,
-    _time: u32,
+    time: u32,
 ) {
+    // `time` is the low half of the same clock.
+    let now = crate::hook_win::now_ms();
+    let age = (now as u32).wrapping_sub(time);
+    MOVED_AT.store(now.saturating_sub(age.into()), Ordering::SeqCst);
     post_probe();
 }
 
@@ -106,8 +117,7 @@ fn run() {
             0,
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
         );
-        let mut known_apps = HashSet::new();
-        let mut last = None;
+        let mut memory = Memory::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             if message.message != WM_PROBE {
                 DispatchMessageW(&message);
@@ -116,32 +126,43 @@ fn run() {
             std::thread::sleep(FOCUS_SETTLE);
             // Several events for one focus move need one probe.
             while PeekMessageW(&mut message, None, WM_PROBE, WM_PROBE, PM_REMOVE).as_bool() {}
-            probe(&automation, &mut known_apps, &mut last);
+            probe(&automation, &mut memory);
         }
     }
 }
 
-/// `last` is the field that had the focus, or `None` when the app did not
-/// say in time: then any answer may be about that one.
-fn probe(
-    automation: &IUIAutomation,
-    known_apps: &mut HashSet<i32>,
-    last: &mut Option<IUIAutomationElement>,
-) {
+/// What the worker remembers between two questions.
+#[derive(Default)]
+struct Memory {
+    known_apps: HashSet<i32>,
+    /// The field that had the focus, or `None` when the app did not say in
+    /// time: then any answer may be about that one.
+    last: Option<IUIAutomationElement>,
+    /// When an app last took long to answer.
+    slow_at: Option<Instant>,
+}
+
+fn probe(automation: &IUIAutomation, memory: &mut Memory) {
     let Some(question) = crate::hook_win::password_question() else {
         return;
     };
     let started = crate::hook_win::now_ms();
+    let since = question.waiting_since.unwrap_or(started);
     for attempt in 0.. {
-        let (reply, field) = match focused_element(automation) {
+        let call = Instant::now();
+        let found = focused_element(automation);
+        if call.elapsed() > SLOW_CALL {
+            memory.slow_at = Some(Instant::now());
+        }
+        let (reply, field) = match found {
             Ok(field) => {
+                let same = |last| is_same(automation, last, &field.element);
                 let reply = Reply::Field {
                     is_password: field.is_password,
                     is_edit: field.is_edit,
-                    same_as_before: last
-                        .as_ref()
-                        .is_none_or(|last| is_same(automation, last, &field.element)),
-                    first_contact: !known_apps.contains(&field.app),
+                    maybe_old: MOVED_AT.load(Ordering::SeqCst) < since
+                        || memory.last.as_ref().is_none_or(same),
+                    first_contact: !memory.known_apps.contains(&field.app),
                 };
                 (reply, Some(field))
             }
@@ -150,27 +171,39 @@ fn probe(
         };
         // Moved again: the next message asks about that.
         if crate::hook_win::password_question().map(|q| q.generation) != Some(question.generation) {
-            *last = None;
+            // What it said after telling of a move counts all the same.
+            memory.last = field
+                .filter(|_| MOVED_AT.load(Ordering::SeqCst) >= since)
+                .map(|field| field.element);
             return;
         }
-        let since = question.waiting_since.unwrap_or(started);
-        let asked_for = crate::hook_win::now_ms().saturating_sub(since);
-        let waiting = question.waiting_since.is_some();
-        if let Some(answer) = judge(reply, attempt, waiting, asked_for, question.known) {
+        let asked = Asked {
+            attempt,
+            for_ms: crate::hook_win::now_ms().saturating_sub(since),
+            waiting: question.waiting_since.is_some(),
+            known: question.known,
+            slow: memory.slow_at.is_some_and(|at| at.elapsed() < SLOW_FOR),
+        };
+        if let Some(answer) = judge(reply, asked) {
             if let Some(field) = &field {
-                known_apps.insert(field.app);
+                memory.known_apps.insert(field.app);
             }
-            *last = field.map(|field| field.element);
+            memory.last = field.map(|field| field.element);
             crate::hook_win::password_answer(question.generation, question.window, answer);
             return;
         }
         std::thread::sleep(match reply {
             Reply::Field {
-                same_as_before: true,
-                ..
+                maybe_old: true, ..
             } => SAME_FIELD_DELAY,
             _ => RETRY_DELAY,
         });
+        // Lets the focus events in; their questions stay in the queue.
+        // SAFETY: the message queue of this thread.
+        unsafe {
+            let mut message = MSG::default();
+            let _ = PeekMessageW(&mut message, None, WM_PROBE, WM_PROBE, PM_NOREMOVE);
+        }
     }
 }
 
@@ -209,7 +242,6 @@ fn is_same(
 mod tests {
     use super::*;
     use std::process::{Child, Command};
-    use std::time::Instant;
 
     struct Kill(Child);
     impl Drop for Kill {
