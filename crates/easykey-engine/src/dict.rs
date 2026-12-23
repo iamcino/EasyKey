@@ -84,6 +84,33 @@ pub fn is_vietnamese(word: &str) -> bool {
     !stop || matches!(tone, Some(Tone::Acute | Tone::Dot))
 }
 
+/// A name from the Central Highlands: a syllable that ends in `k` where
+/// Vietnamese has `c`, with a mark that tells it from a foreign word (`Đak`,
+/// `Pék`, `Rốk`). It starts with a consonant. Like every stop final it carries only sắc or nặng.
+pub fn is_place_name(word: &str) -> bool {
+    let Some(start) = word.strip_suffix('k') else {
+        return false;
+    };
+    let toned = |tone: Tone| {
+        start
+            .chars()
+            .any(|c| crate::split_tone(c).is_some_and(|t| t.1 == tone))
+    };
+    if [Tone::Grave, Tone::Hook, Tone::Tilde]
+        .into_iter()
+        .any(toned)
+    {
+        return false;
+    }
+    let plain: String = start
+        .chars()
+        .map(|c| crate::split_tone(c).map_or(c, |(base, _)| base))
+        .chain(['c'])
+        .collect();
+    let consonant = !plain.starts_with(|c| "aăâeêioôơuưy".contains(c));
+    consonant && !word.is_ascii() && find_line(VI_SYLLABLES, &plain).is_some()
+}
+
 /// Pairs that EV mode reads as Vietnamese on their own, but whose
 /// Vietnamese reading hardly ever stands before an English word. When an
 /// English word follows, the pair was English too: `as far`. Words such as
@@ -135,6 +162,13 @@ static BORROWED: Exceptions = &[
     ("born", &[]),
     ("box", &["bõ", "cho", "chẳng"]),
     ("burn", &[]),
+    (
+        "bus",
+        &[
+            "bé", "bỏ", "bụ", "cho", "chưa", "con", "cứ", "em", "không", "mẹ", "ti", "trẻ", "vừa",
+            "đang", "được", "đòi",
+        ],
+    ),
     ("charm", &[]),
     ("chose", &[]),
     ("chosen", &[]),
@@ -151,6 +185,7 @@ static BORROWED: Exceptions = &[
     ("her", &[]),
     ("horn", &[]),
     ("host", &["ca", "chim", "líu", "tiếng"]),
+    ("how", &["hơ", "ngồi"]),
     ("is", &[]),
     ("kits", &[]),
     (
@@ -167,6 +202,10 @@ static BORROWED: Exceptions = &[
     ("most", &["mót"]),
     ("norm", &[]),
     ("nose", &[]),
+    (
+        "now",
+        &["buộc", "chiếc", "cài", "cái", "hình", "thắt", "đeo"],
+    ),
     ("of", &[]),
     ("or", &[]),
     ("past", &[]),
@@ -177,6 +216,7 @@ static BORROWED: Exceptions = &[
     ("room", &["nổi", "phấn"]),
     ("rose", &[]),
     ("sax", &["suồng"]),
+    ("see", &["sum", "sê"]),
     ("sims", &[]),
     ("sofa", &[]),
     ("soon", &[]),

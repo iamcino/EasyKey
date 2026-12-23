@@ -821,7 +821,15 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
     let mut coda: Vec<char> = Vec::new();
     let mut tone_cancel_at: Option<usize> = None;
 
+    // The vowel that a `w` without a letter before it stands for.
+    let mut w_vowel: Option<usize> = None;
+
     let last_vowel_idx = |units: &[Unit]| units.iter().rposition(|u| matches!(u, Unit::Vowel(_)));
+
+    // A web address, not the vowel ư.
+    if lower.starts_with(&['w', 'w', 'w']) {
+        return raw.iter().collect();
+    }
 
     for (i, &c) in lower.iter().enumerate() {
         let up = upper[i];
@@ -928,7 +936,12 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
         // `w` modifier: breve/horn on a/o/u, cancel on repeat,
         // initial w is the vowel ư (observed `was -> ứa`, 2.5).
         if c == 'w' && coda.is_empty() {
+            if !seen_vowel && matches!(units.last(), Some(Unit::Lit('q', _))) {
+                // No syllable starts with `qư`: `qwen` is a name.
+                return raw.iter().collect();
+            }
             if !seen_vowel {
+                w_vowel = Some(units.len());
                 units.push(Unit::Vowel(Vowel {
                     base: 'u',
                     modifier: Mod::Horn,
@@ -938,6 +951,15 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
                 continue;
             }
             if let Some(vi) = last_vowel_idx(&units) {
+                if w_vowel == Some(vi) {
+                    // `ww` is the way to a plain `w`.
+                    units[vi] = Unit::Lit('w', upper[i - 1]);
+                    literal_tail = true;
+                    continue;
+                }
+                if circumflex_before_u(&mut units, vi) {
+                    continue;
+                }
                 if let Unit::Vowel(v) = units[vi] {
                     match (v.base, v.modifier) {
                         ('a', Mod::None) => {
@@ -960,7 +982,10 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
                                     .rposition(|u| matches!(u, Unit::Vowel(_)))
                                 {
                                     if let Unit::Vowel(pv) = units[prev] {
-                                        if pv.base == 'u' && pv.modifier == Mod::None {
+                                        if pv.base == 'u'
+                                            && pv.modifier == Mod::None
+                                            && !after_q(&units, prev)
+                                        {
                                             units[prev] = Unit::Vowel(Vowel {
                                                 modifier: Mod::Horn,
                                                 ..pv
@@ -1063,6 +1088,36 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
     }
 
     render_units(&units, tone, &coda, marks.modern)
+}
+
+/// Does the word have `ươ`, with or without a tone?
+fn has_horned_pair(word: &str) -> bool {
+    word.split_once('ư')
+        .and_then(|(_, rest)| rest.chars().next())
+        .is_some_and(|c| "ơớờởỡợ".contains(c))
+}
+
+/// The `u` of `qu` belongs to the consonant and takes no horn: `quơ`.
+fn after_q(units: &[Unit], at: usize) -> bool {
+    at > 0 && matches!(units[at - 1], Unit::Lit('q', _))
+}
+
+/// `aư` and `eư` are no Vietnamese vowels, so a `w` after `au` or `eu` can
+/// only mean `âu` or `êu`: `cauw` is `câu`. One more `w` changes nothing.
+fn circumflex_before_u(units: &mut [Unit], at: usize) -> bool {
+    let Some((Unit::Vowel(before), Unit::Vowel(u))) =
+        at.checked_sub(1).map(|before| (units[before], units[at]))
+    else {
+        return false;
+    };
+    if u.base != 'u' || u.modifier != Mod::None || !matches!(before.base, 'a' | 'e') {
+        return false;
+    }
+    units[at - 1] = Unit::Vowel(Vowel {
+        modifier: Mod::Circumflex,
+        ..before
+    });
+    true
 }
 
 fn valid_coda(coda: &[char]) -> bool {
@@ -1578,7 +1633,10 @@ fn compose_vni_word_marks(raw: &[char], modern: bool) -> String {
                                             .rposition(|u| matches!(u, Unit::Vowel(_)))
                                         {
                                             if let Unit::Vowel(pv) = units[prev] {
-                                                if pv.base == 'u' && pv.modifier == Mod::None {
+                                                if pv.base == 'u'
+                                                    && pv.modifier == Mod::None
+                                                    && !after_q(&units, prev)
+                                                {
                                                     units[prev] = Unit::Vowel(Vowel {
                                                         modifier: Mod::Horn,
                                                         ..pv
@@ -2133,6 +2191,10 @@ impl Engine {
             }
             return (composed, Some(Lang::En));
         }
+        if word == "the" {
+            // Vietnamese has this word too (a silk), and hardly uses it.
+            return (composed, Some(Lang::En));
+        }
         if word.is_ascii() {
             let lang = match (dict::is_vietnamese(&word), dict::is_english(&word)) {
                 (true, false) => Some(Lang::Vi),
@@ -2143,10 +2205,36 @@ impl Engine {
             return (composed, lang);
         }
         if !dict::is_vietnamese(&word) {
+            // `ươ` on its own is a vowel that someone wants to show.
+            if word == "ươ" && keys != "wow" {
+                return (composed, Some(Lang::Vi));
+            }
             // The letter rules read `uow` as `ươ`; `thuở` needs `uơ`.
-            if !dict::is_english(&keys) && !lean && dict::is_vietnamese(&word.replace('ư', "u")) {
+            // The keys of VNI that carry a digit are no English word.
+            let english = self.ctx.method != Method::Vni && dict::is_english(&keys);
+            if !english
+                && !lean
+                && has_horned_pair(&word)
+                && dict::is_vietnamese(&word.replace('ư', "u"))
+            {
                 let fixed = composed.replace('ư', "u").replace('Ư', "U");
                 return (fixed, Some(Lang::Vi));
+            }
+            if !english && !lean && dict::is_place_name(&word) {
+                return (composed, Some(Lang::Vi));
+            }
+            // Without the spelling check only what cannot be one syllable
+            // goes back to its keys.
+            if !self.ctx.smart_typing && !english {
+                let plain: String = word
+                    .chars()
+                    .map(|c| split_tone(c).map_or(c, |(base, _)| base))
+                    .collect();
+                if syllable_shape(&plain).is_some_and(|(_, nucleus, _)| {
+                    nucleus.chars().all(|c| "aăâeêioôơuưy".contains(c))
+                }) {
+                    return (composed, Some(Lang::Vi));
+                }
             }
             // `đc`, `đt`: a shorthand without a vowel is not a typo.
             if !word
@@ -2232,7 +2320,7 @@ impl Engine {
             if let Some(settled) = self.private_rule(&rendered) {
                 self.ruled = true;
                 (rendered, self.previous) = settled;
-            } else if self.ctx.dictionary && self.ctx.smart_typing {
+            } else if self.ctx.dictionary && (self.ctx.smart_typing || self.ctx.mode == Mode::Ev) {
                 (rendered, self.previous) = self.settle_word(rendered);
             }
         }

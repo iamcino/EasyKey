@@ -55,13 +55,13 @@ fn vietnamese_entries_win_over_the_dictionaries() {
     let words = [
         ("á", WordRule::Vi),
         ("đắk", WordRule::Vi),
-        ("mák", WordRule::Vi),
+        ("ák", WordRule::Vi),
     ];
     assert_eq!(typed(ctx(Mode::Ev), &words, "windows as "), "windows á ");
     assert_eq!(typed(ctx(Mode::Ev), &words, "as far "), "á far ");
     assert_eq!(typed(ctx(Mode::V), &words, "ddawks "), "đắk ");
-    assert_eq!(typed(ctx(Mode::V), &words, "Maks "), "Mák ");
-    assert_eq!(typed(ctx(Mode::V), &[], "maks "), "maks ");
+    assert_eq!(typed(ctx(Mode::V), &words, "Aks "), "Ák ");
+    assert_eq!(typed(ctx(Mode::V), &[], "aks "), "aks ");
 }
 
 #[test]
