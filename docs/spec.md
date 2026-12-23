@@ -327,6 +327,8 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     worker thread asks UI Automation for the focused element's
     `IsPassword`. It reads no name, value or text.
   - While that answer is on its way, keys stay raw for at most 250 ms.
+    If it is no password field, the next key puts the marks right. In a
+    password field the keys are forgotten.
     An app that gives no answer then types normally.
   - On uncertain detection, 2.0 fails safe to **raw**. There is no
     setting that turns this off.

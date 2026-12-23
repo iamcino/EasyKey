@@ -79,6 +79,11 @@ impl PasswordGate {
         matches!(self.state, State::Known(_)) && self.window != window
     }
 
+    /// Raw only because the answer is not here yet?
+    pub fn is_waiting(&self) -> bool {
+        matches!(self.state, State::Pending { .. })
+    }
+
     /// Must this keystroke stay raw?
     pub fn holds_raw(&self, now_ms: u64) -> bool {
         match self.state {
@@ -109,6 +114,7 @@ mod tests {
         gate.invalidate(1_000);
         assert!(gate.holds_raw(1_000));
         assert!(gate.holds_raw(1_000 + PENDING_CAP_MS - 1));
+        assert!(gate.is_waiting());
         assert!(!gate.holds_raw(1_000 + PENDING_CAP_MS));
     }
 

@@ -31,6 +31,9 @@ pub struct FrontApp {
     /// The name to show, "Google Chrome".
     pub title: String,
     pub pid: u32,
+    /// It runs as administrator and EasyKey does not: Windows keeps its
+    /// keys from the hook.
+    pub out_of_reach: bool,
 }
 
 impl FrontApp {

@@ -216,6 +216,15 @@ pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &Shel
                 "Sends text through TSF, the standard Windows way",
             ),
         )
+    } else if front.as_ref().is_some_and(|app| app.out_of_reach) {
+        (
+            localized(&settings, "Bị chặn", "Blocked"),
+            localized(
+                &settings,
+                "Ứng dụng chạy quyền Admin. Hãy bật quyền Admin cho EasyKey",
+                "Runs as administrator. Turn that on for EasyKey too",
+            ),
+        )
     } else {
         (
             localized(&settings, "Phím", "Keys"),
@@ -835,33 +844,21 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
-        ui.on_shortcut_add(move |raw| {
-            let text = raw.trim();
-            let Some((trigger, replacement)) = text.split_once('›') else {
-                if let Some(ui) = weak.upgrade() {
-                    let message = localized(
-                        &shell.settings.borrow(),
-                        "Nhập theo dạng trigger › replacement, ví dụ ko › không.",
-                        "Enter trigger › replacement, for example ko › không.",
-                    );
-                    ui.set_shortcut_error(message.into());
-                }
-                return;
-            };
-            let trigger = trigger.trim().to_owned();
+        ui.on_shortcut_add(move |trigger, replacement| {
+            // Matching is lowercase.
+            let trigger = trigger.trim().to_lowercase();
             let replacement = replacement.trim().to_owned();
             let invalid = trigger.is_empty()
                 || trigger.len() > 256
                 || replacement.is_empty()
                 || replacement.len() > 4096
-                || trigger.chars().any(char::is_whitespace)
-                || trigger != trigger.to_lowercase();
+                || trigger.chars().any(char::is_whitespace);
             if invalid {
                 if let Some(ui) = weak.upgrade() {
                     let message = localized(
                         &shell.settings.borrow(),
-                        "Trigger phải là một từ viết thường, không có khoảng trắng; replacement không được trống.",
-                        "The trigger must be one lowercase word with no spaces; the replacement cannot be empty.",
+                        "Nhập đủ hai ô. Chữ tắt không có dấu cách.",
+                        "Fill in both fields. The short form has no spaces.",
                     );
                     ui.set_shortcut_error(message.into());
                 }
@@ -877,8 +874,8 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                 if let Some(ui) = weak.upgrade() {
                     let message = localized(
                         &shell.settings.borrow(),
-                        "Trigger này đã có trong bảng gõ tắt.",
-                        "This trigger is already in the shortcut list.",
+                        "Chữ tắt này đã có trong bảng.",
+                        "This short form is already in the list.",
                     );
                     ui.set_shortcut_error(message.into());
                 }
@@ -889,7 +886,10 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                 .settings
                 .borrow_mut()
                 .shortcuts
-                .push(crate::settings::ShortcutEntry { trigger, replacement });
+                .push(crate::settings::ShortcutEntry {
+                    trigger,
+                    replacement,
+                });
             shell.save_and_publish();
             if let Some(ui) = weak.upgrade() {
                 apply_settings_to_window(&ui, &shell.settings.borrow());
