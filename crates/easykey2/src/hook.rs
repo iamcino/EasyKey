@@ -374,6 +374,12 @@ impl HookDriver {
         self.held = None;
     }
 
+    /// English is not EasyKey's to type: the app gets the real key, as
+    /// games and remote desktops need it.
+    pub fn leaves_keys_alone(&self) -> bool {
+        self.ctx.mode == EngineMode::E && !self.ctx.shortcuts_in_english
+    }
+
     /// The real key goes to the app while nobody knows yet whether this is
     /// a password field. The word is followed all the same, so that the
     /// next [`Self::feed`] can put its marks right.
@@ -432,9 +438,7 @@ impl HookDriver {
             }
             return (Edit::default(), OutputPlan::pass_through());
         };
-        // English is not EasyKey's to type: the app gets the real key, as
-        // games and remote desktops need it.
-        if self.ctx.mode == EngineMode::E && !self.ctx.shortcuts_in_english {
+        if self.leaves_keys_alone() {
             return (Edit::default(), OutputPlan::pass_through());
         }
         if key == HookKey::Esc && !self.engine.esc_restores() {

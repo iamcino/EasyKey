@@ -18,6 +18,9 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
+use windows::Win32::System::Threading::{
+    OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
+};
 use windows::Win32::UI::Controls::RichEdit::{EM_SETEDITSTYLE, SES_USECTF};
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -135,6 +138,8 @@ fn type_keys(keys: &str) -> usize {
         press(vk, false);
         press(vk, true);
         if ctrl {
+            // Notepad looks a moment later whether Ctrl is held.
+            pump(Duration::from_millis(40), &mut escapes);
             press(VK_CONTROL, true);
         }
         pump(Duration::from_millis(30), &mut escapes);
@@ -352,7 +357,7 @@ fn run_in_the_run_box(path: &str) {
         ("casch nhes ", "cách nhé "),
         ("cmd", "cmd"),
     ] {
-        for wait in [0, 0, 0, 50, 50, 50, 500, 500, 500] {
+        for wait in [0, 0, 0, 0, 0, 0, 50, 50, 50, 500, 500, 500] {
             press(VK_LWIN, false);
             press(VIRTUAL_KEY(b'R' as u16), false);
             press(VIRTUAL_KEY(b'R' as u16), true);
@@ -409,7 +414,7 @@ fn run_box_through_the_hook() {
 }
 
 /// Types into Notepad and reads the file it saves.
-fn run_in_notepad(path: &str) {
+fn run_in_notepad(path: &str, langid: u16) {
     let file = std::env::temp_dir().join(format!("easykey-{}.txt", std::process::id()));
     std::fs::write(&file, "").unwrap();
     let mut notepad = std::process::Command::new("notepad.exe")
@@ -434,36 +439,97 @@ fn run_in_notepad(path: &str) {
             pump(Duration::from_millis(500), &mut 0);
         }
     };
+    let saved = || {
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
     to_front();
     pump(Duration::from_secs(3), &mut 0);
+    let ui = unsafe {
+        let window = GetForegroundWindow();
+        let thread = GetWindowThreadProcessId(window, None);
+        // Notepad keeps one process for all files, and with it the keyboard
+        // of the test before.
+        let limit = Instant::now() + Duration::from_secs(20);
+        while GetKeyboardLayout(thread).0 as usize as u16 != langid {
+            assert!(Instant::now() < limit, "Notepad keeps another keyboard");
+            let layout = LPARAM(langid as isize | (langid as isize) << 16);
+            PostMessageW(Some(window), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), layout).unwrap();
+            pump(Duration::from_millis(500), &mut 0);
+        }
+        OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap()
+    };
+    // Notepad starts its spelling check at the first word and then takes a
+    // quick Ctrl+S for an "s". Go on when it saves what was typed.
+    let limit = Instant::now() + Duration::from_secs(60);
+    for (keys, text) in [("1", "1"), ("tieengs vieetj ", "tiếng việt "), ("2", "2")] {
+        while saved() != text {
+            assert!(Instant::now() < limit, "Notepad saves {:?}", saved());
+            to_front();
+            type_keys("@<");
+            type_keys(keys);
+            type_keys("$");
+            pump(Duration::from_millis(1000), &mut 0);
+        }
+    }
     let mut wrong = 0;
+    // The shortcuts are set up before EasyKey starts, see windows.yml.
     for (keys, expected) in [
         ("tieengs vieetj ", "tiếng việt "),
         ("tieengs\nvieetj\n", "tiếng\nviệt\n"),
         ("tieengs <<<", "tiế"),
         ("casch chaof banj nhes ", "cách chào bạn nhé "),
         ("dduwowngf, 1 2", "đường, 1 2"),
+        ("sasnh casch nafy casi ", "sánh cách này cái "),
+        ("dc vn dc vn ", "được Việt Nam được Việt Nam "),
+        ("tieengs\tb{{a", "tiếnga\tb"),
     ] {
+        // Every other time Notepad is too busy to read any key before the
+        // last one is typed, as when it checks spelling.
         let mut done = 0;
-        while done < 5 {
+        while done < 6 {
+            // Known limit: after Enter and Tab a busy Notepad refuses the text
+            // service until it has read all keys.
+            let limited = langid == LANGID_VI_VN && keys.contains(['\n', '\t']);
+            let busy = done % 2 == 1 && !limited;
             to_front();
             type_keys("@<");
+            pump(Duration::from_millis(100), &mut 0);
+            if busy {
+                unsafe { SuspendThread(ui) };
+            }
             type_keys(keys);
+            if busy {
+                unsafe { ResumeThread(ui) };
+                pump(Duration::from_millis(200), &mut 0);
+            }
+            let written = || std::fs::metadata(&file).unwrap().modified().unwrap();
+            let before = written();
+            // An answer means that it has read the keys.
+            unsafe { SendMessageW(GetForegroundWindow(), WM_NULL, None, None) };
+            pump(Duration::from_millis(200), &mut 0);
             type_keys("$");
-            pump(Duration::from_millis(500), &mut 0);
+            // Notepad writes the file in its own time.
+            for _ in 0..30 {
+                pump(Duration::from_millis(100), &mut 0);
+                if written() != before {
+                    break;
+                }
+            }
+            pump(Duration::from_millis(200), &mut 0);
             if !title().contains(&name) {
                 println!("again: {:?} took the keyboard", title());
                 continue;
             }
             done += 1;
-            let got = std::fs::read_to_string(&file)
-                .unwrap()
-                .replace("\r\n", "\n");
+            let got = saved();
             let ok = got == expected;
             wrong += usize::from(!ok);
             println!(
-                "{} {path} Notepad {keys:?}: {got:?}",
-                if ok { "ok  " } else { "FAIL" }
+                "{} {path} {} {keys:?}: {got:?}",
+                if ok { "ok  " } else { "FAIL" },
+                if busy { "busy Notepad" } else { "Notepad" }
             );
         }
     }
@@ -476,14 +542,14 @@ fn run_in_notepad(path: &str) {
 #[ignore = "types on the desktop; needs EasyKey 2.0 installed and Windows 11"]
 fn notepad_through_the_text_service() {
     select_easykey();
-    run_in_notepad("text service");
+    run_in_notepad("text service", LANGID_VI_VN);
 }
 
 #[test]
 #[ignore = "types on the desktop; needs EasyKey 2.0 installed and Windows 11"]
 fn notepad_through_the_hook() {
     select_us();
-    run_in_notepad("hook");
+    run_in_notepad("hook", 0x0409);
 }
 
 #[test]

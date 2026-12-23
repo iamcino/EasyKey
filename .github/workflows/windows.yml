@@ -119,6 +119,10 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
+          # Two shortcuts for the typing test, saved as Settings saves them.
+          $settings = '{"shortcuts":[{"trigger":"dc","replacement":"\u0111\u01b0\u1ee3c"},{"trigger":"vn","replacement":"Vi\u1ec7t Nam"}]}'
+          $null = New-Item -Force HKCU:\Software\EasyKey2
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson $settings
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=EasyKey test" -KeyAlgorithm RSA -KeyLength 3072 -CertStoreLocation Cert:\CurrentUser\My
           python tools/package.py --dev --cert $cert.Thumbprint
           # Not -Wait: that waits for the shell too, which setup starts and
