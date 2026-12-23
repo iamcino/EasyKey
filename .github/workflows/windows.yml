@@ -156,6 +156,10 @@ jobs:
         timeout-minutes: 4
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact into_a_store_app
+      - name: Type beside the Vietnamese keyboards of Windows
+        timeout-minutes: 4
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact beside_the_keyboard_of_windows
       # To try by hand what was just typed with.
       - name: Keep the installer
         uses: actions/upload-artifact@v4

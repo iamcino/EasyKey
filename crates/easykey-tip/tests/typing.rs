@@ -1077,6 +1077,110 @@ fn through_the_hook() {
     run_cases("hook");
 }
 
+/// The Vietnamese keyboards Windows has besides EasyKey: class, profile, name.
+fn windows_vietnamese_keyboards() -> Vec<(GUID, GUID, String)> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let profiles: ITfInputProcessorProfiles =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)
+                .expect("input profiles");
+        let list = profiles
+            .cast::<ITfInputProcessorProfileMgr>()
+            .and_then(|manager| manager.EnumProfiles(LANGID_VI_VN))
+            .expect("keyboards");
+        let mut found = Vec::new();
+        loop {
+            let mut item = [TF_INPUTPROCESSORPROFILE::default()];
+            let mut count = 0;
+            let _ = list.Next(&mut item, &mut count);
+            if count == 0 {
+                return found;
+            }
+            let item = &item[0];
+            let is_text_service = item.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR;
+            if is_text_service && item.catid == GUID_TFCAT_TIP_KEYBOARD && item.clsid != CLSID_TIP {
+                let name = profiles
+                    .GetLanguageProfileDescription(&item.clsid, item.langid, &item.guidProfile)
+                    .map(|name| name.to_string())
+                    .unwrap_or_default();
+                found.push((item.clsid, item.guidProfile, name));
+            }
+        }
+    }
+}
+
+/// Not a test by itself: which keyboard a program sees that has no window
+/// and did not choose one, as EasyKey does.
+#[test]
+#[ignore = "started by beside_the_keyboard_of_windows"]
+fn active_keyboard() {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let manager: ITfInputProcessorProfileMgr =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)
+                .expect("input profiles");
+        for _ in 0..20 {
+            let mut active = TF_INPUTPROCESSORPROFILE::default();
+            let start = Instant::now();
+            let result = manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active);
+            println!(
+                "active {result:?} type {} language {:x} class {:?} in {:?}, layout in front {:?}",
+                active.dwProfileType,
+                active.langid,
+                active.clsid,
+                start.elapsed(),
+                GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)),
+            );
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
+/// Windows brings Vietnamese keyboards of its own. Where one of them is
+/// chosen EasyKey leaves the keys to it, or every mark is typed twice.
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn beside_the_keyboard_of_windows() {
+    let others = windows_vietnamese_keyboards();
+    println!("keyboards of Windows: {others:?}");
+    let mut watcher = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--nocapture", "--exact", "active_keyboard"])
+        .spawn()
+        .unwrap();
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
+    let mut score = Score::default();
+    let mut check = |keyboard: &str| {
+        for (class, store) in [(w!("EDIT"), false), (w!("RICHEDIT50W"), true)] {
+            score.judge(&format!("{keyboard}, text store {store}"), || {
+                let (window, edit) = text_box(class, store);
+                type_keys("tieengs vieetj ");
+                let got = text_of(edit);
+                close(window);
+                (got == "tiếng việt ", got)
+            });
+        }
+    };
+    select_us();
+    check("US");
+    for (class, profile, name) in others {
+        println!("select {name}");
+        select_keyboard(
+            TF_PROFILETYPE_INPUTPROCESSOR,
+            LANGID_VI_VN,
+            class,
+            profile,
+            HKL::default(),
+        );
+        if name.contains("Telex") {
+            check(&name);
+        }
+        select_easykey();
+        check("EasyKey again");
+    }
+    let _ = watcher.wait();
+    score.finish();
+}
+
 const STORE_APP: PCWSTR = w!("EasyKey store app");
 const STORE_APP_COMPOSING: PCWSTR = w!("EasyKey store app, composing");
 
