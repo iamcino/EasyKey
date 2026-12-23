@@ -93,6 +93,17 @@ def shell_paths():
     return out.stdout.split("\n")[:-1]
 
 
+def shell_cost():
+    """CPU seconds so far and MB of memory in use."""
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         "$p = Get-Process easykey2; '{0} {1}' -f $p.TotalProcessorTime.TotalMilliseconds, $p.WorkingSet64"],
+        capture_output=True, text=True,
+    )
+    cpu, memory = out.stdout.split()
+    return float(cpu.replace(",", ".")) / 1000, int(memory) / 1e6
+
+
 def wait_for(condition, seconds=30):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -167,6 +178,12 @@ def main():
     check("keyboard is in this user's list", bool(listed))
     old_shell = shell_paths()
     check("the installed shell runs", old_shell == [str(ROOT / "2.0.0" / "easykey2.exe")], old_shell)
+    time.sleep(10)
+    before, _ = shell_cost()
+    time.sleep(20)
+    after, memory = shell_cost()
+    print(f"at rest: {after - before:.2f} s of CPU in 20 s, {memory:.0f} MB")
+    check("takes no CPU at rest", after - before < 0.2, after - before)
     # A second start hands over to the first one and ends.
     check("second start ends by itself", run(ROOT / "2.0.0" / "easykey2.exe", "--tray") == 0)
 
