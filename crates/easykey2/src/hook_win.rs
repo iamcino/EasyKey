@@ -24,10 +24,10 @@ use crate::hook::{
     is_password_control, modifier_bit, ChatWatch, HookDriver, HookKey, ModifierTap, OutputPlan,
     SwitchChord,
 };
-use crate::password::{Answer, PasswordGate};
+use crate::password::{Answer, Kind, PasswordGate};
 use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
 use crate::settings::Settings;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
@@ -364,8 +364,8 @@ pub struct HookRuntime {
     focus_is_plain_text: AtomicBool,
     /// UI Automation verdict for fields without a window of their own.
     password_gate: Mutex<PasswordGate>,
-    /// The focused field completes what is typed (the address bar).
-    completes: AtomicBool,
+    /// A [`Kind`]: what the focused element is.
+    kind: AtomicU8,
     /// Tab was what may have moved the focus last.
     moved_by_tab: AtomicBool,
     /// Legacy guard holds: the switch chord and input belong to Legacy.
@@ -388,7 +388,7 @@ impl HookRuntime {
             focus_is_password: AtomicBool::new(false),
             focus_is_plain_text: AtomicBool::new(false),
             password_gate: Mutex::new(PasswordGate::default()),
-            completes: AtomicBool::new(false),
+            kind: AtomicU8::new(Kind::Text as u8),
             moved_by_tab: AtomicBool::new(false),
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
@@ -456,6 +456,10 @@ impl HookRuntime {
         if let Ok(mut driver) = self.driver.lock() {
             driver.reset();
         }
+    }
+
+    fn is(&self, kind: Kind) -> bool {
+        self.kind.load(Ordering::SeqCst) == kind as u8
     }
 
     /// Switch chord check on the raw key-down, before translation.
@@ -530,7 +534,7 @@ impl HookRuntime {
             return;
         }
         self.moved_by_tab.store(tab, Ordering::SeqCst);
-        self.completes.store(false, Ordering::SeqCst);
+        self.kind.store(Kind::Text as u8, Ordering::SeqCst);
         if let Ok(mut gate) = self.password_gate.lock() {
             gate.invalidate(now_ms());
         }
@@ -638,8 +642,13 @@ impl HookRuntime {
         }
         if vk == VK_RETURN as u32 {
             // From the address bar into the page.
-            self.completes.store(false, Ordering::SeqCst);
+            self.kind.store(Kind::Text as u8, Ordering::SeqCst);
             crate::password_win::request();
+        }
+        // A new name for a file has a text box with a window of its own.
+        if self.is(Kind::List) && !self.focus_is_plain_text.load(Ordering::SeqCst) {
+            self.reset_driver();
+            return false;
         }
         let key = translate_hook_key(vk, scan, true);
         if self.chat.lock().is_ok_and(|mut chat| chat.in_command(key)) {
@@ -694,7 +703,7 @@ impl HookRuntime {
         if !plan.suppressed || plan.plain.is_some_and(|c| host_reads(vk, scan, c)) {
             return false;
         }
-        send_plan(&plan, self.completes.load(Ordering::SeqCst));
+        send_plan(&plan, self.is(Kind::Completes));
         true
     }
 }
@@ -814,11 +823,11 @@ pub(crate) fn password_question() -> Option<PasswordQuestion> {
     })
 }
 
-pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, completes: bool) {
+pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, kind: Kind) {
     if let Some(runtime) = shared() {
         if let Ok(mut gate) = runtime.password_gate.lock() {
             if gate.generation() == generation {
-                runtime.completes.store(completes, Ordering::SeqCst);
+                runtime.kind.store(kind as u8, Ordering::SeqCst);
             }
             gate.resolve(generation, window, answer);
         }
@@ -1075,7 +1084,7 @@ mod tests {
                 question.generation,
                 question.window,
                 Answer::NotPassword,
-                false,
+                Kind::Text,
             );
             for flags in [0, KEYEVENTF_KEYUP] {
                 let mut input = keybd_input(key.into(), 0, flags);

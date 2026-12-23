@@ -37,6 +37,18 @@ const SAME_FIELD_TIMES: u32 = 10;
 /// answer with the page instead of the field, so ask again.
 const RETRIES: u32 = 3;
 
+/// What else the hook has to know about the focused element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Kind {
+    Text,
+    /// Puts the rest of a known address after the caret.
+    Completes,
+    /// Files on the desktop or in a folder: letters look for a name and
+    /// Backspace goes to the folder before.
+    List,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Password,

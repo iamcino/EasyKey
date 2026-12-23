@@ -722,6 +722,21 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
             let result = if got == expected { "ok  " } else { "FAIL" };
             wrong += usize::from(got != expected);
             println!("{result} {path} Edge editing {round}: {got:?}");
+            // A click elsewhere in the middle of a word must not lose it.
+            press(VK_F8, false);
+            press(VK_F8, true);
+            pump(Duration::from_millis(300), &mut 0);
+            type_keys("\t\t");
+            pump(Duration::from_secs(1), &mut 0);
+            type_keys("vieetj");
+            click_into(unsafe { GetForegroundWindow() });
+            pump(Duration::from_secs(1), &mut 0);
+            type_keys("tieengs");
+            let expected = "form|tiếng||việt|";
+            let got = title_soon(expected);
+            let result = if got == expected { "ok  " } else { "FAIL" };
+            wrong += usize::from(got != expected);
+            println!("{result} {path} Edge click {round}: {got:?}");
         }
     }
     close_edge(edge);

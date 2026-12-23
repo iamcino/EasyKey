@@ -64,6 +64,8 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - The address bar of Chrome and Edge puts the rest of a known address after
   the caret. The hook then selects one letter to the left before its
   Backspaces, or the first one would only remove that suggestion.
+- On the desktop and in a list of files the hook leaves keys alone: a
+  Backspace of its own would go to the folder before.
 - Nothing polls. The app in front comes from a Windows event, and EasyKey
   Legacy is looked for each time another app comes to the front.
 - If no TIP is active (no text store, elevated without TIP, console

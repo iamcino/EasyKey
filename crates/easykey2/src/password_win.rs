@@ -2,12 +2,12 @@
 //!
 //! One thread, asleep until a focus event or a request from the hook
 //! arrives. It reads only the focused element's `IsPassword`, control
-//! type and process id: never its name, value or text, and it logs
+//! type, class, framework and process id: never its name, value or text, and it logs
 //! none of them.
 
 #![cfg(windows)]
 
-use crate::password::{judge, Asked, Reply};
+use crate::password::{judge, Asked, Kind, Reply};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Once;
@@ -20,7 +20,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, SetWinEventHook,
-    UIA_EditControlTypeId, HWINEVENTHOOK,
+    UIA_EditControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_TreeControlTypeId,
+    UIA_TreeItemControlTypeId, HWINEVENTHOOK, UIA_CONTROLTYPE_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, EVENT_OBJECT_FOCUS, MSG,
@@ -186,17 +187,12 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
             slow: memory.slow_at.is_some_and(|at| at.elapsed() < SLOW_FOR),
         };
         if let Some(answer) = judge(reply, asked) {
-            let completes = field.as_ref().is_some_and(|field| field.completes);
+            let kind = field.as_ref().map_or(Kind::Text, |field| field.kind);
             if let Some(field) = &field {
                 memory.known_apps.insert(field.app);
             }
             memory.last = field.map(|field| field.element);
-            crate::hook_win::password_answer(
-                question.generation,
-                question.window,
-                answer,
-                completes,
-            );
+            crate::hook_win::password_answer(question.generation, question.window, answer, kind);
             return;
         }
         std::thread::sleep(match reply {
@@ -218,23 +214,42 @@ struct Focused {
     element: IUIAutomationElement,
     is_password: bool,
     is_edit: bool,
-    /// The address bar of Chrome, Edge and the browsers made from them.
-    completes: bool,
+    kind: Kind,
     app: i32,
+}
+
+unsafe fn kind_of(element: &IUIAutomationElement, control: UIA_CONTROLTYPE_ID) -> Kind {
+    let is_list = [
+        UIA_ListItemControlTypeId,
+        UIA_ListControlTypeId,
+        UIA_TreeItemControlTypeId,
+        UIA_TreeControlTypeId,
+    ]
+    .contains(&control);
+    // Web apps draw text fields out of anything, so only the lists of Windows.
+    if is_list
+        && element
+            .CurrentFrameworkId()
+            .is_ok_and(|by| by == "Win32" || by == "DirectUI")
+    {
+        return Kind::List;
+    }
+    match element.CurrentClassName() {
+        // The address bar of Chrome, Edge and the browsers made from them.
+        Ok(class) if class == "OmniboxViewViews" => Kind::Completes,
+        _ => Kind::Text,
+    }
 }
 
 fn focused_element(automation: &IUIAutomation) -> windows::core::Result<Focused> {
     // SAFETY: calls on interfaces owned by this thread.
     unsafe {
         let element = automation.GetFocusedElement()?;
+        let control = element.CurrentControlType().unwrap_or_default();
         Ok(Focused {
             is_password: element.CurrentIsPassword()?.as_bool(),
-            is_edit: element
-                .CurrentControlType()
-                .is_ok_and(|kind| kind == UIA_EditControlTypeId),
-            completes: element
-                .CurrentClassName()
-                .is_ok_and(|class| class == "OmniboxViewViews"),
+            is_edit: control == UIA_EditControlTypeId,
+            kind: kind_of(&element, control),
             app: element.CurrentProcessId().unwrap_or(0),
             element,
         })
