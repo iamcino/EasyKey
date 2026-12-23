@@ -571,7 +571,24 @@ fn run_in_notepad(path: &str, langid: u16) {
             if busy {
                 unsafe { SuspendThread(ui) };
             }
-            type_keys(keys);
+            if limited {
+                // Notepad may be busy by itself: go on when it shows the
+                // line break or the tab.
+                let mut typed = String::new();
+                for part in keys.split_inclusive(['\n', '\t']) {
+                    type_keys(part);
+                    typed.push_str(part);
+                    let breaks = |text: &str| text.matches(['\n', '\t']).count();
+                    let limit = Instant::now() + Duration::from_secs(5);
+                    while focused_box().map(text_of).map_or(0, |t| breaks(&t)) < breaks(&typed)
+                        && Instant::now() < limit
+                    {
+                        pump(Duration::from_millis(50), &mut 0);
+                    }
+                }
+            } else {
+                type_keys(keys);
+            }
             if busy {
                 unsafe { ResumeThread(ui) };
                 pump(Duration::from_millis(200), &mut 0);
@@ -746,19 +763,33 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
 /// Starts Edge on a page titled `form|…` and clicks into it.
 fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child {
     let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
-    let edge = std::process::Command::new(edge)
-        .arg(format!(
-            "--user-data-dir={}",
-            folder.join("profile").display()
-        ))
-        .args(["--no-first-run", "--no-default-browser-check"])
-        .arg("--do-not-de-elevate")
-        .args(args)
-        .spawn()
-        .unwrap();
+    let open = |profile: &str| {
+        std::process::Command::new(edge)
+            .arg(format!(
+                "--user-data-dir={}",
+                folder.join(profile).display()
+            ))
+            .args(["--no-first-run", "--no-default-browser-check"])
+            .arg("--do-not-de-elevate")
+            .args(args)
+            .spawn()
+            .unwrap()
+    };
+    let mut edge = open("profile");
+    let started = Instant::now();
+    let mut again = false;
     let title = || title_of(unsafe { GetForegroundWindow() });
-    let limit = Instant::now() + Duration::from_secs(60);
+    let limit = started + Duration::from_secs(120);
     while !title().starts_with("form|") {
+        // On a new machine a process of Edge may crash before the page is
+        // there, and Edge then never shows it. Nothing is typed yet.
+        if !again && started.elapsed() > Duration::from_secs(60) {
+            println!("again: Edge does not show the page");
+            again = true;
+            let _ = edge.kill();
+            let _ = edge.wait();
+            edge = open("profile again");
+        }
         let windows = visible_windows();
         assert!(
             Instant::now() < limit,
