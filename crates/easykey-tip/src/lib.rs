@@ -217,6 +217,11 @@ impl Session {
         self.loose.is_some()
     }
 
+    /// Has the host ended the composition and typed nothing since?
+    pub fn is_let_go(&self) -> bool {
+        self.loose.as_deref() == Some(&*convert_code_table(&self.visible, self.ctx.code_table))
+    }
+
     /// The word as the document has it now.
     pub fn shown(&self) -> String {
         match &self.loose {
@@ -458,6 +463,20 @@ mod tests {
             s.feed(Key::Char(' ')),
             SessionAction::Commit("tiếng ".into())
         );
+    }
+
+    #[test]
+    fn a_word_let_go_is_told_from_one_the_host_goes_on_typing() {
+        let mut s = Session::new(Default::default(), false);
+        assert!(!s.is_let_go());
+        for c in "vieetj".chars() {
+            s.feed(Key::Char(c));
+        }
+        assert!(!s.is_let_go());
+        s.let_go();
+        assert!(s.is_let_go());
+        s.hold(Key::Char('s'));
+        assert!(!s.is_let_go(), "the caret is still at the word");
     }
 
     #[test]

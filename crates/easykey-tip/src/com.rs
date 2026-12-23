@@ -342,6 +342,14 @@ impl ITfTextInputProcessorEx_Impl for Tip_Impl {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Applied {
+    Yes,
+    /// The word in progress does not stand before the caret.
+    Elsewhere,
+    No,
+}
+
 /// Edit session applying one SessionAction to the composition range.
 #[implement(ITfEditSession)]
 struct ApplySession {
@@ -350,6 +358,8 @@ struct ApplySession {
     action: SessionAction,
     /// Text before the caret that belongs to the word already.
     over: Option<String>,
+    /// Something else than `over` stands before the caret.
+    elsewhere: Cell<bool>,
     composition: RefCell<Option<ITfComposition>>,
 }
 
@@ -382,6 +392,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 };
                 if let Some(before) = before {
                     if !extend_back_over(ec, &range, before)? {
+                        self.elsewhere.set(true);
                         return Err(E_FAIL.into());
                     }
                 }
@@ -675,7 +686,7 @@ impl Tip_Impl {
                 }
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().finish(key);
-                if !self.apply(context, action, over) {
+                if self.apply(context, action, over) != Applied::Yes {
                     self.session.borrow_mut().reset();
                 }
                 false
@@ -700,6 +711,7 @@ impl Tip_Impl {
                     return false;
                 }
                 let shown = self.session.borrow().shown();
+                let untouched = self.session.borrow().is_let_go();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().feed(key);
                 if let Some(word) = self.session.borrow_mut().take_restored() {
@@ -708,24 +720,44 @@ impl Tip_Impl {
                 if action == SessionAction::PassThrough {
                     return false;
                 }
-                let done = self.apply(context, action.clone(), over);
-                if !done {
-                    self.session.borrow_mut().host_typed(shown, key, &action);
+                match self.apply(context, action.clone(), over) {
+                    Applied::Yes => true,
+                    // The word stayed behind: a slow host ends it long after
+                    // the click that moved the caret. This key starts anew.
+                    Applied::Elsewhere if untouched => {
+                        let mut session = self.session.borrow_mut();
+                        session.reset();
+                        let action = session.feed(key);
+                        drop(session);
+                        if action == SessionAction::PassThrough {
+                            return false;
+                        }
+                        let done = self.apply(context, action.clone(), None) == Applied::Yes;
+                        if !done {
+                            let mut session = self.session.borrow_mut();
+                            session.host_typed(String::new(), key, &action);
+                        }
+                        done
+                    }
+                    _ => {
+                        self.session.borrow_mut().host_typed(shown, key, &action);
+                        false
+                    }
                 }
-                done
             }
         }
     }
 
     /// Write one action into the host's document. Synchronous: the
     /// composition must be exact before the next key (async
-    /// refused in Edge). False if the host refuses.
-    fn apply(&self, context: &ITfContext, action: SessionAction, over: Option<String>) -> bool {
+    /// refused in Edge).
+    fn apply(&self, context: &ITfContext, action: SessionAction, over: Option<String>) -> Applied {
         let session: ITfEditSession = ApplySession {
             context: context.clone(),
             sink: self.to_interface(),
             action,
             over,
+            elsewhere: Cell::new(false),
             composition: RefCell::new(self.composition.borrow().clone()),
         }
         .into();
@@ -733,18 +765,24 @@ impl Tip_Impl {
             context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READWRITE)
         }
         .and_then(|hr| hr.ok());
-        let done = result.is_ok();
-        if done {
+        let apply: &ApplySession = unsafe { session.as_impl() };
+        if result.is_ok() {
             // Adopt the composition the session created or ended.
-            let apply: &ApplySession = unsafe { session.as_impl() };
             *self.composition.borrow_mut() = apply.composition.borrow().clone();
         } else {
             *self.composition.borrow_mut() = None;
         }
-        if let Err(error) = result {
-            crate::ipc::report_trouble("text not written", error.code().0);
+        match result {
+            Ok(()) => Applied::Yes,
+            Err(_) if apply.elsewhere.get() => {
+                crate::ipc::report_trouble("the caret left the word", 0);
+                Applied::Elsewhere
+            }
+            Err(error) => {
+                crate::ipc::report_trouble("text not written", error.code().0);
+                Applied::No
+            }
         }
-        done
     }
 
     fn guarded_key_down(&self, pic: Ref<ITfContext>, vk: usize, probe: bool) -> BOOL {

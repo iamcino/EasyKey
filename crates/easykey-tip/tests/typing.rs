@@ -120,35 +120,38 @@ fn press(vk: VIRTUAL_KEY, up: bool) {
 }
 
 fn type_keys(keys: &str) -> usize {
-    let mut escapes = 0;
-    for c in keys.chars() {
-        let (ctrl, vk) = match c {
-            '<' => (false, VK_BACK),
-            '~' => (false, VK_ESCAPE),
-            '\n' => (false, VK_RETURN),
-            '\t' => (false, VK_TAB),
-            '{' => (false, VK_LEFT),
-            '^' => (false, VK_HOME),
-            '@' => (true, VK_A),
-            '$' => (true, VK_S),
-            '%' => (false, VK_CAPITAL),
-            ' ' => (false, VK_SPACE),
-            ',' => (false, VK_OEM_COMMA),
-            c => (false, VIRTUAL_KEY(c.to_ascii_uppercase() as u16)),
-        };
-        if ctrl {
-            press(VK_CONTROL, false);
-        }
-        press(vk, false);
-        press(vk, true);
-        if ctrl {
-            // Notepad looks a moment later whether Ctrl is held.
-            pump(Duration::from_millis(40), &mut escapes);
-            press(VK_CONTROL, true);
-        }
-        pump(Duration::from_millis(30), &mut escapes);
-    }
+    let mut escapes = keys.chars().map(type_key).sum();
     pump(Duration::from_millis(80), &mut escapes);
+    escapes
+}
+
+fn type_key(c: char) -> usize {
+    let mut escapes = 0;
+    let (ctrl, vk) = match c {
+        '<' => (false, VK_BACK),
+        '~' => (false, VK_ESCAPE),
+        '\n' => (false, VK_RETURN),
+        '\t' => (false, VK_TAB),
+        '{' => (false, VK_LEFT),
+        '^' => (false, VK_HOME),
+        '@' => (true, VK_A),
+        '$' => (true, VK_S),
+        '%' => (false, VK_CAPITAL),
+        ' ' => (false, VK_SPACE),
+        ',' => (false, VK_OEM_COMMA),
+        c => (false, VIRTUAL_KEY(c.to_ascii_uppercase() as u16)),
+    };
+    if ctrl {
+        press(VK_CONTROL, false);
+    }
+    press(vk, false);
+    press(vk, true);
+    if ctrl {
+        // Notepad looks a moment later whether Ctrl is held.
+        pump(Duration::from_millis(40), &mut escapes);
+        press(VK_CONTROL, true);
+    }
+    pump(Duration::from_millis(30), &mut escapes);
     escapes
 }
 
@@ -697,12 +700,33 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
         title()
     };
     let (mut wrong, mut late) = (0, 0);
-    for round in 0..5 {
+    let mut round = 0;
+    let mut disturbed = 0;
+    while round < 5 {
         press(VK_F8, false);
         press(VK_F8, true);
         pump(Duration::from_millis(300), &mut 0);
         assert_eq!(title_soon("form||||"), "form||||", "not in front");
-        type_keys("tieengs\ttieengs\tvieetj ");
+        let front = unsafe { GetForegroundWindow() };
+        let mut other = None;
+        for key in "tieengs\ttieengs\tvieetj ".chars() {
+            type_key(key);
+            let now = unsafe { GetForegroundWindow() };
+            if now != front {
+                other = Some(title_of(now));
+            }
+        }
+        pump(Duration::from_millis(80), &mut 0);
+        if let Some(other) = other {
+            println!("again: {other:?} took the keyboard");
+            disturbed += 1;
+            assert!(disturbed < 5, "something keeps taking the keyboard");
+            while unsafe { GetForegroundWindow() } != front {
+                click_into(front);
+                pump(Duration::from_millis(500), &mut 0);
+            }
+            continue;
+        }
         let expected = "form|tiếng|tieengs|việt |";
         let got = title_soon(expected);
         let fields: Vec<&str> = got.split('|').collect();
@@ -720,6 +744,7 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
             }
         };
         println!("{result} {path} Edge {start}.{round}: {got:?}");
+        round += 1;
     }
     // Enter, Backspace and an arrow in the middle of the text, with nothing
     // else to do for the computer.
