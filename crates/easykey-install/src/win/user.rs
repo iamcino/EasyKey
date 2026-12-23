@@ -2,7 +2,7 @@
 //! as the administrator who approved it: the two can be different accounts.
 
 use super::{known_folder, quoted, registry, Handle, Wide};
-use crate::legacy::{run_value_points_to_legacy, LEGACY_RUN_VALUES};
+use crate::legacy::{is_legacy_image, run_value_points_to_legacy, LEGACY_RUN_VALUES};
 use crate::names::*;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -123,10 +123,27 @@ fn forget_keyboard_order() -> io::Result<()> {
 /// person asked for it.
 pub fn delete_user_data() -> io::Result<()> {
     registry::delete_key(HKEY_CURRENT_USER, SETTINGS_KEY)?;
-    match std::fs::remove_dir_all(user_data_dir()?) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+    let folder = user_data_dir()?;
+    let entries = match std::fs::read_dir(&folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    let mut keeps_legacy = false;
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else if is_legacy_image(&entry.path().to_string_lossy()) {
+            // One file that runs from any folder, also from here.
+            keeps_legacy = true;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
     }
+    if keeps_legacy {
+        return Ok(());
+    }
+    std::fs::remove_dir(folder)
 }
 
 /// Turns typing off while `bad` is the version in use (R-UPD-4).

@@ -182,9 +182,9 @@ mod tests {
     #[test]
     fn our_own_and_other_programs_are_not_legacy() {
         for path in [
-            r"C:\Program Files\EasyKey2\2.0.0\easykey2.exe",
-            r"C:\Program Files\EasyKey2\2.0.0\easykey2-tip.dll",
-            r"C:\Program Files\EasyKey2\2.0.0\EasyKey-Setup.exe",
+            r"C:\Program Files\EasyKey\2.0.0\easykey2.exe",
+            r"C:\Program Files\EasyKey\2.0.0\easykey2-tip.dll",
+            r"C:\Program Files\EasyKey\2.0.0\EasyKey-Setup.exe",
             r"C:\Users\someone\Downloads\EasyKey-Setup-2.0.0.exe",
             r"C:\Tools\MyEasyKey.exe",
             r"C:\Tools\EasyKeyboard.exe",
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(other_keyboard(&running), Some("UniKey"));
         assert_eq!(other_keyboard(&["EVKey64.exe"]), Some("EVKey"));
         let ours = [
-            r"C:\Program Files\EasyKey2\2.0.0\easykey2.exe",
+            r"C:\Program Files\EasyKey\2.0.0\easykey2.exe",
             "keyboard.exe",
         ];
         assert_eq!(other_keyboard(&ours), None);
@@ -229,7 +229,7 @@ mod tests {
             r#""C:\Users\someone\AppData\Local\Programs\EasyKey\EasyKey.exe" --tray"#
         ));
         assert!(!run_value_points_to_legacy(
-            r"C:\Program Files\EasyKey2\2.0.0\easykey2.exe"
+            r"C:\Program Files\EasyKey\2.0.0\easykey2.exe"
         ));
         assert!(!run_value_points_to_legacy(""));
     }

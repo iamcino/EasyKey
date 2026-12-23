@@ -24,9 +24,9 @@ CTF = rf"Software\Microsoft\CTF\TIP\{CLSID}"
 HKLM, HKCU = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
 
 PROGRAMS = Path(os.environ["ProgramFiles"])
-ROOT = PROGRAMS / "EasyKey2"
-ASIDE = PROGRAMS / "EasyKey2.old"
-DATA = Path(os.environ["LOCALAPPDATA"]) / "EasyKey2"
+ROOT = PROGRAMS / "EasyKey"
+ASIDE = PROGRAMS / "EasyKey.old"
+DATA = Path(os.environ["LOCALAPPDATA"]) / "EasyKey"
 LINK = Path(os.environ["ProgramData"]) / r"Microsoft\Windows\Start Menu\Programs\EasyKey.lnk"
 
 failures = []
@@ -240,7 +240,15 @@ def main():
     expect_installed("2.0.0")
     pending = value(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations") or []
     check("nothing pending touches the new files", not any(f"{ROOT}\\" in entry for entry in pending), pending)
+    # Legacy is one file, and someone may keep it in a folder of this name.
+    kept = [ROOT / "EasyKey.exe", DATA / "EasyKey.exe"]
+    for file in kept:
+        file.write_bytes(b"x")
     code = run(ROOT / "2.0.0" / "easykey2-setup.exe", "--uninstall", "--silent", "--delete-user-data")
+    for file in kept:
+        check(f"{file} stays, alone", list(file.parent.iterdir()) == [file], list(file.parent.iterdir()))
+        file.unlink()
+        file.parent.rmdir()
     check("removes", code == 0, code)
     expect_absent()
     check("the person's data is gone", not DATA.exists() and not key_exists(HKCU, r"Software\EasyKey2"))

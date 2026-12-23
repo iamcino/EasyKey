@@ -72,7 +72,7 @@ fn module_path() -> String {
 }
 
 /// Kill switch read at activation: HKCU\Software\EasyKey2 PassThrough
-/// DWORD, plus bad_versions list file in %LOCALAPPDATA%\EasyKey2.
+/// DWORD, plus bad_versions list file in %LOCALAPPDATA%\EasyKey.
 fn read_kill_switch() -> bool {
     let mut flag = false;
     unsafe {
@@ -95,7 +95,7 @@ fn read_kill_switch() -> bool {
         .map(|d| {
             std::fs::read_to_string(
                 std::path::Path::new(&d)
-                    .join("EasyKey2")
+                    .join("EasyKey")
                     .join("bad_versions.txt"),
             )
             .unwrap_or_default()

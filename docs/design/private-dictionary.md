@@ -75,7 +75,7 @@ password field (fail-safe raw)  >  E mode (no composition)
 
 ## 5. Storage and ownership
 
-- **One file:** `%LOCALAPPDATA%\EasyKey2\private-dictionary.tsv`.
+- **One file:** `%LOCALAPPDATA%\EasyKey\private-dictionary.tsv`.
   - *Local*, not *Roaming*: roaming profiles copy `%APPDATA%` to domain
     servers, so they would take the words off the device.
   - The folder inherits the per-user profile ACL, so only this user,

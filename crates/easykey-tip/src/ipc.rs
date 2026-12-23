@@ -320,7 +320,7 @@ mod client {
         // allowed to fail the host.
         if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
             let path = std::path::Path::new(&dir)
-                .join("EasyKey2")
+                .join("EasyKey")
                 .join("tip-ipc.log");
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
