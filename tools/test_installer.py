@@ -113,12 +113,28 @@ def admin_task():
     return out.stdout if out.returncode == 0 else ""
 
 
+def description(path):
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", f"(Get-Item '{path}').VersionInfo.FileDescription"],
+        capture_output=True, text=True,
+    )
+    return out.stdout.strip()
+
+
+def icons(path):
+    return ctypes.windll.shell32.ExtractIconExW(str(path), -1, None, None, 0)
+
+
 def expect_installed(version):
     folder = ROOT / version
     check(f"{version}: class points at this version", value(HKLM, SERVER) == str(folder / "easykey2-tip.dll"), value(HKLM, SERVER))
     check(f"{version}: uninstall entry", value(HKLM, UNINSTALL, "DisplayVersion") == version, value(HKLM, UNINSTALL, "DisplayVersion"))
     check(f"{version}: only this version's folder", sorted(p.name for p in ROOT.iterdir()) == [version], os.listdir(ROOT))
     check(f"{version}: three files", len(list(folder.iterdir())) == 3)
+    shell = folder / "easykey2.exe"
+    check(f"{version}: Windows shows the name", description(shell) == "EasyKey", description(shell))
+    for file in (shell, folder / "easykey2-tip.dll"):
+        check(f"{version}: {file.name} has an icon", icons(file) > 0)
     run_value = value(HKCU, RUN, "EasyKey2") or ""
     check(f"{version}: starts with Windows from here", str(folder) in run_value, run_value)
 

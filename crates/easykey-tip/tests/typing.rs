@@ -413,7 +413,27 @@ fn run_box_through_the_hook() {
     run_in_the_run_box("hook");
 }
 
-/// Types into Notepad and reads the file it saves.
+/// The text box of Notepad, if that is where the keys go.
+fn focused_box() -> Option<HWND> {
+    unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        GetGUIThreadInfo(thread, &mut info).ok()?;
+        let mut class = [0u16; 128];
+        let len = GetClassNameW(info.hwndFocus, &mut class) as usize;
+        let class = String::from_utf16_lossy(&class[..len]);
+        if class != "RichEditD2DPT" {
+            println!("{class:?} has the focus");
+            return None;
+        }
+        Some(info.hwndFocus)
+    }
+}
+
+/// Types into Notepad and reads the box.
 fn run_in_notepad(path: &str, langid: u16) {
     let file = std::env::temp_dir().join(format!("easykey-{}.txt", std::process::id()));
     std::fs::write(&file, "").unwrap();
@@ -474,6 +494,14 @@ fn run_in_notepad(path: &str, langid: u16) {
         }
     }
     let mut wrong = 0;
+    // Alt+Z goes from Vietnamese to mixed to English and back.
+    let switch = || {
+        press(VK_MENU, false);
+        press(VK_Z, false);
+        press(VK_Z, true);
+        press(VK_MENU, true);
+        pump(Duration::from_millis(1000), &mut 0);
+    };
     // The shortcuts are set up before EasyKey starts, see windows.yml.
     for (keys, expected) in [
         ("tieengs vieetj ", "tiếng việt "),
@@ -484,7 +512,14 @@ fn run_in_notepad(path: &str, langid: u16) {
         ("sasnh casch nafy casi ", "sánh cách này cái "),
         ("dc vn dc vn ", "được Việt Nam được Việt Nam "),
         ("tieengs\tb{{a", "tiếnga\tb"),
+        // In mixed mode a word may change when the next one is known.
+        ("as far as vieetj ", "as far as việt "),
     ] {
+        let mixed = keys.starts_with("as");
+        if mixed {
+            to_front();
+            switch();
+        }
         // Every other time Notepad is too busy to read any key before the
         // last one is typed, as when it checks spelling.
         let mut done = 0;
@@ -495,7 +530,8 @@ fn run_in_notepad(path: &str, langid: u16) {
             let busy = done % 2 == 1 && !limited;
             to_front();
             type_keys("@<");
-            pump(Duration::from_millis(100), &mut 0);
+            // The box must be empty before Notepad stops.
+            pump(Duration::from_millis(300), &mut 0);
             if busy {
                 unsafe { SuspendThread(ui) };
             }
@@ -504,27 +540,21 @@ fn run_in_notepad(path: &str, langid: u16) {
                 unsafe { ResumeThread(ui) };
                 pump(Duration::from_millis(200), &mut 0);
             }
-            let written = || std::fs::metadata(&file).unwrap().modified().unwrap();
-            let before = written();
-            // An answer means that it has read the keys.
-            unsafe { SendMessageW(GetForegroundWindow(), WM_NULL, None, None) };
-            pump(Duration::from_millis(200), &mut 0);
-            type_keys("$");
-            // Notepad writes the file in its own time.
-            for _ in 0..30 {
-                pump(Duration::from_millis(100), &mut 0);
-                if written() != before {
-                    break;
+            // Read from the box itself: Notepad does not save every time.
+            let limit = Instant::now() + Duration::from_secs(2);
+            let got = loop {
+                pump(Duration::from_millis(200), &mut 0);
+                let text = focused_box().map(text_of);
+                if text.as_deref() == Some(expected) || Instant::now() > limit {
+                    break text;
                 }
-            }
-            pump(Duration::from_millis(200), &mut 0);
+            };
             if !title().contains(&name) {
                 println!("again: {:?} took the keyboard", title());
                 continue;
             }
             done += 1;
-            let got = saved();
-            let ok = got == expected;
+            let ok = got.as_deref() == Some(expected);
             wrong += usize::from(!ok);
             println!(
                 "{} {path} {} {keys:?}: {got:?}",
@@ -532,7 +562,13 @@ fn run_in_notepad(path: &str, langid: u16) {
                 if busy { "busy Notepad" } else { "Notepad" }
             );
         }
+        if mixed {
+            switch();
+            switch();
+        }
     }
+    type_keys("$");
+    pump(Duration::from_millis(500), &mut 0);
     let _ = notepad.kill();
     let _ = notepad.wait();
     assert_eq!(wrong, 0, "{wrong} wrong");
@@ -550,6 +586,93 @@ fn notepad_through_the_text_service() {
 fn notepad_through_the_hook() {
     select_us();
     run_in_notepad("hook", 0x0409);
+}
+
+/// A page with a text field, a password field and another text field. Its
+/// title tells what they hold; F8 empties them.
+const FORM: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
+<style>input { display: block; width: 90%; height: 15vh } #a { height: 60vh }</style>
+<input id="a"><input id="b" type="password"><input id="c">
+<script>
+  const fields = [a, b, c];
+  const tell = () => document.title = "form|" + fields.map(f => f.value).join("|") + "|";
+  addEventListener("input", tell);
+  addEventListener("keydown", e => {
+    if (e.key != "F8") return;
+    e.preventDefault();
+    for (const f of fields) f.value = "";
+    a.focus();
+    tell();
+  });
+  tell();
+</script>"#;
+
+/// Types into a page in Edge and goes on with Tab, without a pause.
+fn run_in_edge(path: &str) {
+    let folder = std::env::temp_dir().join(format!("easykey-edge-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let page = folder.join("form.html");
+    std::fs::write(&page, FORM).unwrap();
+    let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    let mut edge = std::process::Command::new(edge)
+        .arg(format!(
+            "--user-data-dir={}",
+            folder.join("profile").display()
+        ))
+        .args(["--no-first-run", "--no-default-browser-check"])
+        .arg("--do-not-de-elevate")
+        .arg(format!("--app=file:///{}", page.display()))
+        .spawn()
+        .unwrap();
+    let title = || title_of(unsafe { GetForegroundWindow() });
+    let limit = Instant::now() + Duration::from_secs(60);
+    while !title().starts_with("form|") {
+        let windows = visible_windows();
+        assert!(
+            Instant::now() < limit,
+            "{:?} is in front of {:?}",
+            title(),
+            windows.iter().map(|w| title_of(*w)).collect::<Vec<_>>()
+        );
+        if let Some(window) = windows.iter().find(|w| title_of(**w).starts_with("form|")) {
+            click_into(*window);
+        }
+        pump(Duration::from_millis(500), &mut 0);
+    }
+    pump(Duration::from_secs(2), &mut 0);
+    let mut wrong = 0;
+    for round in 0..40 {
+        press(VK_F8, false);
+        press(VK_F8, true);
+        pump(Duration::from_millis(300), &mut 0);
+        assert_eq!(title(), "form||||", "the page is not in front");
+        type_keys("tieengs\ttieengs\tvieetj");
+        pump(Duration::from_millis(300), &mut 0);
+        let got = title();
+        let ok = got == "form|tiếng|tieengs|việt|";
+        wrong += usize::from(!ok);
+        println!(
+            "{} {path} Edge {round}: {got:?}",
+            if ok { "ok  " } else { "FAIL" }
+        );
+    }
+    let _ = edge.kill();
+    let _ = edge.wait();
+    assert_eq!(wrong, 0, "{wrong} wrong");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn edge_through_the_text_service() {
+    select_easykey();
+    run_in_edge("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn edge_through_the_hook() {
+    select_us();
+    run_in_edge("hook");
 }
 
 #[test]
