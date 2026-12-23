@@ -34,6 +34,38 @@ export component HotkeyCaptureWindow inherits Window {
     out property <bool> composition-active: key-field.composition-active;
     out property <bool> save-has-focus: save-button.has-focus;
 
+    // The modifiers held now. Not `event.modifiers`: on Windows that leaves
+    // Ctrl and Alt out while both are down, as they could mean AltGr.
+    private property <bool> control;
+    private property <bool> alt;
+    private property <bool> shift;
+    private property <bool> win;
+    changed frame => {
+        // They may be let go in another window.
+        if (!root.frame.active) {
+            root.control = false;
+            root.alt = false;
+            root.shift = false;
+            root.win = false;
+        }
+    }
+    pure function is-modifier(key: string) -> bool {
+        return key == Key.Control || key == Key.ControlR || key == Key.Alt || key == Key.AltGr
+            || key == Key.Shift || key == Key.ShiftR || key == Key.Meta || key == Key.MetaR;
+    }
+    function hold(key: string, down: bool) {
+        if (key == Key.Control || key == Key.ControlR) { root.control = down; }
+        if (key == Key.Alt || key == Key.AltGr) { root.alt = down; }
+        if (key == Key.Shift || key == Key.ShiftR) { root.shift = down; }
+        if (key == Key.Meta || key == Key.MetaR) { root.win = down; }
+    }
+    pure function held() -> string {
+        return (root.control ? "Ctrl" : "")
+            + (root.alt ? (root.control ? "+Alt" : "Alt") : "")
+            + (root.shift ? (root.control || root.alt ? "+Shift" : "Shift") : "")
+            + (root.win ? (root.control || root.alt || root.shift ? "+Win" : "Win") : "");
+    }
+
     WindowShell {
         frame: root.frame;
         maximized: false;
@@ -46,33 +78,24 @@ export component HotkeyCaptureWindow inherits Window {
                     root.cancel();
                     return accept;
                 }
-                // Two modifiers are enough; a key pressed with them joins in.
-                if ((event.modifiers.control ? 1 : 0) + (event.modifiers.alt ? 1 : 0)
-                    + (event.modifiers.shift ? 1 : 0) + (event.modifiers.meta ? 1 : 0) >= 2
-                    && (event.text == Key.Control || event.text == Key.ControlR
-                    || event.text == Key.Alt || event.text == Key.AltGr
-                    || event.text == Key.Meta || event.text == Key.MetaR
-                    || event.text == Key.Shift || event.text == Key.ShiftR)) {
-                    root.hotkey-text = (event.modifiers.control ? "Ctrl" : "")
-                        + (event.modifiers.alt ? (event.modifiers.control ? "+Alt" : "Alt") : "")
-                        + (event.modifiers.shift ? (event.modifiers.control || event.modifiers.alt ? "+Shift" : "Shift") : "")
-                        + (event.modifiers.meta ? "+Win" : "");
-                    return accept;
+                if (root.is-modifier(event.text)) {
+                    root.hold(event.text, true);
+                    // Two are enough; a key pressed with them joins in.
+                    if ((root.control ? 1 : 0) + (root.alt ? 1 : 0) + (root.shift ? 1 : 0) + (root.win ? 1 : 0) >= 2) {
+                        root.hotkey-text = root.held();
+                        return accept;
+                    }
+                    return reject;
                 }
-                if ((event.modifiers.control || event.modifiers.alt || event.modifiers.meta)
-                    && event.text != Key.Control && event.text != Key.ControlR
-                    && event.text != Key.Alt && event.text != Key.AltGr
-                    && event.text != Key.Meta && event.text != Key.MetaR
-                    && event.text != Key.Shift && event.text != Key.ShiftR
+                if ((root.control || root.alt || root.win)
                     && event.text != Key.Return && event.text != Key.Tab && event.text != Key.Backtab) {
-                    root.hotkey-text =
-                        (event.modifiers.control ? "Ctrl+" : "")
-                        + (event.modifiers.alt ? "Alt+" : "")
-                        + (event.modifiers.shift ? "Shift+" : "")
-                        + (event.modifiers.meta ? "Win+" : "")
-                        + (event.text == " " ? "Space" : event.text);
+                    root.hotkey-text = root.held() + "+" + (event.text == " " ? "Space" : event.text);
                     return accept;
                 }
+                reject
+            }
+            capture-key-released(event) => {
+                root.hold(event.text, false);
                 reject
             }
         AppLayout {
