@@ -182,7 +182,7 @@ fn u12_backspace_deletes_visible_chars() {
     );
     assert_eq!(
         run_tokens(&["t", "i", "e", "e", "{BACK}", "n", "g", "s"]),
-        "tings"
+        "tíng"
     );
     assert_eq!(
         run_tokens(&["h", "o", "j", "c", "s", "{BACK}", "s"]),

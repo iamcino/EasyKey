@@ -1865,6 +1865,49 @@ impl Reopened {
     }
 }
 
+/// Keys that type these letters, the tone last.
+fn keys_for(letters: &[char], method: Method) -> Vec<char> {
+    let vni = method == Method::Vni;
+    let mut keys = Vec::new();
+    let mut tone = None;
+    for &letter in letters {
+        let plain = match split_tone(letter) {
+            Some((plain, found)) => {
+                tone = Some(found);
+                plain
+            }
+            None => letter,
+        };
+        let lower = plain.to_lowercase().next().unwrap_or(plain);
+        let (base, telex, digit) = match lower {
+            'â' => ('a', 'a', '6'),
+            'ê' => ('e', 'e', '6'),
+            'ô' => ('o', 'o', '6'),
+            'ơ' => ('o', 'w', '7'),
+            'ư' => ('u', 'w', '7'),
+            'ă' => ('a', 'w', '8'),
+            'đ' => ('d', 'd', '9'),
+            _ => {
+                keys.push(plain);
+                continue;
+            }
+        };
+        let mark = if vni { digit } else { telex };
+        keys.extend([base, mark].map(|key| apply_case(key, plain.is_uppercase())));
+    }
+    if let Some(tone) = tone {
+        let key = match tone {
+            Tone::Acute => ['s', '1'],
+            Tone::Grave => ['f', '2'],
+            Tone::Hook => ['r', '3'],
+            Tone::Tilde => ['x', '4'],
+            Tone::Dot => ['j', '5'],
+        };
+        keys.push(key[usize::from(vni)]);
+    }
+    keys
+}
+
 /// Stateful engine: current word buffer plus committed text, so the
 /// corpus runner and later shells share one state machine
 /// (spec.md section 1). Editing depth (re-edit) builds on the
@@ -1877,6 +1920,9 @@ pub struct Engine {
     word_start: usize,
     raw: Vec<char>,
     frozen: bool,
+    /// Backspace took a letter out of a word with marks: `raw` holds keys for
+    /// what is left, which stays as shown and takes marks at once.
+    mended: bool,
     caps: bool,
     last_commit: Option<LastCommit>,
     reopened: Option<Reopened>,
@@ -1949,6 +1995,7 @@ impl Engine {
             word_start: 0,
             raw: Vec::new(),
             frozen: false,
+            mended: false,
             caps: false,
             last_commit: None,
             reopened: None,
@@ -2039,7 +2086,8 @@ impl Engine {
 
     fn note_restored(&mut self) {
         let keys: String = self.raw.iter().collect::<String>().to_lowercase();
-        if !self.ctx.password && keys.len() >= 2 && keys.chars().all(|c| c.is_ascii_alphabetic()) {
+        let typed = !self.ctx.password && !self.mended;
+        if typed && keys.len() >= 2 && keys.chars().all(|c| c.is_ascii_alphabetic()) {
             self.restored = Some(keys);
         }
     }
@@ -2133,9 +2181,36 @@ impl Engine {
             r.visible.iter().collect()
         } else if self.frozen {
             self.raw.iter().collect()
+        } else if self.mended {
+            compose_word(&self.raw, &self.mending())
         } else {
             compose_word_at(&self.raw, &self.ctx, at_break)
         }
+    }
+
+    fn mending(&self) -> Context {
+        Context {
+            free_mark: true,
+            ..self.ctx
+        }
+    }
+
+    /// After Backspace the word goes on from what is left of it. `None` when
+    /// no keys would show just that, or the person took the keys back.
+    fn mend(&mut self, left: &[char]) -> Option<()> {
+        if self.frozen || self.ctx.password || self.ctx.mode == Mode::E {
+            return None;
+        }
+        let keys = keys_for(left, self.ctx.method);
+        let mended = keys != left;
+        let context = if mended { self.mending() } else { self.ctx };
+        let shown = compose_word(&keys, &context);
+        if !shown.chars().eq(left.iter().copied()) {
+            return None;
+        }
+        self.raw = keys;
+        self.mended = mended;
+        Some(())
     }
 
     /// Splice the current rendered word into the document.
@@ -2313,7 +2388,10 @@ impl Engine {
     fn sync_word_at(&mut self, at_break: bool) -> (usize, String) {
         let mut rendered = self.rendered_word_at(at_break);
         self.ruled = false;
-        if at_break
+        if at_break && self.mended {
+            let word = letters_core(&rendered).to_lowercase();
+            self.previous = dict::is_vietnamese(&word).then_some(Lang::Vi);
+        } else if at_break
             && !self.ctx.password
             && self.ctx.mode != Mode::E
             && self.reopened.is_none()
@@ -2338,6 +2416,7 @@ impl Engine {
     fn commit_word(&mut self) {
         self.raw.clear();
         self.frozen = false;
+        self.mended = false;
         self.auto_capital = false;
         self.capital_refused = false;
         self.reopened = None;
@@ -2617,15 +2696,16 @@ impl Engine {
                     return edit;
                 }
                 if self.cursor > self.word_start {
-                    // Delete one visible char of the current word. The
-                    // remainder becomes literal text: `tiee⌫ngs` is
-                    // pinned as `tings`, not a recomposition (2.4).
+                    // Delete one visible char of the current word, which
+                    // goes on from there: `tieegn⌫⌫ngs` is `tiếng` (2.4).
                     let rendered = self.with_capital(self.rendered_word());
                     let mut rendered: Vec<char> = rendered.chars().collect();
                     rendered.pop();
                     let refused = self.auto_capital;
-                    self.raw = rendered;
-                    self.frozen = true;
+                    if self.mend(&rendered).is_none() {
+                        self.raw = rendered;
+                        self.frozen = true;
+                    }
                     let (replace, insert) = self.sync_word();
                     if self.raw.is_empty() {
                         // Nothing is left of it: the next letter starts a
@@ -2713,7 +2793,7 @@ impl Engine {
             }
             let word_raw = match &self.reopened {
                 Some(r) => r.keys.clone(),
-                None if self.frozen => Vec::new(),
+                None if self.frozen || self.mended => Vec::new(),
                 None => self.raw.clone(),
             };
             // `hasn't`: an apostrophe is a boundary but not a word end.

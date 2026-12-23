@@ -304,3 +304,36 @@ fn a_vietnamese_word_corrects_the_english_guess_before_it() {
     }
     assert_eq!(typed_with(tsf(), "last nuwax "), "l\u{e1}t n\u{1eef}a ");
 }
+
+#[test]
+fn a_word_goes_on_after_backspace() {
+    let typed = |method, keys: &str| {
+        let mut engine = Engine::new(Context {
+            method,
+            dictionary: true,
+            ..Context::default()
+        });
+        for c in keys.chars() {
+            engine.feed(if c == '<' { Key::Back } else { Key::Char(c) });
+        }
+        engine.text()
+    };
+    for (keys, expected) in [
+        ("vieets<<<eets ", "vết "),
+        ("vieejt<t ", "việt "),
+        ("tieegn<<ngs ", "tiếng "),
+        ("tieengs<<nf ", "tiền "),
+        ("tieengs<", "tiến"),
+        ("dduwocwj<<owcj ", "được "),
+        ("nguwoi<<owif ", "người "),
+        ("Ddaajy<t ", "Đật "),
+        ("chaof<<af ", "chà "),
+        ("toans<n ", "toán "),
+        ("tesst<t ", "test "),
+        ("khoong<< ", "khô "),
+    ] {
+        assert_eq!(typed(Method::Telex, keys), expected, "{keys}");
+    }
+    assert_eq!(typed(Method::Vni, "vie65n<t "), "việt ");
+    assert_eq!(typed(Method::Vni, "d9uo7c5<<o7c5 "), "được ");
+}

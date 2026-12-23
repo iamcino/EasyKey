@@ -94,7 +94,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
 
 ### 2.4 Editing
 - Backspace during composition deletes one visible Unicode char:
-  `tieengs⌫ → tiến`, `⌫⌫ → tiế`. `tiee⌫ngs → tings`.
+  `tieengs⌫ → tiến`, `⌫⌫ → tiế`. The word goes on from
+  what is left: `tieegn⌫⌫ngs → tiếng`, `tieengs⌫⌫nf → tiền`. 1.3.8 typed
+  the rest without marks. After Esc the rest stays without marks.
 - Arrow-left ends composition, and the text becomes committed Unicode:
   `tiếnsg`, `tiếsng`, `tiếg`.
 - Esc during composition restores the raw keys:
