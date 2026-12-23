@@ -26,61 +26,89 @@ impl Language {
     }
 }
 
+/// The keyboard of a window's thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keyboard {
+    pub language: Language,
+    /// What the text service said. Windows has Vietnamese keyboards of its
+    /// own, and the layout does not tell them from EasyKey. `None` where the
+    /// text service never spoke: another keyboard, or an app without text
+    /// services.
+    pub chosen: Option<bool>,
+}
+
+impl Keyboard {
+    fn is_easykey(self) -> bool {
+        self.language.is_vietnamese() && self.chosen == Some(true)
+    }
+
+    fn may_be_easykey(self) -> bool {
+        self.language.is_vietnamese() && self.chosen != Some(false)
+    }
+}
+
 /// Follows the window in front.
 #[derive(Default)]
 pub struct Keeper {
     /// The person went from EasyKey to another keyboard.
     by_hand: bool,
     /// The thread of the window in front and what it used last.
-    last: Option<(u32, Language)>,
+    last: Option<(u32, Keyboard)>,
 }
 
 impl Keeper {
     /// Another window came to the front. `now_in` says what a thread uses
     /// now, and nothing for one that has ended. True: choose EasyKey for it.
-    pub fn came_to_front(&mut self, thread: u32, now_in: impl Fn(u32) -> Option<Language>) -> bool {
+    pub fn came_to_front(&mut self, thread: u32, now_in: impl Fn(u32) -> Option<Keyboard>) -> bool {
         if let Some((before, _)) = self.last {
-            if let Some(language) = now_in(before) {
-                self.uses(before, language);
+            if let Some(mut keyboard) = now_in(before) {
+                // An app that is closing gives its text service up. That is
+                // no choice of the person.
+                keyboard.chosen = keyboard.chosen.filter(|chosen| *chosen);
+                self.uses(before, keyboard);
             }
         }
-        let Some(language) = now_in(thread) else {
+        let Some(keyboard) = now_in(thread) else {
             return false;
         };
         if self.last.is_none_or(|(before, _)| before != thread) {
-            self.last = Some((thread, language));
+            self.last = Some((thread, keyboard));
         }
-        self.wants_easykey(language)
+        self.wants_easykey(keyboard)
     }
 
-    /// The window in front uses `language` now.
-    pub fn uses(&mut self, thread: u32, language: Language) {
-        if language.is_vietnamese() {
+    /// The window in front uses `keyboard` now.
+    pub fn uses(&mut self, thread: u32, keyboard: Keyboard) {
+        if keyboard.is_easykey() {
             self.by_hand = false;
-        } else if self
-            .last
-            .is_some_and(|(before, last)| before == thread && last.is_vietnamese())
+        } else if !keyboard.may_be_easykey()
+            && self
+                .last
+                .is_some_and(|(before, last)| before == thread && last.may_be_easykey())
         {
             self.by_hand = true;
         }
-        self.last = Some((thread, language));
+        self.last = Some((thread, keyboard));
     }
 
     /// The person switched to Vietnamese with the switch keys.
-    pub fn switched_to_vietnamese(&mut self, language: Language) -> bool {
+    pub fn switched_to_vietnamese(&mut self, keyboard: Keyboard) -> bool {
         self.by_hand = false;
-        self.wants_easykey(language)
+        self.wants_easykey(keyboard)
     }
 
-    fn wants_easykey(&self, language: Language) -> bool {
-        !self.by_hand && !language.is_vietnamese() && !language.has_own_keyboard()
+    /// Choosing it once more where it is chosen already changes nothing.
+    fn wants_easykey(&self, keyboard: Keyboard) -> bool {
+        !self.by_hand && !keyboard.is_easykey() && !keyboard.language.has_own_keyboard()
     }
 }
 
 #[cfg(windows)]
 pub mod win {
-    use super::{Keeper, Language};
+    use super::{Keeper, Keyboard, Language};
+    use crate::ipc::ShellIpc;
     use std::cell::RefCell;
+    use std::rc::Rc;
     use std::time::Duration;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -104,35 +132,44 @@ pub mod win {
         (layout != 0).then_some(Language(layout as u16))
     }
 
-    pub fn app_came_to_front() {
-        let choose =
-            KEEPER.with_borrow_mut(|keeper| keeper.came_to_front(thread_in_front(), language_of));
+    fn keyboard_of(thread: u32, ipc: &ShellIpc) -> Option<Keyboard> {
+        Some(Keyboard {
+            language: language_of(thread)?,
+            chosen: ipc.is_chosen(thread),
+        })
+    }
+
+    pub fn app_came_to_front(ipc: &Rc<ShellIpc>) {
+        let choose = KEEPER.with_borrow_mut(|keeper| {
+            keeper.came_to_front(thread_in_front(), |thread| keyboard_of(thread, ipc))
+        });
         if choose {
-            choose_easykey();
+            choose_easykey(ipc);
         }
     }
 
     /// The text service began or stopped to type in the app in front. That
     /// may be the person choosing another keyboard, or a click.
-    pub fn text_service_moved() {
-        slint::Timer::single_shot(SETTLE, || {
+    pub fn text_service_moved(ipc: &Rc<ShellIpc>) {
+        let ipc = ipc.clone();
+        slint::Timer::single_shot(SETTLE, move || {
             let thread = thread_in_front();
-            if let Some(language) = language_of(thread) {
-                KEEPER.with_borrow_mut(|keeper| keeper.uses(thread, language));
+            if let Some(keyboard) = keyboard_of(thread, &ipc) {
+                KEEPER.with_borrow_mut(|keeper| keeper.uses(thread, keyboard));
             }
         });
     }
 
-    pub fn switched_to_vietnamese() {
-        let choose = language_of(thread_in_front()).is_some_and(|language| {
-            KEEPER.with_borrow_mut(|keeper| keeper.switched_to_vietnamese(language))
+    pub fn switched_to_vietnamese(ipc: &Rc<ShellIpc>) {
+        let choose = keyboard_of(thread_in_front(), ipc).is_some_and(|keyboard| {
+            KEEPER.with_borrow_mut(|keeper| keeper.switched_to_vietnamese(keyboard))
         });
         if choose {
-            choose_easykey();
+            choose_easykey(ipc);
         }
     }
 
-    fn choose_easykey() {
+    fn choose_easykey(ipc: &Rc<ShellIpc>) {
         if let Err(error) = easykey_install::win::user::select_keyboard() {
             // Not installed, or taken out of the list in Windows settings.
             tracing::info!(%error, "EasyKey is not among the keyboards of Windows");
@@ -140,6 +177,7 @@ pub mod win {
         }
         // An app that was open already may keep the keyboard it had.
         let window = unsafe { GetForegroundWindow() } as usize;
+        let ipc = ipc.clone();
         slint::Timer::single_shot(SETTLE, move || {
             let front = unsafe { GetForegroundWindow() };
             let language = language_of(thread_in_front());
@@ -147,7 +185,7 @@ pub mod win {
                 let layout = 0x042A_042A;
                 unsafe { PostMessageW(front, WM_INPUTLANGCHANGEREQUEST, 0, layout) };
             }
-            text_service_moved();
+            text_service_moved(&ipc);
         });
     }
 }
@@ -156,9 +194,20 @@ pub mod win {
 mod tests {
     use super::*;
 
-    const EN: Language = Language(0x0409);
-    const VI: Language = Language(0x042A);
-    const JA: Language = Language(0x0411);
+    const EN: Keyboard = keyboard(0x0409, None);
+    const VI: Keyboard = keyboard(0x042A, Some(true));
+    /// A Vietnamese keyboard of Windows, before and after EasyKey was in use
+    /// in the app.
+    const TELEX: Keyboard = keyboard(0x042A, None);
+    const TELEX_NOW: Keyboard = keyboard(0x042A, Some(false));
+    const JA: Keyboard = keyboard(0x0411, None);
+
+    const fn keyboard(language: u16, chosen: Option<bool>) -> Keyboard {
+        Keyboard {
+            language: Language(language),
+            chosen,
+        }
+    }
 
     #[test]
     fn easykey_is_chosen_until_the_person_chooses_another_keyboard() {
@@ -193,5 +242,25 @@ mod tests {
         assert!(!keeper.came_to_front(1, |_| Some(JA)));
         assert!(!keeper.switched_to_vietnamese(JA));
         assert!(!keeper.came_to_front(2, |t| (t == 1).then_some(EN)));
+    }
+
+    #[test]
+    fn a_vietnamese_keyboard_of_windows_gives_way_unless_chosen_by_hand() {
+        let mut keeper = Keeper::default();
+        assert!(keeper.came_to_front(1, |_| Some(TELEX)));
+        keeper.uses(1, VI);
+        assert!(!keeper.came_to_front(1, |_| Some(VI)));
+        keeper.uses(1, TELEX_NOW);
+        assert!(!keeper.came_to_front(2, |t| Some(if t == 1 { TELEX_NOW } else { TELEX })));
+        keeper.uses(2, TELEX);
+        assert!(!keeper.came_to_front(3, |_| Some(TELEX)));
+        assert!(keeper.switched_to_vietnamese(TELEX));
+    }
+
+    #[test]
+    fn closing_an_app_is_not_a_choice() {
+        let mut keeper = Keeper::default();
+        keeper.came_to_front(1, |_| Some(VI));
+        assert!(keeper.came_to_front(2, |t| Some(if t == 1 { TELEX_NOW } else { EN })));
     }
 }

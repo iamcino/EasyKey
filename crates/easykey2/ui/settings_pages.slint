@@ -698,7 +698,7 @@ export component SystemPage inherits VerticalLayout {
         RowSeparator { }
         EasyKeyToggleRow {
             title: Lang.t("Tự chọn EasyKey làm bàn phím", "Choose EasyKey as the keyboard");
-            subtitle: Lang.t("Để không phải bấm Win+Space. Nếu bạn tự chọn bàn phím khác, EasyKey giữ nguyên", "So you need not press Win+Space. A keyboard you choose yourself stays");
+            subtitle: Lang.t("Không cần bấm Win+Space", "No need to press Win+Space");
             checked <=> root.choose-keyboard;
             toggled(v) => { root.bool-setting-changed("choose_keyboard", v); }
         }

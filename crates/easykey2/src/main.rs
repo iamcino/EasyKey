@@ -183,7 +183,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 show_state(&ui, &shell, &tray_cell);
                 let settings = shell.settings.borrow();
                 if settings.choose_keyboard && settings.mode != easykey2::settings::Mode::English {
-                    easykey2::keyboard::win::switched_to_vietnamese();
+                    easykey2::keyboard::win::switched_to_vietnamese(&shell.ipc);
                 }
                 if settings.switch_notice {
                     notice_window.show(&settings, notice_look(&ui));
@@ -268,7 +268,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let weak = ui.as_weak();
             ui.on_tip_focus_changed(move || {
                 shell.tip_focus_changed(easykey2::focus_win::is_in_front);
-                easykey2::keyboard::win::text_service_moved();
+                easykey2::keyboard::win::text_service_moved(&shell.ipc);
                 if let Some(ui) = weak.upgrade() {
                     apply_front_to_window(&ui, &shell);
                 }
@@ -322,7 +322,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 if shell.settings.borrow().choose_keyboard
                     && shell.reach() == easykey2::apps::Reach::Everything
                 {
-                    easykey2::keyboard::win::app_came_to_front();
+                    easykey2::keyboard::win::app_came_to_front(&shell.ipc);
                 }
                 if let (Some(app), Some(ui)) = (blocked, weak.upgrade()) {
                     let settings = shell.settings.borrow();

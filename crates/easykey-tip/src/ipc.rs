@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-pub const IPC_SCHEMA_VERSION: &str = "1.6.0";
+pub const IPC_SCHEMA_VERSION: &str = "1.7.0";
 pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
 
 /// Settings snapshot the shell (single writer) pushes to TIPs.
@@ -150,6 +150,8 @@ pub struct TipFocus {
     /// Grows with every report of this process.
     pub seq: u64,
     pub owns: bool,
+    /// EasyKey is the keyboard chosen for the thread. Since 1.7.0.
+    pub chosen: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -287,7 +289,7 @@ mod client {
 
     static STARTED: Once = Once::new();
     /// What each thread of this process last said about its focus.
-    static FOCUS: Mutex<Option<HashMap<u32, bool>>> = Mutex::new(None);
+    static FOCUS: Mutex<Option<HashMap<u32, (bool, bool)>>> = Mutex::new(None);
     static FOCUS_SEQ: AtomicU64 = AtomicU64::new(1);
 
     /// Start the per-process pipe client exactly once. It reconnects
@@ -386,12 +388,12 @@ mod client {
         let owning: Vec<u32> = FOCUS.lock().map_or(Vec::new(), |focus| {
             let threads = focus.iter().flatten();
             threads
-                .filter(|(_, owns)| **owns)
+                .filter(|(_, (owns, _))| *owns)
                 .map(|(t, _)| *t)
                 .collect()
         });
         for tid in owning {
-            send_focus(tid, true);
+            send_focus(tid, true, true);
         }
         let reader = BufReader::new(file);
         for line in reader.lines() {
@@ -448,11 +450,11 @@ mod client {
 
     /// Tell the shell whether the text of the calling thread's TIP has the
     /// focus, if that is news.
-    pub fn report_focus(owns: bool, context_flags: Option<u32>) {
+    pub fn report_focus(owns: bool, chosen: bool, context_flags: Option<u32>) {
         let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
         let news = FOCUS.lock().is_ok_and(|mut focus| {
-            let last = focus.get_or_insert_default().insert(tid, owns);
-            last != Some(owns)
+            let last = focus.get_or_insert_default().insert(tid, (owns, chosen));
+            last != Some((owns, chosen))
         });
         if news {
             // Each kind of box once, or the log grows with every click.
@@ -466,17 +468,18 @@ mod client {
             }) {
                 log(&format!("focus owns={owns} context={context_flags:x?}"));
             }
-            send_focus(tid, owns);
+            send_focus(tid, owns, chosen);
         }
     }
 
-    fn send_focus(tid: u32, owns: bool) {
+    fn send_focus(tid: u32, owns: bool, chosen: bool) {
         send(IpcMessage::TipFocus(TipFocus {
             schema_version: IPC_SCHEMA_VERSION.into(),
             pid: std::process::id(),
             tid,
             seq: FOCUS_SEQ.fetch_add(1, Ordering::SeqCst),
             owns,
+            chosen,
         }));
     }
 

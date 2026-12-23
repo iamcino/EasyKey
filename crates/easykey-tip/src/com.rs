@@ -129,6 +129,8 @@ struct Tip {
     mode_button: RefCell<Option<crate::mode_button::Shown>>,
     /// This thread's window is the one the keys go to...
     has_focus: Cell<bool>,
+    /// Between `Activate` and `Deactivate`.
+    chosen: Cell<bool>,
     /// ...and what is focused there is a text TSF can write to.
     has_text: Cell<bool>,
     /// Static flags of the focused context, for the log.
@@ -154,6 +156,7 @@ impl Tip {
             thread_mgr: RefCell::new(None),
             mode_button: RefCell::new(None),
             has_focus: Cell::new(false),
+            chosen: Cell::new(false),
             has_text: Cell::new(false),
             context_flags: Cell::new(None),
             hook_reaches: Cell::new(hook_reaches()),
@@ -164,6 +167,7 @@ impl Tip {
     fn report_focus(&self) {
         crate::ipc::report_focus(
             self.has_focus.get() && self.has_text.get(),
+            self.chosen.get(),
             self.context_flags.get(),
         );
     }
@@ -295,6 +299,7 @@ impl Tip_Impl {
         crate::ipc::spawn_pipe_client(settings_feed().clone());
         self.refresh_settings();
         self.dead.set(false);
+        self.chosen.set(true);
         let km: ITfKeystrokeMgr = ptim.cast()?;
         let sink: ITfKeyEventSink = self.to_interface();
         unsafe { km.AdviseKeyEventSink(tid, &sink, true) }?;
@@ -330,6 +335,7 @@ impl ITfTextInputProcessor_Impl for Tip_Impl {
         drop(button);
         self.take_back_sinks();
         self.has_focus.set(false);
+        self.chosen.set(false);
         self.report_focus();
         *self.composition.borrow_mut() = None;
         if let Ok(mut session) = self.session.try_borrow_mut() {

@@ -100,6 +100,15 @@ fn pump(quiet: Duration, escapes: &mut usize) {
     }
 }
 
+/// Handles messages for as long as `time`, however many come: a caret that
+/// blinks sends some all the time.
+fn wait(time: Duration) {
+    let end = Instant::now() + time;
+    while Instant::now() < end {
+        pump(Duration::from_millis(5), &mut 0);
+    }
+}
+
 fn press(vk: VIRTUAL_KEY, up: bool) {
     let mut flags = KEYBD_EVENT_FLAGS(0);
     if up {
@@ -442,7 +451,7 @@ fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: H
             )
             .expect("keyboard selected");
     }
-    pump(Duration::from_millis(1500), &mut 0);
+    wait(Duration::from_millis(1500));
 }
 
 fn select_easykey() {
@@ -1110,44 +1119,13 @@ fn windows_vietnamese_keyboards() -> Vec<(GUID, GUID, String)> {
     }
 }
 
-/// Not a test by itself: which keyboard a program sees that has no window
-/// and did not choose one, as EasyKey does.
-#[test]
-#[ignore = "started by beside_the_keyboard_of_windows"]
-fn active_keyboard() {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let manager: ITfInputProcessorProfileMgr =
-            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)
-                .expect("input profiles");
-        for _ in 0..20 {
-            let mut active = TF_INPUTPROCESSORPROFILE::default();
-            let start = Instant::now();
-            let result = manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active);
-            println!(
-                "active {result:?} type {} language {:x} class {:?} in {:?}, layout in front {:?}",
-                active.dwProfileType,
-                active.langid,
-                active.clsid,
-                start.elapsed(),
-                GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)),
-            );
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    }
-}
-
-/// Windows brings Vietnamese keyboards of its own. Where one of them is
-/// chosen EasyKey leaves the keys to it, or every mark is typed twice.
+/// Windows brings Vietnamese keyboards of its own. Beside one of them the
+/// hook types, and no mark may come twice.
 #[test]
 #[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
 fn beside_the_keyboard_of_windows() {
     let others = windows_vietnamese_keyboards();
     println!("keyboards of Windows: {others:?}");
-    let mut watcher = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--nocapture", "--exact", "active_keyboard"])
-        .spawn()
-        .unwrap();
     unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
     let mut score = Score::default();
     let mut check = |keyboard: &str| {
@@ -1178,7 +1156,6 @@ fn beside_the_keyboard_of_windows() {
         select_easykey();
         check("EasyKey again");
     }
-    let _ = watcher.wait();
     score.finish();
 }
 
@@ -1220,6 +1197,59 @@ fn keep_picture(name: &str) {
     }
 }
 
+/// Does the text service of this thread belong to EasyKey?
+fn is_easykey_chosen() -> bool {
+    unsafe {
+        CoCreateInstance::<_, ITfThreadMgr>(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)
+            .and_then(|threads| threads.cast::<ITfLangBarItemMgr>())
+            .and_then(|items| items.GetItem(&GUID_LBI_INPUTMODE))
+            .and_then(|item| {
+                let mut info = TF_LANGBARITEMINFO::default();
+                item.GetInfo(&mut info)?;
+                Ok(info.clsidService == CLSID_TIP)
+            })
+            .unwrap_or(false)
+    }
+}
+
+/// The layout is Vietnamese with those too, so only the text service can tell
+/// the shell that EasyKey is not the one in use.
+fn chooses_itself_over_the_keyboards_of_windows() {
+    for (class, profile, name) in windows_vietnamese_keyboards() {
+        let (window, _) = text_box(w!("RICHEDIT50W"), true);
+        wait(Duration::from_millis(1500));
+        assert!(is_easykey_chosen(), "before {name}");
+        select_keyboard(
+            TF_PROFILETYPE_INPUTPROCESSOR,
+            LANGID_VI_VN,
+            class,
+            profile,
+            HKL::default(),
+        );
+        assert!(!is_easykey_chosen(), "{name} chosen by hand");
+        close(window);
+        let (window, _) = text_box(w!("RICHEDIT50W"), true);
+        wait(Duration::from_millis(1500));
+        assert!(!is_easykey_chosen(), "{name} stays in the next window");
+        press_switch_keys();
+        if !is_easykey_chosen() {
+            // They led to English, which needs no keyboard.
+            press_switch_keys();
+        }
+        assert!(is_easykey_chosen(), "the switch keys, after {name}");
+        println!("ok   {name}");
+        close(window);
+    }
+}
+
+fn press_switch_keys() {
+    press(VK_MENU, false);
+    press(VK_Z, false);
+    press(VK_Z, true);
+    press(VK_MENU, true);
+    wait(Duration::from_millis(1500));
+}
+
 /// Nobody has to press Win+Space: EasyKey chooses itself, but not again once
 /// the person chose another keyboard.
 #[test]
@@ -1230,7 +1260,7 @@ fn chooses_itself() {
     let mut check = |when: &str, by_text_service: bool| {
         score.judge(when, || {
             let (window, edit) = text_box(w!("RICHEDIT50W"), true);
-            pump(Duration::from_millis(1500), &mut 0);
+            wait(Duration::from_millis(1500));
             type_keys("vie");
             let composing = is_composing();
             type_keys("etj ");
@@ -1251,25 +1281,27 @@ fn chooses_itself() {
     check("after choosing the US keyboard", false);
     check("and in the next window", false);
     let (window, _) = text_box(w!("RICHEDIT50W"), true);
-    press(VK_MENU, false);
-    press(VK_Z, false);
-    press(VK_Z, true);
-    press(VK_MENU, true);
-    pump(Duration::from_millis(1500), &mut 0);
+    press_switch_keys();
     close(window);
     check("after the switch keys", true);
     score.finish();
+    chooses_itself_over_the_keyboards_of_windows();
 
-    // The switch keys led from Vietnamese to Mixed.
     let (window, _) = text_box(w!("RICHEDIT50W"), true);
-    pump(Duration::from_millis(1500), &mut 0);
-    for (next, picture) in [("EV", "mixed.png"), ("E", "english.png"), ("V", "viet.png")] {
+    wait(Duration::from_millis(1500));
+    let modes = ["V", "EV", "E"];
+    let (_, first) = mode_in_the_taskbar().expect("a mode in the taskbar");
+    let at = modes
+        .iter()
+        .position(|mode| *mode == first)
+        .expect("a mode");
+    for click in 0..=modes.len() {
         let (button, text) = mode_in_the_taskbar().expect("a mode in the taskbar");
-        assert_eq!(text, next);
-        keep_picture(picture);
+        assert_eq!(text, modes[(at + click) % modes.len()]);
+        keep_picture(&format!("{text}.png"));
         let area = RECT::default();
         unsafe { button.OnClick(TF_LBI_CLK_LEFT, POINT::default(), &area) }.unwrap();
-        pump(Duration::from_millis(1500), &mut 0);
+        wait(Duration::from_millis(1500));
     }
     close(window);
 }
