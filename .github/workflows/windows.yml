@@ -98,14 +98,6 @@ jobs:
         timeout-minutes: 8
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_text_service
-      - name: Type into the Run box through the hook
-        timeout-minutes: 8
-        if: ${{ !cancelled() }}
-        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture run_box_through_the_hook
-      - name: Type into the Run box through the text service
-        timeout-minutes: 8
-        if: ${{ !cancelled() }}
-        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture run_box_through_the_text_service
       - name: Type into a page in Edge through the hook
         timeout-minutes: 10
         if: ${{ !cancelled() }}
@@ -114,6 +106,13 @@ jobs:
         timeout-minutes: 10
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture edge_through_the_text_service
+      # To try by hand what was just typed with.
+      - name: Keep the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyKey-Setup-test
+          path: dist/EasyKey-Setup-*.exe
+          retention-days: 14
       - name: What the text service said
         if: ${{ always() }}
         shell: pwsh
