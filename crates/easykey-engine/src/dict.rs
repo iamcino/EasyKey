@@ -152,6 +152,15 @@ mod tests {
     }
 
     #[test]
+    fn common_st_words_stay_english_on_their_own() {
+        for keys in ["last", "list", "lost", "lust", "mist", "must", "rest"] {
+            for mixed in [false, true] {
+                assert_eq!(pair_choice(keys, mixed), Some(Lang::En), "{keys}");
+            }
+        }
+    }
+
+    #[test]
     fn revisable_words_are_sorted_pairs() {
         for list in [ENGLISH_BEFORE_ENGLISH, VIETNAMESE_BEFORE_VIETNAMESE] {
             assert!(list.windows(2).all(|w| w[0] < w[1]));

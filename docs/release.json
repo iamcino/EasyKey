@@ -1,7 +1,15 @@
 {
   "bad_versions": [],
   "notes": {
-    "vi": [],
-    "en": []
+    "vi": [
+      "Gõ tiếng Việt bằng bộ máy hoàn toàn mới, nhận ra từ tiếng Anh lẫn trong câu.",
+      "Nhớ chế độ Việt/Anh và bảng mã riêng cho từng ứng dụng, có chế độ game.",
+      "Giao diện mới, theo màu sáng, tối và màu nhấn của Windows."
+    ],
+    "en": [
+      "An all-new Vietnamese typing engine that recognises English words in a sentence.",
+      "Remembers the Vietnamese/English mode and encoding per app, with a game mode.",
+      "A new look that follows the light, dark and accent colours of Windows."
+    ]
   }
 }
