@@ -655,10 +655,10 @@ fn notepad_through_the_hook() {
 /// title tells what they hold; F8 empties them.
 const FORM: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
 <style>input { display: block; width: 90%; height: 15vh } #a { height: 60vh }</style>
-<input id="a"><input id="b" type="password"><input id="c">
+<input id="a"><input id="b" type="password"><textarea id="c"></textarea>
 <script>
   const fields = [a, b, c];
-  const tell = () => document.title = "form|" + fields.map(f => f.value).join("|") + "|";
+  const tell = () => document.title = "form|" + fields.map(f => f.value.replaceAll("\n", "/")).join("|") + "|";
   addEventListener("input", tell);
   addEventListener("keydown", e => {
     if (e.key != "F8") return;
@@ -681,7 +681,7 @@ fn run_in_edge(path: &str) {
     }
     let (mut wrong, mut late) = (0, 0);
     for start in 0..4 {
-        let (w, l) = type_after_a_start(path, start);
+        let (w, l) = type_after_a_start(path, start, &done);
         wrong += w;
         late += l;
     }
@@ -691,7 +691,7 @@ fn run_in_edge(path: &str) {
 }
 
 /// How many rounds went wrong and how many were late.
-fn type_after_a_start(path: &str, start: u32) -> (usize, usize) {
+fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usize) {
     let folder = std::env::temp_dir().join(format!("easykey-edge-{}-{start}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let page = folder.join("form.html");
@@ -755,6 +755,26 @@ fn type_after_a_start(path: &str, start: u32) -> (usize, usize) {
             }
         };
         println!("{result} {path} Edge {start}.{round}: {got:?}");
+    }
+    // Enter, Backspace and an arrow in the middle of the text, with nothing
+    // else to do for the computer.
+    if start == 3 {
+        done.store(true, Ordering::Relaxed);
+        pump(Duration::from_secs(2), &mut 0);
+        for round in 0..5 {
+            press(VK_F8, false);
+            press(VK_F8, true);
+            pump(Duration::from_millis(300), &mut 0);
+            assert_eq!(title_soon("form||||"), "form||||", "not in front");
+            type_keys("\t\t");
+            pump(Duration::from_secs(1), &mut 0);
+            type_keys("tieengs\nvieetj <,as{b");
+            let expected = "form|||tiếng/việt,bá|";
+            let got = title_soon(expected);
+            let result = if got == expected { "ok  " } else { "FAIL" };
+            wrong += usize::from(got != expected);
+            println!("{result} {path} Edge editing {round}: {got:?}");
+        }
     }
     // With the processes it started.
     let _ = std::process::Command::new("taskkill")
