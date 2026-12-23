@@ -1,0 +1,34 @@
+name: landing-rebuild
+
+# The landing page reads its patch notes from GitHub releases when it is
+# built. The release workflow only creates a draft; publishing it is a
+# manual step, and that publish starts this workflow, which asks the
+# landing page to rebuild. The address is a secret: never print it, and
+# a failed request never fails anything here.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  rebuild:
+    name: Rebuild the landing page
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 5
+    steps:
+      - name: Request the rebuild
+        shell: bash
+        env:
+          HOOK: ${{ secrets.LANDING_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "LANDING_DEPLOY_HOOK is not set; skipped"
+          elif curl -fsS --max-time 30 -o /dev/null -X POST "$HOOK" 2>/dev/null; then
+            echo "Rebuild requested"
+          else
+            echo "::warning::The landing page rebuild could not be requested"
+          fi
