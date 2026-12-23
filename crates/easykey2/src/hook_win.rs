@@ -611,6 +611,32 @@ impl HookRuntime {
         }
     }
 
+    /// Runs on the thread of the hooks, so no key comes in between.
+    fn settle(&self) {
+        let elsewhere = self.reset_pending.load(Ordering::SeqCst)
+            || self.focus_is_password.load(Ordering::SeqCst)
+            || self.password_gate.lock().map_or(true, |gate| {
+                gate.is_waiting() || gate.holds_raw(now_ms(), focused_control() as usize)
+            });
+        let types =
+            self.enabled.load(Ordering::SeqCst) && !self.pass_through.load(Ordering::SeqCst);
+        // With one of these down, a sent key would be a command.
+        let command = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(modifier_down);
+        if elsewhere || !types || command {
+            return;
+        }
+        let plan = self
+            .driver
+            .lock()
+            .ok()
+            .and_then(|mut driver| driver.settle());
+        if let Some(plan) = plan {
+            send_plan(&plan, self.is(Kind::Completes));
+        }
+    }
+
     fn type_key(&self, vk: u32, scan: u32) -> bool {
         if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
             return false;
@@ -829,7 +855,9 @@ pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, ki
             if gate.generation() == generation {
                 runtime.kind.store(kind as u8, Ordering::SeqCst);
             }
-            gate.resolve(generation, window, answer);
+            if gate.resolve(generation, window, answer) && answer == Answer::NotPassword {
+                tell_hook_thread(WM_SETTLE);
+            }
         }
     }
 }
@@ -963,6 +991,14 @@ pub fn install_for_shared(runtime: &Arc<HookRuntime>) -> bool {
             // Windows runs the hooks inside this call.
             let mut message: MSG = std::mem::zeroed();
             while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+                if message.message == WM_SETTLE {
+                    guarded(|| {
+                        if let Some(runtime) = shared() {
+                            runtime.settle();
+                        }
+                        false
+                    });
+                }
                 if message.message != WM_RENEW {
                     continue;
                 }
@@ -980,6 +1016,8 @@ pub fn install_for_shared(runtime: &Arc<HookRuntime>) -> bool {
 }
 
 const WM_RENEW: u32 = WM_APP + 1;
+/// A field turned out to hold no password.
+const WM_SETTLE: u32 = WM_APP + 2;
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 
 unsafe fn set_hooks() -> Option<[HHOOK; 2]> {
@@ -998,9 +1036,13 @@ unsafe fn set_hooks() -> Option<[HHOOK; 2]> {
 /// answer late a few times. So it is set again each time another app comes to
 /// the front.
 pub fn renew_hooks() {
+    tell_hook_thread(WM_RENEW);
+}
+
+fn tell_hook_thread(message: u32) {
     let thread = HOOK_THREAD.load(Ordering::SeqCst);
     if thread != 0 {
-        unsafe { PostThreadMessageW(thread, WM_RENEW, 0, 0) };
+        unsafe { PostThreadMessageW(thread, message, 0, 0) };
     }
 }
 

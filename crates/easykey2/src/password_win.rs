@@ -41,6 +41,8 @@ const UIA_E_TIMEOUT: u32 = 0x8013_1505;
 /// An answer that takes longer comes from a busy app, and one that was busy
 /// stays so for a while.
 const SLOW_CALL: Duration = Duration::from_millis(50);
+/// So does one that tells of a move this long after the key.
+const SLOW_MOVE_MS: u64 = 100;
 const SLOW_FOR: Duration = Duration::from_secs(5);
 
 /// When an app last told of a focus move.
@@ -149,6 +151,8 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
     };
     let started = crate::hook_win::now_ms();
     let since = question.waiting_since.unwrap_or(started);
+    // The field it names, since when, and the last move it told of by then.
+    let mut steady: Option<(IUIAutomationElement, u64, u64)> = None;
     for attempt in 0.. {
         let call = Instant::now();
         let found = focused_element(automation);
@@ -178,13 +182,25 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
                 .map(|field| field.element);
             return;
         }
+        let now = crate::hook_win::now_ms();
+        let moved_at = MOVED_AT.load(Ordering::SeqCst);
+        steady = field.as_ref().map(|field| match steady.take() {
+            Some(before)
+                if before.2 == moved_at && is_same(automation, &before.0, &field.element) =>
+            {
+                before
+            }
+            _ => (field.element.clone(), now, moved_at),
+        });
         let asked = Asked {
             attempt,
-            for_ms: crate::hook_win::now_ms().saturating_sub(since),
+            steady_ms: steady.as_ref().map_or(0, |field| now - field.1),
+            for_ms: now.saturating_sub(since),
             waiting: question.waiting_since.is_some(),
             known: question.known,
             tab: question.tab,
-            slow: memory.slow_at.is_some_and(|at| at.elapsed() < SLOW_FOR),
+            slow: memory.slow_at.is_some_and(|at| at.elapsed() < SLOW_FOR)
+                || moved_at.saturating_sub(since) > SLOW_MOVE_MS,
         };
         if let Some(answer) = judge(reply, asked) {
             let kind = field.as_ref().map_or(Kind::Text, |field| field.kind);

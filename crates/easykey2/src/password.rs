@@ -31,6 +31,11 @@ const SAME_FIELD_WAIT_SLOW_MS: u64 = 1000;
 /// believed later than after a click.
 const SAME_FIELD_WAIT_TAB_MS: u64 = 800;
 const SAME_FIELD_WAIT_TAB_SLOW_MS: u64 = 3000;
+/// Another field counts only once the app has kept to it for this long after
+/// Tab. A busy browser first tells of a move that it owed from before the Tab,
+/// and only then of the one to a password field.
+const STEADY_MS: u64 = 200;
+const STEADY_SLOW_MS: u64 = 1000;
 /// And how often it must have said so: on a slow computer that takes longer.
 const SAME_FIELD_TIMES: u32 = 10;
 /// An app builds its automation tree on the first question and may
@@ -87,6 +92,8 @@ pub struct Asked {
     pub slow: bool,
     /// The key was Tab.
     pub tab: bool,
+    /// For how long it has named this field, with no move in between.
+    pub steady_ms: u64,
 }
 
 /// The answer to take from `reply`, or `None` to ask again.
@@ -108,7 +115,13 @@ pub fn judge(reply: Reply, asked: Asked) -> Option<Answer> {
                 (true, true) => SAME_FIELD_WAIT_TAB_SLOW_MS,
             };
             let too_soon = asked.for_ms < wait || asked.attempt < SAME_FIELD_TIMES;
+            let steady = if asked.slow {
+                STEADY_SLOW_MS
+            } else {
+                STEADY_MS
+            };
             (asked.waiting && maybe_old && too_soon)
+                || (asked.waiting && asked.tab && !is_password && asked.steady_ms < steady)
                 || (first_contact && !is_password && !is_edit && asked.attempt < RETRIES)
         }
     };
@@ -231,6 +244,7 @@ mod tests {
             known,
             slow: false,
             tab: false,
+            steady_ms: 0,
         }
     }
 
@@ -297,6 +311,7 @@ mod tests {
             let after = |for_ms| Asked {
                 slow,
                 tab: true,
+                steady_ms: for_ms,
                 ..asked(50, true, for_ms, true)
             };
             assert_eq!(judge(field(false, true), after(wait - 1)), None);
@@ -314,6 +329,29 @@ mod tests {
             judge(field(false, true), asked(0, false, 0, false)),
             Some(Answer::NotPassword)
         );
+    }
+
+    #[test]
+    fn after_tab_another_field_must_last() {
+        let field = |is_password| Reply::Field {
+            is_password,
+            is_edit: true,
+            maybe_old: false,
+            first_contact: false,
+        };
+        let after = |slow, steady_ms| Asked {
+            slow,
+            tab: true,
+            steady_ms,
+            ..asked(2, true, 5_000, true)
+        };
+        assert_eq!(judge(field(false), after(false, 199)), None);
+        assert_eq!(judge(field(false), after(true, 999)), None);
+        for asked in [after(false, 200), after(true, 1000)] {
+            assert_eq!(judge(field(false), asked), Some(Answer::NotPassword));
+        }
+        // A password is safe to believe at once.
+        assert_eq!(judge(field(true), after(true, 0)), Some(Answer::Password));
     }
 
     #[test]
