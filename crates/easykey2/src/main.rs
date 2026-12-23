@@ -114,7 +114,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Ok(mut window) = shown_by_signal.lock() {
         *window = Some(ui.as_weak());
     }
-    let _settings_motion_timer = easykey2::watch_windows_motion_preference(&ui);
+    let settings_motion_timer = easykey2::watch_windows_motion_preference(&ui);
     wire_settings_window(&ui, shell.clone());
     wire_window_chrome(&ui);
 
@@ -363,12 +363,24 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     #[cfg(windows)]
-    let _frame_timer = bind_native_frame(&ui);
-    #[cfg(windows)]
-    let _onboarding_frame_timer = onboarding.as_ref().map(bind_onboarding_native_frame);
-    let _onboarding_motion_timer = onboarding
+    let _settings_timers =
+        easykey2::WindowTimers::new(&ui, vec![bind_native_frame(&ui), settings_motion_timer]);
+    #[cfg(not(windows))]
+    let _settings_timers = settings_motion_timer;
+    let onboarding_motion_timer = onboarding
         .as_ref()
         .map(easykey2::watch_windows_motion_preference);
+    #[cfg(windows)]
+    let _onboarding_timers =
+        onboarding
+            .as_ref()
+            .zip(onboarding_motion_timer)
+            .map(|(onboarding, motion)| {
+                let frame = bind_onboarding_native_frame(onboarding);
+                easykey2::WindowTimers::new(onboarding, vec![frame, motion])
+            });
+    #[cfg(not(windows))]
+    let _onboarding_timers = onboarding_motion_timer;
 
     if smoke {
         let weak = ui.as_weak();

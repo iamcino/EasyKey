@@ -478,10 +478,13 @@ fn focused_box() -> Option<HWND> {
 fn run_in_notepad(path: &str, langid: u16) {
     let file = std::env::temp_dir().join(format!("easykey-{}.txt", std::process::id()));
     std::fs::write(&file, "").unwrap();
-    let mut notepad = std::process::Command::new("notepad.exe")
-        .arg(&file)
-        .spawn()
-        .unwrap();
+    let open = || {
+        std::process::Command::new("notepad.exe")
+            .arg(&file)
+            .spawn()
+            .unwrap()
+    };
+    let mut notepad = open();
     let name = file.file_stem().unwrap().to_str().unwrap().to_owned();
     let title = || title_of(unsafe { GetForegroundWindow() });
     let to_front = || {
@@ -507,6 +510,20 @@ fn run_in_notepad(path: &str, langid: u16) {
     };
     to_front();
     pump(Duration::from_secs(3), &mut 0);
+    // While the Store updates Notepad, Windows opens the one from before.
+    let limit = Instant::now() + Duration::from_secs(240);
+    while focused_box().is_none() {
+        assert!(Instant::now() < limit, "no Notepad of Windows 11");
+        if title().contains(&name) {
+            unsafe {
+                let _ = PostMessageW(Some(GetForegroundWindow()), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+        pump(Duration::from_secs(10), &mut 0);
+        notepad = open();
+        to_front();
+        pump(Duration::from_secs(3), &mut 0);
+    }
     let ui = unsafe {
         let window = GetForegroundWindow();
         let thread = GetWindowThreadProcessId(window, None);

@@ -1188,6 +1188,56 @@ pub fn bind_onboarding_native_frame(ui: &OnboardingWindow) -> slint::Timer {
     })
 }
 
+/// The timers of a window that stays around when it is closed. They rest
+/// while it is hidden: next to the clock EasyKey must cost nothing.
+#[cfg(windows)]
+pub struct WindowTimers {
+    timers: Vec<slint::Timer>,
+    until_hidden: slint::Timer,
+}
+
+#[cfg(windows)]
+impl WindowTimers {
+    pub fn new<C: ComponentHandle + 'static>(ui: &C, timers: Vec<slint::Timer>) -> Rc<Self> {
+        use slint::winit_030::{EventResult, WinitWindowAccessor};
+        let this = Rc::new(WindowTimers {
+            timers,
+            until_hidden: slint::Timer::default(),
+        });
+        let (weak, window) = (Rc::downgrade(&this), ui.as_weak());
+        this.until_hidden.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(1),
+            move || {
+                let hidden = window.upgrade().is_none_or(|ui| !is_shown(ui.window()));
+                if let (true, Some(this)) = (hidden, weak.upgrade()) {
+                    this.timers.iter().for_each(slint::Timer::stop);
+                    this.until_hidden.stop();
+                }
+            },
+        );
+        // Windows sends a window events as soon as it is shown again.
+        let weak = Rc::downgrade(&this);
+        ui.window().on_winit_window_event(move |window, _| {
+            if let Some(this) = weak.upgrade() {
+                if !this.until_hidden.running() && is_shown(window) {
+                    this.timers.iter().for_each(slint::Timer::restart);
+                    this.until_hidden.restart();
+                }
+            }
+            EventResult::Propagate
+        });
+        this
+    }
+}
+
+#[cfg(windows)]
+fn is_shown(window: &slint::Window) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    cino_ui::window::win32_handle(window)
+        .is_some_and(|handle| unsafe { IsWindowVisible(handle as _) } != 0)
+}
+
 pub fn wire_window_chrome(ui: &SettingsWindow) {
     let weak = ui.as_weak();
     ui.on_drag_window(move || {
