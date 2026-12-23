@@ -1,7 +1,8 @@
 //! The shortcut list as a text file: one `ko:không` on each line, as other
 //! Vietnamese keyboards write it.
 
-use crate::settings::{Settings, ShortcutEntry};
+use crate::convert;
+use crate::settings::{Encoding, Settings, ShortcutEntry};
 
 const MAX_TRIGGER: usize = 256;
 const MAX_REPLACEMENT: usize = 4096;
@@ -22,7 +23,45 @@ pub fn entry(trigger: &str, replacement: &str) -> Option<ShortcutEntry> {
     })
 }
 
-/// UTF-8, or UTF-16 with its mark, as Notepad saves "Unicode".
+/// What Western Windows shows for the bytes 0x80 to 0x9F.
+const WINDOWS_1252: [char; 32] = [
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
+    '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+];
+
+fn western(byte: u8) -> char {
+    match byte {
+        0x80..=0x9F => WINDOWS_1252[usize::from(byte - 0x80)],
+        _ => char::from(byte),
+    }
+}
+
+fn western_byte(c: char) -> Option<u8> {
+    let special = WINDOWS_1252.iter().position(|special| *special == c);
+    match special {
+        Some(at) => Some(0x80 + at as u8),
+        None => u8::try_from(c).ok(),
+    }
+}
+
+/// `khÃ´ng` back to `không`: another program took UTF-8 for Western text and
+/// saved what it saw. Anything else stays as it is.
+fn repair(line: &str) -> Option<String> {
+    let bytes: Vec<u8> = line.chars().map(western_byte).collect::<Option<_>>()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// A file from before Unicode, in TCVN3 or VNI.
+fn old_encoding(bytes: &[u8]) -> Option<String> {
+    let text: String = bytes.iter().map(|byte| western(*byte)).collect();
+    match convert::detect(&text) {
+        Encoding::Unicode => None,
+        encoding => Some(convert::decode(&text, encoding)),
+    }
+}
+
+/// UTF-8, UTF-16 with its mark, as Notepad saves "Unicode", or an old
+/// Vietnamese encoding.
 fn decode(bytes: &[u8]) -> Option<String> {
     let wide = |read: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = bytes[2..]
@@ -35,7 +74,9 @@ fn decode(bytes: &[u8]) -> Option<String> {
         [0xFF, 0xFE, ..] => wide(u16::from_le_bytes),
         [0xFE, 0xFF, ..] => wide(u16::from_be_bytes),
         [0xEF, 0xBB, 0xBF, text @ ..] => String::from_utf8(text.to_vec()).ok(),
-        text => String::from_utf8(text.to_vec()).ok(),
+        text => String::from_utf8(text.to_vec())
+            .ok()
+            .or_else(|| old_encoding(text)),
     }
 }
 
@@ -45,6 +86,9 @@ pub fn read(bytes: &[u8]) -> Option<Vec<ShortcutEntry>> {
     let text = decode(bytes)?;
     let mut entries: Vec<ShortcutEntry> = Vec::new();
     for line in text.lines().filter(|line| !line.starts_with(';')) {
+        let line = repair(line).unwrap_or_else(|| line.to_owned());
+        // Marks that stand apart from their letters join them.
+        let line = convert::decode(&line, Encoding::Unicode);
         let Some((trigger, replacement)) = line.split_once('\t').or_else(|| line.split_once(':'))
         else {
             continue;
@@ -128,6 +172,33 @@ mod tests {
         assert_eq!(pairs(&read(&wide).unwrap()), wanted);
         assert_eq!(read(b"just a letter"), None);
         assert_eq!(read(b"\x00\xFF\x80:"), None);
+    }
+
+    #[test]
+    fn marks_come_through_in_any_encoding() {
+        let text = "ko:không\r\nvn:Việt Nam\r\nla:là\r\ndc:được\r\nhn:Hà Nội\r\n";
+        let wanted = read(text.as_bytes()).unwrap();
+        assert_eq!(wanted.len(), 5);
+        let bytes = |text: &str| -> Vec<u8> {
+            let bytes: Option<Vec<u8>> = text.chars().map(western_byte).collect();
+            bytes.unwrap()
+        };
+        for encoding in [Encoding::Tcvn3, Encoding::VniWindows] {
+            let file = bytes(&convert::encode(text, encoding));
+            assert_eq!(read(&file).as_ref(), Some(&wanted), "{encoding:?}");
+        }
+        let apart =
+            easykey_engine::convert_code_table(text, easykey_engine::CodeTable::UnicodeCombining);
+        assert_ne!(apart, text);
+        assert_eq!(read(apart.as_bytes()).as_ref(), Some(&wanted));
+        // Saved by a program that took UTF-8 for Western text.
+        let mangled: String = text.bytes().map(western).collect();
+        assert!(mangled.starts_with("ko:khÃ´ng"));
+        assert_eq!(read(mangled.as_bytes()).as_ref(), Some(&wanted));
+        assert_eq!(
+            pairs(&read("a:café\r\nb:naïve Ã".as_bytes()).unwrap()),
+            [("a", "café"), ("b", "naïve Ã")]
+        );
     }
 
     #[test]
