@@ -305,6 +305,8 @@ pub struct HookRuntime {
     last_focus: AtomicUsize,
     /// Cached Win32 password verdict for `last_focus`.
     focus_is_password: AtomicBool,
+    /// It answered that it is not one, so nobody else has to be asked.
+    focus_is_plain_text: AtomicBool,
     /// UI Automation verdict for fields without a window of their own.
     password_gate: Mutex<PasswordGate>,
     /// Legacy guard holds: the switch chord and input belong to Legacy.
@@ -324,6 +326,7 @@ impl HookRuntime {
             reset_pending: AtomicBool::new(false),
             last_focus: AtomicUsize::new(0),
             focus_is_password: AtomicBool::new(false),
+            focus_is_plain_text: AtomicBool::new(false),
             password_gate: Mutex::new(PasswordGate::default()),
             legacy_hold: AtomicBool::new(false),
             pass_through: AtomicBool::new(false),
@@ -440,8 +443,11 @@ impl HookRuntime {
         let focus = focused_control();
         if self.last_focus.swap(focus as usize, Ordering::SeqCst) != focus as usize {
             self.reset_driver();
+            let password = control_is_password(focus);
             self.focus_is_password
-                .store(control_is_password(focus), Ordering::SeqCst);
+                .store(password == Some(true), Ordering::SeqCst);
+            self.focus_is_plain_text
+                .store(password == Some(false), Ordering::SeqCst);
         }
         if self.reset_pending.swap(false, Ordering::SeqCst) {
             self.reset_driver();
@@ -497,7 +503,7 @@ impl HookRuntime {
         // Password fields never compose: raw keys reach the host.
         let (raw, waiting) = if self.focus_is_password.load(Ordering::SeqCst) {
             (true, false)
-        } else if posts_to.is_some() {
+        } else if posts_to.is_some() || self.focus_is_plain_text.load(Ordering::SeqCst) {
             // The box owns a window, so that check has the answer. The other
             // one waits for the app, which may be busy.
             (false, false)
@@ -690,21 +696,23 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&class[..len.max(0) as usize])
 }
 
-fn control_is_password(hwnd: HWND) -> bool {
+/// `None` when the control cannot tell: not a text box of Windows, or its
+/// app is busy.
+fn control_is_password(hwnd: HWND) -> Option<bool> {
     const EM_GETPASSWORDCHAR: u32 = 0x00D2;
     if hwnd.is_null() {
-        return false;
+        return None;
     }
     unsafe {
         let class = class_name(hwnd);
         if !class.to_ascii_lowercase().contains("edit") {
-            return false;
+            return None;
         }
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let mut password_char: usize = 0;
         // Bounded cross-process query: a hung host cannot stall the
         // low-level hook past 30 ms.
-        SendMessageTimeoutW(
+        let answered = SendMessageTimeoutW(
             hwnd,
             EM_GETPASSWORDCHAR,
             0,
@@ -712,8 +720,9 @@ fn control_is_password(hwnd: HWND) -> bool {
             SMTO_ABORTIFHUNG,
             30,
             &mut password_char,
-        );
-        is_password_control(&class, style, password_char as u32)
+        ) != 0;
+        let password = is_password_control(&class, style, password_char as u32);
+        (password || answered).then_some(password)
     }
 }
 
