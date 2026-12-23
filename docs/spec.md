@@ -326,7 +326,9 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     fields without a window of their own (browsers, WPF, Electron) a
     worker thread asks UI Automation for the focused element's
     `IsPassword`. It reads no name, value or text.
-  - While that answer is on its way, keys stay raw for at most 250 ms.
+  - While that answer is on its way, keys stay raw. A busy app is
+    asked again for 1 s, and one that still names the field from before
+    the Tab or click for 200 ms.
     If it is no password field, the next key puts the marks right. In a
     password field the keys are forgotten.
     An app that gives no answer then types normally.

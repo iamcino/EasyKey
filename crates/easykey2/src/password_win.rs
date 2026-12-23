@@ -7,7 +7,7 @@
 
 #![cfg(windows)]
 
-use crate::password::Answer;
+use crate::password::{judge, Reply};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Once;
@@ -19,8 +19,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomation2, SetWinEventHook, UIA_EditControlTypeId,
-    HWINEVENTHOOK,
+    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, SetWinEventHook,
+    UIA_EditControlTypeId, HWINEVENTHOOK,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, EVENT_OBJECT_FOCUS, MSG,
@@ -32,10 +32,10 @@ const WM_PROBE: u32 = WM_APP + 1;
 const CALL_TIMEOUT_MS: u32 = 150;
 /// The hook sees Tab and clicks before the app does; let focus move.
 const FOCUS_SETTLE: Duration = Duration::from_millis(15);
-/// An app builds its automation tree on the first question and may
-/// answer with the page instead of the field, so ask again.
-const FIRST_CONTACT_RETRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(60);
+const SAME_FIELD_DELAY: Duration = Duration::from_millis(15);
+/// The app did not answer within [`CALL_TIMEOUT_MS`].
+const UIA_E_TIMEOUT: u32 = 0x8013_1505;
 
 static WORKER_THREAD: AtomicU32 = AtomicU32::new(0);
 static STARTED: Once = Once::new();
@@ -107,6 +107,7 @@ fn run() {
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
         );
         let mut known_apps = HashSet::new();
+        let mut last = None;
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             if message.message != WM_PROBE {
                 DispatchMessageW(&message);
@@ -115,46 +116,90 @@ fn run() {
             std::thread::sleep(FOCUS_SETTLE);
             // Several events for one focus move need one probe.
             while PeekMessageW(&mut message, None, WM_PROBE, WM_PROBE, PM_REMOVE).as_bool() {}
-            probe(&automation, &mut known_apps);
+            probe(&automation, &mut known_apps, &mut last);
         }
     }
 }
 
-fn probe(automation: &IUIAutomation, known_apps: &mut HashSet<i32>) {
-    let Some((generation, window)) = crate::hook_win::password_question() else {
+fn probe(
+    automation: &IUIAutomation,
+    known_apps: &mut HashSet<i32>,
+    last: &mut Option<IUIAutomationElement>,
+) {
+    let Some(question) = crate::hook_win::password_question() else {
         return;
     };
-    let mut answer = Answer::Unavailable;
-    for attempt in 0..=FIRST_CONTACT_RETRIES {
-        let Some((is_password, is_edit, app)) = focused_element(automation) else {
-            break;
+    let started = crate::hook_win::now_ms();
+    for attempt in 0.. {
+        let (reply, field) = match focused_element(automation) {
+            Ok(field) => {
+                let reply = Reply::Field {
+                    is_password: field.is_password,
+                    is_edit: field.is_edit,
+                    same_as_before: last
+                        .as_ref()
+                        .is_some_and(|last| is_same(automation, last, &field.element)),
+                    first_contact: !known_apps.contains(&field.app),
+                };
+                (reply, Some(field))
+            }
+            Err(error) if error.code().0 as u32 == UIA_E_TIMEOUT => (Reply::Busy, None),
+            Err(_) => (Reply::Failed, None),
         };
-        answer = if is_password {
-            Answer::Password
-        } else {
-            Answer::NotPassword
-        };
-        let first_contact = !known_apps.contains(&app);
-        if is_password || is_edit || !first_contact || attempt == FIRST_CONTACT_RETRIES {
-            known_apps.insert(app);
-            break;
+        // Moved again: the next message asks about that.
+        if crate::hook_win::password_question().map(|q| q.generation) != Some(question.generation) {
+            return;
         }
-        std::thread::sleep(RETRY_DELAY);
+        let since = question.waiting_since.unwrap_or(started);
+        let asked_for = crate::hook_win::now_ms().saturating_sub(since);
+        let waiting = question.waiting_since.is_some();
+        if let Some(answer) = judge(reply, attempt, waiting, asked_for) {
+            if let Some(field) = field {
+                known_apps.insert(field.app);
+                *last = Some(field.element);
+            }
+            crate::hook_win::password_answer(question.generation, question.window, answer);
+            return;
+        }
+        std::thread::sleep(match reply {
+            Reply::Field {
+                same_as_before: true,
+                ..
+            } => SAME_FIELD_DELAY,
+            _ => RETRY_DELAY,
+        });
     }
-    crate::hook_win::password_answer(generation, window, answer);
 }
 
-fn focused_element(automation: &IUIAutomation) -> Option<(bool, bool, i32)> {
+struct Focused {
+    element: IUIAutomationElement,
+    is_password: bool,
+    is_edit: bool,
+    app: i32,
+}
+
+fn focused_element(automation: &IUIAutomation) -> windows::core::Result<Focused> {
     // SAFETY: calls on interfaces owned by this thread.
     unsafe {
-        let element = automation.GetFocusedElement().ok()?;
-        let is_password = element.CurrentIsPassword().ok()?.as_bool();
-        let is_edit = element
-            .CurrentControlType()
-            .is_ok_and(|kind| kind == UIA_EditControlTypeId);
-        let app = element.CurrentProcessId().unwrap_or(0);
-        Some((is_password, is_edit, app))
+        let element = automation.GetFocusedElement()?;
+        Ok(Focused {
+            is_password: element.CurrentIsPassword()?.as_bool(),
+            is_edit: element
+                .CurrentControlType()
+                .is_ok_and(|kind| kind == UIA_EditControlTypeId),
+            app: element.CurrentProcessId().unwrap_or(0),
+            element,
+        })
     }
+}
+
+fn is_same(
+    automation: &IUIAutomation,
+    one: &IUIAutomationElement,
+    other: &IUIAutomationElement,
+) -> bool {
+    // SAFETY: calls on interfaces owned by this thread.
+    unsafe { automation.CompareElements(one, other) }.is_ok_and(|same| same.as_bool())
 }
 
 #[cfg(test)]
@@ -196,9 +241,9 @@ mod tests {
         };
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(45) {
-            if let Some((is_password, is_edit, owner)) = focused_element(&automation) {
-                if owner == app && is_edit {
-                    return Some((is_password, is_edit));
+            if let Ok(field) = focused_element(&automation) {
+                if field.app == app && field.is_edit {
+                    return Some((field.is_password, field.is_edit));
                 }
             }
             std::thread::sleep(Duration::from_millis(200));

@@ -9,6 +9,8 @@
 //! types. Both need a desktop nobody else is typing on.
 #![cfg(windows)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
@@ -609,7 +611,27 @@ const FORM: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
 
 /// Types into a page in Edge and goes on with Tab, without a pause.
 fn run_in_edge(path: &str) {
-    let folder = std::env::temp_dir().join(format!("easykey-edge-{}", std::process::id()));
+    // A busy computer, and Edge just started: then Edge is slow to say which
+    // field has the focus.
+    let done = Arc::new(AtomicBool::new(false));
+    for _ in 0..3 * std::thread::available_parallelism().unwrap().get() {
+        let done = done.clone();
+        std::thread::spawn(move || while !done.load(Ordering::Relaxed) {});
+    }
+    let (mut wrong, mut late) = (0, 0);
+    for start in 0..4 {
+        let (w, l) = type_after_a_start(path, start);
+        wrong += w;
+        late += l;
+    }
+    done.store(true, Ordering::Relaxed);
+    assert_eq!(wrong, 0, "{wrong} wrong");
+    assert!(late <= 4, "{late} of 40 late");
+}
+
+/// How many rounds went wrong and how many were late.
+fn type_after_a_start(path: &str, start: u32) -> (usize, usize) {
+    let folder = std::env::temp_dir().join(format!("easykey-edge-{}-{start}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let page = folder.join("form.html");
     std::fs::write(&page, FORM).unwrap();
@@ -640,25 +662,53 @@ fn run_in_edge(path: &str) {
         pump(Duration::from_millis(500), &mut 0);
     }
     pump(Duration::from_secs(2), &mut 0);
-    let mut wrong = 0;
-    for round in 0..40 {
+    // The page may be slow to show what it got.
+    let title_soon = |expected: &str| {
+        let limit = Instant::now() + Duration::from_secs(20);
+        while title() != expected && Instant::now() < limit {
+            pump(Duration::from_millis(100), &mut 0);
+        }
+        title()
+    };
+    let (mut wrong, mut late) = (0, 0);
+    for round in 0..10 {
         press(VK_F8, false);
         press(VK_F8, true);
         pump(Duration::from_millis(300), &mut 0);
-        assert_eq!(title(), "form||||", "the page is not in front");
-        type_keys("tieengs\ttieengs\tvieetj");
-        pump(Duration::from_millis(300), &mut 0);
-        let got = title();
-        let ok = got == "form|tiếng|tieengs|việt|";
-        wrong += usize::from(!ok);
-        println!(
-            "{} {path} Edge {round}: {got:?}",
-            if ok { "ok  " } else { "FAIL" }
-        );
+        assert_eq!(title_soon("form||||"), "form||||", "not in front");
+        type_keys("tieengs\ttieengs\tvieetj ");
+        let expected = "form|tiếng|tieengs|việt |";
+        let got = title_soon(expected);
+        let fields: Vec<&str> = got.split('|').collect();
+        // While Edge is stuck nobody knows which field has the focus: then a
+        // word stays as typed. A password always does.
+        let result = match fields[..] {
+            _ if got == expected => "ok  ",
+            ["form", "tiếng" | "tieengs", "tieengs", "việt " | "vieetj ", ""] => {
+                late += 1;
+                "late"
+            }
+            _ => {
+                wrong += 1;
+                "FAIL"
+            }
+        };
+        println!("{result} {path} Edge {start}.{round}: {got:?}");
     }
-    let _ = edge.kill();
+    // With the processes it started.
+    let _ = std::process::Command::new("taskkill")
+        .args(["/F", "/T", "/PID", &edge.id().to_string()])
+        .output();
     let _ = edge.wait();
-    assert_eq!(wrong, 0, "{wrong} wrong");
+    let limit = Instant::now() + Duration::from_secs(20);
+    while visible_windows()
+        .iter()
+        .any(|window| title_of(*window).starts_with("form|"))
+    {
+        assert!(Instant::now() < limit, "Edge does not close");
+        pump(Duration::from_millis(200), &mut 0);
+    }
+    (wrong, late)
 }
 
 #[test]

@@ -625,15 +625,27 @@ pub fn refresh_shared(settings: &Settings) {
     }
 }
 
-/// What the password worker should look at: the current question and the
-/// focused window. `None` while no check is wanted.
-pub(crate) fn password_question() -> Option<(u32, usize)> {
+/// What the password worker should look at.
+pub(crate) struct PasswordQuestion {
+    pub generation: u32,
+    /// The focused window.
+    pub window: usize,
+    /// See [`PasswordGate::waiting_since`].
+    pub waiting_since: Option<u64>,
+}
+
+/// `None` while no check is wanted.
+pub(crate) fn password_question() -> Option<PasswordQuestion> {
     let runtime = shared()?;
     if !runtime.password_check_on() {
         return None;
     }
-    let generation = runtime.password_gate.lock().ok()?.generation();
-    Some((generation, focused_control() as usize))
+    let gate = *runtime.password_gate.lock().ok()?;
+    Some(PasswordQuestion {
+        generation: gate.generation(),
+        window: focused_control() as usize,
+        waiting_since: gate.waiting_since(),
+    })
 }
 
 pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer) {
@@ -644,7 +656,7 @@ pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer) {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
