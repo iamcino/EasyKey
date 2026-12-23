@@ -1046,7 +1046,7 @@ fn register_machine() -> Result<()> {
     let class = format!(r"Software\Classes\CLSID\{}", guid_str(&CLSID_TIP));
     let server = format!(r"{class}\InprocServer32");
     reg_set_sz_root(HKEY_LOCAL_MACHINE, &class, None, DISPLAY_NAME)?;
-    reg_set_sz_root(HKEY_LOCAL_MACHINE, &server, None, &dll)?;
+    reg_set_sz_root(HKEY_LOCAL_MACHINE, &server, None, &crate::entry_dll(&dll))?;
     reg_set_sz_root(
         HKEY_LOCAL_MACHINE,
         &server,

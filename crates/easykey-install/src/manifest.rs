@@ -26,6 +26,17 @@ pub struct Manifest {
     pub size: u64,
     #[serde(default)]
     pub notes: Notes,
+    /// The package for ARM64; the fields above are the one for x64. After
+    /// [`Manifest::parse`] they are the ones for this build.
+    #[serde(default)]
+    pub arm64: Option<Arm64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Arm64 {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -47,7 +58,12 @@ pub enum ManifestError {
 }
 
 pub fn package_file(version: &Version) -> String {
-    format!("EasyKey-Setup-{version}.exe")
+    let arm64 = if cfg!(target_arch = "aarch64") {
+        "-arm64"
+    } else {
+        ""
+    };
+    format!("EasyKey-Setup-{version}{arm64}.exe")
 }
 
 /// The only places a package of this version can be published.
@@ -82,6 +98,9 @@ impl Manifest {
     pub fn parse(bytes: &[u8], pins: &[String]) -> Result<Self, ManifestError> {
         let mut manifest: Manifest =
             serde_json::from_slice(bytes).map_err(|e| ManifestError::Format(e.to_string()))?;
+        if cfg!(target_arch = "aarch64") {
+            manifest.use_arm64()?;
+        }
         manifest.sha256.make_ascii_lowercase();
         manifest.signer_thumbprint.make_ascii_lowercase();
         if !is_sha256(&manifest.sha256) {
@@ -97,6 +116,17 @@ impl Manifest {
             return Err(ManifestError::ForeignSigner);
         }
         Ok(manifest)
+    }
+
+    fn use_arm64(&mut self) -> Result<(), ManifestError> {
+        let package = self
+            .arm64
+            .take()
+            .ok_or_else(|| ManifestError::Format("arm64".into()))?;
+        self.url = package.url;
+        self.sha256 = package.sha256;
+        self.size = package.size;
+        Ok(())
     }
 
     /// There is no downgrade path (R-UPD-4).
@@ -193,6 +223,23 @@ pub(crate) mod tests {
         assert_ne!(file.to_lowercase(), "easykey.exe");
         assert_ne!(MANIFEST_FILE, "version.json");
         assert!(MANIFEST_URLS.iter().all(|url| url.ends_with(MANIFEST_FILE)));
+    }
+
+    #[test]
+    fn an_arm64_build_takes_its_own_package() {
+        let mut manifest: Manifest = serde_json::from_slice(&sample(|m| {
+            m["arm64"] = serde_json::json!({"url": "arm", "sha256": "ef", "size": 7});
+        }))
+        .unwrap();
+        manifest.use_arm64().unwrap();
+        assert_eq!(
+            (&*manifest.url, &*manifest.sha256, manifest.size),
+            ("arm", "ef", 7)
+        );
+        assert!(
+            manifest.use_arm64().is_err(),
+            "never the package for another processor"
+        );
     }
 
     #[test]

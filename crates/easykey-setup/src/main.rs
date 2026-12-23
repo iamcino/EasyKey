@@ -151,6 +151,9 @@ mod app {
     }
 
     fn install(options: Options) -> Result<(), u32> {
+        if machine::is_wrong_processor() {
+            return Err(Failure::WrongProcessor as u32);
+        }
         elevated(MACHINE_INSTALL)?;
         // From here EasyKey is installed. A per-user step that fails does
         // not undo that: the shell repeats them when it starts.
@@ -214,6 +217,10 @@ mod app {
             (_, Some(Failure::Unregistration)) => (
                 "Windows vẫn giữ một phần đăng ký của bộ gõ. Hãy khởi động lại máy rồi thử lại.",
                 "Windows still holds part of the keyboard's registration. Restart the PC and try again.",
+            ),
+            (_, Some(Failure::WrongProcessor)) => (
+                "Máy này dùng chip ARM. Hãy tải bản EasyKey có chữ arm64 trong tên tệp.",
+                "This PC has an ARM processor. Download the EasyKey file with arm64 in its name.",
             ),
             _ if removal => (
                 "Có tệp chưa xoá được. Hãy đóng các ứng dụng đang mở rồi thử lại.",

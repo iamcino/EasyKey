@@ -19,6 +19,8 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+use windows::Win32::System::SystemInformation::{IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_ARM64};
+use windows::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
 use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_ProgramFiles, FOLDERID_System};
 use windows::Win32::UI::TextServices::{
     CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, ITfCategoryMgr,
@@ -37,6 +39,9 @@ pub enum Failure {
     UninstallEntry = 5,
     /// The keyboard is still registered.
     Unregistration = 6,
+    /// This is the package for x64 and the PC has an ARM64 processor. It
+    /// would run, but no app there could load the text service.
+    WrongProcessor = 7,
 }
 
 impl Failure {
@@ -46,6 +51,7 @@ impl Failure {
             Self::Registration,
             Self::UninstallEntry,
             Self::Unregistration,
+            Self::WrongProcessor,
         ]
         .into_iter()
         .find(|failure| *failure as u32 == code)
@@ -55,12 +61,18 @@ impl Failure {
 #[derive(Clone, Copy)]
 pub struct Package<'a> {
     pub version: &'a str,
-    pub shell: Packed<'a>,
-    pub tip: Packed<'a>,
+    /// Name in the install folder and content. [`SHELL_EXE`] and
+    /// [`TIP_DLL`] are always there.
+    pub files: &'a [(&'a str, Packed<'a>)],
 }
 
 fn clsid_key() -> String {
     format!(r"Software\Classes\CLSID\{}", guid(CLSID_TIP))
+}
+
+/// Where 32-bit apps look.
+fn clsid32_key() -> String {
+    format!(r"Software\Classes\WOW6432Node\CLSID\{}", guid(CLSID_TIP))
 }
 
 fn ctf_key() -> String {
@@ -89,8 +101,15 @@ pub fn installed_shell() -> Option<PathBuf> {
 
 pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
     let files = |_: io::Error| Failure::Files;
-    let shell_bytes = package.shell.unpack().map_err(files)?;
-    let tip_bytes = package.tip.unpack().map_err(files)?;
+    if is_wrong_processor() {
+        return Err(Failure::WrongProcessor);
+    }
+    let unpacked = package
+        .files
+        .iter()
+        .map(|(name, file)| Ok((*name, file.unpack()?)))
+        .collect::<io::Result<Vec<_>>>()
+        .map_err(files)?;
     let root = install_root().map_err(files)?;
     sweep_leftovers();
     let folder = root.join(package.version);
@@ -99,8 +118,10 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
 
     let setup_bytes = std::fs::read(setup).map_err(files)?;
     let written = std::fs::create_dir_all(&folder)
-        .and_then(|()| put(&folder.join(SHELL_EXE), &shell_bytes))
-        .and_then(|()| put(&folder.join(TIP_DLL), &tip_bytes))
+        .and_then(|()| {
+            let mut files = unpacked.iter();
+            files.try_for_each(|(name, bytes)| put(&folder.join(name), bytes))
+        })
         .and_then(|()| put(&folder.join(SETUP_EXE), &setup_bytes));
     if written.is_err() {
         if fresh {
@@ -111,11 +132,15 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
 
     let tip = folder.join(TIP_DLL);
     if regsvr32(&tip, true).is_err()
+        || register_32(&folder).is_err()
         || verify_in_new_process(&folder.join(SETUP_EXE), &tip).is_err()
     {
         match &previous {
             Some(previous) if *previous != tip => {
                 let _ = regsvr32(previous, true);
+                if let Some(folder) = previous.parent() {
+                    let _ = register_32(folder);
+                }
             }
             _ => {
                 let _ = regsvr32(&tip, false);
@@ -133,7 +158,7 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
     let _ = start_menu_entry().and_then(|entry| link::write(&entry, &shell));
     admin_start::point_to(&shell);
     remove_other_versions(&root, &folder);
-    let size_kb = (shell_bytes.len() + tip_bytes.len() + setup_bytes.len()) / 1024;
+    let size_kb = (unpacked.iter().map(|(_, b)| b.len()).sum::<usize>() + setup_bytes.len()) / 1024;
     write_uninstall_entry(package.version, &folder, size_kb as u32)
         .map_err(|_| Failure::UninstallEntry)
 }
@@ -153,6 +178,7 @@ pub fn uninstall() -> Result<(), Failure> {
     }
     sweep_leftovers();
     if registry::exists(HKEY_LOCAL_MACHINE, &clsid_key())
+        || registry::exists(HKEY_LOCAL_MACHINE, &clsid32_key())
         || registry::exists(HKEY_LOCAL_MACHINE, &ctf_key())
     {
         return Err(Failure::Unregistration);
@@ -160,9 +186,40 @@ pub fn uninstall() -> Result<(), Failure> {
     Ok(())
 }
 
+/// Points 32-bit apps to their text service. Everything else that
+/// `regsvr32` writes for the 64-bit one counts for both.
+fn register_32(folder: &Path) -> io::Result<()> {
+    let tip = folder.join(TIP32_DLL);
+    if !tip.exists() {
+        return registry::delete_key(HKEY_LOCAL_MACHINE, &clsid32_key());
+    }
+    registry::set(
+        HKEY_LOCAL_MACHINE,
+        &clsid32_key(),
+        &[("", Value::Text(DISPLAY_NAME))],
+    )?;
+    registry::set(
+        HKEY_LOCAL_MACHINE,
+        &format!(r"{}\InprocServer32", clsid32_key()),
+        &[
+            ("", Value::Text(&tip.display().to_string())),
+            ("ThreadingModel", Value::Text("Apartment")),
+        ],
+    )
+}
+
+/// Is this the x64 package on an ARM64 PC?
+pub fn is_wrong_processor() -> bool {
+    let mut process = IMAGE_FILE_MACHINE::default();
+    let mut native = IMAGE_FILE_MACHINE::default();
+    let asked =
+        unsafe { IsWow64Process2(GetCurrentProcess(), &mut process, Some(&mut native)) }.is_ok();
+    asked && cfg!(target_arch = "x86_64") && native == IMAGE_FILE_MACHINE_ARM64
+}
+
 /// What `DllUnregisterServer` leaves when the DLL is gone or broken.
 fn remove_registration() {
-    for key in [clsid_key(), ctf_key()] {
+    for key in [clsid_key(), clsid32_key(), ctf_key()] {
         let _ = registry::delete_key(HKEY_LOCAL_MACHINE, &key);
     }
 }

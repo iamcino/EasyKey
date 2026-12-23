@@ -32,21 +32,27 @@ fn write_package() {
     let package = match std::env::var_os("EASYKEY_PAYLOAD_DIR") {
         Some(dir) => {
             let dir = PathBuf::from(dir);
-            let bytes = |name: &str| {
-                let path = dir.join(name);
-                println!("cargo:rerun-if-changed={}", path.display());
-                let file = std::fs::read(&path)
-                    .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-                let packed = out.join(name).with_extension("packed");
-                std::fs::write(&packed, pack(&file)).unwrap();
-                let size = file.len();
-                format!("Packed {{ bytes: include_bytes!({packed:?}), size: {size} }}")
-            };
-            format!(
-                "Some(Package {{ version: {version:?}, shell: {}, tip: {} }})",
-                bytes("easykey2.exe"),
-                bytes("easykey2-tip.dll")
-            )
+            let mut names: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            let files: String = names
+                .iter()
+                .map(|name| {
+                    let path = dir.join(name);
+                    println!("cargo:rerun-if-changed={}", path.display());
+                    let file = std::fs::read(&path)
+                        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+                    let packed = out.join(format!("{name}.packed"));
+                    std::fs::write(&packed, pack(&file)).unwrap();
+                    let size = file.len();
+                    format!(
+                        "({name:?}, Packed {{ bytes: include_bytes!({packed:?}), size: {size} }}),"
+                    )
+                })
+                .collect();
+            format!("Some(Package {{ version: {version:?}, files: &[{files}] }})")
         }
         None => "None".to_string(),
     };

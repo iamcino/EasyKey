@@ -1,0 +1,3 @@
+# Carry the C runtime inside: a new PC may not have vcruntime140.dll.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-Ctarget-feature=+crt-static"]

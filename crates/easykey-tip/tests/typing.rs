@@ -14,17 +14,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
-use windows::core::{w, Interface, BOOL, GUID, PCWSTR};
-use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, WPARAM};
+use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
+use windows::Win32::Security::Isolation::{
+    CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+};
+use windows::Win32::Security::SECURITY_CAPABILITIES;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
-use windows::Win32::System::Threading::{
-    OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
-};
+use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Controls::RichEdit::{EM_SETEDITSTYLE, SES_USECTF};
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -61,8 +63,10 @@ fn pump(quiet: Duration, escapes: &mut usize) {
     let limit = Instant::now() + quiet + Duration::from_secs(5);
     let mut end = Instant::now() + quiet;
     let mut msg = MSG::default();
+    let mut seen = std::collections::BTreeMap::<(u32, usize), usize>::new();
     while Instant::now() < end {
         while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+            *seen.entry((msg.message, msg.wParam.0)).or_default() += 1;
             if msg.message == WM_KEYDOWN && msg.wParam.0 == VK_ESCAPE.0 as usize {
                 *escapes += 1;
             }
@@ -87,9 +91,8 @@ fn pump(quiet: Duration, escapes: &mut usize) {
             end = Instant::now() + quiet;
             assert!(
                 end < limit,
-                "message {:#x} keeps coming to {:?}",
-                msg.message,
-                msg.hwnd
+                "messages keep coming, last {:#x}; how often (message, wParam): {seen:x?}",
+                msg.message
             );
         }
         std::thread::sleep(Duration::from_millis(1));
@@ -248,11 +251,25 @@ fn text_of(edit: HWND) -> String {
 
 /// `store`: the box brings a text store of its own, as newer programs do.
 fn text_box(class: PCWSTR, store: bool) -> (HWND, HWND) {
+    let (window, edit) = open_box(w!("EasyKey typing test"), class, store);
+    unsafe {
+        // Windows lets a process take the foreground after a key press.
+        press(VK_MENU, false);
+        press(VK_MENU, true);
+        let _ = SetForegroundWindow(window);
+        let _ = SetFocus(Some(edit));
+        pump(Duration::from_millis(500), &mut 0);
+        assert_eq!(GetForegroundWindow(), window, "no foreground window here");
+    }
+    (window, edit)
+}
+
+fn open_box(title: PCWSTR, class: PCWSTR, store: bool) -> (HWND, HWND) {
     unsafe {
         let window = CreateWindowExW(
             WS_EX_TOPMOST,
             w!("STATIC"),
-            w!("EasyKey typing test"),
+            title,
             WS_POPUP | WS_VISIBLE,
             100,
             100,
@@ -289,14 +306,25 @@ fn text_box(class: PCWSTR, store: bool) -> (HWND, HWND) {
                 Some(ctf),
             );
         }
-        // Windows lets a process take the foreground after a key press.
-        press(VK_MENU, false);
-        press(VK_MENU, true);
-        let _ = SetForegroundWindow(window);
-        let _ = SetFocus(Some(edit));
-        pump(Duration::from_millis(500), &mut 0);
-        assert_eq!(GetForegroundWindow(), window, "no foreground window here");
         (window, edit)
+    }
+}
+
+/// Does a text service hold a word in the focused box? Then it types, and
+/// not the hook.
+fn is_composing() -> bool {
+    unsafe {
+        CoCreateInstance::<_, ITfThreadMgr>(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)
+            .and_then(|manager| manager.GetFocus())
+            .and_then(|document| document.GetTop())
+            .and_then(|context| context.cast::<ITfContextComposition>())
+            .and_then(|context| context.EnumCompositions())
+            .is_ok_and(|list| {
+                let mut found = [None];
+                let mut count = 0;
+                let _ = list.Next(&mut found, &mut count);
+                count > 0
+            })
     }
 }
 
@@ -315,6 +343,13 @@ fn has_text_store() -> bool {
 
 fn run_cases(path: &str) {
     unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
+    if path == "text service" {
+        // Else the hook would pass this test for it.
+        let (window, _) = text_box(w!("RICHEDIT50W"), true);
+        type_keys("vie");
+        assert!(is_composing(), "the text service does not type here");
+        close(window);
+    }
     let mut score = Score::default();
     for (name, class, store) in [
         ("Edit", w!("EDIT"), false),
@@ -565,6 +600,8 @@ fn run_in_notepad(path: &str, langid: u16) {
         while saved() != text {
             assert!(Instant::now() < limit, "Notepad saves {:?}", saved());
             to_front();
+            // A message to select it all does nothing while a word is
+            // being typed.
             type_keys("@<");
             type_keys(keys);
             type_keys("$");
@@ -1038,4 +1075,147 @@ fn through_the_text_service() {
 fn through_the_hook() {
     select_us();
     run_cases("hook");
+}
+
+const STORE_APP: PCWSTR = w!("EasyKey store app");
+const STORE_APP_COMPOSING: PCWSTR = w!("EasyKey store app, composing");
+
+/// Not a test by itself: the text box of the next one, inside the sandbox
+/// that Windows puts Store apps in.
+#[test]
+#[ignore = "started by into_a_store_app"]
+fn store_app() {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        LoadLibraryW(w!("Msftedit.dll")).expect("RichEdit");
+        let (window, edit) = open_box(STORE_APP, w!("RICHEDIT50W"), true);
+        let limit = Instant::now() + Duration::from_secs(60);
+        let mut composed = false;
+        while IsWindow(Some(window)).as_bool() && Instant::now() < limit {
+            if GetForegroundWindow() == window && GetFocus() != edit {
+                let _ = SetFocus(Some(edit));
+            }
+            pump(Duration::from_millis(5), &mut 0);
+            if !composed && is_composing() {
+                composed = true;
+                let _ = SetWindowTextW(window, STORE_APP_COMPOSING);
+            }
+        }
+    }
+}
+
+/// Starts this program again as a Store app.
+fn start_store_app() -> HANDLE {
+    let name = w!("EasyKey.TypingTest");
+    let folder = std::env::temp_dir().join(format!("easykey-store-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("store-app.exe");
+    std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+    let granted = std::process::Command::new("icacls")
+        .arg(&folder)
+        .args(["/grant", "*S-1-15-2-1:(OI)(CI)(RX)", "/t", "/q"])
+        .status()
+        .unwrap();
+    assert!(granted.success());
+    let mut command: Vec<u16> = format!(
+        "\"{}\" --ignored --nocapture --exact store_app",
+        program.display()
+    )
+    .encode_utf16()
+    .chain([0])
+    .collect();
+    unsafe {
+        let container = CreateAppContainerProfile(name, name, name, None)
+            .or_else(|_| DeriveAppContainerSidFromAppContainerName(name))
+            .expect("a sandbox");
+        let mut rights = SECURITY_CAPABILITIES {
+            AppContainerSid: container,
+            ..Default::default()
+        };
+        let mut size = 0;
+        let _ = InitializeProcThreadAttributeList(None, 1, None, &mut size);
+        let mut list = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
+        let list = LPPROC_THREAD_ATTRIBUTE_LIST(list.as_mut_ptr().cast());
+        InitializeProcThreadAttributeList(Some(list), 1, None, &mut size).unwrap();
+        UpdateProcThreadAttribute(
+            list,
+            0,
+            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+            Some((&raw mut rights).cast()),
+            std::mem::size_of::<SECURITY_CAPABILITIES>(),
+            None,
+            None,
+        )
+        .unwrap();
+        let startup = STARTUPINFOEXW {
+            StartupInfo: STARTUPINFOW {
+                cb: std::mem::size_of::<STARTUPINFOEXW>() as u32,
+                ..Default::default()
+            },
+            lpAttributeList: list,
+        };
+        let mut process = PROCESS_INFORMATION::default();
+        CreateProcessW(
+            None,
+            Some(PWSTR(command.as_mut_ptr())),
+            None,
+            None,
+            false,
+            EXTENDED_STARTUPINFO_PRESENT,
+            None,
+            None,
+            &startup.StartupInfo,
+            &mut process,
+        )
+        .expect("a sandboxed process");
+        process.hProcess
+    }
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn into_a_store_app() {
+    select_easykey();
+    let process = start_store_app();
+    let limit = Instant::now() + Duration::from_secs(30);
+    let window = loop {
+        if let Ok(window) = unsafe { FindWindowW(PCWSTR::null(), STORE_APP) } {
+            break window;
+        }
+        assert!(Instant::now() < limit, "the store app shows no window");
+        pump(Duration::from_millis(200), &mut 0);
+    };
+    let edit = unsafe { FindWindowExW(Some(window), None, w!("RICHEDIT50W"), None) }.unwrap();
+    while unsafe { GetForegroundWindow() } != window {
+        assert!(Instant::now() < limit, "the store app is not in front");
+        click_into(window);
+        pump(Duration::from_millis(500), &mut 0);
+    }
+    // The text service connects to the shell first.
+    pump(Duration::from_secs(3), &mut 0);
+    let mut score = Score::default();
+    for (keys, expected) in [
+        ("tieengs vieetj ", "tiếng việt "),
+        ("dduwowngf, 1 2", "đường, 1 2"),
+        ("tieengs <<<", "tiế"),
+        ("casch chaof banj nhes ", "cách chào bạn nhé "),
+    ] {
+        score.judge(&format!("store app {keys:?}"), || {
+            // A message to select it all does nothing while a word is
+            // being typed.
+            type_keys("@<");
+            type_keys(keys);
+            pump(Duration::from_millis(300), &mut 0);
+            let got = text_of(edit);
+            (got == expected, got)
+        });
+    }
+    let composed = title_of(window) == unsafe { STORE_APP_COMPOSING.to_string() }.unwrap();
+    unsafe {
+        let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+        let _ = TerminateProcess(process, 0);
+        let _ = DeleteAppContainerProfile(w!("EasyKey.TypingTest"));
+    }
+    score.finish();
+    assert!(composed, "the hook typed, not the text service");
 }

@@ -3,7 +3,8 @@
 
     python tools/package.py --cert <SHA-1 thumbprint in CurrentUser\\My> [--dev]
 
-Writes to dist/: the installer, SHA256SUMS.txt and easykey-update.json.
+Writes to dist/: one installer for x64 and one for ARM64 (with --dev only
+the one for this PC), SHA256SUMS.txt and easykey-update.json.
 The signer's SHA-256 thumbprint is compiled into the shell, which then
 accepts updates from that certificate only. Release notes and bad versions
 come from docs/release.json. `--also-trust` adds the next
@@ -15,6 +16,7 @@ import base64
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -71,13 +73,82 @@ def workspace_version():
     return re.search(r'^version = "([^"]+)"', text, re.M).group(1)
 
 
-def cargo(target, dev, env, *packages):
-    command = ["cargo", "build", "--locked"]
+TRIPLE = {
+    "x64": "x86_64-pc-windows-msvc",
+    "arm64": "aarch64-pc-windows-msvc",
+    "x86": "i686-pc-windows-msvc",
+}
+# The word before .exe; plain for the one nearly everybody needs.
+SUFFIX = {"x64": "", "arm64": "-arm64"}
+
+
+def cargo(arch, target, dev, env, *packages):
+    command = ["cargo", "build", "--locked", "--target", TRIPLE[arch]]
     command += ["--profile", "trial"] if dev else ["--release"]
     for package in packages:
         command += ["-p", package]
     subprocess.run(command, cwd=ROOT, env={**os.environ, **env}, check=True)
-    return target / ("trial" if dev else "release")
+    return target / TRIPLE[arch] / ("trial" if dev else "release")
+
+
+ENTRY = ROOT / "crates" / "easykey-tip" / "arm64x" / "entry.c"
+EXPORTS = ["DllCanUnloadNow", "DllGetClassObject", "DllRegisterServer", "DllUnregisterServer"]
+
+
+def entry_dll(folder, out):
+    """Builds entry.c for ARM64 and for x64 apps, both in one "Arm64X" file."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "entry.def").write_text("EXPORTS\n" + "".join(f"    {name} PRIVATE\n" for name in EXPORTS))
+    installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+    found = subprocess.run(
+        [installer, "-latest", "-products", "*", "-property", "installationPath"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    here = platform.machine() == "ARM64"
+    script = folder / "build.cmd"
+    script.write_text("\n".join([
+        "@echo off",
+        f'call "{found}\\VC\\Auxiliary\\Build\\vcvarsall.bat" {"arm64" if here else "x64_arm64"} || exit /b 1',
+        f'cl /nologo /c /O1 /MT /W3 /WX /Foarm64.obj "{ENTRY}" || exit /b 1',
+        f'cl /nologo /c /O1 /MT /W3 /WX /arm64EC /Fox64.obj "{ENTRY}" || exit /b 1',
+        "link /nologo /dll /machine:arm64x /defArm64Native:entry.def /def:entry.def"
+        " arm64.obj x64.obj /out:entry.dll || exit /b 1",
+    ]) + "\n")
+    subprocess.run(["cmd", "/c", script.name], cwd=folder, check=True)
+    shutil.copy(folder / "entry.dll", out)
+
+
+def build(arch, version, target, args, env):
+    """Builds and signs the installer for one kind of PC."""
+    payload = target / "payload" / f"{version}{SUFFIX[arch]}"
+    shutil.rmtree(payload, ignore_errors=True)
+    payload.mkdir(parents=True)
+    built = cargo(arch, target, args.dev, env, "easykey2", "easykey-tip")
+    shutil.copy(built / "easykey2.exe", payload / "easykey2.exe")
+    tip = payload / "easykey2-tip.dll"
+    if arch == "arm64":
+        shutil.copy(built / "easykey2_tip.dll", payload / "easykey2-tip-arm64.dll")
+        x64 = cargo("x64", target, args.dev, env, "easykey-tip")
+        shutil.copy(x64 / "easykey2_tip.dll", payload / "easykey2-tip-x64.dll")
+        entry_dll(target / "entry", tip)
+    else:
+        shutil.copy(built / "easykey2_tip.dll", tip)
+    x86 = cargo("x86", target, args.dev, env, "easykey-tip")
+    shutil.copy(x86 / "easykey2_tip.dll", payload / "easykey2-tip32.dll")
+    if args.tip:
+        shutil.copy(args.tip, tip)
+    for file in sorted(payload.iterdir()):
+        if not (args.tip and file == tip):
+            sign(file, args.cert, args.timestamp)
+
+    env = env | {"EASYKEY_PAYLOAD_DIR": str(payload.resolve()), "EASYKEY_PACKAGE_VERSION": version}
+    built = cargo(arch, target, args.dev, env, "easykey-setup")
+    args.out.mkdir(parents=True, exist_ok=True)
+    installer = args.out / f"EasyKey-Setup-{version}{SUFFIX[arch]}.exe"
+    shutil.copy(built / "easykey2-setup.exe", installer)
+    sign(installer, args.cert, args.timestamp)
+    print(f"{installer} ({installer.stat().st_size / 1e6:.1f} MB)")
+    return installer, sorted(payload.iterdir())
 
 
 def check_names(version, names):
@@ -88,16 +159,27 @@ def check_names(version, names):
     assert not (ROOT / "version.json").exists(), "version.json at the repository root"
 
 
-def manifest(version, installer, signer, info):
+def package(version, installer):
     return {
-        "version": version,
         "url": f"{RELEASES}/v{version}/{installer.name}",
         "sha256": sha256(installer),
         "size": installer.stat().st_size,
+    }
+
+
+def manifest(version, installers, signer, info):
+    """The fields at the top are the package for x64."""
+    value = {
+        "version": version,
         "signer_thumbprint": signer,
         "bad_versions": info["bad_versions"],
         "notes": info["notes"],
     }
+    if "x64" in installers:
+        value |= package(version, installers["x64"])
+    if "arm64" in installers:
+        value["arm64"] = package(version, installers["arm64"])
+    return value
 
 
 def main():
@@ -108,6 +190,7 @@ def main():
     parser.add_argument("--tag", help="the release tag; must match the workspace version")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     parser.add_argument("--dev", action="store_true", help="quicker to build, for tests")
+    parser.add_argument("--arch", action="append", choices=["x64", "arm64"], help="with --dev: another kind of PC")
     parser.add_argument("--package-version", help="tests only: relabel the same binaries")
     parser.add_argument("--tip", type=Path, help="tests only: replace the text service")
     args = parser.parse_args()
@@ -115,41 +198,30 @@ def main():
     version = args.package_version or workspace_version()
     if not args.dev:
         assert args.timestamp, "a release needs --timestamp, or it stops verifying when the certificate expires"
-        assert not (args.package_version or args.tip), "test options"
+        assert not (args.package_version or args.tip or args.arch), "test options"
     assert args.tag in (None, f"v{version}"), f"tag {args.tag} is not version {version}"
     signer = certificate_sha256(args.cert)
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
     env = {"EASYKEY_SIGNER_SHA256": ",".join([signer, *args.also_trust])}
 
-    built = cargo(target, args.dev, env, "easykey2", "easykey-tip")
-    payload = target / "payload" / version
-    shutil.rmtree(payload, ignore_errors=True)
-    payload.mkdir(parents=True)
-    shutil.copy(built / "easykey2.exe", payload / "easykey2.exe")
-    shutil.copy(args.tip or built / "easykey2_tip.dll", payload / "easykey2-tip.dll")
-    sign(payload / "easykey2.exe", args.cert, args.timestamp)
-    if not args.tip:
-        sign(payload / "easykey2-tip.dll", args.cert, args.timestamp)
-
-    env |= {"EASYKEY_PAYLOAD_DIR": str(payload.resolve()), "EASYKEY_PACKAGE_VERSION": version}
-    built = cargo(target, args.dev, env, "easykey-setup")
-    args.out.mkdir(parents=True, exist_ok=True)
-    installer = args.out / f"EasyKey-Setup-{version}.exe"
-    shutil.copy(built / "easykey2-setup.exe", installer)
-    sign(installer, args.cert, args.timestamp)
+    here = "arm64" if platform.machine() == "ARM64" else "x64"
+    installers, files = {}, []
+    for arch in (args.arch or [here]) if args.dev else ["x64", "arm64"]:
+        installers[arch], inside = build(arch, version, target, args, env)
+        files += [(installers[arch], installers[arch].name)]
+        files += [(file, f"{arch}/{file.name}") for file in inside]
 
     info = json.loads((ROOT / "docs" / "release.json").read_text(encoding="utf-8"))
     update = args.out / MANIFEST
     update.write_text(
-        json.dumps(manifest(version, installer, signer, info), indent=2, ensure_ascii=False) + "\n",
+        json.dumps(manifest(version, installers, signer, info), indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    files = [installer, *sorted(payload.iterdir()), update]
-    check_names(version, [file.name for file in files])
+    files.append((update, update.name))
+    check_names(version, [file.name for file, _ in files])
     (args.out / "SHA256SUMS.txt").write_text(
-        "".join(f"{sha256(file)}  {file.name}\n" for file in files), encoding="utf-8"
+        "".join(f"{sha256(file)}  {name}\n" for file, name in files), encoding="utf-8"
     )
-    print(f"{installer} ({installer.stat().st_size / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":
