@@ -63,8 +63,10 @@ fn pump(quiet: Duration, escapes: &mut usize) {
     let limit = Instant::now() + quiet + Duration::from_secs(5);
     let mut end = Instant::now() + quiet;
     let mut msg = MSG::default();
+    let mut seen = std::collections::BTreeMap::<(u32, usize), usize>::new();
     while Instant::now() < end {
         while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+            *seen.entry((msg.message, msg.wParam.0)).or_default() += 1;
             if msg.message == WM_KEYDOWN && msg.wParam.0 == VK_ESCAPE.0 as usize {
                 *escapes += 1;
             }
@@ -89,9 +91,8 @@ fn pump(quiet: Duration, escapes: &mut usize) {
             end = Instant::now() + quiet;
             assert!(
                 end < limit,
-                "message {:#x} keeps coming to {:?}",
-                msg.message,
-                msg.hwnd
+                "messages keep coming, last {:#x}; how often (message, wParam): {seen:x?}",
+                msg.message
             );
         }
         std::thread::sleep(Duration::from_millis(1));
@@ -1198,6 +1199,8 @@ fn into_a_store_app() {
         ("casch chaof banj nhes ", "cách chào bạn nhé "),
     ] {
         score.judge(&format!("store app {keys:?}"), || {
+            // No key tells the text service of this, as with a menu command:
+            // Backspace must still take the whole selection.
             unsafe { SendMessageW(edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1))) };
             type_keys("<");
             type_keys(keys);

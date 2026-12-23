@@ -117,8 +117,8 @@ def forwarder(folder, out):
         f'call "{found}\\VC\\Auxiliary\\Build\\vcvarsall.bat" {host} || exit /b 1',
         "cl /nologo /c /Foarm64.obj empty.c || exit /b 1",
         "cl /nologo /c /arm64EC /Fox64.obj empty.c || exit /b 1",
-        "link /nologo /lib /machine:arm64 /ignore:4104 /def:arm64.def /out:arm64.lib || exit /b 1",
-        "link /nologo /lib /machine:x64 /ignore:4104 /def:x64.def /out:x64.lib || exit /b 1",
+        "lib /nologo /machine:arm64 /ignore:4104 /def:arm64.def /out:arm64.lib || exit /b 1",
+        "lib /nologo /machine:x64 /ignore:4104 /def:x64.def /out:x64.lib || exit /b 1",
         "link /nologo /dll /noentry /ignore:4104 /machine:arm64x /defArm64Native:arm64.def /def:x64.def"
         " arm64.obj x64.obj /out:forwarder.dll arm64.lib x64.lib || exit /b 1",
     ]) + "\n")
