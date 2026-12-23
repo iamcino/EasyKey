@@ -106,6 +106,14 @@ jobs:
         timeout-minutes: 10
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture edge_through_the_text_service
+      - name: Type into the address bar of Edge through the hook
+        timeout-minutes: 4
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture address_bar_through_the_hook
+      - name: Type into the address bar of Edge through the text service
+        timeout-minutes: 4
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture address_bar_through_the_text_service
       # To try by hand what was just typed with.
       - name: Keep the installer
         uses: actions/upload-artifact@v4

@@ -50,9 +50,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   key once more takes the mark back: `hauaa → haua`.
 - A `w` after `au` or `eu` marks the vowel before the `u`, because `aư` and
   `eư` do not exist: `cauw → câu`, `keuwf → kều`.
-- `w` with no letter to mark is `ư`, and `ww` is a plain `w`. After `q`, and
-  in `www`, it is always a plain `w`: `www.google.com`, `qwen`. The `u` of
-  `qu` takes no horn: `quow → quơ`, VNI `quo7 → quơ`.
+- `w` with no letter to mark is `ư`, and `ww` alone is a plain `w`. After
+  `q`, and in a longer word with `ww` in front, the keys stay: `qwen`, `wwe`,
+  `www.google.com`. The `u` of `qu` takes no horn: `quow → quơ`, VNI `quo7 → quơ`.
 - Tone-first ordering does not compose in strict mode: `mese`, `masa`,
   `moso` stay literal.
 

@@ -274,6 +274,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let weak = ui.as_weak();
             let told = RefCell::new(std::collections::HashSet::new());
             easykey2::focus_win::watch(move |app| {
+                easykey2::hook_win::renew_hooks();
                 let (detection, other) = easykey2::legacy_guard::detect_keyboards();
                 if shell.other_keyboard.replace(other) != other {
                     let settings = shell.settings.borrow();

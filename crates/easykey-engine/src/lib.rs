@@ -6,7 +6,7 @@
 //! code tables and the dictionaries. `ek-replay` runs it on the corpus.
 //!
 //! Clean-room: written only from `docs/` and the corpus in this
-//! repository. 1.x source was not opened.
+//! repository. No 1.x code is in here (R-LIC-2).
 
 pub mod dict;
 pub mod private;
@@ -826,8 +826,8 @@ fn compose_telex_word_smart(raw: &[char], smart_typing: bool, marks: Marks) -> S
 
     let last_vowel_idx = |units: &[Unit]| units.iter().rposition(|u| matches!(u, Unit::Vowel(_)));
 
-    // A web address, not the vowel ư.
-    if lower.starts_with(&['w', 'w', 'w']) {
+    // A web address or a name (`wwe`), not the vowel ư.
+    if lower.len() > 2 && lower.starts_with(&['w', 'w']) {
         return raw.iter().collect();
     }
 

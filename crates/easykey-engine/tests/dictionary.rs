@@ -65,7 +65,7 @@ fn a_w_after_au_or_eu_belongs_to_the_vowel_before() {
 
 #[test]
 fn a_w_that_is_no_vowel_stays() {
-    let words = "www.google.com qwen qwerty ";
+    let words = "www.google.com wwe qwen qwerty ";
     assert_eq!(typed(Mode::V, words), words);
     assert_eq!(typed(Mode::Ev, words), words);
     assert_eq!(typed(Mode::V, "ww "), "w ");

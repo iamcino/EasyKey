@@ -15,11 +15,13 @@ use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
+use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Threading::{
     OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
 };
@@ -667,33 +669,8 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
     std::fs::create_dir_all(&folder).unwrap();
     let page = folder.join("form.html");
     std::fs::write(&page, FORM).unwrap();
-    let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
-    let mut edge = std::process::Command::new(edge)
-        .arg(format!(
-            "--user-data-dir={}",
-            folder.join("profile").display()
-        ))
-        .args(["--no-first-run", "--no-default-browser-check"])
-        .arg("--do-not-de-elevate")
-        .arg(format!("--app=file:///{}", page.display()))
-        .spawn()
-        .unwrap();
+    let edge = start_edge(&folder, &[format!("--app=file:///{}", page.display())]);
     let title = || title_of(unsafe { GetForegroundWindow() });
-    let limit = Instant::now() + Duration::from_secs(60);
-    while !title().starts_with("form|") {
-        let windows = visible_windows();
-        assert!(
-            Instant::now() < limit,
-            "{:?} is in front of {:?}",
-            title(),
-            windows.iter().map(|w| title_of(*w)).collect::<Vec<_>>()
-        );
-        if let Some(window) = windows.iter().find(|w| title_of(**w).starts_with("form|")) {
-            click_into(*window);
-        }
-        pump(Duration::from_millis(500), &mut 0);
-    }
-    pump(Duration::from_secs(2), &mut 0);
     // The page may be slow to show what it got.
     let title_soon = |expected: &str| {
         let limit = Instant::now() + Duration::from_secs(20);
@@ -747,7 +724,44 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
             println!("{result} {path} Edge editing {round}: {got:?}");
         }
     }
-    // With the processes it started.
+    close_edge(edge);
+    (wrong, late)
+}
+
+/// Starts Edge on a page titled `form|…` and clicks into it.
+fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child {
+    let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    let edge = std::process::Command::new(edge)
+        .arg(format!(
+            "--user-data-dir={}",
+            folder.join("profile").display()
+        ))
+        .args(["--no-first-run", "--no-default-browser-check"])
+        .arg("--do-not-de-elevate")
+        .args(args)
+        .spawn()
+        .unwrap();
+    let title = || title_of(unsafe { GetForegroundWindow() });
+    let limit = Instant::now() + Duration::from_secs(60);
+    while !title().starts_with("form|") {
+        let windows = visible_windows();
+        assert!(
+            Instant::now() < limit,
+            "{:?} is in front of {:?}",
+            title(),
+            windows.iter().map(|w| title_of(*w)).collect::<Vec<_>>()
+        );
+        if let Some(window) = windows.iter().find(|w| title_of(**w).starts_with("form|")) {
+            click_into(*window);
+        }
+        pump(Duration::from_millis(500), &mut 0);
+    }
+    pump(Duration::from_secs(2), &mut 0);
+    edge
+}
+
+/// With the processes it started.
+fn close_edge(mut edge: std::process::Child) {
     let _ = std::process::Command::new("taskkill")
         .args(["/F", "/T", "/PID", &edge.id().to_string()])
         .output();
@@ -760,7 +774,133 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool) -> (usize, usiz
         assert!(Instant::now() < limit, "Edge does not close");
         pump(Duration::from_millis(200), &mut 0);
     }
-    (wrong, late)
+}
+
+/// Answers every request with a page titled `form|`; returns the port.
+fn serve_a_page() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || answer(stream));
+        }
+    });
+    port
+}
+
+fn answer(mut stream: std::net::TcpStream) {
+    use std::io::{Read, Write};
+    let mut request = [0; 4096];
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    // Edge tries https first: closing the connection sends it to http.
+    if !matches!(stream.read(&mut request), Ok(read) if request[..read].starts_with(b"GET ")) {
+        return;
+    }
+    let page = "<!doctype html><title>form|</title>";
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{page}",
+        page.len()
+    );
+}
+
+fn press_with_ctrl(vk: VIRTUAL_KEY) {
+    press(VK_CONTROL, false);
+    press(vk, false);
+    press(vk, true);
+    pump(Duration::from_millis(40), &mut 0);
+    press(VK_CONTROL, true);
+    pump(Duration::from_millis(300), &mut 0);
+}
+
+/// All of the text in the field with the focus.
+fn copied_text() -> String {
+    press_with_ctrl(VK_A);
+    press_with_ctrl(VK_C);
+    const CF_UNICODETEXT: u32 = 13;
+    for _ in 0..20 {
+        // SAFETY: the text is read while the clipboard is open.
+        unsafe {
+            if OpenClipboard(None).is_ok() {
+                let text = GetClipboardData(CF_UNICODETEXT).map(|data| {
+                    let data = HGLOBAL(data.0);
+                    let text = PCWSTR(GlobalLock(data) as *const u16);
+                    let text = text.to_string().unwrap_or_default();
+                    let _ = GlobalUnlock(data);
+                    text
+                });
+                let _ = CloseClipboard();
+                if let Ok(text) = text {
+                    return text;
+                }
+            }
+        }
+        pump(Duration::from_millis(100), &mut 0);
+    }
+    String::new()
+}
+
+/// Types into the address bar, which puts the rest of a known address after
+/// the caret: the Backspace of a correction must not stop at that.
+fn run_in_the_address_bar(path: &str) {
+    let folder = std::env::temp_dir().join(format!("easykey-address-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let edge = start_edge(
+        &folder,
+        &[
+            format!("--host-resolver-rules=MAP * 127.0.0.1:{}", serve_a_page()),
+            "http://start.test/".into(),
+        ],
+    );
+    // An address that was typed before is one Edge completes.
+    for _ in 0..2 {
+        press_with_ctrl(VK_L);
+        type_keys("vietnam");
+        press(VK_OEM_PERIOD, false);
+        press(VK_OEM_PERIOD, true);
+        type_keys("test\n");
+        pump(Duration::from_secs(4), &mut 0);
+        println!("{:?}", title_of(unsafe { GetForegroundWindow() }));
+    }
+    press_with_ctrl(VK_L);
+    type_keys("vie");
+    pump(Duration::from_millis(500), &mut 0);
+    let completed = copied_text();
+    let mut wrong = 0;
+    for (keys, expected) in [
+        ("vieetj ", "việt "),
+        ("vieetj nam ddepj ", "việt nam đẹp "),
+        ("vieets<<<eets ", "viết "),
+        ("tieengs vieetj ", "tiếng việt "),
+    ] {
+        press_with_ctrl(VK_L);
+        type_keys(keys);
+        let got = copied_text();
+        let result = if got == expected { "ok  " } else { "FAIL" };
+        wrong += usize::from(got != expected);
+        println!("{result} {path} address bar {keys:?}: {got:?}");
+    }
+    close_edge(edge);
+    assert!(
+        completed.contains("vietnam.test"),
+        "Edge completes nothing: {completed:?}"
+    );
+    assert_eq!(wrong, 0, "{wrong} wrong");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn address_bar_through_the_text_service() {
+    select_easykey();
+    run_in_the_address_bar("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn address_bar_through_the_hook() {
+    select_us();
+    run_in_the_address_bar("hook");
 }
 
 #[test]

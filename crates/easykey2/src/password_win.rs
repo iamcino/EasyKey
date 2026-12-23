@@ -186,11 +186,17 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
             slow: memory.slow_at.is_some_and(|at| at.elapsed() < SLOW_FOR),
         };
         if let Some(answer) = judge(reply, asked) {
+            let completes = field.as_ref().is_some_and(|field| field.completes);
             if let Some(field) = &field {
                 memory.known_apps.insert(field.app);
             }
             memory.last = field.map(|field| field.element);
-            crate::hook_win::password_answer(question.generation, question.window, answer);
+            crate::hook_win::password_answer(
+                question.generation,
+                question.window,
+                answer,
+                completes,
+            );
             return;
         }
         std::thread::sleep(match reply {
@@ -212,6 +218,8 @@ struct Focused {
     element: IUIAutomationElement,
     is_password: bool,
     is_edit: bool,
+    /// The address bar of Chrome, Edge and the browsers made from them.
+    completes: bool,
     app: i32,
 }
 
@@ -224,6 +232,9 @@ fn focused_element(automation: &IUIAutomation) -> windows::core::Result<Focused>
             is_edit: element
                 .CurrentControlType()
                 .is_ok_and(|kind| kind == UIA_EditControlTypeId),
+            completes: element
+                .CurrentClassName()
+                .is_ok_and(|class| class == "OmniboxViewViews"),
             app: element.CurrentProcessId().unwrap_or(0),
             element,
         })

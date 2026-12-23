@@ -25,8 +25,8 @@ What was not seen is marked **UNOBSERVED**. Requirement IDs are stable.
 
 | ID | Requirement |
 |---|---|
-| R-LIC-1 | 2.0 code is new and owner-licensable non-commercially. Clean-room parts are written only from the current docs and the corpus. Nobody who writes them opens 1.x source. |
-| R-LIC-2 | The exceptions are the owner's own 1.x code for **game mode, password-field detection and mixed E-V mode**. It may be ported, but only these three features, and only code the owner alone wrote. Everything else stays clean-room. |
+| R-LIC-1 | 2.0 code is new and owner-licensable non-commercially. Clean-room parts are written only from the current docs and the corpus. Code in 1.x that is not the owner's own is never opened. |
+| R-LIC-2 | The exceptions are the owner's own 1.x code for **game mode, password-field detection and mixed E-V mode**. It may be ported, but only these three features, and only code the owner alone wrote. For how text reaches browsers and how the hook stays alive, the owner allowed reading the code the owner alone wrote, and its tests: only the behaviour is taken over, no code. Everything else stays clean-room. |
 | R-LIC-3 | 1.x release tooling (GPLv3 repo) is not copied into 2.0. 2.0 release tooling is written fresh or taken from a source with a compatible licence. |
 
 ## 3. Transition from 1.x (move_offered)
