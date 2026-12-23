@@ -126,12 +126,6 @@ impl<S: SettingsStore> ShellState<S> {
         settings.for_engines(self.front.borrow().as_ref())
     }
 
-    /// The settings as the keyboard hook gets them.
-    pub fn hook_settings(&self) -> Settings {
-        let settings = self.settings.borrow();
-        settings.for_hook(self.front.borrow().as_ref())
-    }
-
     fn publish_settings(&self) {
         if let Err(err) = self.ipc.publish_settings(self.engine_settings()) {
             tracing::error!(error = ?err, "settings IPC publish failed");
@@ -154,12 +148,17 @@ impl<S: SettingsStore> ShellState<S> {
         }
     }
 
-    /// The focus moved to or from a text that a TIP serves. Leaving the app
-    /// for Settings does not change how one types in it.
-    pub fn tip_focus_changed(&self) {
-        let own = self.ipc.tip_owns(std::process::id());
-        if !own && self.ipc.tip_active() == Some(true) {
-            self.front_by_tip.set(true);
+    /// The focus moved to or from a text that a TIP serves, or the person
+    /// chose another keyboard. Leaving the app for Settings does not change
+    /// how one types in it; `still_in_front` tells the two apart.
+    pub fn tip_focus_changed(&self, still_in_front: impl FnOnce(&FrontApp) -> bool) {
+        let front = self.front.borrow();
+        let Some(app) = front.as_ref() else {
+            return;
+        };
+        let owns = self.ipc.tip_owns(app.pid);
+        if owns || still_in_front(app) {
+            self.front_by_tip.set(owns);
         }
     }
 

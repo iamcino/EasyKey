@@ -138,12 +138,20 @@ fn tell(window: HWND, first_try: bool) {
     });
 }
 
-/// Is this window the desktop, the taskbar, the Start menu or a panel of
-/// theirs?
+/// Has `app` the window that the keys go to?
+pub fn is_in_front(app: &FrontApp) -> bool {
+    let window = unsafe { GetForegroundWindow() };
+    let pid = process_of(window);
+    let inside = || store_app(window, pid) == Some(app.pid);
+    pid == app.pid || class_name(window) == STORE_FRAME && inside()
+}
+
+/// Is this window the desktop, the taskbar, the Start menu, its search or a
+/// panel of theirs?
 fn is_desktop(path: &str, class: &str) -> bool {
     match stem(&path.to_ascii_lowercase()).as_str() {
         "explorer" => !EXPLORER_APPS.contains(&class),
-        "startmenuexperiencehost" | "shellexperiencehost" => true,
+        "startmenuexperiencehost" | "searchhost" | "shellexperiencehost" => true,
         _ => false,
     }
 }
@@ -262,6 +270,9 @@ mod tests {
         }
         assert!(!is_desktop(r"C:\WINDOWS\Explorer.EXE", "CabinetWClass"));
         assert!(!is_desktop(explorer, "#32770"));
+        // EasyKey opened from the search of the Start menu.
+        let search = r"C:\Windows\SystemApps\Search_1a2b\SearchHost.exe";
+        assert!(is_desktop(search, "Windows.UI.Core.CoreWindow"));
     }
 
     #[test]

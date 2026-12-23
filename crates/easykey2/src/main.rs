@@ -254,7 +254,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let shell = shell.clone();
             let weak = ui.as_weak();
             ui.on_tip_focus_changed(move || {
-                shell.tip_focus_changed();
+                shell.tip_focus_changed(easykey2::focus_win::is_in_front);
                 if let Some(ui) = weak.upgrade() {
                     apply_front_to_window(&ui, &shell);
                 }
@@ -439,7 +439,7 @@ fn sync_tray(
             dark,
         );
     }
-    easykey2::hook_win::refresh_shared(&shell.hook_settings());
+    easykey2::hook_win::refresh_shared(&shell.engine_settings());
 }
 
 /// Show what is in use now, everywhere: Settings, the tray and the hook.

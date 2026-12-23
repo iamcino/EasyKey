@@ -198,17 +198,6 @@ impl Settings {
         }
         settings
     }
-
-    /// The same for the keyboard hook. Notepad on Windows 11 loses letters
-    /// when typed text replaces a space, so a finished word stays there.
-    /// The text service does not type that way and corrects it as usual.
-    pub fn for_hook(&self, app: Option<&FrontApp>) -> Settings {
-        let mut settings = self.for_engines(app);
-        if app.is_some_and(|app| names("notepad.exe", app)) {
-            settings.correct_previous = false;
-        }
-        settings
-    }
 }
 
 #[cfg(test)]
@@ -224,16 +213,6 @@ mod tests {
 
     fn in_use(settings: &Settings) -> (Mode, Encoding) {
         (settings.mode, settings.encoding)
-    }
-
-    #[test]
-    fn the_hook_leaves_finished_words_alone_in_notepad() {
-        let settings = Settings::default();
-        let notepad = app(r"C:\Program Files\WindowsApps\Notepad\Notepad.exe");
-        assert!(!settings.for_hook(Some(&notepad)).correct_previous);
-        assert!(settings.for_engines(Some(&notepad)).correct_previous);
-        let other = app(r"C:\A\chrome.exe");
-        assert!(settings.for_hook(Some(&other)).correct_previous);
     }
 
     #[test]

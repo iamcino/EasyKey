@@ -871,6 +871,43 @@ mod tests {
     }
 
     #[test]
+    fn the_way_shown_follows_the_keyboard_but_not_a_look_at_settings() {
+        let shell =
+            crate::ShellState::load(std::rc::Rc::new(crate::settings::MemorySettingsStore::new()));
+        let report = |pid, seq, owns| {
+            let tid = pid + 1;
+            let focus = TipFocus {
+                pid,
+                tid,
+                seq,
+                owns,
+            };
+            shell.ipc.shared.change_owners(|owners| owners.note(focus));
+        };
+        shell.app_in_front(crate::apps::FrontApp {
+            path: r"C:\Windows\notepad.exe".into(),
+            pid: 10,
+            ..Default::default()
+        });
+        assert!(!shell.front_by_tip.get());
+        report(10, 1, true);
+        shell.tip_focus_changed(|_| true);
+        assert!(shell.front_by_tip.get());
+        // Off to the tray and the Settings window.
+        report(10, 2, false);
+        shell.tip_focus_changed(|_| false);
+        assert!(shell.front_by_tip.get());
+        // The search box of the Start menu has a TIP of its own.
+        report(20, 1, true);
+        shell.tip_focus_changed(|_| false);
+        assert!(shell.front_by_tip.get());
+        // Another keyboard, chosen in the app itself.
+        report(20, 2, false);
+        shell.tip_focus_changed(|_| true);
+        assert!(!shell.front_by_tip.get());
+    }
+
+    #[test]
     fn tip_focus_parses_whole_or_not_at_all() {
         let line =
             r#"{"type":"tip_focus","schema_version":"1.5.0","pid":7,"tid":8,"seq":9,"owns":true}"#;

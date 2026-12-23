@@ -474,6 +474,14 @@ fn run_in_notepad(path: &str, langid: u16) {
         }
     }
     let mut wrong = 0;
+    // Alt+Z goes from Vietnamese to mixed to English and back.
+    let switch = || {
+        press(VK_MENU, false);
+        press(VK_Z, false);
+        press(VK_Z, true);
+        press(VK_MENU, true);
+        pump(Duration::from_millis(1000), &mut 0);
+    };
     // The shortcuts are set up before EasyKey starts, see windows.yml.
     for (keys, expected) in [
         ("tieengs vieetj ", "tiếng việt "),
@@ -484,7 +492,14 @@ fn run_in_notepad(path: &str, langid: u16) {
         ("sasnh casch nafy casi ", "sánh cách này cái "),
         ("dc vn dc vn ", "được Việt Nam được Việt Nam "),
         ("tieengs\tb{{a", "tiếnga\tb"),
+        // In mixed mode a word may change when the next one is known.
+        ("as far as vieetj ", "as far as việt "),
     ] {
+        let mixed = keys.starts_with("as");
+        if mixed {
+            to_front();
+            switch();
+        }
         // Every other time Notepad is too busy to read any key before the
         // last one is typed, as when it checks spelling.
         let mut done = 0;
@@ -532,6 +547,10 @@ fn run_in_notepad(path: &str, langid: u16) {
                 if busy { "busy Notepad" } else { "Notepad" }
             );
         }
+        if mixed {
+            switch();
+            switch();
+        }
     }
     let _ = notepad.kill();
     let _ = notepad.wait();
@@ -550,6 +569,93 @@ fn notepad_through_the_text_service() {
 fn notepad_through_the_hook() {
     select_us();
     run_in_notepad("hook", 0x0409);
+}
+
+/// A page with a text field, a password field and another text field. Its
+/// title tells what they hold; F8 empties them.
+const FORM: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
+<style>input { display: block; width: 90%; height: 15vh } #a { height: 60vh }</style>
+<input id="a"><input id="b" type="password"><input id="c">
+<script>
+  const fields = [a, b, c];
+  const tell = () => document.title = "form|" + fields.map(f => f.value).join("|") + "|";
+  addEventListener("input", tell);
+  addEventListener("keydown", e => {
+    if (e.key != "F8") return;
+    e.preventDefault();
+    for (const f of fields) f.value = "";
+    a.focus();
+    tell();
+  });
+  tell();
+</script>"#;
+
+/// Types into a page in Edge and goes on with Tab, without a pause.
+fn run_in_edge(path: &str) {
+    let folder = std::env::temp_dir().join(format!("easykey-edge-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let page = folder.join("form.html");
+    std::fs::write(&page, FORM).unwrap();
+    let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    let mut edge = std::process::Command::new(edge)
+        .arg(format!(
+            "--user-data-dir={}",
+            folder.join("profile").display()
+        ))
+        .args(["--no-first-run", "--no-default-browser-check"])
+        .arg("--do-not-de-elevate")
+        .arg(format!("--app=file:///{}", page.display()))
+        .spawn()
+        .unwrap();
+    let title = || title_of(unsafe { GetForegroundWindow() });
+    let limit = Instant::now() + Duration::from_secs(60);
+    while !title().starts_with("form|") {
+        let windows = visible_windows();
+        assert!(
+            Instant::now() < limit,
+            "{:?} is in front of {:?}",
+            title(),
+            windows.iter().map(|w| title_of(*w)).collect::<Vec<_>>()
+        );
+        if let Some(window) = windows.iter().find(|w| title_of(**w).starts_with("form|")) {
+            click_into(*window);
+        }
+        pump(Duration::from_millis(500), &mut 0);
+    }
+    pump(Duration::from_secs(2), &mut 0);
+    let mut wrong = 0;
+    for round in 0..40 {
+        press(VK_F8, false);
+        press(VK_F8, true);
+        pump(Duration::from_millis(300), &mut 0);
+        assert_eq!(title(), "form||||", "the page is not in front");
+        type_keys("tieengs\ttieengs\tvieetj");
+        pump(Duration::from_millis(300), &mut 0);
+        let got = title();
+        let ok = got == "form|tiếng|tieengs|việt|";
+        wrong += usize::from(!ok);
+        println!(
+            "{} {path} Edge {round}: {got:?}",
+            if ok { "ok  " } else { "FAIL" }
+        );
+    }
+    let _ = edge.kill();
+    let _ = edge.wait();
+    assert_eq!(wrong, 0, "{wrong} wrong");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn edge_through_the_text_service() {
+    select_easykey();
+    run_in_edge("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn edge_through_the_hook() {
+    select_us();
+    run_in_edge("hook");
 }
 
 #[test]
