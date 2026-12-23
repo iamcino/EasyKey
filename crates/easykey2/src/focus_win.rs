@@ -45,7 +45,13 @@ type Handler = Box<dyn Fn(FrontApp)>;
 
 thread_local! {
     static HANDLER: RefCell<Option<Handler>> = const { RefCell::new(None) };
+    /// The app the handler heard of last: process and path.
+    static TOLD: RefCell<Option<(u32, String)>> = const { RefCell::new(None) };
+    static LOOK_AGAIN: slint::Timer = slint::Timer::default();
 }
+
+/// How long windows may take to change places.
+const SETTLE: Duration = Duration::from_millis(300);
 
 /// Stops the callbacks when dropped.
 pub struct FocusWatch(HWINEVENTHOOK);
@@ -75,23 +81,40 @@ pub fn watch(handler: impl Fn(FrontApp) + 'static) -> FocusWatch {
     if hook.is_null() {
         tracing::warn!("the app in front cannot be followed");
     }
-    tell(unsafe { GetForegroundWindow() }, true);
+    tell(unsafe { GetForegroundWindow() }, Look::First);
     FocusWatch(hook)
 }
 
 unsafe extern "system" fn foreground_changed(
     _hook: HWINEVENTHOOK,
     _event: u32,
-    window: HWND,
+    _window: HWND,
     _object: i32,
     _child: i32,
     _thread: u32,
     _time: u32,
 ) {
-    let _ = std::panic::catch_unwind(|| tell(window, true));
+    let _ = std::panic::catch_unwind(|| {
+        // The event may come late, for a window that is no longer in front,
+        // or early, and no other one follows. So ask what is in front, now
+        // and once more when things have settled.
+        tell(unsafe { GetForegroundWindow() }, Look::First);
+        LOOK_AGAIN.with(|timer| {
+            timer.start(slint::TimerMode::SingleShot, SETTLE, || {
+                tell(unsafe { GetForegroundWindow() }, Look::Again);
+            });
+        });
+    });
 }
 
-fn tell(window: HWND, first_try: bool) {
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    First,
+    /// Tells only what is new.
+    Again,
+}
+
+fn tell(window: HWND, look: Look) {
     let class = class_name(window);
     if class.is_empty() || NOT_APPS.contains(&class.as_str()) {
         return;
@@ -101,11 +124,11 @@ fn tell(window: HWND, first_try: bool) {
         match store_app(window, pid) {
             Some(app) => pid = app,
             // A Store app that is starting joins its frame a moment later.
-            None if first_try => {
-                slint::Timer::single_shot(Duration::from_millis(300), || {
+            None if look == Look::First => {
+                slint::Timer::single_shot(SETTLE, || {
                     let front = unsafe { GetForegroundWindow() };
                     if class_name(front) == STORE_FRAME {
-                        tell(front, false);
+                        tell(front, Look::Again);
                     }
                 });
                 return;
@@ -120,6 +143,10 @@ fn tell(window: HWND, first_try: bool) {
     // others by its window class.
     let path = image_path(pid).unwrap_or_else(|| class.clone());
     if is_desktop(&path, &class) {
+        return;
+    }
+    let news = Some((pid, path.clone()));
+    if TOLD.with(|told| told.replace(news.clone()) == news) && look == Look::Again {
         return;
     }
     let title = description(&path).unwrap_or_else(|| stem(&path));

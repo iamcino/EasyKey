@@ -510,7 +510,8 @@ fn run_in_notepad(path: &str, langid: u16) {
             let busy = done % 2 == 1 && !limited;
             to_front();
             type_keys("@<");
-            pump(Duration::from_millis(100), &mut 0);
+            // The box must be empty before Notepad stops.
+            pump(Duration::from_millis(300), &mut 0);
             if busy {
                 unsafe { SuspendThread(ui) };
             }

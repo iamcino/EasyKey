@@ -191,6 +191,20 @@ pub fn send_output_plan(plan: &OutputPlan) {
     }
 }
 
+/// The app sees Alt or Win go down and up but not the key between them, and
+/// would open its menu or the Start menu. A key that means nothing, pressed
+/// before the release, keeps both closed.
+fn hide_the_chord() {
+    const UNASSIGNED: u16 = 0xE8;
+    if ![VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(modifier_down) {
+        return;
+    }
+    let mut inputs = Vec::with_capacity(2);
+    push_vk_tap(&mut inputs, UNASSIGNED);
+    let size = std::mem::size_of::<INPUT>() as i32;
+    unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size) };
+}
+
 /// The text box of Notepad on Windows 11. While it checks spelling it falls
 /// behind and reads all characters of one `SendInput` as the last of them.
 /// A posted message carries its own character.
@@ -468,6 +482,7 @@ impl HookRuntime {
         if !self.legacy_hold.load(Ordering::SeqCst) {
             if self.take_switch_chord(vk) {
                 self.reset_driver();
+                hide_the_chord();
                 if let Some(handler) = SWITCH_HANDLER.get() {
                     handler();
                 }
