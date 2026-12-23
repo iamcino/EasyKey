@@ -266,7 +266,46 @@ fn run_cases(path: &str) {
             pump(Duration::from_millis(50), &mut 0);
         }
     }
+    wrong += run_beside_legacy(path);
     assert_eq!(wrong, 0, "{wrong} wrong");
+}
+
+/// While a program with Legacy's name runs, every key is left alone.
+fn run_beside_legacy(path: &str) -> usize {
+    let folder = std::env::temp_dir().join(format!("easykey-legacy-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("EasyKey.exe");
+    std::fs::copy(r"C:\Windows\System32\PING.EXE", &program).unwrap();
+    let mut wrong = 0;
+    let mut check = |when: &str, expected: &str| {
+        for (class, store) in [(w!("EDIT"), false), (w!("RICHEDIT50W"), true)] {
+            // EasyKey looks for Legacy when a window comes to the front.
+            let (window, edit) = text_box(class, store);
+            pump(Duration::from_millis(1000), &mut 0);
+            type_keys("tieengs ");
+            let got = text_of(edit);
+            let ok = got == expected;
+            wrong += usize::from(!ok);
+            println!(
+                "{} {path} {when} Legacy, text store {store}: {got:?}",
+                if ok { "ok  " } else { "FAIL" }
+            );
+            unsafe {
+                let _ = DestroyWindow(window);
+            }
+            pump(Duration::from_millis(50), &mut 0);
+        }
+    };
+    let mut legacy = std::process::Command::new(&program)
+        .args(["-t", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    check("beside", "tieengs ");
+    legacy.kill().unwrap();
+    legacy.wait().unwrap();
+    check("after", "tiếng ");
+    wrong
 }
 
 fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: HKL) {
