@@ -1,32 +1,57 @@
-import { Theme } from "@cino-ui";
+import { Theme, Material, MaterialGround } from "@cino-ui";
 
-// The EasyKey mark: a V folded from one ribbon, on an accent tile. The same
-// drawing is the icon of the app (tools/make_icon.py).
+// The marks of EasyKey as they are stored: the materials and Christmas,
+// light then dark. Shown at another size they go through `Logo.at`, because
+// the software renderer does not smooth a picture that it shrinks.
+export global Logo {
+    out property <[image]> marks: [
+        @image-url("../../../assets/logo/porcelain-light.png"), @image-url("../../../assets/logo/porcelain-dark.png"),
+        @image-url("../../../assets/logo/glass-light.png"), @image-url("../../../assets/logo/glass-dark.png"),
+        @image-url("../../../assets/logo/paper-light.png"), @image-url("../../../assets/logo/paper-dark.png"),
+        @image-url("../../../assets/logo/ink-light.png"), @image-url("../../../assets/logo/ink-dark.png"),
+        @image-url("../../../assets/logo/christmas-light.png"), @image-url("../../../assets/logo/christmas-dark.png"),
+    ];
+    // The same on a tile.
+    out property <[image]> tiles: [
+        @image-url("../../../assets/logo/porcelain-light-tile.png"), @image-url("../../../assets/logo/porcelain-dark-tile.png"),
+        @image-url("../../../assets/logo/glass-light-tile.png"), @image-url("../../../assets/logo/glass-dark-tile.png"),
+        @image-url("../../../assets/logo/paper-light-tile.png"), @image-url("../../../assets/logo/paper-dark-tile.png"),
+        @image-url("../../../assets/logo/ink-light-tile.png"), @image-url("../../../assets/logo/ink-dark-tile.png"),
+        @image-url("../../../assets/logo/christmas-tile.png"), @image-url("../../../assets/logo/christmas-tile.png"),
+    ];
+    // The marks for the tray, each made for its size in pixels. `tray.rs`
+    // knows what is where.
+    out property <image> tray: @image-url("../../../assets/logo/tray.png");
+    pure callback at(/* material */ int, /* dark */ bool, /* tile */ bool, /* pixels */ int) -> image;
+    at(kind, dark, tile, _) => {
+        (tile ? root.tiles : root.marks)[kind * 2 + (dark ? 1 : 0)]
+    }
+}
+
 export component EasyKeyMark inherits Rectangle {
     in property <length> side: 24px;
     width: root.side;
     height: root.side;
-    border-radius: root.side * 0.24;
-    background: @linear-gradient(180deg, Theme.accent-fill.mix(white, 0.84), Theme.accent-fill 60%, Theme.accent-fill.mix(black, 0.92));
     Image {
         width: 100%;
         height: 100%;
-        source: @image-url("../../../assets/mark.svg");
-        colorize: Theme.on-accent;
+        source: Logo.at(Material.kind, Theme.dark, false, root.side / 1phx);
     }
 }
 
-// What the glass of the windows lies on: one tone, taken from the accent
-// colour. A single opaque gradient, because layers of see-through ones show
-// stripes in the software renderer.
-export component GlassBackdrop inherits Rectangle {
+// What the windows stand on.
+export component Ground inherits MaterialGround {
     width: 100%;
     height: 100%;
-    property <color> base: Theme.dark ? #0e1218 : #f1f4f9;
-    background: Theme.glass && !Theme.high-contrast
-        ? @linear-gradient(165deg,
-            root.base.mix(Theme.accent, Theme.dark ? 0.62 : 0.66) 0%,
-            root.base.mix(Theme.accent, Theme.dark ? 0.84 : 0.86) 55%,
-            root.base.mix(Theme.accent, Theme.dark ? 0.94 : 0.92) 100%)
-        : transparent;
+}
+
+// A solid colour of the material, for what lies over a window.
+export global Sheet {
+    out property <color> fill: !Material.drawn ? Theme.group
+        : Material.kind == 0 ? (Theme.dark ? #19213b : #fbfcfe)
+        : Material.kind == 1 ? (Theme.dark ? #181d3c : #fafbff)
+        : Material.kind == 2 ? (Theme.dark ? #371e10 : #fbf4e8)
+        : Material.kind == 3 ? (Theme.dark ? #1b1b23 : #f8f8f6)
+        : (Theme.dark ? #19312b : #fcfaf5);
+    out property <length> radius: Material.ink-kind ? 14px : Material.r-card;
 }

@@ -1,223 +1,26 @@
-// Update notice and verification-error dialogs from the design.
+// A new version. It waits in the tray panel and on the System page, and
+// never opens a window by itself.
 
-import {
-    Theme, Lang, Cino, Icon,
-    PillButton, NoticeStrip, NoticeKind,
-    WindowFrame, AppLayout, WindowShell,
-} from "@cino-ui";
-import { GlassBackdrop } from "brand.slint";
+import { Lang, UpdateBlock, UpdateState } from "@cino-ui";
 
-component DialogText inherits Text {
-    color: Theme.label2;
-    font-size: Theme.fs-body;
-    line-height-factor: Theme.lh-body;
-    wrap: word-wrap;
+export struct NewVersion {
+    // Empty: there is none.
+    version: string,
+    size: string,
+    notes: [string],
+    // Not empty: why it was not installed.
+    problem: string,
 }
 
-component UpdateScaffold {
-    in property <WindowFrame> frame;
-    in property <string> heading;
-    in property <string> subheading;
-    callback close-window();
-    callback drag-window();
-    width: 100%;
-    height: 100%;
-
-    WindowShell {
-        frame: root.frame;
-        maximized: false;
-        GlassBackdrop { }
-        FocusScope {
-            width: 100%;
-            height: 100%;
-            capture-key-pressed(event) => {
-                if (event.text == Key.Escape) {
-                    root.close-window();
-                    return accept;
-                }
-                reject
-            }
-        AppLayout {
-            width: 100%;
-            height: 100%;
-            frame: root.frame;
-            title: "EasyKey";
-            show-minimize: false;
-            show-maximize: false;
-            close => { root.close-window(); }
-            drag => { root.drag-window(); }
-            VerticalLayout {
-                padding: 24px;
-                spacing: 16px;
-                alignment: start;
-                VerticalLayout {
-                    spacing: 5px;
-                    Text {
-                        text: root.heading;
-                        color: Theme.label;
-                        font-size: Theme.fs-title;
-                        font-weight: 600;
-                        line-height-factor: Theme.lh-title;
-                        wrap: word-wrap;
-                    }
-                    DialogText { text: root.subheading; }
-                }
-                @children
-            }
-        }
-        }
-    }
-}
-
-export component UpdateNoticeWindow inherits Window {
-    title: "EasyKey";
-    no-frame: true;
-    background: transparent;
-    default-font-family: Theme.font;
-    preferred-width: 520px;
-    preferred-height: 500px;
-    min-width: 520px;
-    min-height: 500px;
-    max-width: 520px;
-    max-height: 500px;
-
-    in property <WindowFrame> frame: {
-        active: true, resizable: false, minimize: false, maximize: false,
-        radius: Theme.r-window, caption-height: 44px, button-width: 46px,
-    };
-    callback close-window();
-    callback drag-window();
-    in property <string> new-version: "2.0.1";
-    in property <string> current-version: "2.0.0";
-    in property <[string]> notes;
-    in property <string> size-text: "8,4 MB";
-    callback update-now();
-    callback later();
-    callback release-notes();
-    out property <bool> update-has-focus: update-button.has-focus;
-
-    UpdateScaffold {
-        frame: root.frame;
-        heading: Lang.t("Có bản mới: ", "Update available: ") + root.new-version;
-        subheading: Lang.t("Bạn đang dùng ", "You have ") + root.current-version + Lang.t(". Chưa bấm thì chưa có gì được cài.", ". Nothing is installed until you agree.");
-        close-window => { root.later(); root.close-window(); }
-        drag-window => { root.drag-window(); }
-
-        if root.notes.length > 0: VerticalLayout {
-            spacing: 8px;
-            Text {
-                text: Lang.t("Có gì mới", "What's new");
-                color: Theme.label2;
-                font-size: Theme.fs-sub;
-                font-weight: 600;
-            }
-            for note in root.notes: Text {
-                text: "• " + note;
-                color: Theme.label;
-                font-size: Theme.fs-body;
-                wrap: word-wrap;
-            }
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            height: 20px;
-            Icon { icon: Cino.pack-shield; width: 16px; height: 16px; color: Theme.label; }
-            Text {
-                text: Lang.t("Đã xác minh chữ ký · ", "Signature verified · ") + root.size-text;
-                color: Theme.label;
-                font-size: Theme.fs-body;
-                vertical-alignment: center;
-            }
-        }
-        DialogText {
-            text: Lang.t("Cài xong EasyKey tự khởi động lại. Cài đặt của bạn giữ nguyên.", "EasyKey restarts after installing. Your settings stay as they are.");
-        }
-        HorizontalLayout {
-            height: 32px;
-            PillButton {
-                text: Lang.t("Xem ghi chú phát hành", "View release notes");
-                clicked => { root.release-notes(); }
-            }
-        }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-            update-button := PillButton {
-                text: Lang.t("Cập nhật", "Update");
-                primary: true;
-                clicked => { root.update-now(); }
-            }
-            PillButton {
-                text: Lang.t("Để sau", "Later");
-                clicked => { root.later(); root.close-window(); }
-            }
-        }
-    }
-
-    init => { update-button.take-focus(); }
-}
-
-export component UpdateErrorWindow inherits Window {
-    title: "EasyKey";
-    no-frame: true;
-    background: transparent;
-    default-font-family: Theme.font;
-    preferred-width: 520px;
-    preferred-height: 390px;
-    min-width: 520px;
-    min-height: 390px;
-    max-width: 520px;
-    max-height: 390px;
-
-    in property <WindowFrame> frame: {
-        active: true, resizable: false, minimize: false, maximize: false,
-        radius: Theme.r-window, caption-height: 44px, button-width: 46px,
-    };
-    callback close-window();
-    callback drag-window();
-    in property <string> new-version: "2.0.1";
-    in property <string> current-version: "2.0.0";
-    callback retry-download();
-    callback open-releases();
-    out property <bool> retry-has-focus: retry-button.has-focus;
-
-    UpdateScaffold {
-        frame: root.frame;
-        heading: Lang.t("Chưa cài được bản ", "Not installed: ") + root.new-version;
-        subheading: Lang.t("Bạn vẫn đang dùng ", "You are still on ") + root.current-version + Lang.t(", chưa có gì bị thay đổi.", ". Nothing was changed.");
-        close-window => { root.close-window(); }
-        drag-window => { root.drag-window(); }
-
-        NoticeStrip {
-            kind: NoticeKind.danger;
-            text: Lang.t("Chữ ký của file tải về không khớp nên EasyKey đã xoá file đó.", "The downloaded file's signature did not match, so EasyKey deleted it.");
-        }
-        DialogText {
-            text: Lang.t("Thường do mạng chập chờn hoặc bị chặn giữa chừng. Tải lại thường là đủ. Nếu vẫn lỗi, hãy tải bản cài từ trang phát hành.", "This usually means the connection dropped or was intercepted. Downloading again is usually enough. If it keeps failing, get the installer from the releases page.");
-        }
-        HorizontalLayout {
-            height: 32px;
-            PillButton {
-                text: Lang.t("Mở trang phát hành", "Open releases page");
-                clicked => { root.open-releases(); }
-            }
-        }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: end;
-            retry-button := PillButton {
-                text: Lang.t("Tải lại", "Download again");
-                primary: true;
-                clicked => { root.retry-download(); }
-            }
-            PillButton {
-                text: Lang.t("Đóng", "Close");
-                clicked => { root.close-window(); }
-            }
-        }
-    }
-
-    init => { retry-button.take-focus(); }
+export component NewVersionBlock inherits UpdateBlock {
+    in property <NewVersion> news;
+    app: "EasyKey";
+    version: root.news.version;
+    size: root.news.size;
+    notes: root.news.notes;
+    error: root.news.problem;
+    failed-title: Lang.t("Không dùng được file cập nhật", "The update file cannot be used");
+    // The same file would come again. EasyKey looks for a new one by itself.
+    can-retry: false;
+    state: root.news.problem != "" ? UpdateState.failed : UpdateState.available;
 }

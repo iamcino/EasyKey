@@ -2,11 +2,11 @@
 //! below it the input method and the encoding. This is its picture;
 //! `notice_win` shows it.
 
-use crate::settings::{Encoding, InputMethod, Mode, Settings, UiLanguage};
+use crate::settings::{Encoding, InputMethod, Mode, Settings};
 
 /// The words for the mode in use.
 pub fn mode_text(settings: &Settings) -> &'static str {
-    let vi = !matches!(settings.ui_language, UiLanguage::English);
+    let vi = !settings.in_english();
     match (settings.mode, vi) {
         (Mode::Vietnamese, true) => "Tiếng Việt",
         (Mode::Vietnamese, false) => "Vietnamese",
@@ -27,10 +27,13 @@ pub fn method_text(settings: &Settings) -> &'static str {
 
 pub fn encoding_text(settings: &Settings) -> &'static str {
     match settings.encoding {
-        Encoding::Unicode if settings.combining_marks => match settings.ui_language {
-            UiLanguage::English => "Unicode combining",
-            _ => "Unicode tổ hợp",
-        },
+        Encoding::Unicode if settings.combining_marks => {
+            if settings.in_english() {
+                "Unicode combining"
+            } else {
+                "Unicode tổ hợp"
+            }
+        }
         Encoding::Unicode => "Unicode",
         Encoding::Tcvn3 => "TCVN3",
         Encoding::VniWindows => "VNI Windows",
@@ -48,7 +51,7 @@ pub fn badge_text(mode: Mode) -> &'static str {
 
 /// The second line: how the keys are read, or how to get back.
 pub fn detail_text(settings: &Settings) -> String {
-    let vi = !matches!(settings.ui_language, UiLanguage::English);
+    let vi = !settings.in_english();
     match (settings.mode, vi) {
         (Mode::English, true) => format!("Bấm {} để gõ tiếng Việt", settings.switch_keys),
         (Mode::English, false) => format!("{} for Vietnamese", settings.switch_keys),
@@ -105,9 +108,15 @@ impl Ink {
 pub type Rgb = [u8; 3];
 
 /// The colours of the card.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub dark: bool,
+    pub paper: Rgb,
+    pub ink: Rgb,
+    pub soft_ink: Rgb,
+    /// Of the corners of the card and of the tile, in points.
+    pub radius: f32,
+    pub tile_radius: f32,
     /// The tile of a mode that types Vietnamese, and the letters on it.
     pub accent: Rgb,
     pub on_accent: Rgb,
@@ -165,12 +174,15 @@ pub fn draw_card(
 
     let card = [margin, margin, width - margin, height - margin].map(|v| v as f32);
     let tile_box = [tile_left, tile_top, tile_left + tile, tile_top + tile].map(|v| v as f32);
-    let (paper, ink, soft_ink, edge, quiet_tile): (Rgb, Rgb, Rgb, Rgb, Rgb) = if look.dark {
-        ([0x2B; 3], [0xFF; 3], [0xC8; 3], [0x48; 3], [0x45; 3])
-    } else {
-        ([0xFC; 3], [0x1A; 3], [0x5C; 3], [0xDC; 3], [0xEC; 3])
+    let Look { paper, ink, .. } = look;
+    // A little ink on the paper.
+    let tint = |by: f32| -> Rgb {
+        std::array::from_fn(|c| {
+            (f32::from(paper[c]) * (1.0 - by) + f32::from(ink[c]) * by).round() as u8
+        })
     };
-    let radius = 12.0 * scale;
+    let (edge, quiet_tile) = (tint(0.14), tint(0.09));
+    let radius = look.radius * scale;
     let line = scale.max(1.0);
     let shadow = if look.dark { 0.45 } else { 0.22 };
 
@@ -206,14 +218,14 @@ pub fn draw_card(
                 } else {
                     (quiet_tile, ink)
                 };
-                lay(fill, box_cover(cx, cy, tile_box, 9.0 * scale));
+                lay(fill, box_cover(cx, cy, tile_box, look.tile_radius * scale));
                 let left = tile_left + tile.saturating_sub(badge.ink.width) / 2;
                 let top = tile_top + tile.saturating_sub(badge.ink.height) / 2;
                 lay(letters, badge.ink.at(x, y, left, top));
             }
             lay(ink, title.at(x, y, text_left, title_top));
             if let Some(detail) = detail {
-                lay(soft_ink, detail.at(x, y, text_left, detail_top));
+                lay(look.soft_ink, detail.at(x, y, text_left, detail_top));
             }
 
             // The shadow falls a little below the card and fades to nothing
@@ -253,6 +265,11 @@ mod tests {
     fn the_card_has_clear_corners_smooth_edges_and_solid_text() {
         let look = Look {
             dark: false,
+            paper: [0xFC; 3],
+            ink: [0x1A; 3],
+            soft_ink: [0x5C; 3],
+            radius: 12.0,
+            tile_radius: 9.0,
             accent: [0, 0x5F, 0xB8],
             on_accent: [0xFF; 3],
         };

@@ -22,12 +22,25 @@ fn main() {
 
 /// The icon and the names that Windows shows for the file.
 fn describe_file() {
-    println!("cargo:rerun-if-changed=../../assets/easykey.ico");
+    // The first is the icon of the program. A shortcut can show any of them,
+    // counted from 0 in the order of the materials.
+    const ICONS: [&str; 4] = [
+        "../../assets/easykey.ico",
+        "../../assets/easykey-glass.ico",
+        "../../assets/easykey-paper.ico",
+        "../../assets/easykey-ink.ico",
+    ];
+    for icon in ICONS {
+        println!("cargo:rerun-if-changed={icon}");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     winresource::WindowsResource::new()
-        .set_icon("../../assets/easykey.ico")
+        .set_icon_with_id(ICONS[0], "1")
+        .set_icon_with_id(ICONS[1], "2")
+        .set_icon_with_id(ICONS[2], "3")
+        .set_icon_with_id(ICONS[3], "4")
         .set("FileDescription", "EasyKey")
         .set("ProductName", "EasyKey")
         .set("LegalCopyright", "© Cino")

@@ -1,0 +1,88 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/porcelain-dark.png">
+  <img src="assets/logo/porcelain-light.png" width="96" alt="EasyKey">
+</picture>
+
+# EasyKey
+
+Vietnamese typing for Windows. Turn it on once, then forget it is there.
+
+[Tiếng Việt](README.md) · **English**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-dark-en.webp">
+  <img src="docs/images/setup-light-en.webp" alt="The Christmas installer of EasyKey: the V wears a red hat, and a sleigh waits below it">
+</picture>
+
+Choose the Christmas theme and the installer is a present. After the season, EasyKey goes back to the theme you had.
+
+</div>
+
+> [!NOTE]
+> The new EasyKey has no release to install yet. For today, take [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy).
+
+---
+
+## Just type
+
+One sentence can hold both Vietnamese and English. EasyKey has three modes for that:
+
+| | Mode | For |
+|:---:|---|---|
+| **V** | Vietnamese | writing Vietnamese |
+| **EV** | Vietnamese and English | mixing the two: English words stay as they are |
+| **E** | English | code and games |
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/windows-dark-en.webp">
+  <img src="docs/images/windows-light-en.webp" alt="The main window of EasyKey and its small panel in the tray, in the Christmas theme">
+</picture>
+
+</div>
+
+In EV, EasyKey also reads the word before to decide. The same four keys, `test`:
+
+- type `banhs test` and get **bánh tét** (a rice cake)
+- type `bafi test` and get **bài test** (a test)
+
+Type in Telex, VNI or Simple Telex. Write Unicode, TCVN3 or VNI Windows.
+
+## Why it feels light
+
+- **It goes the way Windows goes.** EasyKey is a real Windows keyboard. It does not delete your text and type it again. It reads the keys itself only where Windows leaves no other way.
+- **Under 0.05 ms a key.** While you are not typing, it uses no CPU.
+- **On x64 and ARM64.** It types in 32-bit apps and Store apps too.
+
+## Your words stay yours
+
+The dictionaries are on your computer. EasyKey sends nothing you type, does not track you and shows no ads. In a password field it stands aside.
+
+## For developers
+
+EasyKey is written from scratch in Rust, from its [documents](docs/README.md) and about 1,000 typing cases in `corpus`. It shares no code with EasyKey Legacy.
+
+| Folder | Holds |
+|---|---|
+| `crates/easykey-engine` | the typing engine and its dictionaries |
+| `crates/easykey-tip` | the Windows keyboard (TSF) |
+| `crates/easykey2` | the app: window, tray, settings |
+| `crates/easykey-install`, `crates/easykey-setup` | installer and updater |
+| `corpus` | typing cases and their checker |
+
+```bash
+cargo test -p easykey-engine
+sh corpus/run-checker.sh
+cargo build --release -p easykey2 -p easykey-tip   # Windows only
+```
+
+Did a word come out wrong? [Tell us](https://github.com/iamcino/EasyKey2/issues): the keys you typed, the word you wanted and the word you got.
+
+## License
+
+[PolyForm Shield 1.0.0](LICENSE), source-available. You and your company use it for free, at work too. You may charge for installing it and for support, but not resell EasyKey or build a competing product from this code. Details: [COMMERCIAL.md](COMMERCIAL.md).
+
+The windows use [Cino UI](https://github.com/iamcino/Cino-UI), by the same author. The English word list comes from SCOWL, under [its own terms](crates/easykey-engine/data/SCOWL-COPYRIGHT).

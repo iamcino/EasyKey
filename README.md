@@ -1,50 +1,88 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/porcelain-dark.png">
+  <img src="assets/logo/porcelain-light.png" width="96" alt="EasyKey">
+</picture>
+
 # EasyKey
 
-A Vietnamese input method for Windows, written from scratch in Rust.
+Gõ tiếng Việt trên Windows. Bật một lần, rồi quên nó đi.
 
-- One typing engine without system calls, checked against about 1,000
-  typing cases.
-- A Windows text service (TSF) types in most apps. A keyboard hook in the
-  same product covers the apps a text service cannot reach.
-- For Windows 11 on x64 and on ARM64, and in 32-bit apps on both.
-- English and Vietnamese dictionaries on your computer. Nothing you type
-  is sent anywhere.
+**Tiếng Việt** · [English](README.en.md)
 
-In development: there is no release to install yet. For daily use, take
-[EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-dark-vi.webp">
+  <img src="docs/images/setup-light-vi.webp" alt="Bộ cài EasyKey mùa Giáng sinh: chữ V đội mũ đỏ, ông già Noel dừng xe bên dưới">
+</picture>
 
-## Layout
+Chọn theme Giáng sinh, bộ cài thành hộp quà. Hết mùa, EasyKey trở lại theme cũ của bạn.
 
-| Folder | Holds |
+</div>
+
+> [!NOTE]
+> EasyKey mới chưa có bản để cài. Hôm nay hãy dùng [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy).
+
+---
+
+## Bạn cứ gõ
+
+Một câu của bạn có thể vừa là tiếng Việt vừa là tiếng Anh. EasyKey có ba chế độ cho việc đó:
+
+| | Chế độ | Dùng khi |
+|:---:|---|---|
+| **V** | Tiếng Việt | viết tiếng Việt |
+| **EV** | Việt và Anh | viết lẫn hai thứ tiếng, từ tiếng Anh được giữ nguyên |
+| **E** | Tiếng Anh | viết code, chơi game |
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/windows-dark-vi.webp">
+  <img src="docs/images/windows-light-vi.webp" alt="Cửa sổ chính của EasyKey và bảng nhỏ ở khay hệ thống, theme Giáng sinh">
+</picture>
+
+</div>
+
+Trong EV, EasyKey đọc cả từ đứng trước để chọn. Cùng bốn phím `test`:
+
+- bạn gõ `banhs test`, ra **bánh tét**
+- bạn gõ `bafi test`, ra **bài test**
+
+Gõ theo Telex, VNI hay Simple Telex đều được. Ra chữ Unicode, TCVN3 hoặc VNI Windows.
+
+## Vì sao nhẹ tay
+
+- **Đi cùng đường với Windows.** EasyKey là một bàn phím thật của Windows, không xoá rồi gõ lại chữ của bạn. Chỗ nào Windows không cho đi đường đó, EasyKey mới đọc phím.
+- **Một phím chưa tới 0,05 ms.** Lúc bạn không gõ, nó không dùng tới CPU.
+- **Chạy trên cả x64 và ARM64.** App 32-bit và app từ Store cũng gõ được.
+
+## Chữ của bạn là của bạn
+
+Từ điển nằm trên máy. EasyKey không gửi đi thứ bạn gõ, không theo dõi, không quảng cáo. Trong ô mật khẩu, nó đứng yên.
+
+## Dành cho người viết code
+
+EasyKey viết mới hoàn toàn bằng Rust, từ [tài liệu](docs/README.md) và khoảng 1.000 ca gõ trong `corpus`. Nó không dùng code của EasyKey Legacy.
+
+| Thư mục | Có gì |
 |---|---|
-| `crates/easykey-engine` | the typing engine and its dictionaries |
-| `crates/easykey-tip` | the Windows text service |
-| `crates/easykey2` | the app: tray, settings, keyboard hook |
-| `crates/easykey-install`, `crates/easykey-setup` | installer and updater |
-| `corpus` | typing cases and their checker |
-| `docs` | [requirements, behavior and architecture](docs/README.md) |
-
-## Build and test
+| `crates/easykey-engine` | engine gõ và từ điển |
+| `crates/easykey-tip` | bàn phím của Windows (TSF) |
+| `crates/easykey2` | app: cửa sổ, khay hệ thống, cài đặt |
+| `crates/easykey-install`, `crates/easykey-setup` | bộ cài và cập nhật |
+| `corpus` | các ca gõ và công cụ kiểm |
 
 ```bash
 cargo test -p easykey-engine
 sh corpus/run-checker.sh
-cargo build --release -p easykey2 -p easykey-tip   # Windows only
+cargo build --release -p easykey2 -p easykey-tip   # chỉ trên Windows
 ```
 
-EasyKey shares no code with EasyKey Legacy: it is written from these docs
-and the cases in `corpus`, never from the Legacy source.
+Thấy chữ nào ra sai? [Báo cho chúng tôi](https://github.com/iamcino/EasyKey2/issues): các phím bạn gõ, chữ bạn muốn, và chữ đã ra.
 
-## License
+## Giấy phép
 
-Source-available under the [PolyForm Shield License 1.0.0](LICENSE). People and
-companies use EasyKey for free, at work too. You may charge for installing it
-and for support, but not resell EasyKey or build a competing product from this
-code. Details, also in Vietnamese: [COMMERCIAL.md](COMMERCIAL.md).
+[PolyForm Shield 1.0.0](LICENSE), mã nguồn công khai. Bạn và công ty bạn dùng miễn phí, kể cả để làm việc. Bạn được lấy tiền công cài đặt và hỗ trợ, nhưng không bán lại EasyKey hay làm sản phẩm cạnh tranh từ code này. Chi tiết: [COMMERCIAL.md](COMMERCIAL.md#dùng-cho-thương-mại).
 
-The windows use [Cino UI](https://github.com/iamcino/Cino-UI), by the same
-author. As part of EasyKey it may be used under the same terms as EasyKey.
-
-The English word list in `crates/easykey-engine/data/` comes from SCOWL,
-under its own terms:
-[`SCOWL-COPYRIGHT`](crates/easykey-engine/data/SCOWL-COPYRIGHT).
+Giao diện dùng [Cino UI](https://github.com/iamcino/Cino-UI), cùng tác giả. Danh sách từ tiếng Anh lấy từ SCOWL, theo [điều khoản riêng](crates/easykey-engine/data/SCOWL-COPYRIGHT).

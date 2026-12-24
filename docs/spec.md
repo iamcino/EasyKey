@@ -282,8 +282,9 @@ One setting, default OFF.
   let go, and only if no other key, mouse button or wheel was used meanwhile.
 - After the switch keys a short notice names
   the new mode, the input method and the encoding near the bottom of the
-  screen in use (on by default; in English mode it names the way back) and Windows beeps (off by default). The notice never takes the
-  focus or a click, and stays away while a game, a film or a presentation
+  screen in use (on by default; in English mode it names the way back) and a
+  short sound tells the modes apart (off by default). The notice never
+  takes the focus or a click, and stays away while a game, a film or a presentation
   has the whole screen.
 - Where an app runs as administrator and EasyKey does not, a notice says so
   once for each app.
@@ -547,14 +548,19 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
 ## 6. Tray and UI surfaces
 
 ### 6.1 Surfaces
-- **Window:** 480 wide, no sidebar. The first page shows and changes the
-  mode, the input method, the encoding and the switch keys, and leads to
-  Shortcuts, Words, Convert text and Settings (Typing, Apps, Appearance,
-  System, About). Esc goes back, and closes the window on the first page.
-- **Tray:** a click on the icon opens the window beside it. The menu has
-  two rows, open (the default) and exit. The icon is a filled V for
-  Vietnamese, an outlined V for Mixed and a grey E for English; the
-  tooltip names the mode, the input method and the encoding.
+- **Material:** the windows, the tray icon and the sounds are porcelain,
+  glass, paper or ink, light or dark. The installer asks for it first, and
+  Appearance changes it.
+- **Window:** 440 wide, no sidebar. The first page shows and changes the
+  mode, the switch keys, the input method and the encoding, and leads to
+  Shortcuts and Convert text. The gear leads to Settings (Typing, Words,
+  Apps, Appearance, System, About). Esc goes back, and closes the window on
+  the first page.
+- **Tray:** a click on the icon opens a small panel beside it with the
+  modes, Convert text and the way to the window. It closes with Esc and when
+  it loses the focus. The menu has two rows, open and exit. The icon is a V
+  for Vietnamese, E and V for Mixed and an E for English; the tooltip names
+  the mode, the input method and the encoding.
 - **Onboarding:** input method, switch keys, and a "Gõ thử" try field,
   with the version and copyright at the bottom. It opens when EasyKey is
   started by hand and has not been set up yet; never on a start with
@@ -563,7 +569,13 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
   window keeps EasyKey running and onboarding for the next start by hand.
   When a Legacy settings root is detected, onboarding also shows the
   "Bring settings from EasyKey Legacy" toggle, off by default (§5.2).
-- **Update notice and update error.**
+- **New version:** an arrow on the tray icon, and a block in the panel and
+  on the System page with what is new, "Update" and "Later". It never opens
+  a window by itself. A file that is not genuine is named there and cannot
+  be installed.
+- **Installer:** one window with the four materials and one box: start with
+  Windows, in place of EasyKey Legacy where that one does so now. The
+  material is also the icon in the Start menu.
 - **Transition choice:** part of Legacy (R-UI-4).
 - **Planned:** the Legacy import preview dialog, the
   Advanced rows "Import from EasyKey Legacy…" and "Undo last import",
@@ -578,7 +590,7 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
 - UX-FOCUS-01, UX-ANNOUNCE-01: the status card and the "Typing in"
   row are UIA live status.
 - UX-MOTION-01: follows the Windows animation setting.
-- UX-ERROR-01: hex fields keep the typed text; a hotkey conflict
+- UX-ERROR-01: a hotkey conflict
   names the owner app.
 
 ---

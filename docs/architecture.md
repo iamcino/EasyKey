@@ -183,8 +183,8 @@ Folders are called EasyKey, because people see them. Someone may keep
 Legacy, which is one file, in a folder of the same name: only folders named
 like a version are removed from the install folder, and a copy of Legacy in
 the data folder stays. The program is called `EasyKey.exe`, as Legacy
-was before it took the name `EasyKey Legacy.exe`. Old copies keep the old
-name, so the Legacy guard goes by the folder: ours always runs from
+was before it took the names `EasyKey Legacy.exe` (1.6.6) and
+`EasyKey-Legacy.exe` (from 1.6.7). Old copies keep the old name, so the Legacy guard goes by the folder: ours always runs from
 `EasyKey\<version>\`. Registry entries keep `EasyKey2` for good.
 
 ## 8. Settings migration mechanics

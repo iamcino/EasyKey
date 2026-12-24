@@ -27,7 +27,7 @@ To ask, open an [issue](https://github.com/iamcino/EasyKey2/issues).
 
 ## Parts with their own terms
 
-- The windows use [Cino UI](https://github.com/iamcino/Cino-UI), by the same author. As part of EasyKey it may be used under the same terms as EasyKey. On its own it keeps its own licence.
+- The windows use [Cino UI](https://github.com/iamcino/Cino-UI), by the same author, under the same licence.
 - The English word list comes from SCOWL, under [its own terms](crates/easykey-engine/data/SCOWL-COPYRIGHT).
 - [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy) is another program, under GPL-3.0. This page does not apply to it.
 
@@ -58,6 +58,6 @@ Những gì bạn gõ bằng EasyKey là của bạn. Giấy phép không đụn
 
 ## Các phần có điều khoản riêng
 
-- Giao diện dùng [Cino UI](https://github.com/iamcino/Cino-UI), cùng tác giả. Khi là một phần của EasyKey, Cino UI được dùng theo cùng điều khoản với EasyKey. Khi đứng riêng, nó giữ giấy phép của nó.
+- Giao diện dùng [Cino UI](https://github.com/iamcino/Cino-UI), cùng tác giả và cùng giấy phép.
 - Danh sách từ tiếng Anh lấy từ SCOWL, theo [điều khoản riêng](crates/easykey-engine/data/SCOWL-COPYRIGHT).
 - [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy) là chương trình khác, theo GPL-3.0. Trang này không áp dụng cho nó.

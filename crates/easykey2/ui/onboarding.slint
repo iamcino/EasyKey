@@ -1,12 +1,11 @@
 // EasyKey onboarding.
 
 import {
-    Theme, Lang, Cino, IconData,
-    GroupBox, RowSeparator, Segmented, PillButton, Badge, BadgeTone,
+    Theme, Lang, Material, MaterialButton, MaterialRow, KeyPicker,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
-import { EasyKeyTextField, EasyKeyToggleRow, EasyKeyRow, KeycapPlus } from "controls.slint";
-import { EasyKeyMark, GlassBackdrop } from "brand.slint";
+import { Card, RowLine, ChoiceRow, EasyKeyTextField, EasyKeyToggleRow } from "controls.slint";
+import { EasyKeyMark, Ground } from "brand.slint";
 
 export component OnboardingWindow inherits Window {
     title: "EasyKey";
@@ -49,9 +48,11 @@ export component OnboardingWindow inherits Window {
     out property <bool> start-has-focus: start-button.has-focus;
 
     WindowShell {
+        x: 0px;
+        y: 0px;
         frame: root.frame;
         maximized: false;
-        GlassBackdrop { }
+        Ground { foot: 190px; }
         FocusScope {
             width: 100%;
             height: 100%;
@@ -87,7 +88,7 @@ export component OnboardingWindow inherits Window {
                         alignment: center;
                         Text {
                             text: Lang.t("Chào mừng đến với EasyKey", "Welcome to EasyKey");
-                            color: Theme.label;
+                            color: Material.ink;
                             font-size: Theme.fs-title;
                             font-weight: 600;
                             wrap: word-wrap;
@@ -95,8 +96,12 @@ export component OnboardingWindow inherits Window {
                     }
                     VerticalLayout {
                         alignment: center;
-                        Segmented {
-                            options: ["Tiếng Việt", "English"];
+                        KeyPicker {
+                            label: Lang.t("Ngôn ngữ", "Language");
+                            key-width: 90px;
+                            key-height: 30px;
+                            legend-size: 14px;
+                            choices: [{ key: "Tiếng Việt", name: "Tiếng Việt" }, { key: "English", name: "English" }];
                             current <=> root.ui-language;
                             selected(i) => {
                                 Lang.english = i == 1;
@@ -106,32 +111,21 @@ export component OnboardingWindow inherits Window {
                     }
                 }
 
-                GroupBox {
-                    EasyKeyRow {
-                        title: Lang.t("Kiểu gõ", "Input method");
-                        Segmented {
-                            // Fits "Simple Telex" (semibold) in one segment.
-                            min-width: 312px * (Theme.fs-body / 14px);
-                            options: ["Telex", "VNI", "Simple Telex"];
-                            current <=> root.input-method;
-                            selected(i) => { root.input-method-changed(i); }
-                        }
+                Card {
+                    ChoiceRow {
+                        text: Lang.t("Kiểu gõ", "Input method");
+                        options: ["Telex", "VNI", "Simple Telex"];
+                        current <=> root.input-method;
+                        rule: true;
+                        selected(i) => { root.input-method-changed(i); }
                     }
-                    RowSeparator { }
-                    EasyKeyRow {
-                        title: Lang.t("Phím chuyển", "Switch keys");
-                        subtitle: Lang.t("Đổi Tiếng Việt, Anh-Việt, Tiếng Anh", "Changes Vietnamese, Mixed, English");
-                        for key[i] in root.switch-keys: HorizontalLayout {
-                            spacing: Theme.sp-2;
-                            if i > 0: KeycapPlus { }
-                            Badge { text: key; color: Theme.label; tone: BadgeTone.neutral; }
-                        }
-                        PillButton {
-                            text: Lang.t("Đổi", "Change");
-                            clicked => { root.change-switch-keys(); }
-                        }
+                    MaterialRow {
+                        text: Lang.t("Chuyển bằng phím", "Switch keys");
+                        keys: root.switch-keys;
+                        rule: false;
+                        clicked => { root.change-switch-keys(); }
                     }
-                    if root.show-legacy-import: RowSeparator { }
+                    if root.show-legacy-import: RowLine { }
                     if root.show-legacy-import: EasyKeyToggleRow {
                         title: Lang.t("Mang cài đặt từ EasyKey Legacy", "Bring settings from EasyKey Legacy");
                         subtitle: Lang.t("Không tự mang gì nếu bạn không chọn", "Nothing is carried over unless you choose it");
@@ -153,16 +147,16 @@ export component OnboardingWindow inherits Window {
                     Text {
                         horizontal-stretch: 1;
                         text: Lang.t("Phiên bản ", "Version ") + root.app-version + " · © 2026 Cino";
-                        color: Theme.label2;
+                        color: Material.ink2;
                         font-size: Theme.fs-sub;
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    PillButton {
+                    MaterialButton {
                         text: Lang.t("Cài đặt", "Settings");
                         clicked => { root.open-settings(); }
                     }
-                    start-button := PillButton {
+                    start-button := MaterialButton {
                         text: Lang.t("Bắt đầu gõ", "Start typing");
                         primary: true;
                         clicked => { root.start-onboarding(); }

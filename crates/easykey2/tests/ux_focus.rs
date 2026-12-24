@@ -1,5 +1,5 @@
 use easykey2::SettingsWindow;
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::platform::WindowEvent;
 use slint::ComponentHandle;
 
@@ -29,21 +29,12 @@ fn keyboard_tab_enters_keyboard_modality_and_focus_rings_are_present() {
     );
 
     ui.set_page(3);
-    let swatches =
-        ElementHandle::find_by_element_type_name(&ui, "AccentChoice").collect::<Vec<_>>();
-    assert_eq!(swatches.len(), 8, "the accent picker has eight choices");
-    assert!(
-        swatches
-            .iter()
-            .all(|swatch| swatch.size().width >= 28.0 && swatch.size().height >= 28.0),
-        "accent swatch hit regions are at least 28x28"
-    );
-    assert!(
-        ElementHandle::find_by_accessible_label(&ui, "Tự động")
-            .next()
-            .is_some(),
-        "the swatch that follows Windows has a Vietnamese accessible name"
-    );
+    for material in ["Sứ", "Kính", "Giấy", "Mực"] {
+        let choice = ElementHandle::find_by_accessible_label(&ui, material)
+            .find(|element| element.accessible_role() == Some(AccessibleRole::RadioButton))
+            .expect("each material is a named choice");
+        assert!(choice.size().width >= 28.0 && choice.size().height >= 28.0);
+    }
 }
 
 #[test]
@@ -55,17 +46,17 @@ fn the_pages_fit_the_small_window() {
         "EasyKeyRow",
         "EasyKeyToggleRow",
         "ValueRow",
-        "EasyKeyTile",
-        "AccentChoice",
-        "PillButton",
+        "MaterialRow",
+        "MaterialButton",
+        "MaterialPicker",
+        "KeyPicker",
+        "ModeCard",
         "EasyKeyTextField",
-        "GroupBox",
-        "Launcher",
     ];
 
     // Only the first page has to fit its height: the others scroll.
-    const WIDTH: f32 = 480.0;
-    const HEIGHT: f32 = 416.0;
+    const WIDTH: f32 = 440.0;
+    const HEIGHT: f32 = 492.0;
     ui.set_app_known(true);
 
     let mut offenders = Vec::new();

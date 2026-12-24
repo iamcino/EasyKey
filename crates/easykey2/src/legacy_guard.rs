@@ -184,6 +184,9 @@ mod tests {
             r"C:\Users\someone\Downloads\EasyKey (1).exe",
             r"C:\Users\someone\Downloads\EasyKey-1.6.4.exe",
             r"D:\Tools\EasyKey Legacy.exe",
+            r"C:\Users\someone\Downloads\EasyKey-Legacy.exe",
+            r"C:\Users\someone\Downloads\EasyKey-Legacy (1).exe",
+            "EasyKey-Legacy.exe",
             // Not the folders that our installer makes.
             r"C:\Program Files\EasyKey\EasyKey.exe",
             r"D:\EasyKey\1.6.4\EasyKey.exe",
@@ -246,6 +249,9 @@ mod tests {
         ));
         assert!(run_value_points_to_legacy(
             r#""C:\Users\someone\AppData\Local\Programs\EasyKey\EasyKey.exe" --tray"#
+        ));
+        assert!(run_value_points_to_legacy(
+            r#""D:\My Tools\EasyKey-Legacy.exe" --tray"#
         ));
         assert!(!run_value_points_to_legacy(
             r"C:\Program Files\EasyKey\2.0.0\EasyKey.exe"

@@ -1,4 +1,4 @@
-//! Shows the switch notice (Windows edge of [`crate::notice`]) and beeps.
+//! Shows the switch notice (Windows edge of [`crate::notice`]).
 //!
 //! A layered window that never takes the focus or a click: the person is
 //! typing in the app below it.
@@ -16,24 +16,19 @@ use windows_sys::Win32::Graphics::Gdi::{
     DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_NOPREFIX, DT_SINGLELINE, FW_NORMAL,
     FW_SEMIBOLD, HDC, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, TRANSPARENT,
 };
-use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows_sys::Win32::UI::Shell::{
     SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetForegroundWindow, ShowWindow, UpdateLayeredWindow, MB_OK,
-    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GetForegroundWindow, ShowWindow, UpdateLayeredWindow, SW_HIDE,
+    SW_SHOWNOACTIVATE, ULW_ALPHA, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const SHOWN_FOR: Duration = Duration::from_millis(1100);
 /// For a sentence.
 const TOLD_FOR: Duration = Duration::from_secs(5);
-
-pub fn beep() {
-    unsafe { MessageBeep(MB_OK) };
-}
 
 /// One pill window, made on first use and hidden between notices. Create
 /// and use it on the thread that runs the message loop.
@@ -363,6 +358,11 @@ mod tests {
         let window = create_window().expect("a layered window");
         let look = |dark| Look {
             dark,
+            paper: [0xFC; 3],
+            ink: [0x1A; 3],
+            soft_ink: [0x5C; 3],
+            radius: 12.0,
+            tile_radius: 9.0,
             accent: [0, 0x5F, 0xB8],
             on_accent: [0xFF; 3],
         };

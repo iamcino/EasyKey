@@ -1,9 +1,10 @@
 //! The tray icon, its tooltip and its menu.
 //!
-//! A click on the icon opens the window beside it, which holds every choice.
-//! The menu of the other button only has what the window cannot do.
+//! A click on the icon opens a small panel beside it, with the modes. The menu
+//! of the other button opens the window, or ends EasyKey.
 
-use crate::settings::{Mode, Settings, UiLanguage};
+use crate::settings::{MaterialKind, Mode, Settings};
+use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 pub const ID_OPEN: &str = "tray.open";
 pub const ID_EXIT: &str = "tray.exit";
@@ -15,15 +16,18 @@ pub enum TrayAction {
     ShowSettings,
     /// Show it beside the tray icon.
     ShowByTray,
+    /// Show the small panel beside the tray icon, or close it.
+    TogglePanel,
     ConvertText,
     Exit,
 }
 
 impl TrayAction {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::None,
         Self::ShowSettings,
         Self::ShowByTray,
+        Self::TogglePanel,
         Self::ConvertText,
         Self::Exit,
     ];
@@ -48,9 +52,9 @@ pub fn action_for_menu_id(id: &str) -> TrayAction {
     }
 }
 
-/// The rows of the menu: open, which is the default, and exit.
+/// The rows of the menu: open and exit.
 pub fn menu_labels(settings: &Settings) -> [&'static str; 2] {
-    if matches!(settings.ui_language, UiLanguage::English) {
+    if settings.in_english() {
         ["Open EasyKey", "Exit EasyKey"]
     } else {
         ["Mở EasyKey", "Thoát EasyKey"]
@@ -77,91 +81,45 @@ pub fn place_beside(
     )
 }
 
-/// The tray icon of a mode as RGBA. The shape of the tile tells the modes
-/// apart where letters are too small to read: filled for Vietnamese, an
-/// outline for Mixed, grey for English.
-pub fn render_letter_icon(mode: Mode, accent: [u8; 3], size: usize) -> Vec<u8> {
-    const V: [[(f32, f32); 2]; 2] = [[(0.29, 0.29), (0.50, 0.72)], [(0.50, 0.72), (0.71, 0.29)]];
-    const E: [[(f32, f32); 2]; 4] = [
-        [(0.35, 0.28), (0.35, 0.72)],
-        [(0.35, 0.28), (0.67, 0.28)],
-        [(0.35, 0.50), (0.62, 0.50)],
-        [(0.35, 0.72), (0.67, 0.72)],
-    ];
-    let n = size as f32;
-    let radius = n * 0.24;
-    let frame = (n * 0.09).round().max(1.0);
-    let (lines, width): (&[_], f32) = match mode {
-        Mode::Vietnamese | Mode::Mixed => (&V, 0.135),
-        Mode::English => (&E, 0.105),
-    };
-    let width = (n * width).max(1.6);
-    // Lighter at the top, darker at the bottom.
-    let (top, bottom) = match mode {
-        Mode::English => ([0x6B, 0x72, 0x80], [0x56, 0x5D, 0x6B]),
-        _ => (
-            accent.map(|c| (f32::from(c) + (255.0 - f32::from(c)) * 0.16) as u8),
-            accent.map(|c| (f32::from(c) * 0.92) as u8),
-        ),
-    };
-    // White on a light accent colour cannot be read.
-    let light =
-        0.299 * f32::from(accent[0]) + 0.587 * f32::from(accent[1]) + 0.114 * f32::from(accent[2])
-            > 150.0;
-    let letter = match mode {
-        Mode::Mixed => accent,
-        Mode::Vietnamese if light => [0x10, 0x18, 0x24],
-        _ => [255; 3],
-    };
+/// The sizes that the tray marks are drawn for.
+const SIZES: [usize; 4] = [16, 20, 24, 32];
 
-    let mut rgba = Vec::with_capacity(size * size * 4);
-    for row in 0..size {
-        for column in 0..size {
-            let (x, y) = (column as f32 + 0.5, row as f32 + 0.5);
-            let mut tile = tile_cover(x, y, n, 0.0, radius);
-            if mode == Mode::Mixed {
-                tile *= 1.0 - tile_cover(x, y, n, frame, radius - frame);
-            }
-            let ink = lines
-                .iter()
-                .map(|line| stroke_cover(x, y, line.map(|(x, y)| (x * n, y * n)), width))
-                .fold(0.0, f32::max);
-            let alpha = ink + tile * (1.0 - ink);
-            for channel in 0..3 {
-                let down = y / n;
-                let fill =
-                    f32::from(top[channel]) * (1.0 - down) + f32::from(bottom[channel]) * down;
-                let mixed = f32::from(letter[channel]) * ink + fill * tile * (1.0 - ink);
-                rgba.push(if alpha > 0.0 {
-                    (mixed / alpha).round() as u8
-                } else {
-                    0
-                });
-            }
-            rgba.push((alpha * 255.0).round() as u8);
-        }
-    }
-    rgba
+/// Which tray mark to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub mode: Mode,
+    pub material: MaterialKind,
+    /// The taskbar is dark, so the mark is light.
+    pub dark: bool,
+    /// With the arrow that says a new version is there.
+    pub new_version: bool,
 }
 
-/// How far a rounded tile, `inset` from the edges of the icon, covers the
-/// pixel whose middle is at `x`, `y`.
-fn tile_cover(x: f32, y: f32, n: f32, inset: f32, radius: f32) -> f32 {
-    let half = n / 2.0 - inset - radius;
-    let dx = (x - n / 2.0).abs() - half;
-    let dy = (y - n / 2.0).abs() - half;
-    let outside = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
-    (0.5 - outside).clamp(0.0, 1.0)
-}
-
-/// The same for a line with round ends.
-fn stroke_cover(x: f32, y: f32, line: [(f32, f32); 2], width: f32) -> f32 {
-    let [a, b] = line;
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let along = ((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy);
-    let t = along.clamp(0.0, 1.0);
-    let away = (x - a.0 - t * dx).hypot(y - a.1 - t * dy);
-    (width / 2.0 + 0.5 - away).clamp(0.0, 1.0)
+/// Cut `mark` out of the picture that holds them all, for an icon of `size`
+/// pixels: its side and its pixels as RGBA. Between two sizes it is the
+/// larger one, which Windows brings to size.
+///
+/// The picture has two rows, light and dark, for each material. In a row are
+/// the three modes, then the same with the arrow, and of each the four sizes.
+pub fn cut_mark(all: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark, size: usize) -> (usize, Vec<u8>) {
+    let at = SIZES.iter().position(|side| *side >= size);
+    let at = at.unwrap_or(SIZES.len() - 1);
+    let side = SIZES[at];
+    let mode = match mark.mode {
+        Mode::Vietnamese => 0,
+        Mode::Mixed => 1,
+        Mode::English => 2,
+    };
+    let group = mode + if mark.new_version { 3 } else { 0 };
+    let left = group * SIZES.iter().sum::<usize>() + SIZES[..at].iter().sum::<usize>();
+    let row = crate::look::index_of(mark.material) as usize * 2 + usize::from(mark.dark);
+    let top = row * SIZES[SIZES.len() - 1];
+    let width = all.width() as usize;
+    let pixels = (top..top + side)
+        .flat_map(|y| &all.as_slice()[y * width + left..][..side])
+        .flat_map(|p| [p.r, p.g, p.b, p.a])
+        .collect();
+    (side, pixels)
 }
 
 /// Tray tooltip text. While the Legacy guard holds, the notice wins
@@ -186,12 +144,10 @@ pub fn tooltip_text(settings: &Settings, legacy_notice: Option<&str>) -> String 
 pub mod native {
     use super::*;
     use std::error::Error;
-    use tray_icon::menu::{ContextMenu, Menu, MenuItem};
+    use tray_icon::menu::{Menu, MenuItem};
     use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
     use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SetMenuDefaultItem, MF_BYPOSITION, SM_CXSMICON,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::SM_CXSMICON;
 
     pub struct NativeTrayMenu {
         pub menu: Menu,
@@ -219,47 +175,41 @@ pub mod native {
                 }
             }
         }
-
-        /// Shows the first row in bold: it does what a click does.
-        pub fn mark_default(&self) -> bool {
-            // SAFETY: hpopupmenu is valid while self.menu is alive, and this
-            // call only changes display state. The menu is not destroyed here.
-            unsafe {
-                SetMenuDefaultItem(
-                    self.menu.hpopupmenu() as *mut core::ffi::c_void,
-                    0,
-                    MF_BYPOSITION,
-                ) != 0
-            }
-        }
     }
 
     pub struct TrayController {
         pub tray: TrayIcon,
         pub native_menu: NativeTrayMenu,
+        marks: SharedPixelBuffer<Rgba8Pixel>,
         dark: bool,
-        icon_key: Option<(Mode, [u8; 3])>,
+        mark: Mark,
         legacy_notice: Option<&'static str>,
     }
 
     impl TrayController {
-        pub fn build(settings: &Settings, dark: bool) -> Option<Self> {
+        /// `marks` is the picture with every tray mark, `dark` is for the
+        /// menu.
+        pub fn build(
+            marks: SharedPixelBuffer<Rgba8Pixel>,
+            settings: &Settings,
+            dark: bool,
+        ) -> Option<Self> {
             cino_ui::windows::set_menu_theme(dark);
             let native_menu = NativeTrayMenu::build(settings).ok()?;
-            native_menu.mark_default();
-            let accent = accent_bytes(settings, dark);
+            let mark = mark_for(settings, false);
             let tray = TrayIconBuilder::new()
                 .with_menu(Box::new(native_menu.menu.clone()))
                 .with_menu_on_left_click(false)
                 .with_tooltip("EasyKey")
-                .with_icon(icon_for_mode(settings.mode, accent))
+                .with_icon(icon(&marks, mark)?)
                 .build()
                 .ok()?;
             Some(Self {
                 tray,
                 native_menu,
+                marks,
                 dark,
-                icon_key: Some((settings.mode, accent)),
+                mark,
                 legacy_notice: None,
             })
         }
@@ -272,46 +222,43 @@ pub mod native {
                 .set_tooltip(Some(super::tooltip_text(settings, notice)));
         }
 
-        pub fn sync(&mut self, settings: &Settings, dark: bool) {
+        pub fn sync(&mut self, settings: &Settings, dark: bool, new_version: bool) {
             if dark != self.dark {
                 cino_ui::windows::set_menu_theme(dark);
                 self.dark = dark;
             }
             self.native_menu.sync(settings);
 
-            let accent = accent_bytes(settings, dark);
-            let key = (settings.mode, accent);
-            if self.icon_key != Some(key)
-                && self
-                    .tray
-                    .set_icon(Some(icon_for_mode(settings.mode, accent)))
-                    .is_ok()
-            {
-                self.icon_key = Some(key);
+            let mark = mark_for(settings, new_version);
+            if self.mark != mark {
+                if let Some(icon) = icon(&self.marks, mark) {
+                    if self.tray.set_icon(Some(icon)).is_ok() {
+                        self.mark = mark;
+                    }
+                }
             }
             let tip = super::tooltip_text(settings, self.legacy_notice);
             let _ = self.tray.set_tooltip(Some(tip));
         }
     }
 
-    pub fn accent_bytes(settings: &Settings, dark: bool) -> [u8; 3] {
-        cino_ui::color::parse_slint(&crate::accent_hex(settings, dark))
-            .map(|color| [color.red(), color.green(), color.blue()])
-            .unwrap_or(if dark {
-                [0x00, 0x78, 0xD4]
+    fn mark_for(settings: &Settings, new_version: bool) -> Mark {
+        Mark {
+            mode: settings.mode,
+            // The tray has no knitted marks: red paper ones stand in.
+            material: if crate::look::shown(settings) == crate::look::CHRISTMAS {
+                MaterialKind::Paper
             } else {
-                [0x00, 0x5F, 0xB8]
-            })
+                settings.material
+            },
+            dark: !cino_ui::windows::taskbar_prefers_light(),
+            new_version,
+        }
     }
 
-    pub fn icon_for_mode(mode: Mode, accent: [u8; 3]) -> Icon {
-        let size = tray_icon_size();
-        Icon::from_rgba(
-            render_letter_icon(mode, accent, size),
-            size as u32,
-            size as u32,
-        )
-        .expect("generated tray icon dimensions are valid")
+    fn icon(marks: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark) -> Option<Icon> {
+        let (side, pixels) = cut_mark(marks, mark, tray_icon_size());
+        Icon::from_rgba(pixels, side as u32, side as u32).ok()
     }
 
     pub fn tray_icon_size() -> usize {
@@ -376,21 +323,38 @@ mod tests {
     }
 
     #[test]
-    fn tray_icons_are_nonempty_and_mode_specific() {
-        let v = render_letter_icon(Mode::Vietnamese, [0, 95, 184], 32);
-        let ev = render_letter_icon(Mode::Mixed, [0, 95, 184], 32);
-        let e = render_letter_icon(Mode::English, [0, 95, 184], 32);
-        assert_eq!(v.len(), 32 * 32 * 4);
-        assert!(v.as_chunks::<4>().0.iter().any(|px| px[3] > 0));
-        assert_ne!(v, ev);
-        assert_ne!(v, e);
-        assert_ne!(ev, e);
-    }
+    fn each_tray_mark_is_cut_from_its_own_place() {
+        let picture = include_bytes!("../../../assets/logo/tray.png");
+        // The width and height in the head of a PNG.
+        let number = |at: usize| u32::from_be_bytes(picture[at..at + 4].try_into().unwrap());
+        assert_eq!((number(16), number(20)), (6 * 92, 8 * 32));
 
-    #[cfg(windows)]
-    #[test]
-    fn native_menu_opens_the_window_by_default() {
-        let native = native::NativeTrayMenu::build(&Settings::default()).unwrap();
-        assert!(native.mark_default());
+        // Each pixel says where it is.
+        let mut all = SharedPixelBuffer::<Rgba8Pixel>::new(6 * 92, 8 * 32);
+        for (index, pixel) in all.make_mut_slice().iter_mut().enumerate() {
+            let (x, y) = (index % (6 * 92), index / (6 * 92));
+            *pixel = Rgba8Pixel::new((x / 4) as u8, y as u8, 0, 255);
+        }
+        let mark = Mark {
+            mode: Mode::Vietnamese,
+            material: MaterialKind::Porcelain,
+            dark: false,
+            new_version: false,
+        };
+        let start = |mark: Mark, size: usize| {
+            let (side, pixels) = cut_mark(&all, mark, size);
+            assert_eq!(pixels.len(), side * side * 4);
+            (side, usize::from(pixels[0]) * 4, pixels[1])
+        };
+        assert_eq!(start(mark, 16), (16, 0, 0));
+        assert_eq!(start(mark, 18), (20, 16, 0));
+        assert_eq!(start(mark, 48), (32, 60, 0));
+        let last = Mark {
+            mode: Mode::English,
+            material: MaterialKind::Ink,
+            dark: true,
+            new_version: true,
+        };
+        assert_eq!(start(last, 32), (32, 5 * 92 + 60, 7 * 32));
     }
 }
