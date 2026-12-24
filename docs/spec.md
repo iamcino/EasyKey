@@ -493,10 +493,10 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
     porcelain unless the installer was told otherwise.
 - "Choose EasyKey as the keyboard" (R-ARCH-6): when an app comes to the
   front, and when the switch keys lead to Vietnamese or Mixed. Not in games
-  nor where EasyKey is off. An app that has English (United States) keeps it
-  and gets EasyKey for English; any other gets EasyKey for Vietnamese. After
-  the person leaves EasyKey for another
-  keyboard, only they, or the switch keys, bring it back.
+  nor where EasyKey is off. Where the user has English (United States), ENG
+  goes with the English mode and VIE with the other two, both ways: choosing
+  one in Windows changes the mode. After the person leaves EasyKey for
+  another keyboard, only they, or the switch keys, bring it back.
 - Changes apply immediately over IPC. No restart is needed.
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.
 

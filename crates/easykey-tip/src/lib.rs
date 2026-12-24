@@ -11,7 +11,7 @@
 #[cfg(windows)]
 mod com;
 #[cfg(windows)]
-pub use com::{CLSID_TIP, PROFILE_VI};
+pub use com::{CLSID_TIP, PROFILE_EN, PROFILE_VI};
 pub mod ipc;
 
 use easykey_engine::private::PrivateWords;

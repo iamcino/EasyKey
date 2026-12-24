@@ -5,7 +5,7 @@
       "Bộ cài hiện đúng trên máy dùng đồ họa tích hợp của AMD. Ở bản 2.0.0, cửa sổ có thể trong suốt và không cài được.",
       "Bấm vào biểu tượng ở khay hệ thống, bảng chọn mở ngay cạnh đó thay vì trốn dưới taskbar. Bấm đúp mở cửa sổ chính.",
       "Nút Cài đặt và nút quay lại bấm được. Chúng đã rời khỏi thanh tiêu đề.",
-      "EasyKey có thêm dưới English (United States). Máy đang ở ENG vẫn gõ bằng bàn phím thật, không cần chuyển sang VIE.",
+      "Đổi sang E thì Windows hiện ENG, V hoặc EV thì hiện VIE, và ngược lại. Áp dụng khi Windows có English (United States).",
       "Tên bàn phím trong danh sách của Windows không còn dính ký tự lạ.",
       "Taskbar chỉ còn một biểu tượng của EasyKey, bỏ chữ V có khung cạnh VIE.",
       "Khi máy quá bận, chữ có dấu không còn lọt vào ô mật khẩu lúc vừa bấm Tab."
@@ -14,7 +14,7 @@
       "The installer shows on computers with AMD graphics built in. In 2.0.0 its window could be see-through, with no way to install.",
       "A click on the icon by the clock opens the panel right beside it, no longer behind the taskbar. A double click opens the main window.",
       "Settings and the way back can be clicked. They have left the title bar.",
-      "EasyKey is a keyboard under English (United States) too. With Windows on ENG it types as a real keyboard, without going to VIE.",
+      "Windows shows ENG for the English mode and VIE for the other two, and choosing one there changes the mode. For Windows with English (United States).",
       "Windows lists the keyboard as EasyKey, without strange characters behind the name.",
       "One EasyKey icon in the taskbar: the framed V beside VIE is gone.",
       "On a very busy computer, marks no longer get into a password box right after Tab."

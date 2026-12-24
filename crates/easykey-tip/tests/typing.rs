@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use easykey2_tip::{CLSID_TIP, LANGID_EN_US, LANGID_VI_VN, PROFILE_VI};
+use easykey2_tip::{CLSID_TIP, LANGID_EN_US, LANGID_VI_VN, PROFILE_EN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::Security::Isolation::{
@@ -1289,6 +1289,43 @@ fn press_switch_keys() {
     wait(Duration::from_millis(1500));
 }
 
+/// ENG in Windows goes with the English mode, VIE with the other two.
+fn follows_the_mode() {
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    wait(Duration::from_millis(1500));
+    // V, EV, E and V again.
+    for language in [LANGID_VI_VN, LANGID_VI_VN, LANGID_EN_US, LANGID_VI_VN] {
+        assert_eq!(easykey_language(), Some(language));
+        press_switch_keys();
+    }
+    // Now EV. The other way round, as Win+Space does.
+    let select = |language, profile| {
+        select_keyboard(
+            TF_PROFILETYPE_INPUTPROCESSOR,
+            language,
+            CLSID_TIP,
+            profile,
+            HKL::default(),
+        );
+        wait(Duration::from_millis(1500));
+    };
+    select(LANGID_EN_US, PROFILE_EN);
+    type_keys("vieetj ");
+    let english = text_of(unsafe { GetFocus() });
+    select(LANGID_VI_VN, PROFILE_VI);
+    type_keys("vieetj ");
+    let both = text_of(unsafe { GetFocus() });
+    close(window);
+    assert_eq!((&*english, &*both), ("vieetj ", "vieetj việt "));
+    // Back to V: past E.
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    press_switch_keys();
+    press_switch_keys();
+    assert_eq!(easykey_language(), Some(LANGID_VI_VN));
+    close(window);
+    println!("ok   ENG and VIE follow the mode, and lead it");
+}
+
 /// Nobody has to press Win+Space: EasyKey chooses itself, but not again once
 /// the person chose another keyboard.
 #[test]
@@ -1313,8 +1350,7 @@ fn chooses_itself() {
     };
     check("at first", true);
     check("the next window", true);
-    // The windows came up with English, and keep it.
-    assert_eq!(easykey_language(), Some(LANGID_EN_US));
+    follows_the_mode();
     // As Win+Space does while a window of ours is in front.
     let (window, _) = text_box(w!("RICHEDIT50W"), true);
     select_us();

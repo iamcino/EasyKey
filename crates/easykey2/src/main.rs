@@ -213,8 +213,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 let Some(ui) = weak.upgrade() else { return };
                 show_state(&ui, &shell, &tray_cell);
                 let settings = shell.settings.borrow();
-                if settings.choose_keyboard && settings.mode != easykey2::settings::Mode::English {
-                    easykey2::keyboard::win::switched_to_vietnamese(&shell.ipc);
+                if follows_mode(&shell) {
+                    let english = settings.mode == easykey2::settings::Mode::English;
+                    easykey2::keyboard::win::switched(&shell.ipc, english);
                 }
                 if settings.switch_notice {
                     notice_window.show(&settings, notice_look(&ui));
@@ -296,13 +297,20 @@ fn main() -> Result<(), slint::PlatformError> {
                 let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_tip_focus_changed());
             });
             let shell = shell.clone();
+            let tray_cell = tray_cell.clone();
             let weak = ui.as_weak();
             ui.on_tip_focus_changed(move || {
                 shell.tip_focus_changed(easykey2::focus_win::is_in_front);
-                easykey2::keyboard::win::text_service_moved(&shell.ipc);
                 if let Some(ui) = weak.upgrade() {
                     apply_front_to_window(&ui, &shell);
                 }
+                let (moved, weak, tray_cell) = (shell.clone(), weak.clone(), tray_cell.clone());
+                easykey2::keyboard::win::text_service_moved(&shell.ipc, move |english| {
+                    if let (true, Some(ui)) = (follows_mode(&moved), weak.upgrade()) {
+                        moved.follow_windows(english);
+                        show_state(&ui, &moved, &tray_cell);
+                    }
+                });
             });
         }
         // A TIP may have spoken between the check above and the handler.
@@ -350,10 +358,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 let blocked = app.out_of_reach.then(|| app.key());
                 shell.app_in_front(app);
-                if shell.settings.borrow().choose_keyboard
-                    && shell.reach() == easykey2::apps::Reach::Everything
-                {
-                    easykey2::keyboard::win::app_came_to_front(&shell.ipc);
+                if follows_mode(&shell) {
+                    let english = shell.settings.borrow().mode == easykey2::settings::Mode::English;
+                    easykey2::keyboard::win::app_came_to_front(&shell.ipc, english);
                 }
                 if let (Some(app), Some(ui)) = (blocked, weak.upgrade()) {
                     let settings = shell.settings.borrow();
@@ -497,6 +504,13 @@ fn sync_tray(
         tray.sync(&shell.settings.borrow(), dark, new_version);
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
+}
+
+/// Do the mode here and ENG or VIE in Windows go together? Not in a game,
+/// where a change of keyboard may take the keys away.
+#[cfg(windows)]
+fn follows_mode(shell: &Shell) -> bool {
+    shell.settings.borrow().choose_keyboard && shell.reach() == easykey2::apps::Reach::Everything
 }
 
 /// Show what is in use now, everywhere: Settings, the tray and the hook.

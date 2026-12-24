@@ -54,6 +54,8 @@ pub struct ShellState<S: SettingsStore> {
     front_by_tip: Cell<bool>,
     /// The chat of the game in front is open.
     chat_open: Cell<bool>,
+    /// Vietnamese or Mixed, for when Windows goes from ENG back to VIE.
+    before_english: Cell<Mode>,
     /// Read from a file, while the person is asked what to do with it.
     shortcut_file: RefCell<Vec<settings::ShortcutEntry>>,
     /// EasyKey Legacy runs, so EasyKey types nowhere (R-ARCH-4).
@@ -85,6 +87,7 @@ impl<S: SettingsStore> ShellState<S> {
             front: RefCell::new(None),
             front_by_tip: Cell::new(false),
             chat_open: Cell::new(false),
+            before_english: Cell::new(Mode::Vietnamese),
             shortcut_file: RefCell::default(),
             legacy_running: Cell::new(false),
             other_keyboard: Cell::new(None),
@@ -176,6 +179,20 @@ impl<S: SettingsStore> ShellState<S> {
         });
     }
 
+    /// The person went to ENG or VIE in Windows.
+    pub fn follow_windows(&self, english: bool) {
+        let mode = self.settings.borrow().mode;
+        if english == (mode == Mode::English) {
+            return;
+        }
+        let next = if english {
+            Mode::English
+        } else {
+            self.before_english.get()
+        };
+        self.change_for_front(|settings, front| settings.choose_mode(front, next));
+    }
+
     fn publish_settings(&self) {
         if let Err(err) = self.ipc.publish_settings(self.engine_settings()) {
             tracing::error!(error = ?err, "settings IPC publish failed");
@@ -224,6 +241,10 @@ impl<S: SettingsStore> ShellState<S> {
             &mut self.settings.borrow_mut(),
             self.front.borrow().as_ref(),
         );
+        let mode = self.settings.borrow().mode;
+        if mode != Mode::English {
+            self.before_english.set(mode);
+        }
         self.save_and_publish();
     }
 }
