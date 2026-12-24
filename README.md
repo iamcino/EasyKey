@@ -26,6 +26,8 @@ Chọn theme Giáng sinh, bộ cài thành hộp quà. Hết mùa, EasyKey trở
 
 Phần lớn máy dùng `EasyKey-Setup-….exe`. Máy chip ARM dùng bản có đuôi `-arm64`.
 
+[Hướng dẫn sử dụng](docs/huong-dan.md) · [Quyền riêng tư](docs/privacy.md)
+
 </div>
 
 > [!NOTE]
@@ -40,7 +42,7 @@ Một câu của bạn có thể vừa là tiếng Việt vừa là tiếng Anh.
 | | Chế độ | Dùng khi |
 |:---:|---|---|
 | **V** | Tiếng Việt | viết tiếng Việt |
-| **EV** | Việt và Anh | viết lẫn hai thứ tiếng, từ tiếng Anh được giữ nguyên |
+| **EV** | Anh-Việt | viết lẫn hai thứ tiếng, từ tiếng Anh được giữ nguyên |
 | **E** | Tiếng Anh | viết code, chơi game |
 
 <div align="center">
@@ -52,12 +54,14 @@ Một câu của bạn có thể vừa là tiếng Việt vừa là tiếng Anh.
 
 </div>
 
-Trong EV, EasyKey đọc cả từ đứng trước để chọn. Cùng bốn phím `test`:
+`Alt+Z` chuyển qua lại giữa ba chế độ. EasyKey đọc cả từ đứng trước để chọn. Cùng bốn phím `test`:
 
 - bạn gõ `banhs test`, ra **bánh tét**
 - bạn gõ `bafi test`, ra **bài test**
 
-Gõ theo Telex, VNI hay Simple Telex đều được. Ra chữ Unicode, TCVN3 hoặc VNI Windows.
+Gõ theo Telex hay VNI đều được. Ra chữ Unicode, TCVN3 hoặc VNI Windows.
+
+**Cũng có sẵn:** gõ tắt, chuyển mã văn bản cũ, chế độ riêng cho từng ứng dụng, chế độ game. Cách dùng nằm trong [hướng dẫn](docs/huong-dan.md).
 
 ## Vì sao nhẹ tay
 
@@ -67,11 +71,11 @@ Gõ theo Telex, VNI hay Simple Telex đều được. Ra chữ Unicode, TCVN3 ho
 
 ## Chữ của bạn là của bạn
 
-Từ điển nằm trên máy. EasyKey không gửi đi thứ bạn gõ, không theo dõi, không quảng cáo. Trong ô mật khẩu, nó đứng yên.
+Từ điển nằm trên máy. EasyKey không gửi đi thứ bạn gõ, không theo dõi, không quảng cáo. Trong ô mật khẩu, nó đứng yên. [Đọc kỹ hơn](docs/privacy.md).
 
 ## Dành cho người viết code
 
-EasyKey viết mới hoàn toàn bằng Rust, từ [tài liệu](docs/README.md) và khoảng 1.000 ca gõ trong `corpus`. Nó không dùng code của EasyKey Legacy.
+EasyKey viết mới hoàn toàn bằng Rust, từ [tài liệu](docs/README.md) và khoảng 1.000 ca gõ trong [`corpus`](corpus/README.md). Nó không dùng code của EasyKey Legacy.
 
 | Thư mục | Có gì |
 |---|---|
@@ -82,10 +86,11 @@ EasyKey viết mới hoàn toàn bằng Rust, từ [tài liệu](docs/README.md)
 | `corpus` | các ca gõ và công cụ kiểm |
 
 ```bash
-cargo test -p easykey-engine
-sh corpus/run-checker.sh
+sh tools/check.sh                                  # engine và các ca gõ, trên máy nào cũng được
 cargo build --release -p easykey2 -p easykey-tip   # chỉ trên Windows
 ```
+
+Cách build, kiểm và phát hành: [docs/development.md](docs/development.md).
 
 Thấy chữ nào ra sai? [Báo cho chúng tôi](https://github.com/iamcino/EasyKey/issues): các phím bạn gõ, chữ bạn muốn, và chữ đã ra.
 

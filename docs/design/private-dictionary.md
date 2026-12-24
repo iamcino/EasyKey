@@ -1,8 +1,11 @@
-# EasyKey — Optional private dictionary (design)
+# The user's own words (private dictionary)
 
 Requirements: `R-PDICT-*` in [`../requirements.md`](../requirements.md) §7A.
-Behavior summary and gate: [`../spec.md`](../spec.md) §4.5 and gate C-PDICT (§7).
-Where it lives at runtime: [`../architecture.md`](../architecture.md) §6.3 and §13.
+Behavior in short: [`../spec.md`](../spec.md) §4.5. Its check is C-PDICT (§10).
+Where it lives at runtime: [`../architecture.md`](../architecture.md) §6.3 and §12.
+
+In the windows it is called "Từ riêng" / "Words". Parts marked *Planned* are
+not in 2.0.0.
 
 ## 0. What it is
 
@@ -13,7 +16,7 @@ because the bundled data cannot know a user's names, jargon, brands or
 the loanwords they want composed.
 
 The feature is **optional and off by default**. While it is off, no
-file exists and nothing is loaded. 2.0 then behaves exactly as with the
+file exists and nothing is loaded. EasyKey then behaves exactly as with the
 bundled dictionaries alone.
 
 ## 1. Entry kinds
@@ -25,7 +28,9 @@ bundled dictionaries alone.
 | `en` | treat the word as English in EV mode, so it is restored to literal, even if it is not in the bundled EN list | product names, technical terms |
 
 - A word has at most one kind. Adding an existing word with a new kind
-  replaces the kind, after a confirmation.
+  replaces the kind.
+- The Words page offers `keep` ("As typed") and `vi` ("Vietnamese"). `en` is
+  only for the file.
 - `keep` is stronger than `en`: it also applies in V mode. `en` only
   acts in EV mode, the same as the bundled EN list.
 - Entries are words, not shortcuts. Text expansion stays in the shortcut
@@ -33,7 +38,7 @@ bundled dictionaries alone.
 
 ## 2. Precedence
 
-At a word boundary on the TSF path, the order is:
+At a word boundary the order is:
 
 ```
 password field (fail-safe raw)  >  E mode (no composition)
@@ -57,7 +62,6 @@ password field (fail-safe raw)  >  E mode (no composition)
   both expressible.
 - Whole word only. There is no prefix, substring or pattern matching.
 - Limits: a word is 1-64 chars, and there are at most 50 000 entries.
-  Import reports anything over these limits and does not truncate it.
 
 ## 4. Surfaces
 
@@ -89,15 +93,14 @@ password field (fail-safe raw)  >  E mode (no composition)
   kubectl	en
   ```
   Lines starting with `#` are comments and blank lines are ignored.
-  Unknown kinds are rejected on import, with a reason per line.
 - **Writes are atomic.** The file is written as a temp file, flushed, and
   then renamed. The previous file is kept as `private-dictionary.bak`
   (one generation).
 - **Single writer:** the shell process. The TIP never writes the file.
 - **The user owns it.** The user can open, copy, edit or delete it
-  outside EasyKey. The shell watches the file, reloads it when it
-  changes, and on a parse error keeps the last good snapshot and shows
-  the error with a line number. A bad file never disables typing.
+  outside EasyKey. The shell reads it at start and when the Words page
+  opens; it does not watch the file (R-PERF-3). On a parse error it keeps
+  the last good snapshot. A bad file never disables typing.
 
 ## 6. Runtime distribution and the privacy boundary
 
@@ -107,13 +110,13 @@ password field (fail-safe raw)  >  E mode (no composition)
 - **No plaintext in host processes.** The TIP runs inside every app the
   user types into. Those apps can crash, and Windows Error Reporting can
   upload their memory dumps. The snapshot the TIP receives therefore
-  holds keyed hashes: SipHash-2-4 with a random 128-bit per-user key
-  created when the feature is enabled, plus the entry kind. It does not
+  holds keyed hashes: SipHash-2-4 with a random 128-bit key, new at every
+  start of the shell and never stored, plus the entry kind. It does not
   hold the words. The TIP hashes the word at the boundary and looks it
   up.
   - This keeps a readable word list out of host dumps.
-  - It is *not* a security boundary against the same user: the key and
-    the file are readable by that user, and this is stated as such.
+  - It is *not* a security boundary against the same user, who can read
+    the file.
 - **The privacy boundary, stated plainly:**
   - The private dictionary never leaves the device.
   - It is never sent over the network: no sync, no cloud, no telemetry,
@@ -128,16 +131,10 @@ password field (fail-safe raw)  >  E mode (no composition)
 
 ## 7. Adding entries (explicit only)
 
-- Settings › Typing › "Private dictionary" / "Từ điển riêng" page:
-  - an on/off toggle;
-  - a searchable list;
-  - Add (word + kind), Edit, Delete;
-  - Import…, Export…;
-  - "Delete all".
-- Quick add from the tray: "Keep last word as typed" / "Giữ nguyên từ
-  vừa gõ". This adds the last committed raw word as `keep`, after a
-  confirmation that shows the word. It is available only while the
-  feature is on.
+- Settings › Words: a switch, the list, add and remove, and a button that
+  opens the folder of the file.
+- *Planned:* search in the list, "Delete all", and "Keep last word as
+  typed" in the tray, which adds the last word as `keep` after showing it.
 - **Words taken back with Esc are remembered, if the user allows it**
   (R-PDICT-9). They live in `learned-words.tsv`
   (`word<TAB>count`, at most 2 000), apart from this list, and only make
@@ -146,7 +143,9 @@ password field (fail-safe raw)  >  E mode (no composition)
   what the user types. Auto-learn would turn the file into a record of
   typed text. It is a non-goal, and adding it would need a new decision.
 
-## 8. Import and export
+## 8. Import and export (planned)
+
+Until then, copying the file does the same.
 
 - **Export** writes the v1 format to a path the user picks in the
   standard Save dialog. There is no clipboard export, no upload, and no
@@ -159,67 +158,22 @@ password field (fail-safe raw)  >  E mode (no composition)
   3. The user chooses **Merge** (default) or **Replace all**. Replace
      all asks for a second confirmation and writes the `.bak` first.
   4. The write is atomic. Then the snapshot reloads.
-- Import from Legacy: none. No Legacy user dictionary has been
-  observed. Legacy shortcuts go to the shortcut list through
-  [`settings-migration.md`](settings-migration.md), not here.
 
 ## 9. Lifecycle
 
-- **Enable:** this creates the folder, the empty v1 file and the hash
-  key.
-- **Disable:** the snapshot is unloaded from the shell and from every
-  TIP. The file is kept, so turning the feature back on restores the
-  list. The page says this.
-- **"Delete all":** this deletes the file, the `.bak` and the hash key,
-  after confirmation.
-- **Uninstall:** the private dictionary is removed only when the user
-  opts in to removing settings and data. It is listed by name in that
-  prompt.
+- **On:** the shell makes the folder and the file with the first word.
+- **Off:** the snapshot is unloaded from the shell and from every TIP. The
+  file is kept, so turning it on again restores the list.
+- **Uninstall:** the files are removed only when the person ticks "Delete my
+  settings and shortcuts too".
 
-## 10. Scope and gate
+## 10. Check C-PDICT
 
-- Covers:
-  - the file model, parser and validator;
-  - the snapshot builder (hashed form);
-  - IPC distribution;
-  - engine `Context` lookup;
-  - the Settings page and tray quick add;
-  - import and export;
-  - the lifecycle.
-- **Gate C-PDICT:**
-  - **Corpus cases** with a `private_dict` fixture field: each kind on
-    `surface: tsf` and `surface: hook`, the precedence rows (password
-    field and E mode win over a `vi` entry), case propagation, and the
-    whole-word-only rule.
-  - **Off by default:** a fresh install has no file and the same output
-    as without the feature.
-  - **Import:** merge and replace previews, invalid lines reported, a
-    crash during the write leaves either the old or the new file, never
-    a partial one.
-  - **Privacy negative cases:**
-    - Seed a unique marker word, then force a host crash dump with the
-      TIP loaded, and grep the dump for the marker: zero hits.
-    - Grep every EasyKey log for the marker: zero hits.
-    - A network capture during enable, import and typing shows only the
-      update-manifest traffic, with no marker.
-  - **Performance:** the boundary lookup stays inside the C-PERF bar
-    with 50 000 entries loaded.
-
-## 11. Built so far
-
-- Built: the file model, atomic write with backup, the hashed snapshot over
-  IPC, the engine lookup on both paths, the Settings page (switch, list, add,
-  remove, open folder), and R-PDICT-9.
-- The key is new at every shell start and is not stored (§6 said per user).
-- The shell reads the files at start and when the Words page opens. It does
-  not watch them (§5), because of R-PERF-3.
-- Not built: import and export with a preview, "Delete all", tray quick add,
-  search in the list, and the crash-dump and network checks of C-PDICT.
-
-## 12. Open items
-
-1. Whether `keep` should also apply in E mode as a visual no-op. It is
-   harmless, and the default here is "not needed".
-2. Whether the tray quick add ships in 2.0.0 or later. Default: 2.0.0,
-   off while the feature is off.
-3. Wording for the page, tray item and confirmations.
+- **Cases** with a `private_dict` field: each kind on `surface: tsf` and
+  `surface: hook`, the order of §2, capitals, whole words only.
+- **Off by default:** a new install has no file and types as without the
+  feature.
+- **Writing:** a crash leaves the old or the new file, never half of one.
+- **Speed:** the lookup stays inside C-PERF with 50 000 entries.
+- *Planned:* a marker word that must not appear in a crash dump of a host
+  app, in a log or in network traffic.

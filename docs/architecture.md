@@ -5,22 +5,22 @@ Requirements are in [`requirements.md`](requirements.md), behavior in
 
 ---
 
-## 1. Decision and shape: TSF-primary + hook fallback (closed)
+## 1. The parts
 
-- The TSF text service is the core.
-- A hook fallback exists only inside the same product.
-- One pure Rust engine is shared by both shells.
-- Packaging: direct download, self-signed, no Store, no
-  paid certificate.
+- The TSF text service types wherever Windows lets it. A keyboard hook in
+  the same product types where it cannot (§2).
+- Both use one typing engine in pure Rust.
+- EasyKey is a direct download, self-signed, for x64 and ARM64.
 
 ```
 easykey-engine (pure Rust, no OS)        <- corpus runner
    |                     |
-easykey-tip.dll        easykey (shell exe: tray, settings, hook, updater client)
- TSF text service       LL keyboard hook + SendInput fallback
- (in host process)      settings store, IPC server, Legacy guard
-   \______ IPC (per-user named pipe / shared settings) ______/
-easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
+easykey-tip.dll        EasyKey.exe (tray, settings, hook, updater)
+ text service (TSF)     low-level keyboard hook + SendInput
+ in every app           settings store, Legacy guard
+   \______ named pipe, one per user ______/
+
+EasyKey-Setup.exe (install, update, uninstall)
 ```
 
 - **Engine (`easykey-engine`):** pure Rust, no OS calls, no file I/O.
@@ -30,10 +30,9 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
   is thin: it maps engine `Edit`s to composition ranges.
 - **Shell (`EasyKey.exe`):** one per user session, at medium IL. It
   hosts the tray, Settings, the hook fallback, the settings store, the
-  IPC server, the Legacy guard, the migrator, the private-dictionary
-  owner and the updater client.
-- **Installer / updater:** per-machine setup, plus a verify-then-run
-  updater (§10-§11).
+  IPC server, the Legacy guard, the user's own words and the updater.
+- **Installer / updater:** per-machine setup, and an updater that verifies
+  a package before it runs it (§10, §11).
 
 ## 2. Path selection
 
@@ -79,8 +78,8 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 ## 3. TIP
 
 - An in-proc COM server.
-- Registered under the TSF keyboard category. Language profile vi-VN,
-  plus an en-US/vi pairing for EV.
+- Registered under the TSF keyboard category, with a profile for vi-VN and
+  one for en-US.
 - Composition through `ITfComposition`. Boundaries come from the text
   store.
 - The panic boundary goes to pass-through (R-PERF-2).
@@ -92,7 +91,7 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 ## 4. Hook fallback
 
 - WH_KEYBOARD_LL in the shell process at medium IL.
-- A "Run as administrator" setting (observed in 1.x) runs the shell
+- The setting "Run as administrator" runs the shell
   elevated so that elevated windows can be reached. The setup program,
   elevated once through UAC, registers a scheduled task
   `EasyKey2-<user SID>` that starts the installed shell with the user's
@@ -109,9 +108,10 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 
 ## 5. Legacy guard
 
-- Legacy is one file that runs from any folder. While a program named
-  `EasyKey.exe` runs, or `EasyKey (1).exe` and the like, both paths go
-  pass-through. That it starts with Windows does not count.
+- Legacy is one file that runs from any folder, called `EasyKey.exe`
+  up to 1.6.5, `EasyKey Legacy.exe` in 1.6.6 and `EasyKey-Legacy.exe`
+  after that, or a copy like `EasyKey (1).exe`. While one of them runs, both
+  paths go pass-through. That it starts with Windows does not count.
 - The tray tooltip, the window and a notice say that EasyKey Legacy is running.
 - Detection is read-only (R-ARCH-4, R-NAME-6).
 
@@ -131,8 +131,7 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
   the hook types in sandboxes and the TIP is told `pass_through`. The
   shell takes only focus reports from this pipe, and counts them for the
   process that Windows names as the sender.
-- A change made in Settings, an import (§8) or an Undo takes effect
-  without a restart (`spec.md` §5.1).
+- A change made in Settings takes effect without a restart (`spec.md` §5.1).
 
 ### 6.2 Bundled dictionaries
 - Read-only data compiled into the TIP DLL. Windows shares those pages
@@ -162,9 +161,9 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 
 ## 7. Identifiers and storage locations
 
-The owner may rename them before the first release (R-NAME-5).
+These names are final: installed copies depend on them.
 
-| Item | 1.x (observed, do not reuse) | 2.0 proposal |
+| Item | 1.x (not reused, R-NAME-5) | 2.0 |
 |---|---|---|
 | Settings root | `HKCU\Software\EasyKey` | `HKCU\Software\EasyKey2` |
 | Autostart | `HKCU\…\Run\EasyKey` | `HKCU\…\Run\EasyKey2` |
@@ -173,60 +172,50 @@ The owner may rename them before the first release (R-NAME-5).
 | Update package | — | `%LOCALAPPDATA%\EasyKey\update\` |
 | Kill switch | — | `HKCU\Software\EasyKey2` `PassThrough` (DWORD) and `PassThroughFor` (the version it was set for) |
 | Files still in use | — | `%ProgramFiles%\EasyKey.old\`, deleted at the next restart |
-| Uninstall key | none | `HKLM\…\Uninstall\EasyKey` (**final**; Legacy 1.6.0 hard-codes it) |
-| Migration state | — | `HKCU\Software\EasyKey2\Migration` (`State`, `Backup`, `AppliedAt`, `SourceVersion`, `Items`) |
+| Uninstall key | none | `HKLM\…\Uninstall\EasyKey` (Legacy looks for it) |
 | Per-user data dir | — | `%LOCALAPPDATA%\EasyKey\` (never `%APPDATA%`, which roams) |
-| Migration backups | — | `%LOCALAPPDATA%\EasyKey\migration\backup-<UTC>.json` (newest kept) |
-| Private dictionary | — | `%LOCALAPPDATA%\EasyKey\private-dictionary.tsv` + `.bak`, `learned-words.tsv`; the hash key is not stored |
+| Own words | — | `%LOCALAPPDATA%\EasyKey\private-dictionary.tsv` + `.bak`, `learned-words.tsv`; the hash key is not stored |
 
 Folders are called EasyKey, because people see them. Someone may keep
 Legacy, which is one file, in a folder of the same name: only folders named
 like a version are removed from the install folder, and a copy of Legacy in
-the data folder stays. The program is called `EasyKey.exe`, as Legacy
-was before it took the names `EasyKey Legacy.exe` (1.6.6) and
-`EasyKey-Legacy.exe` (from 1.6.7). Old copies keep the old name, so the Legacy guard goes by the folder: ours always runs from
+the data folder stays. Older copies of Legacy are called `EasyKey.exe` too, so
+the Legacy guard goes by the folder: ours always runs from
 `EasyKey\<version>\`. Registry entries keep `EasyKey2` for good.
 
-## 8. Settings migration mechanics
+## 8. Where typing is tested
 
-Design: [`design/settings-migration.md`](design/settings-migration.md).
-- **The migrator runs in the shell.** It opens `HKCU\Software\EasyKey`
-  with `KEY_READ` only and builds an import plan from the pinned value
-  map (rule M0: UNOBSERVED encodings are never read).
-- **Apply is two-phase:**
-  1. Write the backup JSON (temp, flush, rename).
-  2. Set `Migration\State=applying`.
-  3. Write the values and merge the shortcuts.
-  4. Set `State=applied`.
-  5. Push the IPC change event.
-- **Crash finalize:** when the shell starts with `applying`, it restores
-  the backup and sets `rolled-back`. It never re-applies.
-- **Undo** restores the backup with the same two-phase shape.
-- **Legacy guard interaction:** none. The import works whether or not
-  Legacy runs, and it never starts or stops Legacy.
+`crates/easykey-tip/tests/typing.rs` presses real keys in real windows and
+reads the text back. `tools/test_installer.py` and the `windows` workflow
+prepare the computer for it.
+
+| Place | TSF | Hook |
+|---|:---:|:---:|
+| Text boxes of Windows, with and without a text store | yes | yes |
+| Web page, password field and address bar in Edge | yes | yes |
+| 32-bit apps | yes | |
+| Store apps | yes | |
+| Notepad of Windows 11, started by hand | yes | yes |
+| While EasyKey Legacy runs, and after it ended | yes | yes |
+| Beside the Vietnamese keyboards of Windows | | yes |
+
+Not covered by a test: the sign-in screen and administrator prompts, which
+no keyboard program reaches, and games that read the keyboard themselves,
+where game mode keeps EasyKey out of the way.
 
 ---
 
-## 9. Surfaces and the app-compat matrix
+## 9. What EasyKey Legacy relies on (R-TRANS-*)
 
-Surface classes:
-- TSF hosts (Office, browsers, UWP)
-- legacy Win32 edits
-- terminals
-- elevated apps
-- games/raw-input (game mode on/off)
-- secure desktop
-- password fields (native, WinForms, browser UIA)
-- AppContainer/Chromium loading a self-signed TIP (whether
-  it works at all in browsers on machines without Smart App Control)
-- per-app restore
-- shortcut triggers
-- free-mark
-
-Each cell gets slow/physical injection, at least 3 repeats, raw
-readback plus an event log. A cell exits pinned, or UNOBSERVED with
-screenshot proof. The fallback surface list is the set of cells where
-the TIP is unavailable.
+- The installer writes
+  `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\EasyKey`
+  (64-bit view) as its last step, only after the text service is
+  registered, and exits 0 only then. Legacy looks for this entry to see that
+  a move finished. Uninstalling removes it first, so a half-removed EasyKey
+  is never taken for an installed one.
+- Legacy verifies the installer against `SHA256SUMS.txt` and the signer.
+- Old copies of Legacy ask this repository for updates and must find none
+  (R-NAME-4). `tools/package.py` refuses to make such a file.
 
 ---
 
@@ -261,8 +250,8 @@ command line), `tools/package.py` (build and sign).
 - A file a host still holds is moved to `EasyKey.old` and listed for
   deletion at restart. Its old path is free at once.
 - Uninstall removes the Uninstall entry first, then reverses every step.
-  Settings, migration backups and the private dictionary are removed
-  only on opt-in, and the prompt names each one.
+  Settings, shortcuts and own words are removed only when the person ticks
+  that box.
 - Uninstall never touches Legacy state.
 - Registration state is verified from a fresh process.
 
@@ -276,12 +265,11 @@ command line), `tools/package.py` (build and sign).
 - The manifest carries `{version, url, sha256, size, signer_thumbprint,
   bad_versions[], notes{vi[], en[]}}`. The last two come from
   `docs/release.json`. `url` must be the exact release path for that
-  version on GitHub or GitLab. These fields are the x64 package; `arm64`
+  version on GitHub or GitLab, else the package is refused. These fields are the x64 package; `arm64`
   holds `{url, sha256, size}` of the other.
-- `.github/workflows/release.yml` does this for a `v2.*` tag and leaves a
-  draft release. VirusTotal and the GitLab copy are not automated yet.
-- Then VirusTotal on all PEs, attestation, and a GitHub release with a
-  versioned URL.
+- `.github/workflows/release.yml` does this for a `v2.*` tag, adds a build
+  attestation and leaves a draft release. The steps for a person are in
+  [`development.md`](development.md#release).
 - Signing is self-signed. The key can be RSA, so a paid certificate
   only means signing again (R-PKG-5).
 
@@ -302,38 +290,9 @@ command line), `tools/package.py` (build and sign).
 - Update traffic carries no user content: no settings, no dictionary
   data, no counts (R-PRIV-1).
 
-## 12. Transition (contract only; R-TRANS-*)
+## 12. Privacy boundary
 
-- The 1.6.0 Legacy manifest carries `move_offered`. While it is false,
-  stay only. When true, the stay/move choice is shown.
-- Pin states `unset → legacy` or `unset → moving → moved`, with crash
-  finalize.
-- Installer verification is sha256 plus pinned thumbprint.
-- The SAC/SmartScreen/UAC warning is shown in the prompt.
-- In the `moved` state 1.x removes its own Run value and exits, and its
-  settings stay untouched. 1.6.0 carries nothing. The optional import
-  happens later, inside 2.0 (§8), and only reads those untouched
-  Legacy settings.
-- Repo names (R-NAME-3): with Legacy 1.6.0 the 1.x repos become
-  `iamcino/EasyKey-Legacy` and `cino-group/easykey-legacy`, and 1.6.0
-  reads its manifest there directly. About a week later the 2.0 repos
-  take `iamcino/EasyKey` and `cino-group/easykey`.
-- 1.x clients that never reach 1.6.0 keep polling the old names, which
-  then hold 2.0. They must find nothing to install: no `version.json`
-  with `latestWinVersion`, no `EasyKey.exe` asset, no 1.x tag
-  (R-NAME-4, R-UPD-6). They stay on their version.
-- The `move_offered` manifest lives in the Legacy repo and is read by
-  1.6.0; nothing in the 2.0 repo carries it.
-- The 2.0 side of the contract: the installer writes
-  `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\EasyKey`
-  (64-bit view) as its last step, only after TSF registration
-  succeeded, and exits 0 only then. 1.6.0 hard-codes this subkey to
-  detect a completed move. Uninstall removes the key first, so a
-  half-removed 2.0 is never taken for an installed one.
-
----
-
-## 13. Privacy boundary
+For everyone: [`privacy.md`](privacy.md).
 
 | Data | Where it lives | Who reads it | Never |
 |---|---|---|---|
@@ -341,9 +300,7 @@ command line), `tools/package.py` (build and sign).
 | Settings | `HKCU\Software\EasyKey2` | shell (writer), TIP (snapshot) | sent |
 | Per-app memory (image names) | 2.0 settings root | shell, TIP snapshot | sent, logged by name |
 | Shortcut list | 2.0 settings root; while shortcuts are on also in the memory of every app the TIP is loaded in, as plain text, because the TIP types the replacement there | shell, engine | logged by content, sent |
-| Migration backup | `%LOCALAPPDATA%\EasyKey\migration\` | shell | sent; written to Legacy |
-| Legacy settings | `HKCU\Software\EasyKey` (Legacy's) | migrator, read-only, on opt-in only | written, renamed, deleted |
-| Private dictionary | `%LOCALAPPDATA%\EasyKey\private-dictionary.tsv` | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged |
+| Own words | `%LOCALAPPDATA%\EasyKey\private-dictionary.tsv` | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged |
 | Words taken back with Esc | `%LOCALAPPDATA%\EasyKey\learned-words.tsv`: the word and a count | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged; taken from a password field |
 | Bundled dictionaries | install dir, read-only | TIP, engine | — (public data) |
 | Update manifest/package | network | updater | carries any user content |
