@@ -7,17 +7,17 @@
 
 #![cfg(windows)]
 
-use crate::password::{judge, Asked, Kind, Reply};
+use crate::password::{is_computer_busy, judge, Asked, Kind, Reply};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Once;
 use std::time::{Duration, Instant};
 use windows::core::Interface;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{FILETIME, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{GetCurrentThreadId, GetSystemTimes};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, SetWinEventHook,
     UIA_EditControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_TreeControlTypeId,
@@ -43,6 +43,8 @@ const UIA_E_TIMEOUT: u32 = 0x8013_1505;
 const SLOW_CALL: Duration = Duration::from_millis(50);
 /// So does one that tells of a move this long after the key.
 const SLOW_MOVE_MS: u64 = 100;
+/// The time to look at before the computer counts as busy.
+const BUSY_SAMPLE: Duration = Duration::from_millis(100);
 const SLOW_FOR: Duration = Duration::from_secs(5);
 
 /// When an app last told of a focus move.
@@ -141,7 +143,7 @@ struct Memory {
     /// The field that had the focus, or `None` when the app did not say in
     /// time: then any answer may be about that one.
     last: Option<IUIAutomationElement>,
-    /// When an app last took long to answer.
+    /// When an app last took long to answer, or the computer was busy.
     slow_at: Option<Instant>,
 }
 
@@ -151,6 +153,7 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
     };
     let started = crate::hook_win::now_ms();
     let since = question.waiting_since.unwrap_or(started);
+    let (probing, times) = (Instant::now(), processor_times());
     // The field it names, since when, and the last move it told of by then.
     let mut steady: Option<(IUIAutomationElement, u64, u64)> = None;
     for attempt in 0.. {
@@ -181,6 +184,12 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
                 .filter(|_| MOVED_AT.load(Ordering::SeqCst) >= since)
                 .map(|field| field.element);
             return;
+        }
+        let (idle, all) = processor_times();
+        // Every app takes all it can get for a moment.
+        let measured = call.duration_since(probing) >= BUSY_SAMPLE;
+        if measured && is_computer_busy(idle.saturating_sub(times.0), all.saturating_sub(times.1)) {
+            memory.slow_at = Some(Instant::now());
         }
         let now = crate::hook_win::now_ms();
         let moved_at = MOVED_AT.load(Ordering::SeqCst);
@@ -224,6 +233,21 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
             let _ = PeekMessageW(&mut message, None, WM_PROBE, WM_PROBE, PM_NOREMOVE);
         }
     }
+}
+
+/// How long all processors together were idle since the start, and how long
+/// they have been there.
+fn processor_times() -> (u64, u64) {
+    let [mut idle, mut kernel, mut user] = [FILETIME::default(); 3];
+    // SAFETY: writes to the three locals.
+    let read = unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) };
+    if read.is_err() {
+        return (0, 0);
+    }
+    let ticks =
+        |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+    // The time in the kernel counts the idle time too.
+    (ticks(idle), ticks(kernel) + ticks(user))
 }
 
 struct Focused {

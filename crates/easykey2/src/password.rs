@@ -88,12 +88,19 @@ pub struct Asked {
     pub waiting: bool,
     /// The window has answered before.
     pub known: bool,
-    /// The app was slow to answer just now.
+    /// The app was slow to answer just now, or the computer is busy.
     pub slow: bool,
     /// The key was Tab.
     pub tab: bool,
     /// For how long it has named this field, with no move in between.
     pub steady_ms: u64,
+}
+
+/// Had the computer nothing left to give, going by how much of the time of all
+/// processors was idle? Then an app may tell of a move long after it was made,
+/// even if it answers at once.
+pub fn is_computer_busy(idle: u64, all: u64) -> bool {
+    all > 0 && idle < all / 10
 }
 
 /// The answer to take from `reply`, or `None` to ask again.
@@ -352,6 +359,15 @@ mod tests {
         }
         // A password is safe to believe at once.
         assert_eq!(judge(field(true), after(true, 0)), Some(Answer::Password));
+    }
+
+    #[test]
+    fn a_computer_without_idle_time_is_busy() {
+        assert!(is_computer_busy(0, 800));
+        assert!(is_computer_busy(79, 800));
+        assert!(!is_computer_busy(80, 800));
+        assert!(!is_computer_busy(800, 800));
+        assert!(!is_computer_busy(0, 0), "not measured yet");
     }
 
     #[test]

@@ -934,11 +934,24 @@ fn back_to(window: HWND) {
     }
 }
 
+/// Edge and the processes it started. They go with a test that fails too, or
+/// the next test types into their window.
+struct Edge(std::process::Child);
+
+impl Drop for Edge {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &self.0.id().to_string()])
+            .output();
+        let _ = self.0.wait();
+    }
+}
+
 /// Starts Edge on a page titled `form|…` and clicks into it.
-fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child {
+fn start_edge(folder: &std::path::Path, args: &[String]) -> Edge {
     let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
     let open = |profile: &str| {
-        std::process::Command::new(edge)
+        let edge = std::process::Command::new(edge)
             .arg(format!(
                 "--user-data-dir={}",
                 folder.join(profile).display()
@@ -946,8 +959,8 @@ fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child 
             .args(["--no-first-run", "--no-default-browser-check"])
             .arg("--do-not-de-elevate")
             .args(args)
-            .spawn()
-            .unwrap()
+            .spawn();
+        Edge(edge.unwrap())
     };
     let mut edge = open("profile");
     let started = Instant::now();
@@ -960,8 +973,6 @@ fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child 
         if !again && started.elapsed() > Duration::from_secs(60) {
             println!("again: Edge does not show the page");
             again = true;
-            let _ = edge.kill();
-            let _ = edge.wait();
             edge = open("profile again");
         }
         let windows = visible_windows();
@@ -980,12 +991,8 @@ fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child 
     edge
 }
 
-/// With the processes it started.
-fn close_edge(mut edge: std::process::Child) {
-    let _ = std::process::Command::new("taskkill")
-        .args(["/F", "/T", "/PID", &edge.id().to_string()])
-        .output();
-    let _ = edge.wait();
+fn close_edge(edge: Edge) {
+    drop(edge);
     let limit = Instant::now() + Duration::from_secs(20);
     while visible_windows()
         .iter()

@@ -343,6 +343,9 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     asked again for 1 s, or 10 s when its window has answered before. One
     that still names the field from before the Tab or click, or has not
     told of a move, is asked again for 200 ms, or 1 s when it was slow.
+    After Tab it is asked for 800 ms, or 3 s when it was slow, and another
+    field must keep the focus for 200 ms, or 1 s, before it counts. A
+    computer with less than a tenth of its time idle counts as slow.
     If it is no password field, the next key puts the marks right. In a
     password field the keys are forgotten.
     An app that gives no answer then types normally.
