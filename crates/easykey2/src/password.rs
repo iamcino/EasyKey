@@ -121,6 +121,8 @@ pub fn judge(reply: Reply, asked: Asked) -> Option<Answer> {
                 (true, false) => SAME_FIELD_WAIT_TAB_MS,
                 (true, true) => SAME_FIELD_WAIT_TAB_SLOW_MS,
             };
+            // A page says so itself until it has found its field.
+            let maybe_old = maybe_old || (asked.tab && !is_password && !is_edit);
             let too_soon = asked.for_ms < wait || asked.attempt < SAME_FIELD_TIMES;
             let steady = if asked.slow {
                 STEADY_SLOW_MS
@@ -129,7 +131,11 @@ pub fn judge(reply: Reply, asked: Asked) -> Option<Answer> {
             };
             (asked.waiting && maybe_old && too_soon)
                 || (asked.waiting && asked.tab && !is_password && asked.steady_ms < steady)
-                || (first_contact && !is_password && !is_edit && asked.attempt < RETRIES)
+                || (first_contact
+                    && !is_password
+                    && !is_edit
+                    && (asked.attempt < RETRIES
+                        || asked.slow && asked.for_ms < SAME_FIELD_WAIT_TAB_SLOW_MS))
         }
     };
     if ask_again {
@@ -218,6 +224,12 @@ impl PasswordGate {
     /// Raw only because the answer is not here yet?
     pub fn is_waiting(&self) -> bool {
         matches!(self.state, State::Pending { .. })
+    }
+
+    /// `window` belongs to a browser. It will answer, however long it takes
+    /// for the first time.
+    pub fn will_answer(&mut self, window: usize) {
+        self.answers = window;
     }
 
     /// Has `window` answered before?
@@ -383,6 +395,45 @@ mod tests {
             judge(page, asked(3, false, 180, false)),
             Some(Answer::NotPassword)
         );
+    }
+
+    #[test]
+    fn a_page_that_has_not_found_its_field_is_asked_again() {
+        let page = |first_contact| Reply::Field {
+            is_password: false,
+            is_edit: false,
+            maybe_old: false,
+            first_contact,
+        };
+        let after_tab = |slow, for_ms| Asked {
+            slow,
+            tab: true,
+            steady_ms: for_ms,
+            ..asked(50, true, for_ms, true)
+        };
+        for (slow, wait) in [(false, 800), (true, 3000)] {
+            assert_eq!(judge(page(false), after_tab(slow, wait - 1)), None);
+            assert_eq!(
+                judge(page(false), after_tab(slow, wait)),
+                Some(Answer::NotPassword)
+            );
+        }
+        // The first question to a browser on a busy computer.
+        let first = |for_ms| Asked {
+            slow: true,
+            ..asked(50, true, for_ms, true)
+        };
+        assert_eq!(judge(page(true), first(2_999)), None);
+        assert_eq!(judge(page(true), first(3_000)), Some(Answer::NotPassword));
+    }
+
+    #[test]
+    fn a_browser_is_waited_for_from_the_start() {
+        let mut gate = PasswordGate::default();
+        gate.will_answer(7);
+        gate.invalidate(0);
+        assert!(gate.holds_raw(PENDING_CAP_MS, 7));
+        assert!(!gate.holds_raw(PENDING_CAP_KNOWN_MS, 7));
     }
 
     #[test]

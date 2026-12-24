@@ -136,6 +136,18 @@ jobs:
         timeout-minutes: 8
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_text_service
+      - name: Write down what EasyKey says
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shell = Get-Process EasyKey
+          $path = $shell.Path
+          $shell | Stop-Process
+          $shell | Wait-Process
+          Start-Process $path -ArgumentList "--tray" -RedirectStandardError "$env:RUNNER_TEMP\easykey.log"
+          Start-Sleep 5
+          Get-Process EasyKey | Format-List Path
       - name: Type into a page in Edge through the hook
         timeout-minutes: 10
         if: ${{ !cancelled() }}
@@ -188,6 +200,10 @@ jobs:
           name: EasyKey-Setup-test
           path: dist/EasyKey-Setup-*.exe
           retention-days: 14
+      - name: What EasyKey said
+        if: ${{ always() }}
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP\easykey.log" -ErrorAction SilentlyContinue
       - name: What the text service said
         if: ${{ always() }}
         shell: pwsh

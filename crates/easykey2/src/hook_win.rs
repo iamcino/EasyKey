@@ -535,7 +535,11 @@ impl HookRuntime {
         }
         self.moved_by_tab.store(tab, Ordering::SeqCst);
         self.kind.store(Kind::Text as u8, Ordering::SeqCst);
+        let window = focused_control();
         if let Ok(mut gate) = self.password_gate.lock() {
+            if is_browser(window) {
+                gate.will_answer(window as usize);
+            }
             gate.invalidate(now_ms());
         }
         crate::password_win::request();
@@ -887,6 +891,12 @@ fn class_name(hwnd: HWND) -> String {
     let mut class = [0u16; 128];
     let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
     String::from_utf16_lossy(&class[..len.max(0) as usize])
+}
+
+/// Chrome, Edge, Firefox and the apps made from them.
+fn is_browser(hwnd: HWND) -> bool {
+    let class = class_name(hwnd);
+    class.starts_with("Chrome_") || class.starts_with("Mozilla")
 }
 
 /// `None` when the control cannot tell: not a text box of Windows, or its

@@ -856,17 +856,26 @@ fn run_in_edge(path: &str) {
         std::thread::spawn(move || while !done.load(Ordering::Relaxed) {});
     }
     let mut score = Score::default();
-    let mut late = 0;
+    let (mut late, mut leaks) = (0, 0);
     for start in 0..2 {
-        late += type_after_a_start(path, start, &done, &mut score);
+        let counted = type_after_a_start(path, start, &done, &mut score);
+        late += counted.0;
+        leaks += counted.1;
     }
     done.store(true, Ordering::Relaxed);
+    // Not even once: nobody sees them there.
+    assert_eq!(leaks, 0, "marks in a password");
     score.finish();
     assert!(late <= 2, "{late} of 10 late");
 }
 
-/// How many rounds were late.
-fn type_after_a_start(path: &str, start: u32, done: &AtomicBool, score: &mut Score) -> usize {
+/// How many rounds were late, and how many put marks in a password.
+fn type_after_a_start(
+    path: &str,
+    start: u32,
+    done: &AtomicBool,
+    score: &mut Score,
+) -> (usize, usize) {
     let folder = std::env::temp_dir().join(format!("easykey-edge-{}-{start}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let page = folder.join("form.html");
@@ -901,7 +910,7 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool, score: &mut Sco
         assert_ne!(fields().1, before, "not in front");
         assert_eq!(fields().0, "form||||");
     };
-    let mut late = 0;
+    let (mut late, mut leaks) = (0, 0);
     for round in 0..5 {
         score.judge(&format!("{path} Edge {start}.{round}"), || {
             empty_form();
@@ -909,10 +918,10 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool, score: &mut Sco
             let expected = "form|tiếng|tieengs|việt |";
             let got = title_soon(expected);
             let fields: Vec<&str> = got.split('|').collect();
-            assert!(
-                fields.get(2).is_none_or(|password| password.is_ascii()),
-                "marks in a password: {got:?}"
-            );
+            if fields.get(2).is_some_and(|password| !password.is_ascii()) {
+                println!("::error::marks in a password: {got:?}");
+                leaks += 1;
+            }
             // While Edge is stuck nobody knows which field has the focus:
             // then a word stays as typed.
             let ok = match fields[..] {
@@ -958,7 +967,7 @@ fn type_after_a_start(path: &str, start: u32, done: &AtomicBool, score: &mut Sco
         }
     }
     close_edge(edge);
-    late
+    (late, leaks)
 }
 
 /// Another window may have taken the keyboard.

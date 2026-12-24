@@ -338,7 +338,8 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     worker thread asks UI Automation for the focused element's
     `IsPassword`. It reads no name, value or text.
   - While that answer is on its way, keys stay raw. A busy app is
-    asked again for 1 s, or 10 s when its window has answered before. One
+    asked again for 1 s, or 10 s when its window has answered before
+    or belongs to a browser. One
     that still names the field from before the Tab or click, or has not
     told of a move, is asked again for 200 ms, or 1 s when it was slow.
     After Tab it is asked for 800 ms, or 3 s when it was slow, and another
