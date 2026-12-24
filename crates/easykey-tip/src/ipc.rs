@@ -163,13 +163,7 @@ pub enum IpcMessage {
     TipActivation(TipActivation),
     TipFocus(TipFocus),
     WordRestored(WordRestored),
-    /// TIP -> shell, since 1.6.0: a click on the mode in the taskbar.
-    NextMode {
-        schema_version: String,
-    },
-    Ping {
-        schema_version: String,
-    },
+    Ping { schema_version: String },
 }
 
 pub fn encode(msg: &IpcMessage) -> Result<String, serde_json::Error> {
@@ -405,7 +399,6 @@ mod client {
                         s.method, s.mode, s.code_table, s.enabled, s.pass_through
                     );
                     if feed.store(s) {
-                        crate::mode_button::settings_changed();
                         log(&format!("applied {desc}"));
                     } else {
                         log(&format!("ignored (unusable or unchanged) {desc}"));
@@ -439,13 +432,6 @@ mod client {
             schema_version: IPC_SCHEMA_VERSION.into(),
             word,
         }));
-    }
-
-    /// The switch keys, by mouse.
-    pub fn ask_for_next_mode() {
-        send(IpcMessage::NextMode {
-            schema_version: IPC_SCHEMA_VERSION.into(),
-        });
     }
 
     /// Tell the shell whether the text of the calling thread's TIP has the
@@ -589,8 +575,7 @@ mod client {
 
 #[cfg(windows)]
 pub use client::{
-    ask_for_next_mode, report_focus, report_restored, spawn as spawn_pipe_client,
-    trouble as report_trouble,
+    report_focus, report_restored, spawn as spawn_pipe_client, trouble as report_trouble,
 };
 
 #[cfg(test)]

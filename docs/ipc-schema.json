@@ -1,12 +1,6 @@
 {
   "compatibility": "same major version only; breaking change bumps major",
   "messages": {
-    "next_mode": {
-      "direction": "tip -> shell, on a connection of its own; since 1.6.0",
-      "fields": {
-        "schema_version": "string"
-      }
-    },
     "ping": {
       "direction": "either",
       "fields": {

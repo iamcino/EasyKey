@@ -9,14 +9,13 @@
 //! types. Both need a desktop nobody else is typing on.
 #![cfg(windows)]
 
-use std::os::windows::process::CommandExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
@@ -1232,56 +1231,18 @@ fn beside_the_keyboard_of_windows() {
     score.finish();
 }
 
-/// The mode as the taskbar shows it, from the text service of this thread.
-fn mode_in_the_taskbar() -> Option<(ITfLangBarItemButton, String)> {
-    unsafe {
-        let threads: ITfThreadMgr =
-            CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER).ok()?;
-        let items: ITfLangBarItemMgr = threads.cast().ok()?;
-        let item = items.GetItem(&GUID_LBI_INPUTMODE).ok()?;
-        let button: ITfLangBarItemButton = item.cast().ok()?;
-        let icon = button.GetIcon().ok()?;
-        assert!(!icon.is_invalid());
-        let _ = DestroyIcon(icon);
-        let text = button.GetText().ok()?.to_string();
-        Some((button, text))
-    }
-}
-
-/// The screen as it is now, to look at the taskbar by eye.
-fn keep_picture(name: &str) {
-    let Some(folder) = std::env::var_os("EASYKEY_PICTURES") else {
-        return;
-    };
-    let script = "Add-Type -A System.Windows.Forms,System.Drawing; \
-        $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \
-        $p=New-Object Drawing.Bitmap $b.Width,$b.Height; \
-        [Drawing.Graphics]::FromImage($p).CopyFromScreen(0,0,0,0,$p.Size); \
-        $p.Save($env:PICTURE)";
-    let mut camera = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
-        .env("PICTURE", std::path::Path::new(&folder).join(name))
-        // Without a window, which would come to the front.
-        .creation_flags(CREATE_NO_WINDOW.0)
-        .spawn()
-        .unwrap();
-    while camera.try_wait().unwrap().is_none() {
-        pump(Duration::from_millis(50), &mut 0);
-    }
-}
-
 /// Does the text service of this thread belong to EasyKey?
 fn is_easykey_chosen() -> bool {
+    let mut active = TF_INPUTPROCESSORPROFILE::default();
     unsafe {
-        CoCreateInstance::<_, ITfThreadMgr>(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)
-            .and_then(|threads| threads.cast::<ITfLangBarItemMgr>())
-            .and_then(|items| items.GetItem(&GUID_LBI_INPUTMODE))
-            .and_then(|item| {
-                let mut info = TF_LANGBARITEMINFO::default();
-                item.GetInfo(&mut info)?;
-                Ok(info.clsidService == CLSID_TIP)
-            })
-            .unwrap_or(false)
+        CoCreateInstance::<_, ITfInputProcessorProfileMgr>(
+            &CLSID_TF_InputProcessorProfiles,
+            None,
+            CLSCTX_INPROC_SERVER,
+        )
+        .and_then(|profiles| profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active))
+        .is_ok()
+            && active.clsid == CLSID_TIP
     }
 }
 
@@ -1359,24 +1320,6 @@ fn chooses_itself() {
     check("after the switch keys", true);
     score.finish();
     chooses_itself_over_the_keyboards_of_windows();
-
-    let (window, _) = text_box(w!("RICHEDIT50W"), true);
-    wait(Duration::from_millis(1500));
-    let modes = ["V", "EV", "E"];
-    let (_, first) = mode_in_the_taskbar().expect("a mode in the taskbar");
-    let at = modes
-        .iter()
-        .position(|mode| *mode == first)
-        .expect("a mode");
-    for click in 0..=modes.len() {
-        let (button, text) = mode_in_the_taskbar().expect("a mode in the taskbar");
-        assert_eq!(text, modes[(at + click) % modes.len()]);
-        keep_picture(&format!("{text}.png"));
-        let area = RECT::default();
-        unsafe { button.OnClick(TF_LBI_CLK_LEFT, POINT::default(), &area) }.unwrap();
-        wait(Duration::from_millis(1500));
-    }
-    close(window);
 }
 
 const STORE_APP: PCWSTR = w!("EasyKey store app");

@@ -82,7 +82,6 @@ pub trait IpcClient {
 }
 
 type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
-type ClickHandler = Box<dyn Fn() + Send + Sync>;
 type FocusHandler = Box<dyn Fn(Option<bool>) + Send + Sync>;
 
 /// One `tip_focus` line: thread `tid` of process `pid` gained or lost the
@@ -154,8 +153,6 @@ struct Shared {
     tip_owners: Mutex<TipOwners>,
     /// Told the new [`ShellIpc::tip_active`] after every report.
     on_tip_focus: Mutex<Option<FocusHandler>>,
-    /// Told about a click on the mode in the taskbar.
-    on_next_mode: Mutex<Option<ClickHandler>>,
 }
 
 impl Shared {
@@ -232,7 +229,6 @@ impl ShellIpc {
                 events: Mutex::new(Vec::new()),
                 tip_owners: Mutex::default(),
                 on_tip_focus: Mutex::new(None),
-                on_next_mode: Mutex::new(None),
             }),
         };
         ipc.shared.weigh_sandboxes();
@@ -299,13 +295,6 @@ impl ShellIpc {
     /// owner queries.
     pub fn on_tip_focus(&self, handler: impl Fn(Option<bool>) + Send + Sync + 'static) {
         if let Ok(mut slot) = self.shared.on_tip_focus.lock() {
-            *slot = Some(Box::new(handler));
-        }
-    }
-
-    /// `handler` runs on a pipe thread.
-    pub fn on_next_mode(&self, handler: impl Fn() + Send + Sync + 'static) {
-        if let Ok(mut slot) = self.shared.on_next_mode.lock() {
             *slot = Some(Box::new(handler));
         }
     }
@@ -764,12 +753,6 @@ mod win {
                         }
                         owners.note(focus);
                     });
-                } else if parse_tip_message(line.trim(), "next_mode").is_some() {
-                    if let Ok(handler) = shared.on_next_mode.lock() {
-                        if let Some(handler) = handler.as_ref() {
-                            handler();
-                        }
-                    }
                 } else if sandbox.is_some() {
                     // Nothing else is taken from there.
                 } else if let Some(word) = parse_word_restored(line.trim()) {

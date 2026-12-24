@@ -3,6 +3,7 @@
 ### Sửa lỗi
 
 - Tên bàn phím trong danh sách của Windows không còn dính ký tự lạ.
+- Taskbar chỉ còn một biểu tượng của EasyKey, bỏ chữ V có khung cạnh VIE.
 - Khi máy quá bận, chữ có dấu không còn lọt vào ô mật khẩu lúc vừa bấm Tab.
 
 ### Về EasyKey
@@ -28,6 +29,7 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 ### Fixed
 
 - Windows lists the keyboard as EasyKey, without strange characters behind the name.
+- One EasyKey icon in the taskbar: the framed V beside VIE is gone.
 - On a very busy computer, marks no longer get into a password box right after Tab.
 
 ### About EasyKey

@@ -259,9 +259,7 @@ One setting, default OFF.
   V/EV).
 - Which words EV keeps as English is decided by the dictionaries (§4) and
   pinned by 2.0 cases.
-- While EasyKey is the keyboard in Windows, the input indicator in the
-  taskbar shows the mode beside "VIE". A click on it does what the switch
-  keys do.
+- The icon of EasyKey in the taskbar shows the mode.
 - "Only 2 modes" removes EV from the cycle and the window. The switch keys
   go V → E → V, and an app or default left on EV becomes V.
 - The switch keys are one to four modifiers and a key (`Alt+Z`), or two

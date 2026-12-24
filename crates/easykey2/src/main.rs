@@ -204,11 +204,6 @@ fn main() -> Result<(), slint::PlatformError> {
                 let Ok(weak) = weak.lock() else { return };
                 let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_switched_by_keys());
             }));
-            let weak = std::sync::Mutex::new(ui.as_weak());
-            shell.ipc.on_next_mode(move || {
-                let Ok(weak) = weak.lock() else { return };
-                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_switched_by_keys());
-            });
             let shell = shell.clone();
             let tray_cell = tray_cell.clone();
             let weak = ui.as_weak();
