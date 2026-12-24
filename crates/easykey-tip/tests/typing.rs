@@ -71,6 +71,9 @@ fn pump_within(quiet: Duration, limit: Duration, escapes: &mut usize) {
     while Instant::now() < end {
         while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
             *seen.entry((msg.message, msg.wParam.0)).or_default() += 1;
+            if msg.message == WM_KEYUP && msg.wParam.0 == LAST_KEY.0 as usize {
+                LAST_KEY_CAME.store(true, Ordering::Relaxed);
+            }
             if msg.message == WM_KEYDOWN && msg.wParam.0 == VK_ESCAPE.0 as usize {
                 *escapes += 1;
             }
@@ -142,6 +145,34 @@ fn press(vk: VIRTUAL_KEY, up: bool) {
 /// Another window came to the front while keys were typed.
 static DISTURBED: AtomicBool = AtomicBool::new(false);
 
+/// Windows gave our box the keys much later than they were typed.
+static LATE: AtomicBool = AtomicBool::new(false);
+
+/// Let go after the keys of a case. Nobody uses this key, and keys come in
+/// order: once the box has it, the box has all.
+const LAST_KEY: VIRTUAL_KEY = VK_F24;
+static LAST_KEY_CAME: AtomicBool = AtomicBool::new(false);
+
+/// Waits until our box has every key, so that none lands in the next box.
+fn all_keys_came(escapes: &mut usize) {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
+    if process != std::process::id() {
+        return;
+    }
+    LAST_KEY_CAME.store(false, Ordering::Relaxed);
+    let start = Instant::now();
+    press(LAST_KEY, true);
+    while !LAST_KEY_CAME.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(10) {
+        pump(Duration::from_millis(5), escapes);
+    }
+    if start.elapsed() > Duration::from_millis(500) {
+        let came = LAST_KEY_CAME.load(Ordering::Relaxed);
+        println!("keys came late: {:?}, all there: {came}", start.elapsed());
+        LATE.store(true, Ordering::Relaxed);
+    }
+}
+
 /// How a test counts. The machine is shared and slow, so a case that goes
 /// wrong is typed four more times. Wrong again: the test fails. Right each
 /// time: a warning on the run, and only one of those is let through.
@@ -157,6 +188,7 @@ impl Score {
         let mut attempt = || {
             for _ in 0..5 {
                 DISTURBED.store(false, Ordering::Relaxed);
+                LATE.store(false, Ordering::Relaxed);
                 let (ok, got) = attempt();
                 if !DISTURBED.load(Ordering::Relaxed) {
                     println!("{} {what}: {got}", if ok { "ok  " } else { "FAIL" });
@@ -168,6 +200,11 @@ impl Score {
             panic!("something keeps taking the keyboard");
         };
         if attempt() {
+            // Right in the end, but nobody may wait that long for a word.
+            if LATE.load(Ordering::Relaxed) {
+                println!("::warning::{what}: right, but the keys came late");
+                self.once += 1;
+            }
             return;
         }
         let right = (0..4).filter(|_| attempt()).count();
@@ -181,7 +218,7 @@ impl Score {
 
     fn finish(self) {
         assert_eq!(self.wrong, 0, "{} cases wrong", self.wrong);
-        assert!(self.once <= 1, "{} cases wrong once", self.once);
+        assert!(self.once <= 1, "{} cases wrong once or late", self.once);
     }
 }
 
@@ -195,6 +232,7 @@ fn type_keys(keys: &str) -> usize {
         }
     }
     pump(Duration::from_millis(80), &mut escapes);
+    all_keys_came(&mut escapes);
     escapes
 }
 
@@ -249,6 +287,7 @@ fn roll_keys(keys: &str) {
         press(last, true);
     }
     pump(Duration::from_millis(300), &mut 0);
+    all_keys_came(&mut 0);
 }
 
 fn text_of(edit: HWND) -> String {
@@ -1079,8 +1118,10 @@ fn run_in_the_address_bar(path: &str) {
             "http://start.test/".into(),
         ],
     );
-    // An address that was typed before is one Edge completes.
-    for _ in 0..2 {
+    // An address that was typed before is one Edge completes. It writes its
+    // list of them in its own time.
+    let mut completed = String::new();
+    for visit in 1..=8 {
         press_with_ctrl(VK_L);
         type_keys("vietnam");
         press(VK_OEM_PERIOD, false);
@@ -1088,11 +1129,18 @@ fn run_in_the_address_bar(path: &str) {
         type_keys("test\n");
         pump(Duration::from_secs(4), &mut 0);
         println!("{:?}", title_of(unsafe { GetForegroundWindow() }));
+        if visit == 1 {
+            continue;
+        }
+        press_with_ctrl(VK_L);
+        type_keys("vie");
+        pump(Duration::from_millis(500), &mut 0);
+        completed = copied_text();
+        println!("visit {visit}: {completed:?}");
+        if completed.contains("vietnam.test") {
+            break;
+        }
     }
-    press_with_ctrl(VK_L);
-    type_keys("vie");
-    pump(Duration::from_millis(500), &mut 0);
-    let completed = copied_text();
     let front = unsafe { GetForegroundWindow() };
     let mut score = Score::default();
     for (keys, expected) in [
