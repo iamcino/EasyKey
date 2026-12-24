@@ -1,7 +1,8 @@
-# EasyKey 2.0 conformance corpus
+# Typing cases
 
-Machine-runnable cases: input key sequences -> expected output/state.
-Checker in Python (`corpus/checker.py`); `run-checker.sh` launches it.
+About 1,000 cases: the keys typed and the text that must come out. The
+checker is `corpus/checker.py`; `run-checker.sh` launches it. The rules
+behind the cases are in [`docs/spec.md`](../docs/spec.md).
 
 ## Case format (JSON lines)
 
@@ -31,7 +32,7 @@ Optional fields:
   `supersedes` value that does not name a conflicting 1.x row with the
   same mode and key sequence fails shape as **stale/invalid supersedes**.
 - `private_dict`: object fixture for C-PDICT.
-- `expect_state`: object fixture for C-MIG settings state.
+- `expect_state`: object fixture for the settings of a case.
 
 ## Boundary encoding
 
@@ -72,6 +73,8 @@ Test engine: `corpus/tools/echo_engine.py` joins keys; against
 | `cases-dict.jsonl` | bundled dictionary rows (`surface: tsf`, `context.dictionary: true`) |
 | `cases-frame.jsonl` | coverage slots and the VNI fix |
 | `cases-probe.jsonl` | rows observed on 1.3.9 |
+| `cases-tsf.jsonl` | rows observed through the text service |
+| `legacy-registry-map.jsonl` | which value each setting of 1.x changes; not typing cases |
 | `fixtures/neg/` | shape negatives that must fail |
 | `tools/echo_engine.py` | protocol test engine |
 

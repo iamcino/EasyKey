@@ -26,6 +26,8 @@ Choose the Christmas theme and the installer is a present. After the season, Eas
 
 Most computers take `EasyKey-Setup-….exe`. Computers with an ARM chip take the one ending in `-arm64`.
 
+[User guide](docs/guide.md) · [Privacy](docs/privacy.md#privacy)
+
 </div>
 
 > [!NOTE]
@@ -40,7 +42,7 @@ One sentence can hold both Vietnamese and English. EasyKey has three modes for t
 | | Mode | For |
 |:---:|---|---|
 | **V** | Vietnamese | writing Vietnamese |
-| **EV** | Vietnamese and English | mixing the two: English words stay as they are |
+| **EV** | Mixed | mixing the two: English words stay as they are |
 | **E** | English | code and games |
 
 <div align="center">
@@ -52,12 +54,14 @@ One sentence can hold both Vietnamese and English. EasyKey has three modes for t
 
 </div>
 
-In EV, EasyKey also reads the word before to decide. The same four keys, `test`:
+`Alt+Z` goes from one mode to the next. EasyKey also reads the word before to decide. The same four keys, `test`:
 
 - type `banhs test` and get **bánh tét** (a rice cake)
 - type `bafi test` and get **bài test** (a test)
 
-Type in Telex, VNI or Simple Telex. Write Unicode, TCVN3 or VNI Windows.
+Type in Telex or VNI. Write Unicode, TCVN3 or VNI Windows.
+
+**Also inside:** shortcuts, conversion of old text, a mode for each app, a game mode. The [guide](docs/guide.md) shows how to use them.
 
 ## Why it feels light
 
@@ -67,11 +71,11 @@ Type in Telex, VNI or Simple Telex. Write Unicode, TCVN3 or VNI Windows.
 
 ## Your words stay yours
 
-The dictionaries are on your computer. EasyKey sends nothing you type, does not track you and shows no ads. In a password field it stands aside.
+The dictionaries are on your computer. EasyKey sends nothing you type, does not track you and shows no ads. In a password field it stands aside. [Read more](docs/privacy.md#privacy).
 
 ## For developers
 
-EasyKey is written from scratch in Rust, from its [documents](docs/README.md) and about 1,000 typing cases in `corpus`. It shares no code with EasyKey Legacy.
+EasyKey is written from scratch in Rust, from its [documents](docs/README.md) and about 1,000 typing cases in [`corpus`](corpus/README.md). It shares no code with EasyKey Legacy.
 
 | Folder | Holds |
 |---|---|
@@ -82,10 +86,11 @@ EasyKey is written from scratch in Rust, from its [documents](docs/README.md) an
 | `corpus` | typing cases and their checker |
 
 ```bash
-cargo test -p easykey-engine
-sh corpus/run-checker.sh
+sh tools/check.sh                                  # engine and typing cases, on any system
 cargo build --release -p easykey2 -p easykey-tip   # Windows only
 ```
+
+How to build, test and release: [docs/development.md](docs/development.md).
 
 Did a word come out wrong? [Tell us](https://github.com/iamcino/EasyKey/issues): the keys you typed, the word you wanted and the word you got.
 

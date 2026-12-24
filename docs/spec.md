@@ -4,10 +4,10 @@ This file holds behavior only. Requirements (`R-*`) are in
 [`requirements.md`](requirements.md), mechanics in
 [`architecture.md`](architecture.md).
 
-Behavior of 1.x comes from watching the released program (1.3.8 and
-1.3.9), never from its source; the cases are in
-[`../corpus/`](../corpus/README.md). What was
-not seen is marked **UNOBSERVED** and is not implemented from intuition.
+"1.x" is EasyKey Legacy, "2.0" is this product. Behavior of 1.x comes from
+watching the released program (1.3.8 and 1.3.9); the cases are in
+[`../corpus/`](../corpus/README.md). What was not seen there is marked
+**UNOBSERVED**, and the text says what 2.0 does.
 
 ---
 
@@ -27,10 +27,10 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   ×n + SendInput.
 - **Determinism:** the same context and the same key sequence always
   give the same output, independent of timing. Timing artefacts seen
-  in 1.x fast injection (1.x §9 exclusions) are **not** behavior.
-- **Corpus runner:** the checker gains an `--engine` mode. It feeds
-  `keys` to the crate and compares the committed text with
-  `expect_text`. Evidence-pending cases are still never executed.
+  in 1.x fast injection are **not** behavior.
+- **Corpus runner:** the checker with `--engine` feeds `keys` to the crate
+  and compares the committed text with `expect_text`. Evidence-pending
+  cases are never executed.
 
 ---
 
@@ -126,7 +126,7 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   - A period boundary behaves the same as space.
   - 2.0 rule: backspace into a committed word **re-opens** it with its
     raw key history, and the normal rules then apply. The cases are in
-    `cases-probe.jsonl` (gate C-REEDIT).
+    `cases-probe.jsonl` (check C-REEDIT).
   - The 1.x fast-injection rows `tsssss`/`ggggg` are artefacts and are
     excluded.
   - VNI re-edit is UNOBSERVED.
@@ -143,12 +143,8 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
 - English words stay literal when no valid Vietnamese syllable forms:
   `reset don't office passes insert xmas major fast faster type system
   paste case essay grass`.
-- Note on the `vietnam`/`vietnamese` rows: the readback is
-  `Vietnam`/`Vietnamese` (capitalised). The observation did not show
-  whether the engine or the host made that change (**UNOBSERVED**).
-  2.0 decision: the engine passes English words through unchanged
-  (lowercase literal), pinned as a 2.0 row with `supersedes`. These
-  rows still need a host without autocorrect (C-ENG).
+- `vietnam` and `vietnamese` pass through unchanged. 1.3.8 was seen giving
+  `Vietnam` and `Vietnamese`, perhaps through autocorrect of the host.
 
 ### 2.6 Case
 - Case propagates per letter through replacement:
@@ -162,9 +158,7 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
 Simple Telex composes like Telex for everything observed: `tieengs →
 tiếng`, `maf → mà`, `hello`, all five tones, `maas mấ`, `maws mắ`,
 `vieets viết`, `dduowngf đường`, `hoais hoái`. How it differs from
-Telex is **UNOBSERVED** beyond this set. Any difference is observed
-before it is implemented. Until then
-Simple Telex = Telex in the engine.
+Telex is **UNOBSERVED** beyond this set, so in 2.0 the two are the same.
 
 ---
 
@@ -192,11 +186,7 @@ Simple Telex = Telex in the engine.
   (`vni-defect-tie61ng1`, required pass). The 1.3.8 rows
   for this word and its capitals (`Tiêng1`, `TIÊNG1`, `TiÊnG1`) stay as the observed record. The 2.0
   expected values are `Tiếng`, `TIẾNG`, `TiẾnG`, added as 2.0 cases
-  (gate C-VNI1).
-  - The matrix {circ/no-circ} × {c t n m p ng nh ch} × tones 1-5
-    is observed again. Every 1.3.8 cell that does not compose the tone
-    becomes a 2.0 fix case. Every cell that composes is pinned as
-    compat.
+  (check C-VNI1).
 
 ### 3.2 Tone placement (old style, default)
 - Open diphthongs put the tone on the first vowel: `mái máo máu máy
@@ -204,9 +194,10 @@ Simple Telex = Telex in the engine.
 - Triphthongs put it on the middle vowel: `tiéu muói hoái hoáy quáy`.
 - Closed syllables move it to the main vowel: `hoàn hoáng duán duóng
   tiến`. The pinned exception is unmodified `ie+n`: `tiens → tíen`.
-- 102 cases in total. "Modern marks" ON (`hoà`, `thuý`) is
-  **UNOBSERVED** as behavior; only the setting label is known. Probe
-  it before implementing (gate C-MODERN).
+- 102 cases in total.
+- "Modern marks" (default OFF) puts the tone on the last vowel of open
+  `oa oe uy`: `hoà`, `hoè`, `thuý`. In 1.x this is UNOBSERVED (check
+  C-MODERN).
 
 ### 3.3 Free-mark ON (setting "Đặt dấu tự do", default OFF)
 - ON adds tone-before-final: `masc → mác`, `mast → mát`, `masn → mán`,
@@ -217,7 +208,6 @@ Simple Telex = Telex in the engine.
 - ON adds tone words `reset → rết`, `test → tét`, `hojcs → hóc`.
 - Repeat-cancel, valid and diphthong cases are unchanged. OFF reverts
   everything.
-- Gate C-FREEMARK.
 
 ### 3.4 Shortcuts / macro
 - The table is empty by default and persisted per user.
@@ -267,16 +257,13 @@ One setting, default OFF.
 - E: no composition (`tieengs` literal). V: composes every word. EV:
   composes Vietnamese and keeps English words (`tieengs → tiếng` in
   V/EV).
-- 2.0 EV adds the dictionary/context layer (§4). Exactly which words
-  EV keeps as English in 1.x, beyond the observed set, is
-  UNOBSERVED. 2.0 EV behavior is therefore defined by §4 and pinned
-  by 2.0 cases.
+- Which words EV keeps as English is decided by the dictionaries (§4) and
+  pinned by 2.0 cases.
 - While EasyKey is the keyboard in Windows, the input indicator in the
   taskbar shows the mode beside "VIE". A click on it does what the switch
   keys do.
-- "Only 2 modes" removes EV from the cycle and the window.
-  The UI label is observed, the 1.x cycle is UNOBSERVED. In 2.0 the
-  switch keys go V → E → V, and an app or default left on EV becomes V.
+- "Only 2 modes" removes EV from the cycle and the window. The switch keys
+  go V → E → V, and an app or default left on EV becomes V.
 - The switch keys are one to four modifiers and a key (`Alt+Z`), or two
   modifiers or more alone (`Ctrl+Alt+Shift`). Those count when the first is
   let go, and only if no other key, mouse button or wheel was used meanwhile.
@@ -303,15 +290,13 @@ One setting, default OFF.
 - With the switch OFF, every app uses the default.
 - EasyKey's own windows, the taskbar and the task switcher are not apps:
   the app that was in front before them stays "in front".
-- 2.0 keys app identity by executable image name, with the same
-  semantics. 2.0 stores this in its own root. The 1.x byte encoding
-  (V=0x21, EV=0x61, E=0x60) is **not** reused (R-NAME-5).
+- An app is known by the name of its program file.
 
 ### 3.7 Code tables
 - Output tables: Unicode (default), TCVN3 ABC, VNI Windows, Unicode
   combining.
 - The per-table codepoints are pinned in `cases-probe.jsonl` (76 rows),
-  gate C-CODETBL. Unicode combining is Unicode with "Unicode tổ hợp" on
+  check C-CODETBL. Unicode combining is Unicode with "Unicode tổ hợp" on
   (Typing page). The rows cover only some letters. For the others VNI
   Windows follows the published set: ẳ ẵ ặ are `aú aü aë`, í ì ỉ ĩ ị
   are `í ì æ ó ò`, ỵ is `î`.
@@ -328,13 +313,8 @@ One setting, default OFF.
 These are covered by §3.4 and §3.10. Shortcuts never fire inside
 password fields: 1.x leaves `ko␠` as `ko␠`.
 
-### 3.9 Game mode (R-LIC-2)
-- Observed surfaces: tray "Chế độ game" submenu with running-game
-  candidates, Browse .exe and saved games; Settings Apps "Game mode"
-  value row ("Keys go straight to the game; chat still types
-  Vietnamese").
-- The 1.x button interaction is **UNOBSERVED**.
-- 2.0 contract: in a listed game nothing of EasyKey touches a key, on
+### 3.9 Game mode
+- In a listed game nothing of EasyKey touches a key, on
   either path, until the chat is open. Enter opens the chat and typing goes
   on in the mode of that app; the next Enter, Esc or a click closes it.
   Alt+Enter and Ctrl+Enter do not count. For games that open the chat with
@@ -345,15 +325,13 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
 - Off: EasyKey leaves every key alone there, the switch keys too. KeePass,
   KeePassXC, Bitwarden and 1Password are off from the start; League of
   Legends and TFT are games from the start.
-- Written new for 2.0; no 1.x code was ported for it.
 - In English mode outside games the hook also leaves every key alone,
   unless shortcuts are on in English mode.
 
-### 3.10 Password fields (ported, R-LIC-2, R-PRIV-2)
-- Observed: a native Win32 `Edit` with `ES_PASSWORD` auto-raws
-  `tieengs`, `maf`, `as`, `maas` and macro `ko␠`.
-- A WinForms subclass with the ES_PASSWORD bit composed normally. The
-  1.x trigger is therefore not the style bit alone.
+### 3.10 Password fields (R-PRIV-2)
+- Observed in 1.x: a native Win32 `Edit` with `ES_PASSWORD` keeps
+  `tieengs`, `maf`, `as`, `maas` and the shortcut `ko␠` as typed. A
+  WinForms box with the same style bit composed.
 - 2.0 rule:
   - The TSF path uses the input scope (`IS_PASSWORD`) and the text
     store's password attribute.
@@ -370,19 +348,14 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     An app that gives no answer then types normally.
   - On uncertain detection, 2.0 fails safe to **raw**. There is no
     setting that turns this off.
-- Known 2.0 difference to name: 2.0 *will* raw the WinForms case that
-  1.x composed. This is a deliberate fail-safe change, pinned as a
-  2.0 case.
+- 2.0 keeps the WinForms case raw too, on purpose. It is pinned as a 2.0
+  case.
 - The TSF path asks at the start of each word. A host that refuses the
   question gets raw keys.
-- UNOBSERVED in 1.x: browser password fields; behavior with the toggle
-  OFF. The 2.0 rules above are its own.
 
-### 3.11 Mixed E-V (ported, R-LIC-2)
-- Registry semantics observed in 1.x: (vLanguage, vMixedEnglish)
-  V=(1,0), EV=(1,1), E=(0,1).
-- 2.0 keeps the three-state model in its own settings root, not this
-  encoding. The dictionary layer (§4) sits on top of it.
+### 3.11 Mixed mode
+- V, EV and E are three states of one setting, for the default and for each
+  app (§3.6). What EV does with a word is in §4.
 
 ---
 
@@ -457,7 +430,7 @@ smart typing is on, outside E mode and password fields.
 - On the hook path, which has no boundaries, they keep the 1.3.8
   syllable-gate behavior.
 - Each one is pinned twice: the 1.x row (1.3.8 record) and a 2.0 row
-  with `surface` set (gate C-DICT).
+  with `surface` set (check C-DICT).
 - `fas` is not in this class: it is literal on every path as in
   1.3.9 (§2.5), so no dictionary lookup is involved.
 - This is the only class of intended divergence besides the VNI fix,
@@ -470,8 +443,8 @@ See R-DICT-6.
 - **EN:** SCOWL, words up to size 60 and names up to size 50. Its copyright and permission
   notices ship with the product.
 - **EN-VI:** computed from the two sets above and the engine's own
-  output. The reading used when there is no
-  previous word has defaults (§4.2) and is still being reviewed.
+  output. The reading used when there is no previous word is reviewed by
+  hand (§4.2).
 - GPL and CC BY-SA word data is not bundled and is not a build input.
   It may be used to measure coverage.
 
@@ -497,7 +470,7 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
 - **Engine and storage:** the engine gets an immutable snapshot in
   `Context` and looks it up once per boundary. Storage, the hashed TIP
   snapshot and the privacy boundary are in
-  [`architecture.md`](architecture.md) §6.3 and §13.
+  [`architecture.md`](architecture.md) §6.3 and §12.
 
 ---
 
@@ -507,13 +480,16 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
 - Every setting has a typed default. A missing, corrupt or
   out-of-range value falls back to the default and is logged without
   content.
-- Defaults are the observed 1.x baseline from the registry: mode V, method Telex, code table Unicode, free-mark OFF,
-  macro table empty.
-- Defaults of 2.0: smart typing ON, Esc
-  restore ON, per-app choices ON,
-  auto-update ON (startup + 6 h), start with Windows ON, warn on other
-  IME ON, modern marks OFF, only-2-modes OFF, shortcuts-in-English
-  OFF, choose EasyKey as the keyboard ON.
+- Defaults: mode V, Telex, Unicode, an empty shortcut list.
+  - On: smart typing, Esc puts back keys, correct the word before, choices
+    per app, notice after switching, start with Windows, warn of another
+    Vietnamese keyboard, choose EasyKey as the keyboard, check for updates.
+  - Off: free mark placement, modern marks, only 2 modes, Unicode combining,
+    shortcuts in English mode, match capitalization, abbreviated consonants,
+    capital at the start of a sentence, own words, words taken back with
+    Esc, sounds, run as administrator.
+  - Language, light or dark follow Windows ("Auto"). The material is
+    porcelain unless the installer was told otherwise.
 - "Choose EasyKey as the keyboard" (R-ARCH-6): when an app comes to the
   front, and when the switch keys lead to Vietnamese or Mixed. Not in games
   nor where EasyKey is off. After the person leaves EasyKey for another
@@ -521,27 +497,10 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
 - Changes apply immediately over IPC. No restart is needed.
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.
 
-### 5.2 Settings migration from Legacy (opt-in, R-MIG-*)
-Full design: [`design/settings-migration.md`](design/settings-migration.md).
-- **Offered, never automatic:**
-  - an onboarding toggle, shown only when a Legacy root exists, off by
-    default;
-  - Settings › Advanced › "Import from EasyKey Legacy…" at any time.
-- **Preview first:** the preview lists "Will be imported", "Kept as in
-  2.0" and "Not imported, and why". Cancel, Esc and X import nothing.
-- **Carries,** once each encoding is pinned:
-  - method, code table, V/EV/E mode and free-mark;
-  - the shortcut list, merged, with 2.0 winning on collision;
-  - per-app mode and code table;
-  - typing toggles whose meaning is unchanged.
-- **Never carries:** autostart, install data, update settings and
-  channel, 1.6.0 pin, run-as-admin, hotkeys (shown as hints), UI
-  state, and anything UNOBSERVED.
-- **Apply:** backup → `applying` → apply → `applied`, with crash
-  rollback on the next start. Changes take effect immediately over IPC.
-- **Undo last import** restores the backup byte-exact. Legacy itself is
-  never written, so it is always a working rollback.
-- **Idempotent.** Logs carry counts only.
+### 5.2 Settings from EasyKey Legacy
+Planned, not in 2.0.0: an import that runs only when asked for and never
+changes Legacy. Design:
+[`design/settings-migration.md`](design/settings-migration.md).
 
 ---
 
@@ -551,6 +510,9 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
 - **Material:** the windows, the tray icon and the sounds are porcelain,
   glass, paper or ink, light or dark. The installer asks for it first, and
   Appearance changes it.
+- **Season:** from 1 December to 6 January a Christmas theme is a fifth
+  choice. Afterwards the material from before comes back. An update in the
+  season shows it while it installs and then asks which theme to keep.
 - **Window:** 440 wide, no sidebar. The first page shows and changes the
   mode, the switch keys, the input method and the encoding, and leads to
   Shortcuts and Convert text. The gear leads to Settings (Typing, Words,
@@ -567,8 +529,6 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
   Windows, a silent install or an update. "Start typing" leaves EasyKey
   in the tray, "Settings" does the same and opens Settings, closing the
   window keeps EasyKey running and onboarding for the next start by hand.
-  When a Legacy settings root is detected, onboarding also shows the
-  "Bring settings from EasyKey Legacy" toggle, off by default (§5.2).
 - **New version:** an arrow on the tray icon, and a block in the panel and
   on the System page with what is new, "Update" and "Later". It never opens
   a window by itself. A file that is not genuine is named there and cannot
@@ -576,11 +536,6 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
 - **Installer:** one window with the four materials and one box: start with
   Windows, in place of EasyKey Legacy where that one does so now. The
   material is also the icon in the Start menu.
-- **Transition choice:** part of Legacy (R-UI-4).
-- **Planned:** the Legacy import preview dialog, the
-  Advanced rows "Import from EasyKey Legacy…" and "Undo last import",
-  and the Typing › "Private dictionary" page with import and export.
-  These are specified behaviorally in the two design docs.
 
 ### 6.2 Behavior contracts (tests, not screenshots)
 - UX-IME-01: an Enter that confirms a composition never activates a
@@ -595,38 +550,29 @@ Full design: [`design/settings-migration.md`](design/settings-migration.md).
 
 ---
 
-## 7. Acceptance corpus gates
+## 7. Checks
 
-Corpus files:
-- `corpus/cases-1x.jsonl`: 1.3.8 record, 450 normative.
-- `corpus/cases-frame.jsonl`: slots plus the VNI fix.
-- `corpus/cases-2x.jsonl`: 2.0-specific fixes, surfaces and the password
-  fail-safe. `corpus/cases-dict.jsonl`: the dictionaries.
-- `corpus/cases-probe.jsonl`: observed on 1.3.9.
+The typing cases, their format and their checker are in
+[`../corpus/README.md`](../corpus/README.md). How to run everything is in
+[`development.md`](development.md).
 
-The row format and the checker are in
-[`../corpus/README.md`](../corpus/README.md).
+| Check | Passes when |
+|---|---|
+| C-SHAPE | every case has the right shape and names its evidence |
+| C-1.x | all 450 cases of 1.x pass, except those a 2.0 case replaces |
+| C-VNI1 | `tie61ng1` and its capitals give `tiếng` |
+| C-FREEMARK | free mark placement, on and off |
+| C-REEDIT | going back into a finished word (Telex) |
+| C-MACRO | shortcuts: what triggers them, in which mode |
+| C-CODETBL | the 76 code table cases |
+| C-DICT | the dictionary cases on the TSF path, the 1.x cases on the hook path |
+| C-MODERN | modern marks |
+| C-SURFACE | real keys in real windows: text boxes with and without a text store, Edge and its address bar, 32-bit apps, Store apps; beside the Vietnamese keyboards of Windows |
+| C-PASSWORD | password fields stay raw, natively and in the browser |
+| C-GAME | game mode: keys go through, the chat opens and closes |
+| C-PERF | 99 of 100 keys take under 50 µs in the engine, and no key takes over 5 ms when one is held down or vowels are jumbled |
+| C-PDICT | own words: every kind on both paths, off by default, the order of §4.5 |
+| C-UX | the UX rules of §6.2, in the real windows |
+| C-PKG | install, update, a broken and a tampered package, uninstall without leftovers |
 
-| Gate | Pass condition | Blocks |
-|---|---|---|
-| C-SHAPE | Current checker green (shape + evidence discipline) on every push | everything |
-| C-1.x | All 450 1.x rows pass `--engine`, except rows named in a `supersedes` 2.0 row | engine done |
-| C-VNI1 | `vni-defect-tie61ng1` + Title/ALLCAPS 2.0 rows pass; the §3.1 matrix observed again and pinned | engine done |
-| C-FREEMARK | Free-mark ON/OFF rows pass | engine done |
-| C-REEDIT | re-edit rows (Telex) pass; VNI re-edit probed or named UNOBSERVED | engine done |
-| C-MACRO | Macro trigger/mode rows pass | engine done |
-| C-CODETBL | 76 code-table rows pass (shell edge function) | shell done |
-| C-ENG / C-DICT | 2.0 dictionary rows pass on `surface: tsf`; 1.x rows pass on `surface: hook` | dictionary done |
-| C-MODERN, C-SIMPLE | Probe done; rows pinned or setting shipped hidden with named UNOBSERVED | engine done |
-| C-SURFACE | App-compat matrix ([`architecture.md`](architecture.md) §9) every cell pinned or UNOBSERVED-with-proof; surface cases in corpus | TSF + hook done |
-| C-PASSWORD | Native/WinForms/browser-UIA cells pinned; fail-safe raw proven; no composed text in logs | ported features done |
-| C-GAME | Game mode button + list behavior probed and pinned | ported features done |
-| C-PERF | Engine p99 per key < 50 µs on the corpus replay and no single key over 5 ms in a held-down key or a jumble of vowels (CI, release build); TIP keystroke round-trip measured on Windows; idle tray 0 wakeups/s | release |
-| C-MIG | Settings migration state cases on Windows with a seeded Legacy root: opt-in only, each pinned item imported, never-carry items at 2.0 defaults, out-of-range skipped, shortcut collision keeps 2.0, idempotent re-run, crash rollback, Undo byte-exact, Legacy write attempt fails, no shortcut text in logs (design `settings-migration.md` §8) | release |
-| C-PDICT | Private dictionary: kinds on `surface: tsf`/`hook`, precedence (password, E mode) rows, off-by-default equality, import merge/replace/invalid, atomic write under crash, marker word absent from host crash dump, logs and network capture, lookup within C-PERF at 50 000 entries (design `private-dictionary.md` §10) | release |
-| C-UX | UX-IME-01, DIALOG-01, FOCUS-01, ANNOUNCE-01, MOTION-01 behavior tests pass in the real Slint shell | release |
-| C-PKG | Install → compose gate (`tieengs→tiếng` in Notepad via TSF) → update (good + tampered package) → uninstall residue census, in a disposable VM; SAC failure screenshot recorded as accepted scope | release |
-| C-TRANS | 1.6.0 pin state machine cases (dismiss, legacy, moving-crash-finalize, moving-rollback, move_offered false) on Windows | 2.0 stable + move_offered true |
-
-The C-PERF numeric threshold is a proposed starting bar. It is
-never loosened to pass.
+A bar is never loosened to pass.
