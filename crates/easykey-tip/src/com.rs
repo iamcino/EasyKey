@@ -1026,16 +1026,22 @@ fn reg_set_dword_root(root: HKEY, subkey: &str, name: &str, value: u32) -> Resul
     }
 }
 
+/// The keyboard as Windows lists it. Windows takes the lengths, and still reads
+/// both texts up to a NUL: without one it shows whatever lies behind the name.
+unsafe fn add_profile(
+    profiles: &ITfInputProcessorProfiles,
+    langid: u16,
+    profile: &GUID,
+    dll: &str,
+) -> Result<()> {
+    let (name, icon) = (wide(DISPLAY_NAME), wide(dll));
+    let (name, icon) = (&name[..name.len() - 1], &icon[..icon.len() - 1]);
+    profiles.AddLanguageProfile(&CLSID_TIP, langid, profile, name, icon, 0)
+}
+
 fn register_profile(profiles: &ITfInputProcessorProfiles, langid: u16, profile: &GUID, dll: &str) {
     unsafe {
-        let _ = profiles.AddLanguageProfile(
-            &CLSID_TIP,
-            langid,
-            profile,
-            &wide(DISPLAY_NAME),
-            &wide(dll),
-            0,
-        );
+        let _ = add_profile(profiles, langid, profile, dll);
         let _ = profiles.EnableLanguageProfile(&CLSID_TIP, langid, profile, true);
     }
     // Per-user CTF mirror (tests without elevation).
@@ -1065,8 +1071,6 @@ fn register_machine() -> Result<()> {
         Some("ThreadingModel"),
         "Apartment",
     )?;
-    let name: Vec<u16> = DISPLAY_NAME.encode_utf16().collect();
-    let icon: Vec<u16> = dll.encode_utf16().collect();
     unsafe {
         let profiles: ITfInputProcessorProfiles =
             CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
@@ -1074,7 +1078,7 @@ fn register_machine() -> Result<()> {
         // Each user picks the keyboard up through the installer or Windows
         // settings, so neither profile turns itself on for everyone.
         for (langid, profile) in [(LANGID_VI_VN, &PROFILE_VI), (LANGID_EN_US, &PROFILE_EN)] {
-            profiles.AddLanguageProfile(&CLSID_TIP, langid, profile, &name, &icon, 0)?;
+            add_profile(&profiles, langid, profile, &dll)?;
             profiles.EnableLanguageProfileByDefault(&CLSID_TIP, langid, profile, false)?;
         }
         let categories: ITfCategoryMgr =

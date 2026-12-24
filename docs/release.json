@@ -2,14 +2,12 @@
   "bad_versions": [],
   "notes": {
     "vi": [
-      "Gõ tiếng Việt bằng bộ máy hoàn toàn mới, nhận ra từ tiếng Anh lẫn trong câu.",
-      "Nhớ chế độ Việt/Anh và bảng mã riêng cho từng ứng dụng, có chế độ game.",
-      "Bốn giao diện Sứ, Kính, Giấy, Mực, và theme Giáng sinh tới ngày 6 tháng 1."
+      "Tên bàn phím trong danh sách của Windows không còn dính ký tự lạ.",
+      "Khi máy quá bận, chữ có dấu không còn lọt vào ô mật khẩu lúc vừa bấm Tab."
     ],
     "en": [
-      "An all-new Vietnamese typing engine that recognises English words in a sentence.",
-      "Remembers the Vietnamese/English mode and encoding per app, with a game mode.",
-      "Four looks: Porcelain, Glass, Paper, Ink, and a Christmas theme until 6 January."
+      "Windows lists the keyboard as EasyKey, without strange characters behind the name.",
+      "On a very busy computer, marks no longer get into a password box right after Tab."
     ]
   }
 }

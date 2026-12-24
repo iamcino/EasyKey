@@ -1263,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-install"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "semver",
  "serde",
@@ -1274,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-setup"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "cino-ui",
  "easykey-install",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-tip"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "easykey-engine",
  "serde",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "easykey2"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "cino-ui",
  "easykey-engine",

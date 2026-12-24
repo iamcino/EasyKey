@@ -1,5 +1,7 @@
 **Giáng sinh an lành và chúc mừng năm mới!** · [English](#merry-christmas-and-a-happy-new-year)
 
+**Mới trong 2.0.1:** tên bàn phím trong danh sách của Windows không còn dính ký tự lạ. Khi máy quá bận, chữ có dấu không còn lọt vào ô mật khẩu lúc vừa bấm Tab.
+
 EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đi.
 
 - **Gõ lẫn hai thứ tiếng.** Chế độ Anh-Việt đọc cả từ đứng trước: `banhs test` ra bánh tét, `bafi test` ra bài test.
@@ -17,6 +19,8 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 ---
 
 ### Merry Christmas and a Happy New Year
+
+**New in 2.0.1:** Windows lists the keyboard as EasyKey, without strange characters behind the name. On a very busy computer, marks no longer get into a password box right after Tab.
 
 EasyKey is written anew. Turn it on once, then forget it.
 

@@ -78,7 +78,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           "not a DLL" | Set-Content broken.dll
-          python tools/package.py --dev --cert $env:CERT
+          python tools/package.py --dev --cert $env:CERT --package-version 2.0.0
           python tools/package.py --dev --cert $env:CERT --package-version 2.0.1
           python tools/package.py --dev --cert $env:CERT --package-version 2.0.2 --tip broken.dll
       - name: Signature and download checks

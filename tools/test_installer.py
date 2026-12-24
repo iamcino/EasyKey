@@ -20,6 +20,10 @@ UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\EasyKey"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 SERVER = rf"Software\Classes\CLSID\{CLSID}\InprocServer32"
 SERVER32 = rf"Software\Classes\WOW6432Node\CLSID\{CLSID}\InprocServer32"
+PROFILES = {
+    "Vietnamese": r"0x0000042a\{957A37A2-9335-4772-9085-22BECB33EFEB}",
+    "English": r"0x00000409\{DEA7702D-4FBA-49C7-91DF-DDFDA257656B}",
+}
 CTF = rf"Software\Microsoft\CTF\TIP\{CLSID}"
 HKLM, HKCU = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
 
@@ -155,6 +159,9 @@ def expect_installed(version):
     check(f"{version}: uninstall entry", value(HKLM, UNINSTALL, "DisplayVersion") == version, value(HKLM, UNINSTALL, "DisplayVersion"))
     check(f"{version}: only this version's folder", sorted(p.name for p in ROOT.iterdir()) == [version], os.listdir(ROOT))
     check(f"{version}: 32-bit apps get theirs", value(HKLM, SERVER32) == str(folder / "easykey-tip32.dll"), value(HKLM, SERVER32))
+    for language, profile in PROFILES.items():
+        listed = [value(HKLM, rf"{CTF}\LanguageProfile\{profile}", name) for name in ("Description", "IconFile")]
+        check(f"{version}: Windows lists the {language} keyboard by its name", listed == ["EasyKey", str(folder / "easykey-tip.dll")], ascii(listed))
     names = sorted(path.name for path in folder.iterdir())
     check(f"{version}: its files", names == ["EasyKey-Setup.exe", "EasyKey.exe", "easykey-tip.dll", "easykey-tip32.dll"], names)
     shell = folder / "EasyKey.exe"
