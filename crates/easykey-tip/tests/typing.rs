@@ -287,7 +287,18 @@ fn text_box(class: PCWSTR, store: bool) -> (HWND, HWND) {
         if first {
             println!("first box: focus {focused:?}, ready {:?}", start.elapsed());
         }
-        assert_eq!(GetForegroundWindow(), window, "no foreground window here");
+        // A new machine opens windows of its own at any time, and Windows may
+        // refuse to put ours back. A click it never refuses.
+        let limit = Instant::now() + Duration::from_secs(30);
+        while GetForegroundWindow() != window {
+            let front = title_of(GetForegroundWindow());
+            println!("{front:?} is in front");
+            assert!(Instant::now() < limit, "{front:?} stays in front");
+            click_into(window);
+            pump(Duration::from_millis(500), &mut 0);
+            let _ = SetFocus(Some(edit));
+            pump(Duration::from_millis(500), &mut 0);
+        }
     }
     (window, edit)
 }
