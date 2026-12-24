@@ -1,15 +1,16 @@
 //! Names other programs or an installed copy depend on. Changing one
 //! after the first release strands installed machines.
 
-/// `%ProgramFiles%\EasyKey2\<version>\` (R-PKG-6).
-pub const INSTALL_DIR: &str = "EasyKey2";
+/// `%ProgramFiles%\EasyKey\<version>\` (R-PKG-6). Someone may keep Legacy in
+/// that folder, so only folders named like a version are ours.
+pub const INSTALL_DIR: &str = "EasyKey";
 /// Files a host still holds wait here until the next restart.
-pub const LEFTOVERS_DIR: &str = "EasyKey2.old";
-pub const SHELL_EXE: &str = "easykey2.exe";
-pub const TIP_DLL: &str = "easykey2-tip.dll";
+pub const LEFTOVERS_DIR: &str = "EasyKey.old";
+pub const SHELL_EXE: &str = "EasyKey.exe";
+pub const TIP_DLL: &str = "easykey-tip.dll";
 /// The same text service for 32-bit apps.
-pub const TIP32_DLL: &str = "easykey2-tip32.dll";
-pub const SETUP_EXE: &str = "easykey2-setup.exe";
+pub const TIP32_DLL: &str = "easykey-tip32.dll";
+pub const SETUP_EXE: &str = "EasyKey-Setup.exe";
 
 /// Final. Legacy 1.6.0 looks for it to see that a move
 /// finished, so it is written last and removed first.
@@ -20,8 +21,8 @@ pub const SETTINGS_KEY: &str = r"Software\EasyKey2";
 /// The kill switch the TIP reads, and the version it was set for.
 pub const PASS_THROUGH: &str = "PassThrough";
 pub const PASS_THROUGH_FOR: &str = "PassThroughFor";
-/// `%LOCALAPPDATA%\EasyKey2`.
-pub const USER_DATA_DIR: &str = "EasyKey2";
+/// `%LOCALAPPDATA%\EasyKey`.
+pub const USER_DATA_DIR: &str = "EasyKey";
 
 /// Without a version (R-NAME-2); 1.x is EasyKey Legacy.
 pub const DISPLAY_NAME: &str = "EasyKey";
@@ -60,13 +61,34 @@ pub fn guid(value: u128) -> String {
     )
 }
 
+/// Does an entry of the install folder belong to a version of ours?
+pub fn is_version_folder(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_digit())
+        && name.contains('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::is_version_folder;
+
     #[test]
     fn guid_is_written_the_registry_way() {
         assert_eq!(
             super::guid(super::CLSID_TIP),
             "{C79104B3-3D92-47D9-B892-B3E538CCF141}"
         );
+    }
+
+    #[test]
+    fn only_folders_named_like_a_version_are_ours() {
+        for name in ["2.0.0", "2.10.3", "2.1.0-beta.1"] {
+            assert!(is_version_folder(name), "{name}");
+        }
+        for name in ["EasyKey.exe", "backup", "2024", "1.6.4 old", ""] {
+            assert!(!is_version_folder(name), "{name}");
+        }
     }
 }

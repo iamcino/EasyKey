@@ -26,9 +26,9 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 - **Engine (`easykey-engine`):** pure Rust, no OS calls, no file I/O.
   Inputs are key events plus a `Context` (`spec.md` §1). Corpus cases
   run against it directly (R-ARCH-3).
-- **TIP (`easykey2-tip.dll`):** loaded in-proc into every TSF host. It
+- **TIP (`easykey-tip.dll`):** loaded in-proc into every TSF host. It
   is thin: it maps engine `Edit`s to composition ranges.
-- **Shell (`easykey2.exe`):** one per user session, at medium IL. It
+- **Shell (`EasyKey.exe`):** one per user session, at medium IL. It
   hosts the tray, Settings, the hook fallback, the settings store, the
   IPC server, the Legacy guard, the migrator, the private-dictionary
   owner and the updater client.
@@ -162,27 +162,30 @@ easykey-setup.exe (per-machine installer)   easykey-update (verify + run setup)
 
 ## 7. Identifiers and storage locations
 
-Proposals. The owner may rename them before the first release
-(R-NAME-5).
+The owner may rename them before the first release (R-NAME-5).
 
 | Item | 1.x (observed, do not reuse) | 2.0 proposal |
 |---|---|---|
 | Settings root | `HKCU\Software\EasyKey` | `HKCU\Software\EasyKey2` |
 | Autostart | `HKCU\…\Run\EasyKey` | `HKCU\…\Run\EasyKey2` |
-| Install dir | `%LOCALAPPDATA%\Programs\EasyKey` | `%ProgramFiles%\EasyKey2\<version>\` |
-| Image | `EasyKey.exe` | `easykey2.exe`, `easykey2-tip.dll` |
-| Update package | — | `%LOCALAPPDATA%\EasyKey2\update\` |
+| Install dir | `%LOCALAPPDATA%\Programs\EasyKey` | `%ProgramFiles%\EasyKey\<version>\` |
+| Image | `EasyKey.exe` | `EasyKey.exe`, `easykey-tip.dll` |
+| Update package | — | `%LOCALAPPDATA%\EasyKey\update\` |
 | Kill switch | — | `HKCU\Software\EasyKey2` `PassThrough` (DWORD) and `PassThroughFor` (the version it was set for) |
-| Files still in use | — | `%ProgramFiles%\EasyKey2.old\`, deleted at the next restart |
+| Files still in use | — | `%ProgramFiles%\EasyKey.old\`, deleted at the next restart |
 | Uninstall key | none | `HKLM\…\Uninstall\EasyKey` (**final**; Legacy 1.6.0 hard-codes it) |
 | Migration state | — | `HKCU\Software\EasyKey2\Migration` (`State`, `Backup`, `AppliedAt`, `SourceVersion`, `Items`) |
-| Per-user data dir | — | `%LOCALAPPDATA%\EasyKey2\` (never `%APPDATA%`, which roams) |
-| Migration backups | — | `%LOCALAPPDATA%\EasyKey2\migration\backup-<UTC>.json` (newest kept) |
-| Private dictionary | — | `%LOCALAPPDATA%\EasyKey2\private-dictionary.tsv` + `.bak`, `learned-words.tsv`; the hash key is not stored |
+| Per-user data dir | — | `%LOCALAPPDATA%\EasyKey\` (never `%APPDATA%`, which roams) |
+| Migration backups | — | `%LOCALAPPDATA%\EasyKey\migration\backup-<UTC>.json` (newest kept) |
+| Private dictionary | — | `%LOCALAPPDATA%\EasyKey\private-dictionary.tsv` + `.bak`, `learned-words.tsv`; the hash key is not stored |
 
-The names stay `EasyKey2` even after the stable rename to "EasyKey",
-because display name and internal identifier are separate. This keeps
-the Legacy guard unambiguous for good.
+Folders are called EasyKey, because people see them. Someone may keep
+Legacy, which is one file, in a folder of the same name: only folders named
+like a version are removed from the install folder, and a copy of Legacy in
+the data folder stays. The program is called `EasyKey.exe`, as Legacy
+was before it took the name `EasyKey Legacy.exe`. Old copies keep the old
+name, so the Legacy guard goes by the folder: ours always runs from
+`EasyKey\<version>\`. Registry entries keep `EasyKey2` for good.
 
 ## 8. Settings migration mechanics
 
@@ -255,7 +258,7 @@ command line), `tools/package.py` (build and sign).
   profile is registered but not added to the user's list.
 - The shell adds the keyboard for other users of the PC at their first
   start, and keeps the Run value on its own version's folder.
-- A file a host still holds is moved to `EasyKey2.old` and listed for
+- A file a host still holds is moved to `EasyKey.old` and listed for
   deletion at restart. Its old path is free at once.
 - Uninstall removes the Uninstall entry first, then reverses every step.
   Settings, migration backups and the private dictionary are removed
@@ -338,10 +341,10 @@ command line), `tools/package.py` (build and sign).
 | Settings | `HKCU\Software\EasyKey2` | shell (writer), TIP (snapshot) | sent |
 | Per-app memory (image names) | 2.0 settings root | shell, TIP snapshot | sent, logged by name |
 | Shortcut list | 2.0 settings root; while shortcuts are on also in the memory of every app the TIP is loaded in, as plain text, because the TIP types the replacement there | shell, engine | logged by content, sent |
-| Migration backup | `%LOCALAPPDATA%\EasyKey2\migration\` | shell | sent; written to Legacy |
+| Migration backup | `%LOCALAPPDATA%\EasyKey\migration\` | shell | sent; written to Legacy |
 | Legacy settings | `HKCU\Software\EasyKey` (Legacy's) | migrator, read-only, on opt-in only | written, renamed, deleted |
-| Private dictionary | `%LOCALAPPDATA%\EasyKey2\private-dictionary.tsv` | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged |
-| Words taken back with Esc | `%LOCALAPPDATA%\EasyKey2\learned-words.tsv`: the word and a count | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged; taken from a password field |
+| Private dictionary | `%LOCALAPPDATA%\EasyKey\private-dictionary.tsv` | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged |
+| Words taken back with Esc | `%LOCALAPPDATA%\EasyKey\learned-words.tsv`: the word and a count | shell (plaintext), TIP (keyed hashes) | roamed, synced, sent, logged; taken from a password field |
 | Bundled dictionaries | install dir, read-only | TIP, engine | — (public data) |
 | Update manifest/package | network | updater | carries any user content |
 

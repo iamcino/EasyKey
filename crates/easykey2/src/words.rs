@@ -138,11 +138,11 @@ pub struct WordStore {
 }
 
 impl WordStore {
-    /// `%LOCALAPPDATA%\EasyKey2`: this computer only, never roamed.
+    /// `%LOCALAPPDATA%\EasyKey`: this computer only, never roamed.
     pub fn production() -> Self {
         let folder = std::env::var_os("LOCALAPPDATA")
             .filter(|_| cfg!(windows))
-            .map(|local| Path::new(&local).join("EasyKey2"));
+            .map(|local| Path::new(&local).join("EasyKey"));
         Self::at(folder)
     }
 

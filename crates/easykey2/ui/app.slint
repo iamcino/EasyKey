@@ -166,6 +166,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> start-with-windows: true;
     in-out property <bool> run-as-admin: false;
     in-out property <bool> warn-other-ime: true;
+    in-out property <bool> choose-keyboard: true;
     in-out property <bool> auto-update: true;
     in property <string> app-version: "2.0.0";
     in property <string> update-status: Lang.t("Chưa kiểm tra", "Not checked yet");
@@ -338,6 +339,7 @@ export component SettingsWindow inherits Window {
                             start-with-windows <=> root.start-with-windows;
                             run-as-admin <=> root.run-as-admin;
                             warn-other-ime <=> root.warn-other-ime;
+                            choose-keyboard <=> root.choose-keyboard;
                             auto-update <=> root.auto-update;
                             app-version: root.app-version;
                             update-status: root.update-status;

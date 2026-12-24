@@ -44,7 +44,7 @@ pub const PROFILE_EN: GUID = GUID::from_u128(0xdea7702d_4fba_49c7_91df_ddfda2576
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
 static mut MODULE: HMODULE = HMODULE(std::ptr::null_mut());
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -72,7 +72,7 @@ fn module_path() -> String {
 }
 
 /// Kill switch read at activation: HKCU\Software\EasyKey2 PassThrough
-/// DWORD, plus bad_versions list file in %LOCALAPPDATA%\EasyKey2.
+/// DWORD, plus bad_versions list file in %LOCALAPPDATA%\EasyKey.
 fn read_kill_switch() -> bool {
     let mut flag = false;
     unsafe {
@@ -95,7 +95,7 @@ fn read_kill_switch() -> bool {
         .map(|d| {
             std::fs::read_to_string(
                 std::path::Path::new(&d)
-                    .join("EasyKey2")
+                    .join("EasyKey")
                     .join("bad_versions.txt"),
             )
             .unwrap_or_default()
@@ -125,8 +125,12 @@ struct Tip {
     kill_switch: Cell<bool>,
     /// Set from activation to deactivation, with the sinks to take back.
     thread_mgr: RefCell<Option<(ITfThreadMgr, [u32; 2])>>,
+    /// The mode beside "VIE" in the taskbar.
+    mode_button: RefCell<Option<crate::mode_button::Shown>>,
     /// This thread's window is the one the keys go to...
     has_focus: Cell<bool>,
+    /// Between `Activate` and `Deactivate`.
+    chosen: Cell<bool>,
     /// ...and what is focused there is a text TSF can write to.
     has_text: Cell<bool>,
     /// Static flags of the focused context, for the log.
@@ -136,7 +140,7 @@ struct Tip {
 }
 
 /// Process-wide settings feed filled by the pipe client thread.
-fn settings_feed() -> &'static crate::ipc::SettingsFeed {
+pub(crate) fn settings_feed() -> &'static crate::ipc::SettingsFeed {
     static FEED: std::sync::OnceLock<crate::ipc::SettingsFeed> = std::sync::OnceLock::new();
     FEED.get_or_init(crate::ipc::SettingsFeed::new)
 }
@@ -150,7 +154,9 @@ impl Tip {
             dead: Cell::new(false),
             kill_switch: Cell::new(true),
             thread_mgr: RefCell::new(None),
+            mode_button: RefCell::new(None),
             has_focus: Cell::new(false),
+            chosen: Cell::new(false),
             has_text: Cell::new(false),
             context_flags: Cell::new(None),
             hook_reaches: Cell::new(hook_reaches()),
@@ -161,6 +167,7 @@ impl Tip {
     fn report_focus(&self) {
         crate::ipc::report_focus(
             self.has_focus.get() && self.has_text.get(),
+            self.chosen.get(),
             self.context_flags.get(),
         );
     }
@@ -292,6 +299,7 @@ impl Tip_Impl {
         crate::ipc::spawn_pipe_client(settings_feed().clone());
         self.refresh_settings();
         self.dead.set(false);
+        self.chosen.set(true);
         let km: ITfKeystrokeMgr = ptim.cast()?;
         let sink: ITfKeyEventSink = self.to_interface();
         unsafe { km.AdviseKeyEventSink(tid, &sink, true) }?;
@@ -307,6 +315,7 @@ impl Tip_Impl {
         }
         .map(|cookie| cookie.unwrap_or(TF_INVALID_COOKIE));
         *self.thread_mgr.borrow_mut() = Some((ptim.clone(), cookies));
+        *self.mode_button.borrow_mut() = crate::mode_button::Shown::new(ptim);
         self.has_focus
             .set(unsafe { ptim.IsThreadFocus() }.is_ok_and(|focus| focus.as_bool()));
         self.look_again();
@@ -322,8 +331,11 @@ impl ITfTextInputProcessor_Impl for Tip_Impl {
         }
     }
     fn Deactivate(&self) -> Result<()> {
+        let button = self.mode_button.borrow_mut().take();
+        drop(button);
         self.take_back_sinks();
         self.has_focus.set(false);
+        self.chosen.set(false);
         self.report_focus();
         *self.composition.borrow_mut() = None;
         if let Ok(mut session) = self.session.try_borrow_mut() {

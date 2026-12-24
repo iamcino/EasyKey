@@ -669,6 +669,7 @@ export component SystemPage inherits VerticalLayout {
     in-out property <bool> start-with-windows;
     in-out property <bool> run-as-admin;
     in-out property <bool> warn-other-ime;
+    in-out property <bool> choose-keyboard;
     in-out property <bool> auto-update;
     in property <string> app-version;
     in property <string> update-status;
@@ -693,6 +694,13 @@ export component SystemPage inherits VerticalLayout {
             subtitle: Lang.t("Để phím chuyển có tác dụng trong ứng dụng chạy quyền Admin", "So the switch keys work in apps running as administrator");
             checked <=> root.run-as-admin;
             toggled(v) => { root.bool-setting-changed("run_as_admin", v); }
+        }
+        RowSeparator { }
+        EasyKeyToggleRow {
+            title: Lang.t("Tự chọn EasyKey làm bàn phím", "Choose EasyKey as the keyboard");
+            subtitle: Lang.t("Không cần bấm Win+Space", "No need to press Win+Space");
+            checked <=> root.choose-keyboard;
+            toggled(v) => { root.bool-setting-changed("choose_keyboard", v); }
         }
         RowSeparator { }
         EasyKeyToggleRow {

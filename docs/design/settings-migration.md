@@ -114,7 +114,7 @@ reported. It is never clamped silently.
    Cancel import nothing (UX-DIALOG-01).
 3. **Apply** (two-phase, crash-safe):
    - a. Write a **backup** of every 2.0 value the plan touches to
-     `%LOCALAPPDATA%\EasyKey2\migration\backup-<UTC timestamp>.json`
+     `%LOCALAPPDATA%\EasyKey\migration\backup-<UTC timestamp>.json`
      (temp file + flush + rename). Then write
      `Migration\State=applying` and `Migration\Backup=<file>`.
    - b. Apply the plan to the 2.0 root, and the shortcut merge to the

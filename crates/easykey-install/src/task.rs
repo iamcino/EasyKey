@@ -38,8 +38,8 @@ pub fn task_xml(user: &str, shell: &str) -> String {
 mod tests {
     #[test]
     fn a_path_cannot_add_to_the_task() {
-        let xml = super::task_xml("S-1-5-21-1", r"C:\R&D <x>\easykey2.exe");
-        assert!(xml.contains(r"<Command>C:\R&amp;D &lt;x&gt;\easykey2.exe</Command>"));
+        let xml = super::task_xml("S-1-5-21-1", r"C:\R&D <x>\EasyKey.exe");
+        assert!(xml.contains(r"<Command>C:\R&amp;D &lt;x&gt;\EasyKey.exe</Command>"));
         assert!(xml.contains("<Arguments>--by-task $(Arg0)</Arguments>"));
     }
 }

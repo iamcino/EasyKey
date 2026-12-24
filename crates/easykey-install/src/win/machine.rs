@@ -157,7 +157,7 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
     let shell = folder.join(SHELL_EXE);
     let _ = start_menu_entry().and_then(|entry| link::write(&entry, &shell));
     admin_start::point_to(&shell);
-    remove_other_versions(&root, &folder);
+    remove_versions(&root, Some(&folder));
     let size_kb = (unpacked.iter().map(|(_, b)| b.len()).sum::<usize>() + setup_bytes.len()) / 1024;
     write_uninstall_entry(package.version, &folder, size_kb as u32)
         .map_err(|_| Failure::UninstallEntry)
@@ -174,7 +174,8 @@ pub fn uninstall() -> Result<(), Failure> {
         let _ = std::fs::remove_file(link);
     }
     if let Ok(root) = install_root() {
-        remove_tree(&root);
+        remove_versions(&root, None);
+        let _ = std::fs::remove_dir(&root);
     }
     sweep_leftovers();
     if registry::exists(HKEY_LOCAL_MACHINE, &clsid_key())
@@ -348,12 +349,15 @@ fn empty(folder: &Path) {
     }
 }
 
-fn remove_other_versions(root: &Path, keep: &Path) {
+/// Leaves anything else that a person put there.
+fn remove_versions(root: &Path, keep: Option<&Path>) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
-    for path in entries.flatten().map(|entry| entry.path()) {
-        if path != keep && path.is_dir() {
+    for entry in entries.flatten() {
+        let ours = entry.file_name().to_str().is_some_and(is_version_folder);
+        let path = entry.path();
+        if ours && Some(path.as_path()) != keep && path.is_dir() {
             remove_tree(&path);
         }
     }

@@ -1,4 +1,6 @@
-//! Telling Legacy's program apart from ours, by its file name only.
+//! Telling Legacy's program apart from ours, by file name and folder.
+
+use crate::names::is_version_folder;
 
 /// Normalize an image path for suffix matching: forward slashes
 /// become backslashes, and ASCII case is folded. UNC/device prefixes
@@ -25,10 +27,13 @@ pub fn normalize_image_path(path: &str) -> String {
 
 /// True when an image path is the Legacy executable. Legacy is one file
 /// that runs from any folder, so its name tells: `EasyKey.exe`, or what a
-/// browser makes of a second download, `EasyKey (1).exe`. Ours start with
-/// `easykey2` and `EasyKey-Setup`.
+/// browser makes of a second download, `EasyKey (1).exe`. Ours is called
+/// `EasyKey.exe` too, but only in the folder of a version of ours.
 pub fn is_legacy_image(path: &str) -> bool {
     let normalized = normalize_image_path(path);
+    if is_our_shell(&normalized) {
+        return false;
+    }
     let file = normalized.rsplit('\\').next().unwrap_or_default();
     let Some(rest) = file
         .strip_suffix(".exe")
@@ -37,6 +42,21 @@ pub fn is_legacy_image(path: &str) -> bool {
         return false;
     };
     !rest.starts_with(|c: char| c == '2' || c.is_alphabetic()) && !rest.starts_with("-setup")
+}
+
+/// `...\EasyKey\<version>\EasyKey.exe`, from 2.0 on.
+fn is_our_shell(normalized: &str) -> bool {
+    let mut parts = normalized.rsplit('\\');
+    let (file, version, folder) = (parts.next(), parts.next(), parts.next());
+    file == Some("easykey.exe")
+        && folder == Some("easykey")
+        && version.is_some_and(|version| {
+            let major = version
+                .split('.')
+                .next()
+                .and_then(|n| n.parse::<u32>().ok());
+            is_version_folder(version) && major.is_some_and(|major| major >= 2)
+        })
 }
 
 /// Does this Run value start Legacy, and not 2.0? Run values carry

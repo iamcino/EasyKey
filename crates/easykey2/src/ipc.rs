@@ -1,5 +1,5 @@
 //! Shell IPC server: the per-user named pipe `\\.\pipe\EasyKey2.<user-sid>`
-//! carrying newline-delimited JSON at schema 1.5.0 (`docs/ipc-schema.json`,
+//! carrying newline-delimited JSON at schema 1.7.0 (`docs/ipc-schema.json`,
 //! defined in `easykey-tip/src/ipc.rs`).
 //!
 //! The shell is the single writer: each TIP connection gets the current
@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Wire schema version (`docs/ipc-schema.json`); same-major peers only.
-pub const IPC_SCHEMA_VERSION: &str = "1.5.0";
+pub const IPC_SCHEMA_VERSION: &str = "1.7.0";
 /// Pipe name prefix; the current user's SID string completes the name.
 pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
 
@@ -82,6 +82,7 @@ pub trait IpcClient {
 }
 
 type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
+type ClickHandler = Box<dyn Fn() + Send + Sync>;
 type FocusHandler = Box<dyn Fn(Option<bool>) + Send + Sync>;
 
 /// One `tip_focus` line: thread `tid` of process `pid` gained or lost the
@@ -93,6 +94,8 @@ struct TipFocus {
     tid: u32,
     seq: u64,
     owns: bool,
+    /// EasyKey is the keyboard chosen for the thread.
+    chosen: bool,
 }
 
 /// Where a TIP is ready to type.
@@ -100,7 +103,7 @@ struct TipFocus {
 struct TipOwners {
     /// A TIP has reported at least once: "no" is an answer from then on.
     heard: bool,
-    threads: HashMap<(u32, u32), (u64, bool)>,
+    threads: HashMap<(u32, u32), TipFocus>,
     /// Processes heard on the pipe for sandboxes...
     sandboxed: HashSet<u32>,
     /// ...where the hook types all the same.
@@ -110,9 +113,10 @@ struct TipOwners {
 impl TipOwners {
     fn note(&mut self, focus: TipFocus) {
         self.heard = true;
-        let last = self.threads.entry((focus.pid, focus.tid)).or_default();
-        if focus.seq >= last.0 {
-            *last = (focus.seq, focus.owns);
+        let thread = (focus.pid, focus.tid);
+        let last = self.threads.entry(thread).or_insert(focus);
+        if focus.seq >= last.seq {
+            *last = focus;
         }
     }
 
@@ -124,9 +128,9 @@ impl TipOwners {
     }
 
     fn pids(&self) -> impl Iterator<Item = u32> + '_ {
-        let owning = self.threads.iter().filter(|(_, (_, owns))| *owns);
+        let owning = self.threads.values().filter(|focus| focus.owns);
         owning
-            .map(|((pid, _), _)| *pid)
+            .map(|focus| focus.pid)
             .filter(|pid| !self.sandboxes_stand_aside || !self.sandboxed.contains(pid))
     }
 
@@ -150,6 +154,8 @@ struct Shared {
     tip_owners: Mutex<TipOwners>,
     /// Told the new [`ShellIpc::tip_active`] after every report.
     on_tip_focus: Mutex<Option<FocusHandler>>,
+    /// Told about a click on the mode in the taskbar.
+    on_next_mode: Mutex<Option<ClickHandler>>,
 }
 
 impl Shared {
@@ -226,6 +232,7 @@ impl ShellIpc {
                 events: Mutex::new(Vec::new()),
                 tip_owners: Mutex::default(),
                 on_tip_focus: Mutex::new(None),
+                on_next_mode: Mutex::new(None),
             }),
         };
         ipc.shared.weigh_sandboxes();
@@ -280,10 +287,25 @@ impl ShellIpc {
             .is_ok_and(|owners| owners.pids().any(|owner| owner == pid))
     }
 
+    /// Is EasyKey the keyboard chosen for thread `tid`? `None` where no TIP
+    /// has said.
+    pub fn is_chosen(&self, tid: u32) -> Option<bool> {
+        let owners = self.shared.tip_owners.lock().ok()?;
+        let focus = owners.threads.values().find(|focus| focus.tid == tid)?;
+        Some(focus.chosen)
+    }
+
     /// `handler` runs on a pipe thread and must not call back into the
     /// owner queries.
     pub fn on_tip_focus(&self, handler: impl Fn(Option<bool>) + Send + Sync + 'static) {
         if let Ok(mut slot) = self.shared.on_tip_focus.lock() {
+            *slot = Some(Box::new(handler));
+        }
+    }
+
+    /// `handler` runs on a pipe thread.
+    pub fn on_next_mode(&self, handler: impl Fn() + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.shared.on_next_mode.lock() {
             *slot = Some(Box::new(handler));
         }
     }
@@ -429,6 +451,11 @@ fn parse_tip_focus(line: &str) -> Option<TipFocus> {
         tid: number("tid")?.try_into().ok()?,
         seq: number("seq")?,
         owns: value.get("owns")?.as_bool()?,
+        // Before 1.7.0 a TIP did not say.
+        chosen: value
+            .get("chosen")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
     })
 }
 
@@ -737,6 +764,12 @@ mod win {
                         }
                         owners.note(focus);
                     });
+                } else if parse_tip_message(line.trim(), "next_mode").is_some() {
+                    if let Ok(handler) = shared.on_next_mode.lock() {
+                        if let Some(handler) = handler.as_ref() {
+                            handler();
+                        }
+                    }
                 } else if sandbox.is_some() {
                     // Nothing else is taken from there.
                 } else if let Some(word) = parse_word_restored(line.trim()) {
@@ -873,7 +906,7 @@ mod tests {
         let value: serde_json::Value =
             serde_json::from_str(&settings_wire_line(&settings, false)).unwrap();
         assert_eq!(value["type"], "settings");
-        assert_eq!(value["schema_version"], "1.5.0");
+        assert_eq!(value["schema_version"], "1.7.0");
         assert_eq!(value["enabled"], true);
         assert_eq!(value["method"], "simple-telex");
         assert_eq!(value["mode"], "ev");
@@ -902,6 +935,7 @@ mod tests {
                 tid: 1,
                 seq: 1,
                 owns: true,
+                chosen: true,
             });
         });
         assert_eq!(ipc.tip_active(), Some(true));
@@ -918,7 +952,7 @@ mod tests {
     fn shortcuts_go_out_as_pairs() {
         assert_eq!(
             shortcuts_wire_line(&[("ko".into(), "không".into())]),
-            r#"{"entries":[["ko","không"]],"schema_version":"1.5.0","type":"shortcuts"}"#
+            r#"{"entries":[["ko","không"]],"schema_version":"1.7.0","type":"shortcuts"}"#
         );
     }
 
@@ -970,6 +1004,7 @@ mod tests {
             tid: pid + 1,
             seq,
             owns,
+            chosen: true,
         };
         let mut owners = TipOwners::default();
         assert_eq!(owners.active(), None);
@@ -1004,6 +1039,7 @@ mod tests {
                 tid,
                 seq,
                 owns,
+                chosen: true,
             };
             shell.ipc.shared.change_owners(|owners| owners.note(focus));
         };
@@ -1033,15 +1069,18 @@ mod tests {
     #[test]
     fn tip_focus_parses_whole_or_not_at_all() {
         let line =
-            r#"{"type":"tip_focus","schema_version":"1.5.0","pid":7,"tid":8,"seq":9,"owns":true}"#;
+            r#"{"type":"tip_focus","schema_version":"1.7.0","pid":7,"tid":8,"seq":9,"owns":true}"#;
         let expected = TipFocus {
             pid: 7,
             tid: 8,
             seq: 9,
             owns: true,
+            chosen: true,
         };
         assert_eq!(parse_tip_focus(line), Some(expected));
-        assert_eq!(parse_tip_focus(&line.replace("1.5.0", "2.0.0")), None);
+        let left = line.replace("true}", "false,\"chosen\":false}");
+        assert!(parse_tip_focus(&left).is_some_and(|focus| !focus.owns && !focus.chosen));
+        assert_eq!(parse_tip_focus(&line.replace("1.7.0", "2.0.0")), None);
         assert_eq!(parse_tip_focus(&line.replace("7", "-7")), None);
     }
 
@@ -1087,7 +1126,7 @@ mod tests {
             concat!(
                 r#"{"type":"tip_activation","schema_version":"1.0.0","pid":7,"active":true,"profile_langid":1066}"#,
                 "\n",
-                r#"{"type":"tip_focus","schema_version":"1.5.0","pid":7,"tid":8,"seq":1,"owns":true}"#,
+                r#"{"type":"tip_focus","schema_version":"1.7.0","pid":7,"tid":8,"seq":1,"owns":true}"#,
                 "\n",
             )
             .as_bytes(),

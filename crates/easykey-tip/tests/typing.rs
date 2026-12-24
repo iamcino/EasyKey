@@ -9,13 +9,14 @@
 //! types. Both need a desktop nobody else is typing on.
 #![cfg(windows)]
 
+use std::os::windows::process::CommandExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
@@ -96,6 +97,15 @@ fn pump(quiet: Duration, escapes: &mut usize) {
             );
         }
         std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Handles messages for as long as `time`, however many come: a caret that
+/// blinks sends some all the time.
+fn wait(time: Duration) {
+    let end = Instant::now() + time;
+    while Instant::now() < end {
+        pump(Duration::from_millis(5), &mut 0);
     }
 }
 
@@ -441,7 +451,7 @@ fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: H
             )
             .expect("keyboard selected");
     }
-    pump(Duration::from_millis(1500), &mut 0);
+    wait(Duration::from_millis(1500));
 }
 
 fn select_easykey() {
@@ -642,9 +652,19 @@ fn run_in_notepad(path: &str, langid: u16) {
             let host = if busy { "busy Notepad" } else { "Notepad" };
             score.judge(&format!("{path} {host} {keys:?}"), || {
                 to_front();
-                type_keys("@<");
-                // The box must be empty before Notepad stops.
-                pump(Duration::from_millis(300), &mut 0);
+                // The box must be empty before the first key: a slow Notepad may
+                // still be reading the keys of the case before.
+                let limit = Instant::now() + Duration::from_secs(30);
+                loop {
+                    type_keys("@<");
+                    pump(Duration::from_millis(300), &mut 0);
+                    let left = focused_box().map(text_of);
+                    if left.as_deref() == Some("") {
+                        break;
+                    }
+                    assert!(Instant::now() < limit, "Notepad keeps {left:?}");
+                    pump(Duration::from_millis(700), &mut 0);
+                }
                 if busy {
                     unsafe { SuspendThread(ui) };
                 }
@@ -671,14 +691,18 @@ fn run_in_notepad(path: &str, langid: u16) {
                     pump(Duration::from_millis(200), &mut 0);
                 }
                 // Read from the box itself: Notepad does not save every time.
-                let limit = Instant::now() + Duration::from_secs(2);
+                // On a loaded computer it stands still for seconds.
+                let typed = Instant::now();
                 let got = loop {
                     pump(Duration::from_millis(200), &mut 0);
                     let text = focused_box().map(text_of);
-                    if text.as_deref() == Some(expected) || Instant::now() > limit {
+                    if text.as_deref() == Some(expected) || typed.elapsed().as_secs() >= 10 {
                         break text;
                     }
                 };
+                if typed.elapsed().as_secs() >= 2 {
+                    println!("Notepad took {:?}", typed.elapsed());
+                }
                 if !title().contains(&name) {
                     DISTURBED.store(true, Ordering::Relaxed);
                 }
@@ -1075,6 +1099,225 @@ fn through_the_text_service() {
 fn through_the_hook() {
     select_us();
     run_cases("hook");
+}
+
+/// The Vietnamese keyboards Windows has besides EasyKey: class, profile, name.
+fn windows_vietnamese_keyboards() -> Vec<(GUID, GUID, String)> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let profiles: ITfInputProcessorProfiles =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)
+                .expect("input profiles");
+        let list = profiles
+            .cast::<ITfInputProcessorProfileMgr>()
+            .and_then(|manager| manager.EnumProfiles(LANGID_VI_VN))
+            .expect("keyboards");
+        let mut found = Vec::new();
+        loop {
+            let mut item = [TF_INPUTPROCESSORPROFILE::default()];
+            let mut count = 0;
+            let _ = list.Next(&mut item, &mut count);
+            if count == 0 {
+                return found;
+            }
+            let item = &item[0];
+            let is_text_service = item.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR;
+            if is_text_service && item.catid == GUID_TFCAT_TIP_KEYBOARD && item.clsid != CLSID_TIP {
+                let name = profiles
+                    .GetLanguageProfileDescription(&item.clsid, item.langid, &item.guidProfile)
+                    .map(|name| name.to_string())
+                    .unwrap_or_default();
+                found.push((item.clsid, item.guidProfile, name));
+            }
+        }
+    }
+}
+
+/// Windows brings Vietnamese keyboards of its own. Beside one of them the
+/// hook types, and no mark may come twice.
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
+fn beside_the_keyboard_of_windows() {
+    let others = windows_vietnamese_keyboards();
+    println!("keyboards of Windows: {others:?}");
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
+    let mut score = Score::default();
+    let mut check = |keyboard: &str| {
+        for (class, store) in [(w!("EDIT"), false), (w!("RICHEDIT50W"), true)] {
+            score.judge(&format!("{keyboard}, text store {store}"), || {
+                let (window, edit) = text_box(class, store);
+                type_keys("tieengs vieetj ");
+                let got = text_of(edit);
+                close(window);
+                (got == "tiếng việt ", got)
+            });
+        }
+    };
+    select_us();
+    check("US");
+    for (class, profile, name) in others {
+        println!("select {name}");
+        select_keyboard(
+            TF_PROFILETYPE_INPUTPROCESSOR,
+            LANGID_VI_VN,
+            class,
+            profile,
+            HKL::default(),
+        );
+        if name.contains("Telex") {
+            check(&name);
+        }
+        select_easykey();
+        check("EasyKey again");
+    }
+    score.finish();
+}
+
+/// The mode as the taskbar shows it, from the text service of this thread.
+fn mode_in_the_taskbar() -> Option<(ITfLangBarItemButton, String)> {
+    unsafe {
+        let threads: ITfThreadMgr =
+            CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER).ok()?;
+        let items: ITfLangBarItemMgr = threads.cast().ok()?;
+        let item = items.GetItem(&GUID_LBI_INPUTMODE).ok()?;
+        let button: ITfLangBarItemButton = item.cast().ok()?;
+        let icon = button.GetIcon().ok()?;
+        assert!(!icon.is_invalid());
+        let _ = DestroyIcon(icon);
+        let text = button.GetText().ok()?.to_string();
+        Some((button, text))
+    }
+}
+
+/// The screen as it is now, to look at the taskbar by eye.
+fn keep_picture(name: &str) {
+    let Some(folder) = std::env::var_os("EASYKEY_PICTURES") else {
+        return;
+    };
+    let script = "Add-Type -A System.Windows.Forms,System.Drawing; \
+        $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \
+        $p=New-Object Drawing.Bitmap $b.Width,$b.Height; \
+        [Drawing.Graphics]::FromImage($p).CopyFromScreen(0,0,0,0,$p.Size); \
+        $p.Save($env:PICTURE)";
+    let mut camera = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+        .env("PICTURE", std::path::Path::new(&folder).join(name))
+        // Without a window, which would come to the front.
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .spawn()
+        .unwrap();
+    while camera.try_wait().unwrap().is_none() {
+        pump(Duration::from_millis(50), &mut 0);
+    }
+}
+
+/// Does the text service of this thread belong to EasyKey?
+fn is_easykey_chosen() -> bool {
+    unsafe {
+        CoCreateInstance::<_, ITfThreadMgr>(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)
+            .and_then(|threads| threads.cast::<ITfLangBarItemMgr>())
+            .and_then(|items| items.GetItem(&GUID_LBI_INPUTMODE))
+            .and_then(|item| {
+                let mut info = TF_LANGBARITEMINFO::default();
+                item.GetInfo(&mut info)?;
+                Ok(info.clsidService == CLSID_TIP)
+            })
+            .unwrap_or(false)
+    }
+}
+
+/// The layout is Vietnamese with those too, so only the text service can tell
+/// the shell that EasyKey is not the one in use.
+fn chooses_itself_over_the_keyboards_of_windows() {
+    for (class, profile, name) in windows_vietnamese_keyboards() {
+        let (window, _) = text_box(w!("RICHEDIT50W"), true);
+        wait(Duration::from_millis(1500));
+        assert!(is_easykey_chosen(), "before {name}");
+        select_keyboard(
+            TF_PROFILETYPE_INPUTPROCESSOR,
+            LANGID_VI_VN,
+            class,
+            profile,
+            HKL::default(),
+        );
+        assert!(!is_easykey_chosen(), "{name} chosen by hand");
+        close(window);
+        let (window, _) = text_box(w!("RICHEDIT50W"), true);
+        wait(Duration::from_millis(1500));
+        assert!(!is_easykey_chosen(), "{name} stays in the next window");
+        press_switch_keys();
+        if !is_easykey_chosen() {
+            // They led to English, which needs no keyboard.
+            press_switch_keys();
+        }
+        assert!(is_easykey_chosen(), "the switch keys, after {name}");
+        println!("ok   {name}");
+        close(window);
+    }
+}
+
+fn press_switch_keys() {
+    press(VK_MENU, false);
+    press(VK_Z, false);
+    press(VK_Z, true);
+    press(VK_MENU, true);
+    wait(Duration::from_millis(1500));
+}
+
+/// Nobody has to press Win+Space: EasyKey chooses itself, but not again once
+/// the person chose another keyboard.
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed with choose_keyboard on"]
+fn chooses_itself() {
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
+    let mut score = Score::default();
+    let mut check = |when: &str, by_text_service: bool| {
+        score.judge(when, || {
+            let (window, edit) = text_box(w!("RICHEDIT50W"), true);
+            wait(Duration::from_millis(1500));
+            type_keys("vie");
+            let composing = is_composing();
+            type_keys("etj ");
+            let got = text_of(edit);
+            close(window);
+            (
+                got == "việt " && composing == by_text_service,
+                format!("{got:?}, text service: {composing}"),
+            )
+        });
+    };
+    check("at first", true);
+    check("the next window", true);
+    // As Win+Space does while a window of ours is in front.
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    select_us();
+    close(window);
+    check("after choosing the US keyboard", false);
+    check("and in the next window", false);
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    press_switch_keys();
+    close(window);
+    check("after the switch keys", true);
+    score.finish();
+    chooses_itself_over_the_keyboards_of_windows();
+
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    wait(Duration::from_millis(1500));
+    let modes = ["V", "EV", "E"];
+    let (_, first) = mode_in_the_taskbar().expect("a mode in the taskbar");
+    let at = modes
+        .iter()
+        .position(|mode| *mode == first)
+        .expect("a mode");
+    for click in 0..=modes.len() {
+        let (button, text) = mode_in_the_taskbar().expect("a mode in the taskbar");
+        assert_eq!(text, modes[(at + click) % modes.len()]);
+        keep_picture(&format!("{text}.png"));
+        let area = RECT::default();
+        unsafe { button.OnClick(TF_LBI_CLK_LEFT, POINT::default(), &area) }.unwrap();
+        wait(Duration::from_millis(1500));
+    }
+    close(window);
 }
 
 const STORE_APP: PCWSTR = w!("EasyKey store app");

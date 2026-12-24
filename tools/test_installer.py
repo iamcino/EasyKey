@@ -24,9 +24,9 @@ CTF = rf"Software\Microsoft\CTF\TIP\{CLSID}"
 HKLM, HKCU = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
 
 PROGRAMS = Path(os.environ["ProgramFiles"])
-ROOT = PROGRAMS / "EasyKey2"
-ASIDE = PROGRAMS / "EasyKey2.old"
-DATA = Path(os.environ["LOCALAPPDATA"]) / "EasyKey2"
+ROOT = PROGRAMS / "EasyKey"
+ASIDE = PROGRAMS / "EasyKey.old"
+DATA = Path(os.environ["LOCALAPPDATA"]) / "EasyKey"
 LINK = Path(os.environ["ProgramData"]) / r"Microsoft\Windows\Start Menu\Programs\EasyKey.lnk"
 
 failures = []
@@ -88,7 +88,7 @@ def shell_running():
 def shell_paths():
     env = {name: value for name, value in os.environ.items() if name.upper() != "PSMODULEPATH"}
     out = subprocess.run(
-        ["powershell", "-NoProfile", "-Command", "(Get-Process easykey2 -ErrorAction SilentlyContinue).Path"],
+        ["powershell", "-NoProfile", "-Command", "(Get-Process EasyKey -ErrorAction SilentlyContinue).Path"],
         env=env, capture_output=True, text=True,
     )
     return out.stdout.split("\n")[:-1]
@@ -98,7 +98,7 @@ def shell_cost():
     """CPU seconds so far and MB of memory in use."""
     out = subprocess.run(
         ["powershell", "-NoProfile", "-Command",
-         "$p = Get-Process easykey2; '{0} {1}' -f $p.TotalProcessorTime.TotalMilliseconds, $p.WorkingSet64"],
+         "$p = Get-Process EasyKey; '{0} {1}' -f $p.TotalProcessorTime.TotalMilliseconds, $p.WorkingSet64"],
         capture_output=True, text=True,
     )
     cpu, memory = out.stdout.split()
@@ -139,15 +139,15 @@ def icons(path):
 
 def expect_installed(version):
     folder = ROOT / version
-    check(f"{version}: class points at this version", value(HKLM, SERVER) == str(folder / "easykey2-tip.dll"), value(HKLM, SERVER))
+    check(f"{version}: class points at this version", value(HKLM, SERVER) == str(folder / "easykey-tip.dll"), value(HKLM, SERVER))
     check(f"{version}: uninstall entry", value(HKLM, UNINSTALL, "DisplayVersion") == version, value(HKLM, UNINSTALL, "DisplayVersion"))
     check(f"{version}: only this version's folder", sorted(p.name for p in ROOT.iterdir()) == [version], os.listdir(ROOT))
-    check(f"{version}: 32-bit apps get theirs", value(HKLM, SERVER32) == str(folder / "easykey2-tip32.dll"), value(HKLM, SERVER32))
+    check(f"{version}: 32-bit apps get theirs", value(HKLM, SERVER32) == str(folder / "easykey-tip32.dll"), value(HKLM, SERVER32))
     names = sorted(path.name for path in folder.iterdir())
-    check(f"{version}: its files", names == ["easykey2-setup.exe", "easykey2-tip.dll", "easykey2-tip32.dll", "easykey2.exe"], names)
-    shell = folder / "easykey2.exe"
+    check(f"{version}: its files", names == ["EasyKey-Setup.exe", "EasyKey.exe", "easykey-tip.dll", "easykey-tip32.dll"], names)
+    shell = folder / "EasyKey.exe"
     check(f"{version}: Windows shows the name", description(shell) == "EasyKey", description(shell))
-    for file in (shell, folder / "easykey2-tip.dll"):
+    for file in (shell, folder / "easykey-tip.dll"):
         check(f"{version}: {file.name} has an icon", icons(file) > 0)
     run_value = value(HKCU, RUN, "EasyKey2") or ""
     check(f"{version}: starts with Windows from here", str(folder) in run_value, run_value)
@@ -181,7 +181,7 @@ def main():
     listed = mentions(HKCU, r"Control Panel\International\User Profile", CLSID) + mentions(HKCU, r"Software\Microsoft\CTF", CLSID)
     check("keyboard is in this user's list", bool(listed))
     old_shell = shell_paths()
-    check("the installed shell runs", old_shell == [str(ROOT / "2.0.0" / "easykey2.exe")], old_shell)
+    check("the installed shell runs", old_shell == [str(ROOT / "2.0.0" / "EasyKey.exe")], old_shell)
     time.sleep(10)
     before, _ = shell_cost()
     time.sleep(20)
@@ -189,22 +189,22 @@ def main():
     print(f"at rest: {after - before:.2f} s of CPU in 20 s, {memory:.0f} MB")
     check("takes no CPU at rest", after - before < 0.2, after - before)
     # A second start hands over to the first one and ends.
-    check("second start ends by itself", run(ROOT / "2.0.0" / "easykey2.exe", "--tray") == 0)
+    check("second start ends by itself", run(ROOT / "2.0.0" / "EasyKey.exe", "--tray") == 0)
 
     print("\n== run as administrator")
-    setup = ROOT / "2.0.0" / "easykey2-setup.exe"
+    setup = ROOT / "2.0.0" / "EasyKey-Setup.exe"
     check("no task before it is asked for", not admin_task())
     check("refused for another account", run(setup, "--machine-admin-start", "S-1-5-21-1-1-1-1001") != 0)
     check("switched on", run(setup, "--machine-admin-start", user_sid()) == 0)
-    check("the task starts this version", str(ROOT / "2.0.0" / "easykey2.exe") in admin_task(), admin_task())
+    check("the task starts this version", str(ROOT / "2.0.0" / "EasyKey.exe") in admin_task(), admin_task())
     check("switched off", run(setup, "--machine-normal-start", user_sid()) == 0 and not admin_task())
     check("switched on again", run(setup, "--machine-admin-start", user_sid()) == 0)
 
     print("\n== update while an app holds the old text service")
-    held = ctypes.WinDLL(str(ROOT / "2.0.0" / "easykey2-tip.dll"))
+    held = ctypes.WinDLL(str(ROOT / "2.0.0" / "easykey-tip.dll"))
     code = run(second, "--update")
     check("exit code 0", code == 0, code)
-    new_shell = str(ROOT / "2.0.1" / "easykey2.exe")
+    new_shell = str(ROOT / "2.0.1" / "EasyKey.exe")
     check("the new shell replaced the old one", wait_for(lambda: shell_paths() == [new_shell]), shell_paths())
     wait_for(lambda: "2.0.1" in (value(HKCU, RUN, "EasyKey2") or ""))
     expect_installed("2.0.1")
@@ -222,7 +222,7 @@ def main():
     print("\n== uninstall")
     DATA.mkdir(exist_ok=True)
     (DATA / "private-dictionary.tsv").write_text("x", encoding="utf-8")
-    code = run(ROOT / "2.0.1" / "easykey2-setup.exe", "--uninstall", "--silent")
+    code = run(ROOT / "2.0.1" / "EasyKey-Setup.exe", "--uninstall", "--silent")
     check("exit code 0", code == 0, code)
     expect_absent()
     check("shell ended", wait_for(lambda: not shell_running()))
@@ -240,7 +240,15 @@ def main():
     expect_installed("2.0.0")
     pending = value(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations") or []
     check("nothing pending touches the new files", not any(f"{ROOT}\\" in entry for entry in pending), pending)
-    code = run(ROOT / "2.0.0" / "easykey2-setup.exe", "--uninstall", "--silent", "--delete-user-data")
+    # Legacy is one file, and someone may keep it in a folder of this name.
+    kept = [ROOT / "EasyKey.exe", DATA / "EasyKey.exe"]
+    for file in kept:
+        file.write_bytes(b"x")
+    code = run(ROOT / "2.0.0" / "EasyKey-Setup.exe", "--uninstall", "--silent", "--delete-user-data")
+    for file in kept:
+        check(f"{file} stays, alone", list(file.parent.iterdir()) == [file], list(file.parent.iterdir()))
+        file.unlink()
+        file.parent.rmdir()
     check("removes", code == 0, code)
     expect_absent()
     check("the person's data is gone", not DATA.exists() and not key_exists(HKCU, r"Software\EasyKey2"))

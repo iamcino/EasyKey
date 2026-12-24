@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! EasyKey-Setup-<version>.exe [--silent] [--no-start]
-//! easykey2-setup.exe --uninstall [--silent] [--delete-user-data]
+//! EasyKey-Setup.exe --uninstall [--silent] [--delete-user-data]
 //! ```
 //!
 //! The process the person starts does the per-user steps. It starts itself

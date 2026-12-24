@@ -88,7 +88,7 @@ mod platform {
         (legacy_running(&images), other_keyboard(&images))
     }
 
-    /// Image path of every running process, or its bare file name when it
+    /// Image path of every process of this sign-in, or its bare file name when it
     /// keeps its path to itself.
     fn running_process_images() -> Vec<String> {
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -96,6 +96,12 @@ mod platform {
             CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
             TH32CS_SNAPPROCESS,
         };
+        use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+        let session_of = |pid: u32| {
+            let mut session = 0;
+            (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
+        };
+        let ours = session_of(std::process::id());
         let mut images = Vec::new();
         unsafe {
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -106,6 +112,14 @@ mod platform {
             entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
             if Process32FirstW(snapshot, &mut entry) != 0 {
                 loop {
+                    // Someone else signed in to this computer types for
+                    // themselves, and hides where their programs are.
+                    if session_of(entry.th32ProcessID) != ours {
+                        if Process32NextW(snapshot, &mut entry) == 0 {
+                            break;
+                        }
+                        continue;
+                    }
                     let len = entry
                         .szExeFile
                         .iter()
@@ -170,6 +184,10 @@ mod tests {
             r"C:\Users\someone\Downloads\EasyKey (1).exe",
             r"C:\Users\someone\Downloads\EasyKey-1.6.4.exe",
             r"D:\Tools\EasyKey Legacy.exe",
+            // Not the folders that our installer makes.
+            r"C:\Program Files\EasyKey\EasyKey.exe",
+            r"D:\EasyKey\1.6.4\EasyKey.exe",
+            r"D:\Backup\2.0\EasyKey.exe",
             // A process that keeps its path to itself.
             "EasyKey.exe",
         ] {
@@ -182,10 +200,11 @@ mod tests {
     #[test]
     fn our_own_and_other_programs_are_not_legacy() {
         for path in [
-            r"C:\Program Files\EasyKey2\2.0.0\easykey2.exe",
-            r"C:\Program Files\EasyKey2\2.0.0\easykey2-tip.dll",
-            r"C:\Program Files\EasyKey2\2.0.0\EasyKey-Setup.exe",
+            r"C:\Program Files\EasyKey\2.0.0\EasyKey.exe",
+            r"C:\Program Files\EasyKey\2.0.0\easykey-tip.dll",
+            r"C:\Program Files\EasyKey\2.0.0\EasyKey-Setup.exe",
             r"C:\Users\someone\Downloads\EasyKey-Setup-2.0.0.exe",
+            r"\\?\D:\Programs\EasyKey\2.10.0-beta.1\EasyKey.exe",
             r"C:\Tools\MyEasyKey.exe",
             r"C:\Tools\EasyKeyboard.exe",
             r"C:\Tools\EasyKey\notes.exe",
@@ -210,7 +229,7 @@ mod tests {
         assert_eq!(other_keyboard(&running), Some("UniKey"));
         assert_eq!(other_keyboard(&["EVKey64.exe"]), Some("EVKey"));
         let ours = [
-            r"C:\Program Files\EasyKey2\2.0.0\easykey2.exe",
+            r"C:\Program Files\EasyKey\2.0.0\EasyKey.exe",
             "keyboard.exe",
         ];
         assert_eq!(other_keyboard(&ours), None);
@@ -229,7 +248,7 @@ mod tests {
             r#""C:\Users\someone\AppData\Local\Programs\EasyKey\EasyKey.exe" --tray"#
         ));
         assert!(!run_value_points_to_legacy(
-            r"C:\Program Files\EasyKey2\2.0.0\easykey2.exe"
+            r"C:\Program Files\EasyKey\2.0.0\EasyKey.exe"
         ));
         assert!(!run_value_points_to_legacy(""));
     }

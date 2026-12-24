@@ -2,13 +2,14 @@
 //! as the administrator who approved it: the two can be different accounts.
 
 use super::{known_folder, quoted, registry, Handle, Wide};
-use crate::legacy::{run_value_points_to_legacy, LEGACY_RUN_VALUES};
+use crate::legacy::{is_legacy_image, run_value_points_to_legacy, LEGACY_RUN_VALUES};
 use crate::names::*;
 use std::io;
 use std::path::{Path, PathBuf};
-use windows::core::{s, w, BOOL, PCWSTR};
+use windows::core::{s, w, BOOL, GUID, PCWSTR};
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE, HINSTANCE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
@@ -17,9 +18,14 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, WaitForSingleObject,
     INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
 use windows::Win32::UI::Shell::{
     FOLDERID_LocalAppData, ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
     SHELLEXECUTEINFOW,
+};
+use windows::Win32::UI::TextServices::{
+    CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr,
+    TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_FORSESSION, TF_PROFILETYPE_INPUTPROCESSOR,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -72,6 +78,25 @@ pub fn set_keyboard(enabled: bool) -> io::Result<()> {
     }
 }
 
+/// Makes EasyKey the keyboard in use, for the apps to come and most open
+/// ones. Fails if it is not in this user's list. The calling thread needs
+/// COM.
+pub fn select_keyboard() -> io::Result<()> {
+    unsafe {
+        let profiles: ITfInputProcessorProfileMgr =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
+        profiles.ActivateProfile(
+            TF_PROFILETYPE_INPUTPROCESSOR,
+            LANGID_VI,
+            &GUID::from_u128(CLSID_TIP),
+            &GUID::from_u128(PROFILE_VI),
+            HKL::default(),
+            TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+        )?;
+    }
+    Ok(())
+}
+
 /// Windows keeps the removed keyboard in its list order. The entries are
 /// numbered from 0 and read until the first gap, so only the last one can
 /// go without hiding others. One in the middle is left.
@@ -98,10 +123,27 @@ fn forget_keyboard_order() -> io::Result<()> {
 /// person asked for it.
 pub fn delete_user_data() -> io::Result<()> {
     registry::delete_key(HKEY_CURRENT_USER, SETTINGS_KEY)?;
-    match std::fs::remove_dir_all(user_data_dir()?) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+    let folder = user_data_dir()?;
+    let entries = match std::fs::read_dir(&folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    let mut keeps_legacy = false;
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else if is_legacy_image(&entry.path().to_string_lossy()) {
+            // One file that runs from any folder, also from here.
+            keeps_legacy = true;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
     }
+    if keeps_legacy {
+        return Ok(());
+    }
+    std::fs::remove_dir(folder)
 }
 
 /// Turns typing off while `bad` is the version in use (R-UPD-4).
