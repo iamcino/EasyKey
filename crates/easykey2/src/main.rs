@@ -405,8 +405,6 @@ fn main() -> Result<(), slint::PlatformError> {
         onboarding = None;
     } else if let Some(ob) = onboarding.as_mut() {
         apply_settings_to_onboarding(ob, &shell.settings.borrow());
-        ob.set_show_legacy_import(legacy_settings_root_exists());
-        ob.set_legacy_import(shell.settings.borrow().legacy_import_requested);
         easykey2::apply_windows_motion_preference(ob);
         #[cfg(windows)]
         wire_onboarding(
@@ -490,28 +488,6 @@ fn answer_signal(
             }
         }
     }
-}
-
-#[cfg(windows)]
-fn legacy_settings_root_exists() -> bool {
-    use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, HKEY_CURRENT_USER, KEY_READ,
-    };
-    let subkey: Vec<u16> = "Software\\EasyKey\0".encode_utf16().collect();
-    let mut key = std::ptr::null_mut();
-    let status =
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut key) };
-    if status == 0 {
-        unsafe { RegCloseKey(key) };
-        true
-    } else {
-        false
-    }
-}
-
-#[cfg(not(windows))]
-fn legacy_settings_root_exists() -> bool {
-    false
 }
 
 #[cfg(windows)]
@@ -1090,7 +1066,6 @@ fn wire_onboarding(
                 UiLanguage::Vietnamese
             };
             settings.onboarding_completed = true;
-            settings.legacy_import_requested = ob.get_legacy_import();
         }
         shell.save_and_publish();
         let _ = ob.hide();

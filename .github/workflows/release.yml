@@ -45,4 +45,6 @@ jobs:
         with:
           subject-path: dist/*.exe
       - name: Draft release
-        run: gh release create $env:GITHUB_REF_NAME --draft --verify-tag --generate-notes (Get-ChildItem dist).FullName
+        run: |
+          $title = "EasyKey " + $env:GITHUB_REF_NAME.TrimStart("v")
+          gh release create $env:GITHUB_REF_NAME --draft --verify-tag --title $title --notes-file docs/release-notes.md (Get-ChildItem dist).FullName

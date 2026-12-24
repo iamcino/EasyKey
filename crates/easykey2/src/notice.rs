@@ -252,6 +252,7 @@ pub fn draw_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::UiLanguage;
 
     fn block(width: usize, height: usize) -> Ink {
         Ink {
@@ -316,6 +317,7 @@ mod tests {
         let mut settings = Settings {
             mode: Mode::Mixed,
             encoding: Encoding::Tcvn3,
+            ui_language: UiLanguage::Vietnamese,
             ..Settings::default()
         };
         assert_eq!(detail_text(&settings), "Telex · TCVN3");

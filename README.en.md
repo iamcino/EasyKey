@@ -20,8 +20,16 @@ Choose the Christmas theme and the installer is a present. After the season, Eas
 
 </div>
 
+<div align="center">
+
+### [Download EasyKey](https://github.com/iamcino/EasyKey/releases/latest)
+
+Most computers take `EasyKey-Setup-….exe`. Computers with an ARM chip take the one ending in `-arm64`.
+
+</div>
+
 > [!NOTE]
-> The new EasyKey has no release to install yet. For today, take [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy).
+> EasyKey signs itself and has no paid certificate, so Windows asks again when you open the setup: choose **More info**, then **Run anyway**. The setup needs administrator rights. It cannot run where Smart App Control is on; use [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy) there.
 
 ---
 

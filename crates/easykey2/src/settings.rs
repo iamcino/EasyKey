@@ -138,7 +138,6 @@ pub struct Settings {
     /// Apps EasyKey leaves alone.
     pub off_apps: Vec<String>,
     pub onboarding_completed: bool,
-    pub legacy_import_requested: bool,
 }
 
 impl Settings {
@@ -210,7 +209,6 @@ impl Default for Settings {
             .map(String::from)
             .to_vec(),
             onboarding_completed: false,
-            legacy_import_requested: false,
         }
     }
 }
@@ -593,12 +591,6 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             obj,
             "onboarding_completed",
             defaults.onboarding_completed,
-            &mut repairs,
-        ),
-        legacy_import_requested: obj_bool(
-            obj,
-            "legacy_import_requested",
-            defaults.legacy_import_requested,
             &mut repairs,
         ),
     };

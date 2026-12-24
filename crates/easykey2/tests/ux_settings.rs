@@ -56,6 +56,8 @@ fn shell_with_memory_store() -> (
         store.clone(),
         easykey2::words::WordStore::in_memory(),
     ));
+    // The tests read Vietnamese texts, whatever the language of Windows is.
+    shell.settings.borrow_mut().ui_language = easykey2::settings::UiLanguage::Vietnamese;
     let ui = SettingsWindow::new().unwrap();
     wire_settings_window(&ui, shell.clone());
     (ui, shell, store)

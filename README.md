@@ -20,8 +20,16 @@ Chọn theme Giáng sinh, bộ cài thành hộp quà. Hết mùa, EasyKey trở
 
 </div>
 
+<div align="center">
+
+### [Tải EasyKey](https://github.com/iamcino/EasyKey/releases/latest)
+
+Phần lớn máy dùng `EasyKey-Setup-….exe`. Máy chip ARM dùng bản có đuôi `-arm64`.
+
+</div>
+
 > [!NOTE]
-> EasyKey mới chưa có bản để cài. Hôm nay hãy dùng [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy).
+> EasyKey tự ký, không mua chứng chỉ, nên Windows sẽ hỏi lại khi bạn mở bộ cài: chọn **More info**, rồi **Run anyway**. Bộ cài cần quyền Admin. Máy đang bật Smart App Control không cài được, hãy dùng [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy).
 
 ---
 

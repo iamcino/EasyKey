@@ -275,6 +275,7 @@ mod tooltip_tests {
     fn legacy_notice_survives_settings_sync() {
         let mut settings = Settings {
             mode: Mode::Vietnamese,
+            ui_language: crate::settings::UiLanguage::Vietnamese,
             ..Settings::default()
         };
         assert_eq!(

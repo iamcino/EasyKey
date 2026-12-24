@@ -4,7 +4,7 @@ import {
     Theme, Lang, Material, MaterialButton, MaterialRow, KeyPicker,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
-import { Card, RowLine, ChoiceRow, EasyKeyTextField, EasyKeyToggleRow } from "controls.slint";
+import { Card, RowLine, ChoiceRow, EasyKeyTextField } from "controls.slint";
 import { EasyKeyMark, Ground } from "brand.slint";
 
 export component OnboardingWindow inherits Window {
@@ -21,7 +21,10 @@ export component OnboardingWindow inherits Window {
     // As tall as the content. Written out, because the layout's own minimum
     // counts every text as wrapped to its narrowest.
     property <length> fitted: root.frame.caption-height
-        + (root.show-legacy-import ? 356px : 307px) * max(1, Theme.fs-body / 14px);
+        + 307px * max(1, Theme.fs-body / 14px)
+        + (Material.drawn ? root.scene - 16px : 0px);
+    // The scene of the material, under the content.
+    property <length> scene: 150px;
 
     in property <WindowFrame> frame: {
         active: true, resizable: false, minimize: false, maximize: false,
@@ -39,8 +42,6 @@ export component OnboardingWindow inherits Window {
 
     in-out property <int> ui-language: 0;
     in-out property <int> input-method: 0;
-    in property <bool> show-legacy-import: false;
-    in-out property <bool> legacy-import: false;
     in-out property <string> try-text;
     in property <[string]> switch-keys: ["Alt", "Z"];
     in property <string> app-version: "2.0.0";
@@ -52,7 +53,7 @@ export component OnboardingWindow inherits Window {
         y: 0px;
         frame: root.frame;
         maximized: false;
-        Ground { foot: 190px; }
+        Ground { foot: root.scene; }
         FocusScope {
             width: 100%;
             height: 100%;
@@ -124,12 +125,6 @@ export component OnboardingWindow inherits Window {
                         keys: root.switch-keys;
                         rule: false;
                         clicked => { root.change-switch-keys(); }
-                    }
-                    if root.show-legacy-import: RowLine { }
-                    if root.show-legacy-import: EasyKeyToggleRow {
-                        title: Lang.t("Mang cài đặt từ EasyKey Legacy", "Bring settings from EasyKey Legacy");
-                        subtitle: Lang.t("Không tự mang gì nếu bạn không chọn", "Nothing is carried over unless you choose it");
-                        checked <=> root.legacy-import;
                     }
                 }
 
