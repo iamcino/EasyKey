@@ -79,7 +79,7 @@ sh corpus/run-checker.sh
 cargo build --release -p easykey2 -p easykey-tip   # Windows only
 ```
 
-Did a word come out wrong? [Tell us](https://github.com/iamcino/EasyKey2/issues): the keys you typed, the word you wanted and the word you got.
+Did a word come out wrong? [Tell us](https://github.com/iamcino/EasyKey/issues): the keys you typed, the word you wanted and the word you got.
 
 ## License
 

@@ -79,7 +79,7 @@ sh corpus/run-checker.sh
 cargo build --release -p easykey2 -p easykey-tip   # chỉ trên Windows
 ```
 
-Thấy chữ nào ra sai? [Báo cho chúng tôi](https://github.com/iamcino/EasyKey2/issues): các phím bạn gõ, chữ bạn muốn, và chữ đã ra.
+Thấy chữ nào ra sai? [Báo cho chúng tôi](https://github.com/iamcino/EasyKey/issues): các phím bạn gõ, chữ bạn muốn, và chữ đã ra.
 
 ## Giấy phép
 

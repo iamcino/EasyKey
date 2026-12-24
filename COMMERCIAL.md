@@ -23,7 +23,7 @@ Where the licence alone would not allow the second point, the licensor grants it
 - Offering EasyKey for download with advertising or other programs added to it.
 - Publishing a version under another name or logo, or any product that competes with EasyKey, paid or free. Using its typing engine or word lists in another keyboard program is such a product.
 
-To ask, open an [issue](https://github.com/iamcino/EasyKey2/issues).
+To ask, open an [issue](https://github.com/iamcino/EasyKey/issues).
 
 ## Parts with their own terms
 
@@ -54,7 +54,7 @@ Những gì bạn gõ bằng EasyKey là của bạn. Giấy phép không đụn
 - Cho tải EasyKey kèm quảng cáo hoặc chương trình khác gắn thêm vào.
 - Phát hành bản mang tên hoặc logo khác, hoặc bất kỳ sản phẩm nào cạnh tranh với EasyKey, dù có thu phí hay không. Dùng bộ máy gõ hay danh sách từ của EasyKey trong một bộ gõ khác cũng thuộc trường hợp này.
 
-Để hỏi, hãy mở một [issue](https://github.com/iamcino/EasyKey2/issues).
+Để hỏi, hãy mở một [issue](https://github.com/iamcino/EasyKey/issues).
 
 ## Các phần có điều khoản riêng
 
