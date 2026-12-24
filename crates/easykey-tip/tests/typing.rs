@@ -896,6 +896,9 @@ fn type_after_a_start(
         fields().0
     };
     let front = unsafe { GetForegroundWindow() };
+    if path == "hook" {
+        choose_us_in(front);
+    }
     let empty_form = || {
         back_to(front);
         let before = fields().1;
@@ -968,6 +971,20 @@ fn type_after_a_start(
     }
     close_edge(edge);
     (late, leaks)
+}
+
+/// A new process starts with the keyboard Windows has as the default, which is
+/// EasyKey once it is installed. For the hook, choose the US one in there.
+fn choose_us_in(window: HWND) {
+    let thread = unsafe { GetWindowThreadProcessId(window, None) };
+    let us = LPARAM(0x0409_0409);
+    let limit = Instant::now() + Duration::from_secs(20);
+    while unsafe { GetKeyboardLayout(thread) }.0 as usize != us.0 as usize {
+        assert!(Instant::now() < limit, "Edge keeps its keyboard");
+        let _ = unsafe { PostMessageW(Some(window), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), us) };
+        pump(Duration::from_millis(500), &mut 0);
+    }
+    pump(Duration::from_secs(1), &mut 0);
 }
 
 /// Another window may have taken the keyboard.
@@ -1127,6 +1144,9 @@ fn run_in_the_address_bar(path: &str) {
             "http://start.test/".into(),
         ],
     );
+    if path == "hook" {
+        choose_us_in(unsafe { GetForegroundWindow() });
+    }
     // An address that was typed before is one Edge completes. It writes its
     // list of them in its own time.
     let mut completed = String::new();

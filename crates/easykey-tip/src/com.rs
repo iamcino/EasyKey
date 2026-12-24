@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use easykey_engine::Revision;
 use windows::core::{implement, AsImpl, IUnknownImpl, Interface, Ref, Result, BOOL, GUID, HRESULT};
 use windows::Win32::Foundation::{
-    CloseHandle, E_FAIL, E_NOINTERFACE, HANDLE, HINSTANCE, HMODULE, LPARAM, S_FALSE, S_OK, WPARAM,
+    CloseHandle, E_FAIL, E_NOINTERFACE, FILETIME, HANDLE, HINSTANCE, HMODULE, LPARAM, S_FALSE,
+    S_OK, WPARAM,
 };
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::{
@@ -22,7 +23,7 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE,
     REG_SZ, RRF_RT_REG_DWORD,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetSystemTimes, OpenProcessToken};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, HKL, VIRTUAL_KEY, VK_BACK,
     VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
@@ -33,8 +34,8 @@ use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
 
 use crate::{
-    guard, is_password_scope, kill_switch_active, KeyPlan, Session, SessionAction, DISPLAY_NAME,
-    LANGID_EN_US, LANGID_VI_VN,
+    guard, is_password_scope, is_told_after_tab, kill_switch_active, KeyPlan, Session,
+    SessionAction, DISPLAY_NAME, LANGID_EN_US, LANGID_VI_VN,
 };
 
 pub const CLSID_TIP: GUID = GUID::from_u128(0xc79104b3_3d92_47d9_b892_b3e538ccf141);
@@ -136,6 +137,27 @@ struct Tip {
     context_flags: Cell<Option<u32>>,
     /// The shell's hook sees the keys typed into this process.
     hook_reaches: Cell<bool>,
+    /// The last Tab in a browser that has not told yet of another field.
+    tab: Cell<Option<Tab>>,
+}
+
+#[derive(Clone, Copy)]
+struct Tab {
+    at: std::time::Instant,
+    /// [`processor_times`] then.
+    times: (u64, u64),
+    /// The browser had told of all moves before this one, so the next field
+    /// that it names is the one this Tab went to.
+    alone: bool,
+}
+
+impl Tab {
+    fn is_over(self) -> bool {
+        let now = processor_times();
+        let idle = now.0.saturating_sub(self.times.0);
+        let all = now.1.saturating_sub(self.times.1);
+        is_told_after_tab(self.at.elapsed().as_millis() as u64, idle, all)
+    }
 }
 
 /// Process-wide settings feed filled by the pipe client thread.
@@ -158,6 +180,7 @@ impl Tip {
             has_text: Cell::new(false),
             context_flags: Cell::new(None),
             hook_reaches: Cell::new(hook_reaches()),
+            tab: Cell::new(None),
         }
     }
 
@@ -269,6 +292,12 @@ impl Tip_Impl {
         if view_is_password_edit(context) {
             return Some(true);
         }
+        if let Some(tab) = self.tab.get() {
+            if !tab.is_over() {
+                return None;
+            }
+            self.tab.set(None);
+        }
         let session: ITfEditSession = ScopeSession {
             context: context.clone(),
             secret: Cell::new(None),
@@ -283,6 +312,17 @@ impl Tip_Impl {
                 crate::ipc::report_trouble("field kind not told", 0);
             }
             secret
+        }
+    }
+
+    /// The host gets this Tab.
+    fn after_tab(&self, context: &ITfContext) {
+        if is_browser(context) {
+            self.tab.set(Some(Tab {
+                at: std::time::Instant::now(),
+                times: processor_times(),
+                alone: self.tab.get().is_none_or(Tab::is_over),
+            }));
         }
     }
 
@@ -522,6 +562,38 @@ unsafe fn input_scopes(context: &ITfContext, ec: u32) -> Result<Vec<i32>> {
 /// transitory as well, but only a real one says that it hides no text.
 fn is_stand_in(static_flags: u32) -> bool {
     static_flags & (TS_SS_TRANSITORY | TS_SS_NOHIDDENTEXT) == TS_SS_TRANSITORY
+}
+
+fn class_of_view(context: &ITfContext) -> String {
+    let mut class = [0u16; 128];
+    let len = unsafe {
+        match context.GetActiveView().and_then(|view| view.GetWnd()) {
+            Ok(hwnd) if !hwnd.is_invalid() => GetClassNameW(hwnd, &mut class),
+            _ => 0,
+        }
+    };
+    String::from_utf16_lossy(&class[..len as usize])
+}
+
+/// Chrome, Edge, Firefox and the apps made from them.
+fn is_browser(context: &ITfContext) -> bool {
+    let class = class_of_view(context);
+    class.starts_with("Chrome_") || class.starts_with("Mozilla")
+}
+
+/// How long all processors together were idle since the start, and how long
+/// they have been there.
+fn processor_times() -> (u64, u64) {
+    let [mut idle, mut kernel, mut user] = [FILETIME::default(); 3];
+    // SAFETY: writes to the three locals.
+    let read = unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) };
+    if read.is_err() {
+        return (0, 0);
+    }
+    let ticks =
+        |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+    // The time in the kernel counts the idle time too.
+    (ticks(idle), ticks(kernel) + ticks(user))
 }
 
 /// The context sits on a native `Edit` with `ES_PASSWORD`.
@@ -796,7 +868,17 @@ impl Tip_Impl {
 
     fn guarded_key_down(&self, pic: Ref<ITfContext>, vk: usize, probe: bool) -> BOOL {
         let mut dead = self.dead.get();
-        let eaten = guard(&mut dead, false, || self.key_down(pic, vk, probe));
+        let context = pic.as_ref().cloned();
+        let eaten = guard(&mut dead, false, || {
+            let eaten = self.key_down(pic, vk, probe);
+            // Once per key, and after the word before it is finished.
+            if let (true, false, true, Some(context)) =
+                (probe, eaten, vk == VK_TAB.0 as usize, context)
+            {
+                self.after_tab(&context);
+            }
+            eaten
+        });
         self.dead.set(dead);
         BOOL::from(eaten)
     }
@@ -866,7 +948,12 @@ impl ITfThreadMgrEventSink_Impl for Tip_Impl {
     fn OnUninitDocumentMgr(&self, _document: Ref<ITfDocumentMgr>) -> Result<()> {
         Ok(())
     }
-    fn OnSetFocus(&self, now: Ref<ITfDocumentMgr>, _before: Ref<ITfDocumentMgr>) -> Result<()> {
+    fn OnSetFocus(&self, now: Ref<ITfDocumentMgr>, before: Ref<ITfDocumentMgr>) -> Result<()> {
+        // A browser has one document for each kind of field.
+        let another_kind = now.as_ref().is_some() && now.as_ref() != before.as_ref();
+        if another_kind && self.tab.get().is_some_and(|tab| tab.alone) {
+            self.tab.set(None);
+        }
         self.forget_loose_word();
         self.look_at_document(now.as_ref());
         Ok(())

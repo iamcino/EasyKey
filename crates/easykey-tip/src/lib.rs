@@ -69,6 +69,17 @@ pub fn is_password_scope(scopes: &[i32]) -> bool {
         .any(|s| *s == IS_PASSWORD || NUMERIC_PASSWORD_TO_ALPHANUMERIC_PIN_SET.contains(s))
 }
 
+/// Tab was pressed in a browser. The page moves the focus in a process of its
+/// own, and until it has told, the browser speaks for the field from before.
+/// `for_ms` is the time since then, `idle` and `all` that of all processors.
+/// Should the kind of field that the browser tells be believed?
+pub fn is_told_after_tab(for_ms: u64, idle: u64, all: u64) -> bool {
+    const WAIT_MS: u64 = 100;
+    const WAIT_BUSY_MS: u64 = 600;
+    let busy = idle < all / 4;
+    for_ms >= if busy { WAIT_BUSY_MS } else { WAIT_MS }
+}
+
 /// One composition session: feeds keys to the engine and tracks the
 /// visible composition text so the COM layer can SetText the range.
 pub struct Session {
@@ -703,6 +714,15 @@ mod tests {
         type_str(&mut s, " ");
         assert_eq!(s.plan(Some(Key::Back)), KeyPlan::Pass);
         assert_eq!(s.feed(Key::Back), SessionAction::PassThrough);
+    }
+
+    #[test]
+    fn a_busy_browser_gets_longer_after_tab() {
+        assert!(!is_told_after_tab(99, 800, 800));
+        assert!(is_told_after_tab(100, 200, 800));
+        assert!(!is_told_after_tab(100, 199, 800));
+        assert!(!is_told_after_tab(599, 0, 800));
+        assert!(is_told_after_tab(600, 0, 800));
     }
 
     #[test]
