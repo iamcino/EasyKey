@@ -10,7 +10,7 @@
 2. Mở file vừa tải. Khi Windows hỏi lại, chọn **More info**, rồi **Run anyway**: EasyKey tự ký, không mua chứng chỉ, nên Windows chưa biết tác giả.
 3. Chọn giao diện bạn thích, rồi cài. Bộ cài cần quyền Admin.
 
-EasyKey nằm ở khay hệ thống, cạnh đồng hồ. Bấm vào biểu tượng để đổi chế độ, chuyển mã hoặc mở cửa sổ chính. Các cài đặt khác nằm sau nút bánh răng.
+EasyKey nằm ở khay hệ thống, cạnh đồng hồ. Bấm vào biểu tượng để đổi chế độ, chuyển mã hoặc mở cửa sổ chính. Các cài đặt khác nằm ở dòng **Cài đặt** trong cửa sổ chính.
 
 > [!IMPORTANT]
 > Máy đang bật **Smart App Control** không cho phần mềm tự ký chạy. Trên máy đó hãy dùng [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy).

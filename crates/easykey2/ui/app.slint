@@ -70,35 +70,6 @@ component BackButton {
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
-// The way to the settings, beside the buttons of the window.
-component GearButton {
-    callback clicked();
-    accessible-role: button;
-    accessible-label: Lang.t("Cài đặt", "Settings");
-    accessible-action-default => { root.clicked(); }
-    width: 36px;
-    height: 32px;
-    Rectangle {
-        border-radius: Theme.r-control;
-        background: ta.has-hover ? Material.ink.with-alpha(0.07) : transparent;
-    }
-    Icon { width: 18px; height: 18px; icon: Fluent.settings; color: Material.ink; }
-    fs := FocusScope {
-        key-pressed(event) => {
-            if (event.text == Key.Space || event.text == Key.Return) {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
-        focus-gained(reason) => {
-            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
-        }
-    }
-    FocusRing { focused: fs.has-focus; x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; }
-    ta := TouchArea { clicked => { root.clicked(); } }
-}
-
 export component SettingsWindow inherits Window {
     title: "EasyKey";
     no-frame: true;
@@ -107,13 +78,13 @@ export component SettingsWindow inherits Window {
     // Small: most people open it for a moment. Everything that is set once
     // and forgotten is one step away.
     preferred-width: 440px;
-    preferred-height: 492px;
+    preferred-height: 528px;
     min-width: 440px;
-    min-height: 492px;
+    min-height: 528px;
 
     in property <WindowFrame> frame: {
         active: true, resizable: true, minimize: true, maximize: false,
-        radius: Theme.r-window, caption-height: 44px, button-width: 46px,
+        radius: Theme.r-window, caption-height: 36px, button-width: 46px,
     };
     callback close-window();
     callback minimize-window();
@@ -239,6 +210,10 @@ export component SettingsWindow inherits Window {
     // Why nothing is typed in the app in front, or empty.
     in property <string> typing-note;
 
+    // Not on the first page, so under the title bar is the way back.
+    property <bool> inside: root.page != 0 || root.sheet-open;
+    property <length> header: root.frame.caption-height + (root.inside ? 36px : 0px);
+
     // The ground at the edges of a page that scrolls.
     property <color> fade: !Material.drawn ? Theme.window-bg
         : Material.kind == 0 ? (Theme.dark ? #080c1a : #eaf0f9)
@@ -324,6 +299,7 @@ export component SettingsWindow inherits Window {
             minimize => { root.minimize-window(); }
             drag => { root.drag-window(); }
             HorizontalLayout {
+                padding-top: root.header - root.frame.caption-height;
                 Rectangle {
                     horizontal-stretch: 1;
                     if root.page == 0: Page {
@@ -487,9 +463,9 @@ export component SettingsWindow inherits Window {
         maximized: root.maximized;
         resize(edge) => { root.resize-window(edge); }
     }
-    // The name of the window, or the way back with the name of the page. It
-    // lies on the caption, which still drags the window beside it.
-    if root.page == 0 && !root.sheet-open: HorizontalLayout {
+    // Nothing to click goes on the title bar: Windows takes the clicks there
+    // to move the window.
+    HorizontalLayout {
         x: 20px;
         y: 0px;
         width: 160px;
@@ -508,21 +484,16 @@ export component SettingsWindow inherits Window {
             horizontal-stretch: 1;
         }
     }
-    if root.page == 0 && !root.sheet-open: GearButton {
-        x: root.width - 2 * root.frame.button-width - self.width - 2px;
-        y: (root.frame.caption-height - self.height) / 2;
-        clicked => { root.page = 9; }
-    }
-    if root.page != 0 || root.sheet-open: BackButton {
+    if root.inside: BackButton {
         x: 14px;
-        y: (root.frame.caption-height - self.height) / 2;
+        y: root.frame.caption-height;
         title: root.sheet-open ? root.sheet-title : root.page-title(root.page);
         clicked => { root.go-back(); }
     }
 
     if root.shortcut-sheet-open: EasyKeyListSheet {
         title: root.sheet-title;
-        caption: root.frame.caption-height;
+        caption: root.header;
         window-height: root.height;
         description: Lang.t("Gõ chữ tắt rồi phím cách.", "Type the short form, then a space.");
         items: root.shortcut-items;
@@ -544,7 +515,7 @@ export component SettingsWindow inherits Window {
     }
     if root.word-sheet-open: EasyKeyListSheet {
         title: root.sheet-title;
-        caption: root.frame.caption-height;
+        caption: root.header;
         window-height: root.height;
         description: root.word-kind == 0
             ? Lang.t("Luôn giữ như bạn gõ, ví dụ: iphone, mask.", "Always stays as typed, for example: iphone, mask.")
@@ -573,7 +544,7 @@ export component SettingsWindow inherits Window {
     }
     if root.learned-sheet-open: EasyKeyListSheet {
         title: root.sheet-title;
-        caption: root.frame.caption-height;
+        caption: root.header;
         window-height: root.height;
         description: Lang.t("EasyKey ưu tiên giữ tiếng Anh cho các từ này, ví dụ: its.", "EasyKey prefers English for these words, for example: its.");
         items: root.learned-items;
@@ -586,7 +557,7 @@ export component SettingsWindow inherits Window {
     }
     if root.game-sheet-open: EasyKeyListSheet {
         title: root.sheet-title;
-        caption: root.frame.caption-height;
+        caption: root.header;
         window-height: root.height;
         description: Lang.t("Thêm tên hoặc đường dẫn exe của game.", "Add a game exe name or path.");
         items: root.game-items;
@@ -599,7 +570,7 @@ export component SettingsWindow inherits Window {
     }
     if root.off-sheet-open: EasyKeyListSheet {
         title: root.sheet-title;
-        caption: root.frame.caption-height;
+        caption: root.header;
         window-height: root.height;
         description: Lang.t("Thêm tên hoặc đường dẫn exe của ứng dụng.", "Add an app's exe name or path.");
         items: root.off-items;

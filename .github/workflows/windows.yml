@@ -78,7 +78,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           "not a DLL" | Set-Content broken.dll
-          python tools/package.py --dev --cert $env:CERT
+          python tools/package.py --dev --cert $env:CERT --package-version 2.0.0
           python tools/package.py --dev --cert $env:CERT --package-version 2.0.1
           python tools/package.py --dev --cert $env:CERT --package-version 2.0.2 --tip broken.dll
       - name: Signature and download checks
@@ -180,16 +180,7 @@ jobs:
       - name: Type without choosing a keyboard
         timeout-minutes: 4
         if: ${{ !cancelled() }}
-        env:
-          EASYKEY_PICTURES: ${{ runner.temp }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact chooses_itself
-      - name: Keep pictures of the taskbar
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: taskbar
-          path: ${{ runner.temp }}/*.png
-          retention-days: 7
       # To try by hand what was just typed with.
       - name: Keep the installer
         uses: actions/upload-artifact@v4

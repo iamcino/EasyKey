@@ -54,6 +54,8 @@ pub struct ShellState<S: SettingsStore> {
     front_by_tip: Cell<bool>,
     /// The chat of the game in front is open.
     chat_open: Cell<bool>,
+    /// Vietnamese or Mixed, for when Windows goes from ENG back to VIE.
+    before_english: Cell<Mode>,
     /// Read from a file, while the person is asked what to do with it.
     shortcut_file: RefCell<Vec<settings::ShortcutEntry>>,
     /// EasyKey Legacy runs, so EasyKey types nowhere (R-ARCH-4).
@@ -85,6 +87,7 @@ impl<S: SettingsStore> ShellState<S> {
             front: RefCell::new(None),
             front_by_tip: Cell::new(false),
             chat_open: Cell::new(false),
+            before_english: Cell::new(Mode::Vietnamese),
             shortcut_file: RefCell::default(),
             legacy_running: Cell::new(false),
             other_keyboard: Cell::new(None),
@@ -176,6 +179,20 @@ impl<S: SettingsStore> ShellState<S> {
         });
     }
 
+    /// The person went to ENG or VIE in Windows.
+    pub fn follow_windows(&self, english: bool) {
+        let mode = self.settings.borrow().mode;
+        if english == (mode == Mode::English) {
+            return;
+        }
+        let next = if english {
+            Mode::English
+        } else {
+            self.before_english.get()
+        };
+        self.change_for_front(|settings, front| settings.choose_mode(front, next));
+    }
+
     fn publish_settings(&self) {
         if let Err(err) = self.ipc.publish_settings(self.engine_settings()) {
             tracing::error!(error = ?err, "settings IPC publish failed");
@@ -224,6 +241,10 @@ impl<S: SettingsStore> ShellState<S> {
             &mut self.settings.borrow_mut(),
             self.front.borrow().as_ref(),
         );
+        let mode = self.settings.borrow().mode;
+        if mode != Mode::English {
+            self.before_english.set(mode);
+        }
         self.save_and_publish();
     }
 }
@@ -809,7 +830,7 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
 
     let english = settings.in_english();
     let vi = !english;
-    ui.set_shortcut_count(count_text(settings.shortcuts.len(), vi, "mục", "entry").into());
+    ui.set_shortcut_count(count_text(settings.shortcuts.len(), vi, "mục", "item").into());
     ui.set_game_count(count_text(settings.game_mode_apps.len(), vi, "game", "game").into());
     ui.set_off_count(count_text(settings.off_apps.len(), vi, "ứng dụng", "app").into());
     ui.set_off_items(shared_string_model(settings.off_apps.iter().cloned()));
@@ -1354,6 +1375,8 @@ pub fn bind_native_frame(ui: &SettingsWindow) -> slint::Timer {
         corners: cino_ui::windows::CornerMode::Auto,
         minimize: true,
         maximize: false,
+        // As in app.slint.
+        caption_height: 36,
         ..Default::default()
     };
     cino_ui::windows::bind_frame(ui, config, |ui, config, state| {

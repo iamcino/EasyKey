@@ -9,14 +9,13 @@
 //! types. Both need a desktop nobody else is typing on.
 #![cfg(windows)]
 
-use std::os::windows::process::CommandExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
+use easykey2_tip::{CLSID_TIP, LANGID_EN_US, LANGID_VI_VN, PROFILE_EN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
@@ -934,11 +933,24 @@ fn back_to(window: HWND) {
     }
 }
 
+/// Edge and the processes it started. They go with a test that fails too, or
+/// the next test types into their window.
+struct Edge(std::process::Child);
+
+impl Drop for Edge {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &self.0.id().to_string()])
+            .output();
+        let _ = self.0.wait();
+    }
+}
+
 /// Starts Edge on a page titled `form|…` and clicks into it.
-fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child {
+fn start_edge(folder: &std::path::Path, args: &[String]) -> Edge {
     let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
     let open = |profile: &str| {
-        std::process::Command::new(edge)
+        let edge = std::process::Command::new(edge)
             .arg(format!(
                 "--user-data-dir={}",
                 folder.join(profile).display()
@@ -946,8 +958,8 @@ fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child 
             .args(["--no-first-run", "--no-default-browser-check"])
             .arg("--do-not-de-elevate")
             .args(args)
-            .spawn()
-            .unwrap()
+            .spawn();
+        Edge(edge.unwrap())
     };
     let mut edge = open("profile");
     let started = Instant::now();
@@ -960,8 +972,6 @@ fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child 
         if !again && started.elapsed() > Duration::from_secs(60) {
             println!("again: Edge does not show the page");
             again = true;
-            let _ = edge.kill();
-            let _ = edge.wait();
             edge = open("profile again");
         }
         let windows = visible_windows();
@@ -980,12 +990,8 @@ fn start_edge(folder: &std::path::Path, args: &[String]) -> std::process::Child 
     edge
 }
 
-/// With the processes it started.
-fn close_edge(mut edge: std::process::Child) {
-    let _ = std::process::Command::new("taskkill")
-        .args(["/F", "/T", "/PID", &edge.id().to_string()])
-        .output();
-    let _ = edge.wait();
+fn close_edge(edge: Edge) {
+    drop(edge);
     let limit = Instant::now() + Duration::from_secs(20);
     while visible_windows()
         .iter()
@@ -1225,57 +1231,24 @@ fn beside_the_keyboard_of_windows() {
     score.finish();
 }
 
-/// The mode as the taskbar shows it, from the text service of this thread.
-fn mode_in_the_taskbar() -> Option<(ITfLangBarItemButton, String)> {
-    unsafe {
-        let threads: ITfThreadMgr =
-            CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER).ok()?;
-        let items: ITfLangBarItemMgr = threads.cast().ok()?;
-        let item = items.GetItem(&GUID_LBI_INPUTMODE).ok()?;
-        let button: ITfLangBarItemButton = item.cast().ok()?;
-        let icon = button.GetIcon().ok()?;
-        assert!(!icon.is_invalid());
-        let _ = DestroyIcon(icon);
-        let text = button.GetText().ok()?.to_string();
-        Some((button, text))
-    }
-}
-
-/// The screen as it is now, to look at the taskbar by eye.
-fn keep_picture(name: &str) {
-    let Some(folder) = std::env::var_os("EASYKEY_PICTURES") else {
-        return;
-    };
-    let script = "Add-Type -A System.Windows.Forms,System.Drawing; \
-        $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; \
-        $p=New-Object Drawing.Bitmap $b.Width,$b.Height; \
-        [Drawing.Graphics]::FromImage($p).CopyFromScreen(0,0,0,0,$p.Size); \
-        $p.Save($env:PICTURE)";
-    let mut camera = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
-        .env("PICTURE", std::path::Path::new(&folder).join(name))
-        // Without a window, which would come to the front.
-        .creation_flags(CREATE_NO_WINDOW.0)
-        .spawn()
-        .unwrap();
-    while camera.try_wait().unwrap().is_none() {
-        pump(Duration::from_millis(50), &mut 0);
-    }
-}
-
 /// Does the text service of this thread belong to EasyKey?
 fn is_easykey_chosen() -> bool {
+    easykey_language().is_some()
+}
+
+/// The language that EasyKey is chosen under in this thread, if it is.
+fn easykey_language() -> Option<u16> {
+    let mut active = TF_INPUTPROCESSORPROFILE::default();
     unsafe {
-        CoCreateInstance::<_, ITfThreadMgr>(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)
-            .and_then(|threads| threads.cast::<ITfLangBarItemMgr>())
-            .and_then(|items| items.GetItem(&GUID_LBI_INPUTMODE))
-            .and_then(|item| {
-                let mut info = TF_LANGBARITEMINFO::default();
-                item.GetInfo(&mut info)?;
-                Ok(info.clsidService == CLSID_TIP)
-            })
-            .unwrap_or(false)
+        CoCreateInstance::<_, ITfInputProcessorProfileMgr>(
+            &CLSID_TF_InputProcessorProfiles,
+            None,
+            CLSCTX_INPROC_SERVER,
+        )
+        .and_then(|profiles| profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active))
+        .ok()?;
     }
+    (active.clsid == CLSID_TIP).then_some(active.langid)
 }
 
 /// The layout is Vietnamese with those too, so only the text service can tell
@@ -1316,6 +1289,43 @@ fn press_switch_keys() {
     wait(Duration::from_millis(1500));
 }
 
+/// ENG in Windows goes with the English mode, VIE with the other two.
+fn follows_the_mode() {
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    wait(Duration::from_millis(1500));
+    // V, EV, E and V again.
+    for language in [LANGID_VI_VN, LANGID_VI_VN, LANGID_EN_US, LANGID_VI_VN] {
+        assert_eq!(easykey_language(), Some(language));
+        press_switch_keys();
+    }
+    // Now EV. The other way round, as Win+Space does.
+    let select = |language, profile| {
+        select_keyboard(
+            TF_PROFILETYPE_INPUTPROCESSOR,
+            language,
+            CLSID_TIP,
+            profile,
+            HKL::default(),
+        );
+        wait(Duration::from_millis(1500));
+    };
+    select(LANGID_EN_US, PROFILE_EN);
+    type_keys("vieetj ");
+    let english = text_of(unsafe { GetFocus() });
+    select(LANGID_VI_VN, PROFILE_VI);
+    type_keys("vieetj ");
+    let both = text_of(unsafe { GetFocus() });
+    close(window);
+    assert_eq!((&*english, &*both), ("vieetj ", "vieetj việt "));
+    // Back to V: past E.
+    let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    press_switch_keys();
+    press_switch_keys();
+    assert_eq!(easykey_language(), Some(LANGID_VI_VN));
+    close(window);
+    println!("ok   ENG and VIE follow the mode, and lead it");
+}
+
 /// Nobody has to press Win+Space: EasyKey chooses itself, but not again once
 /// the person chose another keyboard.
 #[test]
@@ -1340,6 +1350,7 @@ fn chooses_itself() {
     };
     check("at first", true);
     check("the next window", true);
+    follows_the_mode();
     // As Win+Space does while a window of ours is in front.
     let (window, _) = text_box(w!("RICHEDIT50W"), true);
     select_us();
@@ -1352,24 +1363,6 @@ fn chooses_itself() {
     check("after the switch keys", true);
     score.finish();
     chooses_itself_over_the_keyboards_of_windows();
-
-    let (window, _) = text_box(w!("RICHEDIT50W"), true);
-    wait(Duration::from_millis(1500));
-    let modes = ["V", "EV", "E"];
-    let (_, first) = mode_in_the_taskbar().expect("a mode in the taskbar");
-    let at = modes
-        .iter()
-        .position(|mode| *mode == first)
-        .expect("a mode");
-    for click in 0..=modes.len() {
-        let (button, text) = mode_in_the_taskbar().expect("a mode in the taskbar");
-        assert_eq!(text, modes[(at + click) % modes.len()]);
-        keep_picture(&format!("{text}.png"));
-        let area = RECT::default();
-        unsafe { button.OnClick(TF_LBI_CLK_LEFT, POINT::default(), &area) }.unwrap();
-        wait(Duration::from_millis(1500));
-    }
-    close(window);
 }
 
 const STORE_APP: PCWSTR = w!("EasyKey store app");

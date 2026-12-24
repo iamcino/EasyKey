@@ -24,10 +24,10 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, VIRTUAL_KEY, VK_BACK, VK_CAPITAL,
-    VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MBUTTON,
-    VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN,
-    VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB,
+    GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, HKL, VIRTUAL_KEY, VK_BACK,
+    VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MBUTTON, VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT,
+    VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
@@ -44,7 +44,7 @@ pub const PROFILE_EN: GUID = GUID::from_u128(0xdea7702d_4fba_49c7_91df_ddfda2576
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
 static mut MODULE: HMODULE = HMODULE(std::ptr::null_mut());
 
-pub(crate) fn wide(s: &str) -> Vec<u16> {
+fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -115,7 +115,8 @@ fn read_kill_switch() -> bool {
     ITfKeyEventSink,
     ITfCompositionSink,
     ITfThreadMgrEventSink,
-    ITfThreadFocusSink
+    ITfThreadFocusSink,
+    ITfInputProcessorProfileActivationSink
 )]
 struct Tip {
     client_id: Cell<u32>,
@@ -124,9 +125,7 @@ struct Tip {
     dead: Cell<bool>,
     kill_switch: Cell<bool>,
     /// Set from activation to deactivation, with the sinks to take back.
-    thread_mgr: RefCell<Option<(ITfThreadMgr, [u32; 2])>>,
-    /// The mode beside "VIE" in the taskbar.
-    mode_button: RefCell<Option<crate::mode_button::Shown>>,
+    thread_mgr: RefCell<Option<(ITfThreadMgr, [u32; 3])>>,
     /// This thread's window is the one the keys go to...
     has_focus: Cell<bool>,
     /// Between `Activate` and `Deactivate`.
@@ -140,7 +139,7 @@ struct Tip {
 }
 
 /// Process-wide settings feed filled by the pipe client thread.
-pub(crate) fn settings_feed() -> &'static crate::ipc::SettingsFeed {
+fn settings_feed() -> &'static crate::ipc::SettingsFeed {
     static FEED: std::sync::OnceLock<crate::ipc::SettingsFeed> = std::sync::OnceLock::new();
     FEED.get_or_init(crate::ipc::SettingsFeed::new)
 }
@@ -154,7 +153,6 @@ impl Tip {
             dead: Cell::new(false),
             kill_switch: Cell::new(true),
             thread_mgr: RefCell::new(None),
-            mode_button: RefCell::new(None),
             has_focus: Cell::new(false),
             chosen: Cell::new(false),
             has_text: Cell::new(false),
@@ -307,15 +305,16 @@ impl Tip_Impl {
         let source: ITfSource = ptim.cast()?;
         let documents: ITfThreadMgrEventSink = self.to_interface();
         let focus: ITfThreadFocusSink = self.to_interface();
+        let profiles: ITfInputProcessorProfileActivationSink = self.to_interface();
         let cookies = unsafe {
             [
                 source.AdviseSink(&ITfThreadMgrEventSink::IID, &documents),
                 source.AdviseSink(&ITfThreadFocusSink::IID, &focus),
+                source.AdviseSink(&ITfInputProcessorProfileActivationSink::IID, &profiles),
             ]
         }
         .map(|cookie| cookie.unwrap_or(TF_INVALID_COOKIE));
         *self.thread_mgr.borrow_mut() = Some((ptim.clone(), cookies));
-        *self.mode_button.borrow_mut() = crate::mode_button::Shown::new(ptim);
         self.has_focus
             .set(unsafe { ptim.IsThreadFocus() }.is_ok_and(|focus| focus.as_bool()));
         self.look_again();
@@ -331,8 +330,6 @@ impl ITfTextInputProcessor_Impl for Tip_Impl {
         }
     }
     fn Deactivate(&self) -> Result<()> {
-        let button = self.mode_button.borrow_mut().take();
-        drop(button);
         self.take_back_sinks();
         self.has_focus.set(false);
         self.chosen.set(false);
@@ -826,6 +823,28 @@ impl ITfKeyEventSink_Impl for Tip_Impl {
     }
 }
 
+impl ITfInputProcessorProfileActivationSink_Impl for Tip_Impl {
+    /// From EasyKey under VIE to EasyKey under ENG, Windows keeps this very
+    /// text service and only says so here. The shell looks at the language.
+    fn OnActivated(
+        &self,
+        _kind: u32,
+        langid: u16,
+        clsid: *const GUID,
+        _category: *const GUID,
+        _profile: *const GUID,
+        _layout: HKL,
+        flags: u32,
+    ) -> Result<()> {
+        // SAFETY: Windows passes a class that lives as long as the call.
+        let ours = unsafe { clsid.as_ref() }.is_some_and(|class| *class == CLSID_TIP);
+        if ours && flags & TF_IPSINK_FLAG_ACTIVE != 0 && self.chosen.get() {
+            crate::ipc::report_language(self.has_focus.get() && self.has_text.get(), langid);
+        }
+        Ok(())
+    }
+}
+
 impl ITfThreadFocusSink_Impl for Tip_Impl {
     fn OnSetThreadFocus(&self) -> Result<()> {
         self.has_focus.set(true);
@@ -1026,16 +1045,22 @@ fn reg_set_dword_root(root: HKEY, subkey: &str, name: &str, value: u32) -> Resul
     }
 }
 
+/// The keyboard as Windows lists it. Windows takes the lengths, and still reads
+/// both texts up to a NUL: without one it shows whatever lies behind the name.
+unsafe fn add_profile(
+    profiles: &ITfInputProcessorProfiles,
+    langid: u16,
+    profile: &GUID,
+    dll: &str,
+) -> Result<()> {
+    let (name, icon) = (wide(DISPLAY_NAME), wide(dll));
+    let (name, icon) = (&name[..name.len() - 1], &icon[..icon.len() - 1]);
+    profiles.AddLanguageProfile(&CLSID_TIP, langid, profile, name, icon, 0)
+}
+
 fn register_profile(profiles: &ITfInputProcessorProfiles, langid: u16, profile: &GUID, dll: &str) {
     unsafe {
-        let _ = profiles.AddLanguageProfile(
-            &CLSID_TIP,
-            langid,
-            profile,
-            &wide(DISPLAY_NAME),
-            &wide(dll),
-            0,
-        );
+        let _ = add_profile(profiles, langid, profile, dll);
         let _ = profiles.EnableLanguageProfile(&CLSID_TIP, langid, profile, true);
     }
     // Per-user CTF mirror (tests without elevation).
@@ -1065,8 +1090,6 @@ fn register_machine() -> Result<()> {
         Some("ThreadingModel"),
         "Apartment",
     )?;
-    let name: Vec<u16> = DISPLAY_NAME.encode_utf16().collect();
-    let icon: Vec<u16> = dll.encode_utf16().collect();
     unsafe {
         let profiles: ITfInputProcessorProfiles =
             CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
@@ -1074,7 +1097,7 @@ fn register_machine() -> Result<()> {
         // Each user picks the keyboard up through the installer or Windows
         // settings, so neither profile turns itself on for everyone.
         for (langid, profile) in [(LANGID_VI_VN, &PROFILE_VI), (LANGID_EN_US, &PROFILE_EN)] {
-            profiles.AddLanguageProfile(&CLSID_TIP, langid, profile, &name, &icon, 0)?;
+            add_profile(&profiles, langid, profile, &dll)?;
             profiles.EnableLanguageProfileByDefault(&CLSID_TIP, langid, profile, false)?;
         }
         let categories: ITfCategoryMgr =

@@ -72,11 +72,11 @@ fn the_windows_as_pictures() {
             ui.show().unwrap();
             for page in [0, 9, 1, 2, 3, 4, 5, 6, 7] {
                 ui.set_page(page);
-                save(ui.window(), format!("{look}-page{page}"), 440, 492);
+                save(ui.window(), format!("{look}-page{page}"), 440, 528);
             }
             ui.set_page(0);
             ui.set_typing_note("Windows Terminal chạy quyền Admin".into());
-            save(ui.window(), format!("{look}-note"), 440, 492);
+            save(ui.window(), format!("{look}-note"), 440, 528);
             ui.set_page(4);
             ui.set_new_version(NewVersion {
                 version: "2.0.1".into(),
@@ -85,11 +85,11 @@ fn the_windows_as_pictures() {
                     .into(),
                 ..Default::default()
             });
-            save(ui.window(), format!("{look}-refused"), 440, 492);
+            save(ui.window(), format!("{look}-refused"), 440, 528);
             ui.set_new_version(news());
-            save(ui.window(), format!("{look}-new"), 440, 492);
+            save(ui.window(), format!("{look}-new"), 440, 528);
             ui.set_shortcut_sheet_open(true);
-            save(ui.window(), format!("{look}-shortcuts"), 440, 492);
+            save(ui.window(), format!("{look}-shortcuts"), 440, 528);
             ui.hide().unwrap();
             let tray = TrayWindow::new().unwrap();
             easykey2::apply_theme_to_component(&tray, &settings);
@@ -164,7 +164,7 @@ fn the_windows_of_the_readme() {
         easykey2::apply_settings_to_window(&ui, &settings);
         ui.show().unwrap();
         ui.set_page(0);
-        save(ui.window(), "window", 440, 492);
+        save(ui.window(), "window", 440, 528);
         ui.hide().unwrap();
         let tray = TrayWindow::new().unwrap();
         easykey2::apply_theme_to_component(&tray, &settings);

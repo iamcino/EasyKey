@@ -259,9 +259,7 @@ One setting, default OFF.
   V/EV).
 - Which words EV keeps as English is decided by the dictionaries (§4) and
   pinned by 2.0 cases.
-- While EasyKey is the keyboard in Windows, the input indicator in the
-  taskbar shows the mode beside "VIE". A click on it does what the switch
-  keys do.
+- The icon of EasyKey in the taskbar shows the mode.
 - "Only 2 modes" removes EV from the cycle and the window. The switch keys
   go V → E → V, and an app or default left on EV becomes V.
 - The switch keys are one to four modifiers and a key (`Alt+Z`), or two
@@ -343,6 +341,9 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     asked again for 1 s, or 10 s when its window has answered before. One
     that still names the field from before the Tab or click, or has not
     told of a move, is asked again for 200 ms, or 1 s when it was slow.
+    After Tab it is asked for 800 ms, or 3 s when it was slow, and another
+    field must keep the focus for 400 ms, or 1 s, before it counts. A
+    computer with less than a quarter of its time idle counts as slow.
     If it is no password field, the next key puts the marks right. In a
     password field the keys are forgotten.
     An app that gives no answer then types normally.
@@ -492,8 +493,10 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
     porcelain unless the installer was told otherwise.
 - "Choose EasyKey as the keyboard" (R-ARCH-6): when an app comes to the
   front, and when the switch keys lead to Vietnamese or Mixed. Not in games
-  nor where EasyKey is off. After the person leaves EasyKey for another
-  keyboard, only they, or the switch keys, bring it back.
+  nor where EasyKey is off. Where the user has English (United States), ENG
+  goes with the English mode and VIE with the other two, both ways: choosing
+  one in Windows changes the mode. After the person leaves EasyKey for
+  another keyboard, only they, or the switch keys, bring it back.
 - Changes apply immediately over IPC. No restart is needed.
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.
 
@@ -515,9 +518,9 @@ changes Legacy. Design:
   season shows it while it installs and then asks which theme to keep.
 - **Window:** 440 wide, no sidebar. The first page shows and changes the
   mode, the switch keys, the input method and the encoding, and leads to
-  Shortcuts and Convert text. The gear leads to Settings (Typing, Words,
-  Apps, Appearance, System, About). Esc goes back, and closes the window on
-  the first page.
+  Shortcuts, Convert text and Settings (Typing, Words, Apps, Appearance,
+  System, About). Nothing to click is on the title bar, where Windows takes
+  the clicks. Esc goes back, and closes the window on the first page.
 - **Tray:** a click on the icon opens a small panel beside it with the
   modes, Convert text and the way to the window. It closes with Esc and when
   it loses the focus. The menu has two rows, open and exit. The icon is a V

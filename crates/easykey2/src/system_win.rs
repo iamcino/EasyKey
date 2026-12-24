@@ -130,3 +130,78 @@ fn ask_windows(wanted: bool) -> std::io::Result<()> {
         code => Err(std::io::Error::other(format!("exit code {code}"))),
     }
 }
+
+/// The graphics card draws the windows, but not what AMD builds into its
+/// processors: there a window was seen to stay empty (Radeon 780M), and no
+/// error said so. The processor itself draws then.
+pub fn select_backend() {
+    use slint::winit_030::winit::platform::windows::{
+        CornerPreference, WindowAttributesExtWindows,
+    };
+
+    // Whoever names a renderer gets it.
+    if std::env::var_os("SLINT_BACKEND").is_some() || !is_built_in_amd_in_use() {
+        cino_ui::windows::select_backend();
+        return;
+    }
+    let _ = slint::BackendSelector::new()
+        .renderer_name("software".into())
+        .with_winit_window_attributes_hook(|window| {
+            window.with_corner_preference(CornerPreference::Round)
+        })
+        .select();
+}
+
+/// Is a screen connected to graphics that AMD built into the processor?
+fn is_built_in_amd_in_use() -> bool {
+    use windows_sys::Win32::Graphics::Gdi::{
+        EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP,
+    };
+    (0..)
+        .map_while(|index| {
+            let mut device = DISPLAY_DEVICEW {
+                cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+                ..Default::default()
+            };
+            // SAFETY: the pointer is to a local whose size is set.
+            let found = unsafe { EnumDisplayDevicesW(std::ptr::null(), index, &mut device, 0) };
+            (found != 0).then_some(device)
+        })
+        .filter(|device| device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP != 0)
+        .any(|device| {
+            is_built_in_amd(
+                &String::from_utf16_lossy(&device.DeviceID),
+                &String::from_utf16_lossy(&device.DeviceString),
+            )
+        })
+}
+
+/// Windows tells the maker but not whether it is a card. The names do: "AMD
+/// Radeon 780M Graphics", "AMD Radeon RX 7800 XT", "AMD Radeon Pro W7600".
+fn is_built_in_amd(id: &str, name: &str) -> bool {
+    id.contains("VEN_1002")
+        && (name.contains("Graphics") || !["RX", "Pro"].iter().any(|card| name.contains(card)))
+}
+
+#[cfg(test)]
+mod card_tests {
+    use super::is_built_in_amd;
+
+    #[test]
+    fn a_card_is_told_from_what_is_in_the_processor() {
+        let amd = r"PCI\VEN_1002&DEV_15BF&SUBSYS_00000000&REV_C1";
+        for (name, built_in) in [
+            ("AMD Radeon 780M Graphics", true),
+            ("AMD Radeon(TM) Graphics", true),
+            ("AMD Radeon(TM) RX Vega 11 Graphics", true),
+            ("AMD Radeon(TM) 890M", true),
+            ("AMD Radeon RX 7800 XT", false),
+            ("AMD Radeon RX 6600M", false),
+            ("AMD Radeon Pro W7600", false),
+        ] {
+            assert_eq!(is_built_in_amd(amd, name), built_in, "{name}");
+        }
+        let nvidia = r"PCI\VEN_10DE&DEV_2684&SUBSYS_00000000&REV_A1";
+        assert!(!is_built_in_amd(nvidia, "NVIDIA GeForce RTX 4090"));
+    }
+}

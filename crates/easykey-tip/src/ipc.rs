@@ -163,13 +163,7 @@ pub enum IpcMessage {
     TipActivation(TipActivation),
     TipFocus(TipFocus),
     WordRestored(WordRestored),
-    /// TIP -> shell, since 1.6.0: a click on the mode in the taskbar.
-    NextMode {
-        schema_version: String,
-    },
-    Ping {
-        schema_version: String,
-    },
+    Ping { schema_version: String },
 }
 
 pub fn encode(msg: &IpcMessage) -> Result<String, serde_json::Error> {
@@ -405,7 +399,6 @@ mod client {
                         s.method, s.mode, s.code_table, s.enabled, s.pass_through
                     );
                     if feed.store(s) {
-                        crate::mode_button::settings_changed();
                         log(&format!("applied {desc}"));
                     } else {
                         log(&format!("ignored (unusable or unchanged) {desc}"));
@@ -441,13 +434,6 @@ mod client {
         }));
     }
 
-    /// The switch keys, by mouse.
-    pub fn ask_for_next_mode() {
-        send(IpcMessage::NextMode {
-            schema_version: IPC_SCHEMA_VERSION.into(),
-        });
-    }
-
     /// Tell the shell whether the text of the calling thread's TIP has the
     /// focus, if that is news.
     pub fn report_focus(owns: bool, chosen: bool, context_flags: Option<u32>) {
@@ -470,6 +456,25 @@ mod client {
             }
             send_focus(tid, owns, chosen);
         }
+    }
+
+    /// EasyKey is the keyboard chosen for this thread, under `langid` now.
+    /// Always told: who owns the text has not changed.
+    pub fn report_language(owns: bool, langid: u16) {
+        static SEEN: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+        if SEEN.lock().is_ok_and(|mut seen| {
+            !seen.contains(&langid) && {
+                seen.push(langid);
+                true
+            }
+        }) {
+            log(&format!("chosen under {langid:#06x}"));
+        }
+        let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+        if let Ok(mut focus) = FOCUS.lock() {
+            focus.get_or_insert_default().insert(tid, (owns, true));
+        }
+        send_focus(tid, owns, true);
     }
 
     fn send_focus(tid: u32, owns: bool, chosen: bool) {
@@ -589,7 +594,7 @@ mod client {
 
 #[cfg(windows)]
 pub use client::{
-    ask_for_next_mode, report_focus, report_restored, spawn as spawn_pipe_client,
+    report_focus, report_language, report_restored, spawn as spawn_pipe_client,
     trouble as report_trouble,
 };
 

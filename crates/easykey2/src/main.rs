@@ -70,7 +70,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let force_settings = smoke || std::env::args().any(|arg| arg == "--settings");
     #[cfg(windows)]
-    cino_ui::windows::select_backend();
+    easykey2::system_win::select_backend();
 
     #[cfg(windows)]
     let store = Rc::new(easykey2::settings::registry::RegistrySettingsStore::production());
@@ -204,11 +204,6 @@ fn main() -> Result<(), slint::PlatformError> {
                 let Ok(weak) = weak.lock() else { return };
                 let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_switched_by_keys());
             }));
-            let weak = std::sync::Mutex::new(ui.as_weak());
-            shell.ipc.on_next_mode(move || {
-                let Ok(weak) = weak.lock() else { return };
-                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_switched_by_keys());
-            });
             let shell = shell.clone();
             let tray_cell = tray_cell.clone();
             let weak = ui.as_weak();
@@ -218,8 +213,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 let Some(ui) = weak.upgrade() else { return };
                 show_state(&ui, &shell, &tray_cell);
                 let settings = shell.settings.borrow();
-                if settings.choose_keyboard && settings.mode != easykey2::settings::Mode::English {
-                    easykey2::keyboard::win::switched_to_vietnamese(&shell.ipc);
+                if follows_mode(&shell) {
+                    let english = settings.mode == easykey2::settings::Mode::English;
+                    easykey2::keyboard::win::switched(&shell.ipc, english);
                 }
                 if settings.switch_notice {
                     notice_window.show(&settings, notice_look(&ui));
@@ -301,13 +297,20 @@ fn main() -> Result<(), slint::PlatformError> {
                 let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_tip_focus_changed());
             });
             let shell = shell.clone();
+            let tray_cell = tray_cell.clone();
             let weak = ui.as_weak();
             ui.on_tip_focus_changed(move || {
                 shell.tip_focus_changed(easykey2::focus_win::is_in_front);
-                easykey2::keyboard::win::text_service_moved(&shell.ipc);
                 if let Some(ui) = weak.upgrade() {
                     apply_front_to_window(&ui, &shell);
                 }
+                let (moved, weak, tray_cell) = (shell.clone(), weak.clone(), tray_cell.clone());
+                easykey2::keyboard::win::text_service_moved(&shell.ipc, move |english| {
+                    if let (true, Some(ui)) = (follows_mode(&moved), weak.upgrade()) {
+                        moved.follow_windows(english);
+                        show_state(&ui, &moved, &tray_cell);
+                    }
+                });
             });
         }
         // A TIP may have spoken between the check above and the handler.
@@ -355,10 +358,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 let blocked = app.out_of_reach.then(|| app.key());
                 shell.app_in_front(app);
-                if shell.settings.borrow().choose_keyboard
-                    && shell.reach() == easykey2::apps::Reach::Everything
-                {
-                    easykey2::keyboard::win::app_came_to_front(&shell.ipc);
+                if follows_mode(&shell) {
+                    let english = shell.settings.borrow().mode == easykey2::settings::Mode::English;
+                    easykey2::keyboard::win::app_came_to_front(&shell.ipc, english);
                 }
                 if let (Some(app), Some(ui)) = (blocked, weak.upgrade()) {
                     let settings = shell.settings.borrow();
@@ -504,6 +506,13 @@ fn sync_tray(
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
 }
 
+/// Do the mode here and ENG or VIE in Windows go together? Not in a game,
+/// where a change of keyboard may take the keys away.
+#[cfg(windows)]
+fn follows_mode(shell: &Shell) -> bool {
+    shell.settings.borrow().choose_keyboard && shell.reach() == easykey2::apps::Reach::Everything
+}
+
 /// Show what is in use now, everywhere: Settings, the tray and the hook.
 #[cfg(windows)]
 fn show_state(ui: &SettingsWindow, shell: &Shell, tray_cell: &TrayCell) {
@@ -545,14 +554,10 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
                         if !ui.window().is_visible() {
                             ui.invoke_go_home();
                         }
-                        let by_tray = action == TrayAction::ShowByTray;
-                        if by_tray {
-                            place_by_tray(ui.window(), 12.0);
-                        }
-                        cino_ui::window::bring_to_front(ui.window());
-                        // Its size and scale are only known for sure now.
-                        if by_tray {
-                            place_by_tray(ui.window(), 12.0);
+                        if action == TrayAction::ShowByTray {
+                            show_by_tray(&ui, 12.0, |_| {});
+                        } else {
+                            cino_ui::window::bring_to_front(ui.window());
                         }
                     }
                 }
@@ -665,9 +670,6 @@ impl TrayPanel {
                 }
             });
         }
-        if window.show().is_err() {
-            return;
-        }
         let panel = self.clone();
         window.window().on_winit_window_event(move |_, event| {
             if matches!(event, WindowEvent::Focused(false)) {
@@ -678,53 +680,89 @@ impl TrayPanel {
         });
         // The clear edge for the shadow lies over the edge of the screen.
         let gap = 12.0 - window.get_margin();
-        place_by_tray(window.window(), gap);
-        cino_ui::window::bring_to_front(window.window());
-        // Its size and scale are only known for sure now.
-        place_by_tray(window.window(), gap);
-        window
-            .window()
-            .with_winit_window(|window| window.set_skip_taskbar(true));
+        show_by_tray(&window, gap, |window| window.set_skip_taskbar(true));
         let motion = easykey2::watch_windows_motion_preference(&window);
         *self.held.borrow_mut() = Some((window, motion));
     }
 }
 
-/// Put the window by the tray icon that was just clicked, `gap` points from
-/// the edges of the screen.
+/// Show a window by the tray icon that was just clicked, `gap` points from
+/// the edges of the screen, and do `also` to it.
 #[cfg(windows)]
-fn place_by_tray(window: &slint::Window, gap: f32) {
+fn show_by_tray<C: ComponentHandle + 'static>(
+    ui: &C,
+    gap: f32,
+    also: fn(&slint::winit_030::winit::window::Window),
+) {
+    use slint::winit_030::WinitWindowAccessor;
+
+    let click = cursor();
+    let place = move |ui: &C| {
+        ui.window().with_winit_window(|window| {
+            if let Some(position) = click.and_then(|click| beside_tray(window, click, gap)) {
+                window.set_outer_position(position);
+            }
+            also(window);
+        });
+    };
+    // A window that was shown before moves before it is seen.
+    place(ui);
+    cino_ui::window::bring_to_front(ui.window());
+    // The first time, Windows makes the window only after this turn of the
+    // event loop. It has no size until then, and can't be placed.
+    let weak = ui.as_weak();
+    let _ = slint::spawn_local(async move {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.window().winit_window().await.is_ok() {
+            place(&ui);
+            cino_ui::window::bring_to_front(ui.window());
+        }
+    });
+}
+
+#[cfg(windows)]
+fn cursor() -> Option<(i32, i32)> {
+    let mut at = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    // SAFETY: the pointer is to a local of the right type.
+    let known = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at) };
+    (known != 0).then_some((at.x, at.y))
+}
+
+#[cfg(windows)]
+fn beside_tray(
+    window: &slint::winit_030::winit::window::Window,
+    click: (i32, i32),
+    gap: f32,
+) -> Option<slint::winit_030::winit::dpi::PhysicalPosition<i32>> {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
-    let mut click = POINT { x: 0, y: 0 };
+    let at = POINT {
+        x: click.0,
+        y: click.1,
+    };
     let mut monitor = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: both pointers are to locals of the right type, and cbSize is set.
+    // SAFETY: the pointer is to a local of the right type, and cbSize is set.
     let known = unsafe {
-        GetCursorPos(&mut click) != 0
-            && GetMonitorInfoW(
-                MonitorFromPoint(click, MONITOR_DEFAULTTONEAREST),
-                &mut monitor,
-            ) != 0
+        GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut monitor) != 0
     };
-    if !known {
-        return;
+    let size = window.outer_size();
+    if !known || size.width == 0 || size.height == 0 {
+        return None;
     }
-    let size = window.size();
     let work = monitor.rcWork;
     let (x, y) = easykey2::tray::place_beside(
-        (click.x, click.y),
+        click,
         (size.width as i32, size.height as i32),
         (work.left, work.top, work.right, work.bottom),
-        (gap * window.scale_factor()) as i32,
+        (f64::from(gap) * window.scale_factor()) as i32,
     );
-    window.set_position(slint::PhysicalPosition::new(x, y));
+    Some((x, y).into())
 }
 
 #[cfg(windows)]
@@ -748,25 +786,28 @@ fn spawn_tray_event_threads(weak: slint::Weak<SettingsWindow>) {
     });
 
     std::thread::spawn(move || {
+        // Letting go after a double click is not one more click.
+        let mut doubled = false;
         while let Ok(event) = TrayIconEvent::receiver().recv() {
-            let show = matches!(
-                event,
+            let action = match event {
+                TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    doubled = true;
+                    TrayAction::ShowByTray
+                }
                 TrayIconEvent::Click {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
-                } | TrayIconEvent::DoubleClick {
-                    button: MouseButton::Left,
-                    ..
-                }
-            );
-            if !show {
-                continue;
-            }
+                } if !std::mem::take(&mut doubled) => TrayAction::TogglePanel,
+                _ => continue,
+            };
             let weak = weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
-                    ui.invoke_tray_action(TrayAction::TogglePanel.as_i32());
+                    ui.invoke_tray_action(action.as_i32());
                 }
             });
         }

@@ -19,7 +19,7 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, WaitForSingleObject,
     INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
 use windows::Win32::UI::Shell::{
     FOLDERID_LocalAppData, ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
     SHELLEXECUTEINFOW,
@@ -104,13 +104,37 @@ pub fn material_in_use() -> Option<String> {
     Some(settings.get("material")?.as_str()?.to_owned())
 }
 
-/// Adds the Vietnamese profile to this user's keyboards, or removes it.
-/// The en-US profile stays available in Windows settings but is not added,
-/// so Win+Space gains one entry and not two.
+/// Adds EasyKey to this user's keyboards, or removes it. It comes under
+/// Vietnamese, and under English for who has that in Windows: without it
+/// there, only the hook could type while Windows says ENG.
 pub fn set_keyboard(enabled: bool) -> io::Result<()> {
+    if enabled {
+        install_profile(LANGID_VI, PROFILE_VI, true)?;
+        let added = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, ENGLISH_ADDED).is_some();
+        if !added && has_language(LANGID_EN) {
+            install_profile(LANGID_EN, PROFILE_EN, true)?;
+            registry::set(
+                HKEY_CURRENT_USER,
+                SETTINGS_KEY,
+                &[(ENGLISH_ADDED, registry::Value::Text("1"))],
+            )?;
+        }
+        return Ok(());
+    }
+    // It may not be there, and then there is nothing to do.
+    let _ = install_profile(LANGID_EN, PROFILE_EN, false);
+    let _ = registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, ENGLISH_ADDED);
+    install_profile(LANGID_VI, PROFILE_VI, false)?;
+    forget_keyboard_order(LANGID_EN)?;
+    forget_keyboard_order(LANGID_VI)
+}
+
+fn install_profile(language: u16, profile: u128, enabled: bool) -> io::Result<()> {
     type InstallLayoutOrTip = unsafe extern "system" fn(PCWSTR, u32) -> BOOL;
     const ILOT_UNINSTALL: u32 = 1;
-    let profile = format!("0x{LANGID_VI:04X}:{}{}", guid(CLSID_TIP), guid(PROFILE_VI));
+    let profile = format!("0x{language:04X}:{}{}", guid(CLSID_TIP), guid(profile));
+    // SAFETY: input.dll has the function with this signature, and the text
+    // ends with a NUL and outlives the call.
     unsafe {
         let library = LoadLibraryExW(w!("input.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
         let function = GetProcAddress(library, s!("InstallLayoutOrTip"))
@@ -121,25 +145,39 @@ pub fn set_keyboard(enabled: bool) -> io::Result<()> {
             return Err(io::Error::other("InstallLayoutOrTip"));
         }
     }
-    if enabled {
-        Ok(())
-    } else {
-        forget_keyboard_order()
-    }
+    Ok(())
+}
+
+/// Does this user have a keyboard for `language`?
+fn has_language(language: u16) -> bool {
+    let mut layouts = [HKL::default(); 64];
+    // SAFETY: Windows writes at most as many as fit.
+    let count = unsafe { GetKeyboardLayoutList(Some(&mut layouts)) };
+    layouts
+        .iter()
+        .take(count.max(0) as usize)
+        .any(|layout| layout.0 as usize as u16 == language)
 }
 
 /// Makes EasyKey the keyboard in use, for the apps to come and most open
-/// ones. Fails if it is not in this user's list. The calling thread needs
-/// COM.
-pub fn select_keyboard() -> io::Result<()> {
+/// ones: the one under English where `english` is wanted, else the one under
+/// Vietnamese. Fails if it is not in this user's list. The calling thread
+/// needs COM.
+pub fn select_keyboard(english: bool) -> io::Result<()> {
+    let (language, profile) = if english {
+        (LANGID_EN, PROFILE_EN)
+    } else {
+        (LANGID_VI, PROFILE_VI)
+    };
+    // SAFETY: plain COM calls, with pointers to values that outlive them.
     unsafe {
         let profiles: ITfInputProcessorProfileMgr =
             CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
         profiles.ActivateProfile(
             TF_PROFILETYPE_INPUTPROCESSOR,
-            LANGID_VI,
+            language,
             &GUID::from_u128(CLSID_TIP),
-            &GUID::from_u128(PROFILE_VI),
+            &GUID::from_u128(profile),
             HKL::default(),
             TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
         )?;
@@ -150,9 +188,9 @@ pub fn select_keyboard() -> io::Result<()> {
 /// Windows keeps the removed keyboard in its list order. The entries are
 /// numbered from 0 and read until the first gap, so only the last one can
 /// go without hiding others. One in the middle is left.
-fn forget_keyboard_order() -> io::Result<()> {
+fn forget_keyboard_order(language: u16) -> io::Result<()> {
     let list = format!(
-        r"Software\Microsoft\CTF\SortOrder\AssemblyItem\0x{LANGID_VI:08x}\{TIP_KEYBOARD_CATEGORY}"
+        r"Software\Microsoft\CTF\SortOrder\AssemblyItem\0x{language:08x}\{TIP_KEYBOARD_CATEGORY}"
     );
     let item = |index: u32| format!(r"{list}\{index:08x}");
     let count = (0..)

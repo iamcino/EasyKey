@@ -806,7 +806,6 @@ version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "261d10a6e50bf0f8ca7f1ffea248acbdada65c49ace6c72a58549748cc8cbf81"
 dependencies = [
- "glow",
  "png 0.18.1",
  "raw-window-handle",
  "slint",
@@ -1263,7 +1262,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-install"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "semver",
  "serde",
@@ -1274,7 +1273,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-setup"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "cino-ui",
  "easykey-install",
@@ -1286,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-tip"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "easykey-engine",
  "serde",
@@ -1298,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "easykey2"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "cino-ui",
  "easykey-engine",
