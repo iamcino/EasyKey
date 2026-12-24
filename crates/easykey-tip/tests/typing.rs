@@ -607,19 +607,29 @@ fn run_in_notepad(path: &str, langid: u16) {
         to_front();
         pump(Duration::from_secs(3), &mut 0);
     }
-    let ui = unsafe {
-        let window = GetForegroundWindow();
-        let thread = GetWindowThreadProcessId(window, None);
-        // Notepad keeps one process for all files, and with it the keyboard
-        // of the test before.
-        let limit = Instant::now() + Duration::from_secs(20);
-        while GetKeyboardLayout(thread).0 as usize as u16 != langid {
-            assert!(Instant::now() < limit, "Notepad keeps another keyboard");
+    // Notepad keeps one process for all files, and with it the keyboard of
+    // the test before. Look for its window each time: right after the start
+    // another one may stand in front, or Notepad still replaces its own.
+    let limit = Instant::now() + Duration::from_secs(60);
+    let ui = loop {
+        to_front();
+        unsafe {
+            let window = GetForegroundWindow();
+            let thread = GetWindowThreadProcessId(window, None);
+            let layout = GetKeyboardLayout(thread).0 as usize;
+            if title().contains(&name) && layout as u16 == langid {
+                break OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap();
+            }
+            assert!(
+                Instant::now() < limit,
+                "{:?} keeps the keyboard {layout:#x}",
+                title()
+            );
             let layout = LPARAM(langid as isize | (langid as isize) << 16);
-            PostMessageW(Some(window), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), layout).unwrap();
-            pump(Duration::from_millis(500), &mut 0);
+            // The window may be gone by now; the next round finds the new one.
+            let _ = PostMessageW(Some(window), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), layout);
         }
-        OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap()
+        pump(Duration::from_millis(500), &mut 0);
     };
     // Alt+Z goes from Vietnamese to mixed to English and back.
     let switch = || {
@@ -677,11 +687,16 @@ fn run_in_notepad(path: &str, langid: u16) {
             let busy = round % 2 == 1 && !limited;
             let host = if busy { "busy Notepad" } else { "Notepad" };
             score.judge(&format!("{path} {host} {keys:?}"), || {
-                to_front();
                 // The box must be empty before the first key: a slow Notepad may
                 // still be reading the keys of the case before.
                 let limit = Instant::now() + Duration::from_secs(30);
                 loop {
+                    to_front();
+                    // A tip or the toolbar of Notepad may hold the keyboard.
+                    if focused_box().is_none() {
+                        click_into(unsafe { GetForegroundWindow() });
+                        pump(Duration::from_millis(300), &mut 0);
+                    }
                     type_keys("@<");
                     pump(Duration::from_millis(300), &mut 0);
                     let left = focused_box().map(text_of);
