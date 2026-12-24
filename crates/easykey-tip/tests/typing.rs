@@ -61,7 +61,11 @@ const CASES: &[(&str, &str, usize)] = &[
 /// Handles messages until none came for `quiet`. A box that never stops
 /// sending itself messages must not hold the test for ever.
 fn pump(quiet: Duration, escapes: &mut usize) {
-    let limit = Instant::now() + quiet + Duration::from_secs(5);
+    pump_within(quiet, Duration::from_secs(5), escapes);
+}
+
+fn pump_within(quiet: Duration, limit: Duration, escapes: &mut usize) {
+    let limit = Instant::now() + quiet + limit;
     let mut end = Instant::now() + quiet;
     let mut msg = MSG::default();
     let mut seen = std::collections::BTreeMap::<(u32, usize), usize>::new();
@@ -85,9 +89,13 @@ fn pump(quiet: Duration, escapes: &mut usize) {
             if matches!(msg.message, WM_SYSKEYDOWN | WM_SYSKEYUP) {
                 continue;
             }
+            let start = Instant::now();
             unsafe {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+            }
+            if start.elapsed() > Duration::from_secs(1) {
+                println!("message {:#x} took {:?}", msg.message, start.elapsed());
             }
             end = Instant::now() + quiet;
             assert!(
@@ -266,9 +274,19 @@ fn text_box(class: PCWSTR, store: bool) -> (HWND, HWND) {
         // Windows lets a process take the foreground after a key press.
         press(VK_MENU, false);
         press(VK_MENU, true);
+        let start = Instant::now();
         let _ = SetForegroundWindow(window);
         let _ = SetFocus(Some(edit));
-        pump(Duration::from_millis(500), &mut 0);
+        let focused = start.elapsed();
+        // The first box of a process makes Windows load all it needs for
+        // text, from a cold disk on a new machine. Typing starts after that.
+        static FIRST: AtomicBool = AtomicBool::new(true);
+        let first = FIRST.swap(false, Ordering::Relaxed);
+        let limit = Duration::from_secs(if first { 60 } else { 5 });
+        pump_within(Duration::from_millis(500), limit, &mut 0);
+        if first {
+            println!("first box: focus {focused:?}, ready {:?}", start.elapsed());
+        }
         assert_eq!(GetForegroundWindow(), window, "no foreground window here");
     }
     (window, edit)
@@ -455,6 +473,14 @@ fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: H
 }
 
 fn select_easykey() {
+    // Apart from the rest, to tell our own time from that of Windows.
+    let start = Instant::now();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        CoCreateInstance::<_, ITfTextInputProcessor>(&CLSID_TIP, None, CLSCTX_INPROC_SERVER)
+            .expect("the text service");
+    }
+    println!("the text service loads in {:?}", start.elapsed());
     select_keyboard(
         TF_PROFILETYPE_INPUTPROCESSOR,
         LANGID_VI_VN,
