@@ -56,7 +56,7 @@ fn the_pages_fit_the_small_window() {
 
     // Only the first page has to fit its height: the others scroll.
     const WIDTH: f32 = 440.0;
-    const HEIGHT: f32 = 492.0;
+    const HEIGHT: f32 = 528.0;
     ui.set_app_known(true);
 
     let mut offenders = Vec::new();

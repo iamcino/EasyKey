@@ -809,7 +809,7 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
 
     let english = settings.in_english();
     let vi = !english;
-    ui.set_shortcut_count(count_text(settings.shortcuts.len(), vi, "mục", "entry").into());
+    ui.set_shortcut_count(count_text(settings.shortcuts.len(), vi, "mục", "item").into());
     ui.set_game_count(count_text(settings.game_mode_apps.len(), vi, "game", "game").into());
     ui.set_off_count(count_text(settings.off_apps.len(), vi, "ứng dụng", "app").into());
     ui.set_off_items(shared_string_model(settings.off_apps.iter().cloned()));
@@ -1354,6 +1354,8 @@ pub fn bind_native_frame(ui: &SettingsWindow) -> slint::Timer {
         corners: cino_ui::windows::CornerMode::Auto,
         minimize: true,
         maximize: false,
+        // As in app.slint.
+        caption_height: 36,
         ..Default::default()
     };
     cino_ui::windows::bind_frame(ui, config, |ui, config, state| {

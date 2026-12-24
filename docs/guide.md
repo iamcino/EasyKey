@@ -10,7 +10,7 @@
 2. Open the file. When Windows asks again, choose **More info**, then **Run anyway**: EasyKey signs itself and has no paid certificate, so Windows does not know its author.
 3. Choose the look you like and install. The setup needs administrator rights.
 
-EasyKey sits in the tray, next to the clock. Click its icon to change the mode, convert text or open the main window. All other settings are behind the gear.
+EasyKey sits in the tray, next to the clock. Click its icon to change the mode, convert text or open the main window. All other settings are under **Settings** in the main window.
 
 > [!IMPORTANT]
 > A computer with **Smart App Control** on does not run self-signed software. Use [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy) there.

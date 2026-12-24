@@ -242,9 +242,9 @@ command line), `tools/package.py` (build and sign).
   `regsvr32` → check from a new process → Start menu → older versions
   removed → Uninstall entry last. When registration fails, the version
   that was installed before is registered again, or nothing is left.
-- Per-user: `InstallLayoutOrTip` for the vi-VN profile, Run value, and
-  the offer to remove Legacy's Run value (off unless ticked). The en-US
-  profile is registered but not added to the user's list.
+- Per-user: `InstallLayoutOrTip` for the vi-VN profile, and once for the
+  en-US profile where the user has that language, Run value, and the offer
+  to remove Legacy's Run value (off unless ticked).
 - The shell adds the keyboard for other users of the PC at their first
   start, and keeps the Run value on its own version's folder.
 - A file a host still holds is moved to `EasyKey.old` and listed for

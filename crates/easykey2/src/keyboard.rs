@@ -5,6 +5,8 @@
 //! chosen for them, unless they chose another keyboard themselves.
 
 const VIETNAMESE: u16 = 0x2A;
+/// EasyKey is a keyboard for this English too.
+const ENGLISH_US: u16 = 0x0409;
 /// Chinese, Japanese and Korean read the letters with keyboards of their own.
 const WITH_OWN_KEYBOARD: [u16; 3] = [0x04, 0x11, 0x12];
 
@@ -19,6 +21,10 @@ impl Language {
 
     pub fn is_vietnamese(self) -> bool {
         self.primary() == VIETNAMESE
+    }
+
+    pub fn is_english(self) -> bool {
+        self.0 == ENGLISH_US
     }
 
     pub fn has_own_keyboard(self) -> bool {
@@ -39,11 +45,11 @@ pub struct Keyboard {
 
 impl Keyboard {
     fn is_easykey(self) -> bool {
-        self.language.is_vietnamese() && self.chosen == Some(true)
+        (self.language.is_vietnamese() || self.language.is_english()) && self.chosen == Some(true)
     }
 
     fn may_be_easykey(self) -> bool {
-        self.language.is_vietnamese() && self.chosen != Some(false)
+        self.is_easykey() || self.language.is_vietnamese() && self.chosen.is_none()
     }
 }
 
@@ -60,12 +66,14 @@ impl Keeper {
     /// Another window came to the front. `now_in` says what a thread uses
     /// now, and nothing for one that has ended. True: choose EasyKey for it.
     pub fn came_to_front(&mut self, thread: u32, now_in: impl Fn(u32) -> Option<Keyboard>) -> bool {
-        if let Some((before, _)) = self.last {
-            if let Some(mut keyboard) = now_in(before) {
+        if let Some((before, last)) = self.last {
+            if let Some(keyboard) = now_in(before) {
                 // An app that is closing gives its text service up. That is
                 // no choice of the person.
-                keyboard.chosen = keyboard.chosen.filter(|chosen| *chosen);
-                self.uses(before, keyboard);
+                let gave_up = keyboard.chosen == Some(false) && keyboard.language == last.language;
+                if !gave_up {
+                    self.uses(before, keyboard);
+                }
             }
         }
         let Some(keyboard) = now_in(thread) else {
@@ -170,7 +178,13 @@ pub mod win {
     }
 
     fn choose_easykey(ipc: &Rc<ShellIpc>) {
-        if let Err(error) = easykey_install::win::user::select_keyboard() {
+        // Who has English in front keeps it, with EasyKey for English.
+        let english = language_of(thread_in_front()).is_some_and(Language::is_english);
+        if english && easykey_install::win::user::select_keyboard(true).is_ok() {
+            text_service_moved(ipc);
+            return;
+        }
+        if let Err(error) = easykey_install::win::user::select_keyboard(false) {
             // Not installed, or taken out of the list in Windows settings.
             tracing::info!(%error, "EasyKey is not among the keyboards of Windows");
             return;
@@ -255,6 +269,25 @@ mod tests {
         keeper.uses(2, TELEX);
         assert!(!keeper.came_to_front(3, |_| Some(TELEX)));
         assert!(keeper.switched_to_vietnamese(TELEX));
+    }
+
+    #[test]
+    fn easykey_for_english_is_easykey_too() {
+        const EASYKEY: Keyboard = keyboard(0x0409, Some(true));
+        const US: Keyboard = keyboard(0x0409, Some(false));
+        let mut keeper = Keeper::default();
+        assert!(keeper.came_to_front(1, |_| Some(EN)));
+        keeper.uses(1, EASYKEY);
+        assert!(!keeper.came_to_front(1, |_| Some(EASYKEY)));
+        // From one of the two to the other.
+        keeper.uses(1, VI);
+        keeper.uses(1, EASYKEY);
+        // The app closes.
+        assert!(keeper.came_to_front(2, |t| Some(if t == 1 { US } else { EN })));
+        // The US keyboard, by hand.
+        keeper.uses(2, EASYKEY);
+        keeper.uses(2, US);
+        assert!(!keeper.came_to_front(3, |t| Some(if t == 2 { US } else { EN })));
     }
 
     #[test]

@@ -31,6 +31,8 @@ pub const CHRISTMAS: &str = "christmas";
 /// The kill switch the TIP reads, and the version it was set for.
 pub const PASS_THROUGH: &str = "PassThrough";
 pub const PASS_THROUGH_FOR: &str = "PassThroughFor";
+/// The keyboard for English was added once. Later the list is the person's.
+pub const ENGLISH_ADDED: &str = "EnglishKeyboardAdded";
 /// `%LOCALAPPDATA%\EasyKey`.
 pub const USER_DATA_DIR: &str = "EasyKey";
 

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import winreg
+from ctypes import wintypes
 from pathlib import Path
 
 CLSID = "{C79104B3-3D92-47D9-B892-B3E538CCF141}"
@@ -130,6 +131,25 @@ def wait_for(condition, seconds=30):
     return False
 
 
+def panel_by_the_tray():
+    """Click the tray icon as Windows tells it, and find the panel: its place
+    on the screen, or None."""
+    user32 = ctypes.WinDLL("user32")
+    user32.FindWindowW.restype = user32.FindWindowExW.restype = wintypes.HWND
+    user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    WM_LBUTTONUP, WM_OF_THE_TRAY_ICON = 0x0202, 6002
+    user32.PostMessageW(user32.FindWindowW("tray_icon_app", None), WM_OF_THE_TRAY_ICON, 1, WM_LBUTTONUP)
+    time.sleep(3)
+    window = None
+    while window := user32.FindWindowExW(None, window, None, "EasyKey"):
+        place = wintypes.RECT()
+        if user32.IsWindowVisible(wintypes.HWND(window)):
+            user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(place))
+            return place.left, place.top, place.right, place.bottom
+    return None
+
+
 def user_sid():
     out = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True)
     return out.stdout.strip().split(",")[-1].strip('"')
@@ -199,6 +219,8 @@ def main():
     check("shell started", wait_for(shell_running))
     listed = mentions(HKCU, r"Control Panel\International\User Profile", CLSID) + mentions(HKCU, r"Software\Microsoft\CTF", CLSID)
     check("keyboard is in this user's list", bool(listed))
+    # The machine has English (United States), so it is there too.
+    check("and under English", any("DEA7702D" in entry.upper() for entry in listed), listed)
     old_shell = shell_paths()
     check("the installed shell runs", old_shell == [str(ROOT / "2.0.0" / "EasyKey.exe")], old_shell)
     time.sleep(10)
@@ -207,6 +229,12 @@ def main():
     after, memory = shell_cost()
     print(f"at rest: {after - before:.2f} s of CPU in 20 s, {memory:.0f} MB")
     check("takes no CPU at rest", after - before < 0.2, after - before)
+    # Its clear edge, 24 points, may lie over the taskbar. The rest may not.
+    work = wintypes.RECT()
+    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(work), 0)
+    ctypes.windll.user32.SetCursorPos(work.right - 200, work.bottom + 10)
+    panel = panel_by_the_tray()
+    check("the panel opens on the screen", panel and panel[3] - panel[1] > 200 and panel[3] - 24 <= work.bottom, (panel, work.bottom))
     # A second start hands over to the first one and ends.
     check("second start ends by itself", run(ROOT / "2.0.0" / "EasyKey.exe", "--tray") == 0)
 

@@ -277,8 +277,23 @@ mod app {
         }
     }
 
+    /// The processor draws this window, never the graphics card. A driver that
+    /// draws nothing reports no error, and then there is a window without
+    /// anything in it and no way to install.
+    fn select_backend() {
+        use slint::winit_030::winit::platform::windows::{
+            CornerPreference, WindowAttributesExtWindows,
+        };
+        let _ = slint::BackendSelector::new()
+            .renderer_name("software".into())
+            .with_winit_window_attributes_hook(|window| {
+                window.with_corner_preference(CornerPreference::Round)
+            })
+            .select();
+    }
+
     fn show(options: Options) -> Result<u32, slint::PlatformError> {
-        cino_ui::windows::select_backend();
+        select_backend();
         let ui = SetupWindow::new()?;
         let english = options
             .english

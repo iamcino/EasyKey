@@ -85,8 +85,13 @@ export component TypingPage inherits VerticalLayout {
         MaterialRow {
             text: Lang.t("Chuyển mã", "Convert text");
             icon: Fluent.sync;
-            rule: false;
             clicked => { root.open(8); }
+        }
+        MaterialRow {
+            text: Lang.t("Cài đặt", "Settings");
+            icon: Fluent.settings;
+            rule: false;
+            clicked => { root.open(9); }
         }
     }
 }

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use easykey2_tip::{CLSID_TIP, LANGID_VI_VN, PROFILE_VI};
+use easykey2_tip::{CLSID_TIP, LANGID_EN_US, LANGID_VI_VN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::Security::Isolation::{
@@ -1233,6 +1233,11 @@ fn beside_the_keyboard_of_windows() {
 
 /// Does the text service of this thread belong to EasyKey?
 fn is_easykey_chosen() -> bool {
+    easykey_language().is_some()
+}
+
+/// The language that EasyKey is chosen under in this thread, if it is.
+fn easykey_language() -> Option<u16> {
     let mut active = TF_INPUTPROCESSORPROFILE::default();
     unsafe {
         CoCreateInstance::<_, ITfInputProcessorProfileMgr>(
@@ -1241,9 +1246,9 @@ fn is_easykey_chosen() -> bool {
             CLSCTX_INPROC_SERVER,
         )
         .and_then(|profiles| profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active))
-        .is_ok()
-            && active.clsid == CLSID_TIP
+        .ok()?;
     }
+    (active.clsid == CLSID_TIP).then_some(active.langid)
 }
 
 /// The layout is Vietnamese with those too, so only the text service can tell
@@ -1308,6 +1313,8 @@ fn chooses_itself() {
     };
     check("at first", true);
     check("the next window", true);
+    // The windows came up with English, and keep it.
+    assert_eq!(easykey_language(), Some(LANGID_EN_US));
     // As Win+Space does while a window of ours is in front.
     let (window, _) = text_box(w!("RICHEDIT50W"), true);
     select_us();

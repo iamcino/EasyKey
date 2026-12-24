@@ -493,7 +493,9 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
     porcelain unless the installer was told otherwise.
 - "Choose EasyKey as the keyboard" (R-ARCH-6): when an app comes to the
   front, and when the switch keys lead to Vietnamese or Mixed. Not in games
-  nor where EasyKey is off. After the person leaves EasyKey for another
+  nor where EasyKey is off. An app that has English (United States) keeps it
+  and gets EasyKey for English; any other gets EasyKey for Vietnamese. After
+  the person leaves EasyKey for another
   keyboard, only they, or the switch keys, bring it back.
 - Changes apply immediately over IPC. No restart is needed.
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.
@@ -516,9 +518,9 @@ changes Legacy. Design:
   season shows it while it installs and then asks which theme to keep.
 - **Window:** 440 wide, no sidebar. The first page shows and changes the
   mode, the switch keys, the input method and the encoding, and leads to
-  Shortcuts and Convert text. The gear leads to Settings (Typing, Words,
-  Apps, Appearance, System, About). Esc goes back, and closes the window on
-  the first page.
+  Shortcuts, Convert text and Settings (Typing, Words, Apps, Appearance,
+  System, About). Nothing to click is on the title bar, where Windows takes
+  the clicks. Esc goes back, and closes the window on the first page.
 - **Tray:** a click on the icon opens a small panel beside it with the
   modes, Convert text and the way to the window. It closes with Esc and when
   it loses the focus. The menu has two rows, open and exit. The icon is a V
