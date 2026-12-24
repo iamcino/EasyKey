@@ -78,6 +78,18 @@ def run(program, *arguments):
     return subprocess.run([str(program), *arguments], timeout=180).returncode
 
 
+def run_update(program, new_shell):
+    """In the season the window stays open for the choice of a theme, while the
+    new shell runs already. It is closed here the way a person would."""
+    setup = subprocess.Popen([str(program), "--update"])
+    wait_for(lambda: setup.poll() is not None or shell_paths() == [new_shell], 120)
+    time.sleep(5)
+    if setup.poll() is None:
+        print("the window waits for a theme")
+        subprocess.run(["taskkill", "/PID", str(setup.pid)], check=True)
+    return setup.wait(60)
+
+
 def shell_running():
     handle = ctypes.windll.kernel32.OpenMutexW(0x00100000, False, r"Local\EasyKey2-Shell")
     if handle:
@@ -202,9 +214,9 @@ def main():
 
     print("\n== update while an app holds the old text service")
     held = ctypes.WinDLL(str(ROOT / "2.0.0" / "easykey-tip.dll"))
-    code = run(second, "--update")
-    check("exit code 0", code == 0, code)
     new_shell = str(ROOT / "2.0.1" / "EasyKey.exe")
+    code = run_update(second, new_shell)
+    check("exit code 0", code == 0, code)
     check("the new shell replaced the old one", wait_for(lambda: shell_paths() == [new_shell]), shell_paths())
     wait_for(lambda: "2.0.1" in (value(HKCU, RUN, "EasyKey2") or ""))
     expect_installed("2.0.1")

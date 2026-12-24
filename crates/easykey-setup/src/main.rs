@@ -408,6 +408,20 @@ mod app {
                 let _ = slint::quit_event_loop();
             }
         });
+        // Alt+F4 and the taskbar close it like its own button does.
+        ui.window().on_close_requested({
+            let ui = ui.as_weak();
+            move || {
+                let Some(ui) = ui.upgrade() else {
+                    return slint::CloseRequestResponse::HideWindow;
+                };
+                if matches!(ui.get_state(), SetupState::Working | SetupState::Removing) {
+                    return slint::CloseRequestResponse::KeepWindowShown;
+                }
+                ui.invoke_close_window();
+                slint::CloseRequestResponse::HideWindow
+            }
+        });
         ui.show()?;
         if options.update {
             // The person already pressed Update in EasyKey. The window shows
