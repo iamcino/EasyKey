@@ -458,6 +458,25 @@ mod client {
         }
     }
 
+    /// EasyKey is the keyboard chosen for this thread, under `langid` now.
+    /// Always told: who owns the text has not changed.
+    pub fn report_language(owns: bool, langid: u16) {
+        static SEEN: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+        if SEEN.lock().is_ok_and(|mut seen| {
+            !seen.contains(&langid) && {
+                seen.push(langid);
+                true
+            }
+        }) {
+            log(&format!("chosen under {langid:#06x}"));
+        }
+        let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+        if let Ok(mut focus) = FOCUS.lock() {
+            focus.get_or_insert_default().insert(tid, (owns, true));
+        }
+        send_focus(tid, owns, true);
+    }
+
     fn send_focus(tid: u32, owns: bool, chosen: bool) {
         send(IpcMessage::TipFocus(TipFocus {
             schema_version: IPC_SCHEMA_VERSION.into(),
@@ -575,7 +594,8 @@ mod client {
 
 #[cfg(windows)]
 pub use client::{
-    report_focus, report_restored, spawn as spawn_pipe_client, trouble as report_trouble,
+    report_focus, report_language, report_restored, spawn as spawn_pipe_client,
+    trouble as report_trouble,
 };
 
 #[cfg(test)]

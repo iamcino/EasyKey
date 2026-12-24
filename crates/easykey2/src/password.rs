@@ -34,7 +34,7 @@ const SAME_FIELD_WAIT_TAB_SLOW_MS: u64 = 3000;
 /// Another field counts only once the app has kept to it for this long after
 /// Tab. A busy browser first tells of a move that it owed from before the Tab,
 /// and only then of the one to a password field.
-const STEADY_MS: u64 = 200;
+const STEADY_MS: u64 = 400;
 const STEADY_SLOW_MS: u64 = 1000;
 /// And how often it must have said so: on a slow computer that takes longer.
 const SAME_FIELD_TIMES: u32 = 10;
@@ -96,11 +96,11 @@ pub struct Asked {
     pub steady_ms: u64,
 }
 
-/// Had the computer nothing left to give, going by how much of the time of all
+/// Had the computer little left to give, going by how much of the time of all
 /// processors was idle? Then an app may tell of a move long after it was made,
 /// even if it answers at once.
 pub fn is_computer_busy(idle: u64, all: u64) -> bool {
-    all > 0 && idle < all / 10
+    all > 0 && idle < all / 4
 }
 
 /// The answer to take from `reply`, or `None` to ask again.
@@ -352,9 +352,9 @@ mod tests {
             steady_ms,
             ..asked(2, true, 5_000, true)
         };
-        assert_eq!(judge(field(false), after(false, 199)), None);
+        assert_eq!(judge(field(false), after(false, 399)), None);
         assert_eq!(judge(field(false), after(true, 999)), None);
-        for asked in [after(false, 200), after(true, 1000)] {
+        for asked in [after(false, 400), after(true, 1000)] {
             assert_eq!(judge(field(false), asked), Some(Answer::NotPassword));
         }
         // A password is safe to believe at once.
@@ -364,8 +364,8 @@ mod tests {
     #[test]
     fn a_computer_without_idle_time_is_busy() {
         assert!(is_computer_busy(0, 800));
-        assert!(is_computer_busy(79, 800));
-        assert!(!is_computer_busy(80, 800));
+        assert!(is_computer_busy(199, 800));
+        assert!(!is_computer_busy(200, 800));
         assert!(!is_computer_busy(800, 800));
         assert!(!is_computer_busy(0, 0), "not measured yet");
     }

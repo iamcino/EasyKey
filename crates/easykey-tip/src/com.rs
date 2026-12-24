@@ -24,10 +24,10 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, VIRTUAL_KEY, VK_BACK, VK_CAPITAL,
-    VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MBUTTON,
-    VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN,
-    VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB,
+    GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, HKL, VIRTUAL_KEY, VK_BACK,
+    VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MBUTTON, VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT,
+    VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
@@ -115,7 +115,8 @@ fn read_kill_switch() -> bool {
     ITfKeyEventSink,
     ITfCompositionSink,
     ITfThreadMgrEventSink,
-    ITfThreadFocusSink
+    ITfThreadFocusSink,
+    ITfInputProcessorProfileActivationSink
 )]
 struct Tip {
     client_id: Cell<u32>,
@@ -124,7 +125,7 @@ struct Tip {
     dead: Cell<bool>,
     kill_switch: Cell<bool>,
     /// Set from activation to deactivation, with the sinks to take back.
-    thread_mgr: RefCell<Option<(ITfThreadMgr, [u32; 2])>>,
+    thread_mgr: RefCell<Option<(ITfThreadMgr, [u32; 3])>>,
     /// This thread's window is the one the keys go to...
     has_focus: Cell<bool>,
     /// Between `Activate` and `Deactivate`.
@@ -304,10 +305,12 @@ impl Tip_Impl {
         let source: ITfSource = ptim.cast()?;
         let documents: ITfThreadMgrEventSink = self.to_interface();
         let focus: ITfThreadFocusSink = self.to_interface();
+        let profiles: ITfInputProcessorProfileActivationSink = self.to_interface();
         let cookies = unsafe {
             [
                 source.AdviseSink(&ITfThreadMgrEventSink::IID, &documents),
                 source.AdviseSink(&ITfThreadFocusSink::IID, &focus),
+                source.AdviseSink(&ITfInputProcessorProfileActivationSink::IID, &profiles),
             ]
         }
         .map(|cookie| cookie.unwrap_or(TF_INVALID_COOKIE));
@@ -817,6 +820,28 @@ impl ITfKeyEventSink_Impl for Tip_Impl {
     }
     fn OnPreservedKey(&self, _pic: Ref<ITfContext>, _g: *const GUID) -> Result<BOOL> {
         Ok(BOOL(0))
+    }
+}
+
+impl ITfInputProcessorProfileActivationSink_Impl for Tip_Impl {
+    /// From EasyKey under VIE to EasyKey under ENG, Windows keeps this very
+    /// text service and only says so here. The shell looks at the language.
+    fn OnActivated(
+        &self,
+        _kind: u32,
+        langid: u16,
+        clsid: *const GUID,
+        _category: *const GUID,
+        _profile: *const GUID,
+        _layout: HKL,
+        flags: u32,
+    ) -> Result<()> {
+        // SAFETY: Windows passes a class that lives as long as the call.
+        let ours = unsafe { clsid.as_ref() }.is_some_and(|class| *class == CLSID_TIP);
+        if ours && flags & TF_IPSINK_FLAG_ACTIVE != 0 && self.chosen.get() {
+            crate::ipc::report_language(self.has_focus.get() && self.has_text.get(), langid);
+        }
+        Ok(())
     }
 }
 

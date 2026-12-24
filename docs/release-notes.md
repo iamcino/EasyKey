@@ -8,7 +8,7 @@
 - Đổi sang E thì Windows hiện ENG, V hoặc EV thì hiện VIE, và ngược lại. Áp dụng khi Windows có English (United States).
 - Tên bàn phím trong danh sách của Windows không còn dính ký tự lạ.
 - Taskbar chỉ còn một biểu tượng của EasyKey, bỏ chữ V có khung cạnh VIE.
-- Khi máy quá bận, chữ có dấu không còn lọt vào ô mật khẩu lúc vừa bấm Tab.
+- Khi máy bận, EasyKey chờ lâu hơn sau phím Tab rồi mới bỏ dấu, để dấu không lọt vào ô mật khẩu.
 
 ### Về EasyKey
 
@@ -38,7 +38,7 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 - Windows shows ENG for the English mode and VIE for the other two, and choosing one there changes the mode. For Windows with English (United States).
 - Windows lists the keyboard as EasyKey, without strange characters behind the name.
 - One EasyKey icon in the taskbar: the framed V beside VIE is gone.
-- On a very busy computer, marks no longer get into a password box right after Tab.
+- On a busy computer EasyKey waits longer after Tab before it sets marks, to keep them out of password boxes.
 
 ### About EasyKey
 
