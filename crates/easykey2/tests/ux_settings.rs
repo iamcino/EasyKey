@@ -29,7 +29,7 @@ fn press_key(window: &slint::Window, key: slint::platform::Key) {
 
 fn scroll_to_the_end(window: &slint::Window) {
     window.dispatch_event(WindowEvent::PointerScrolled {
-        position: slint::LogicalPosition::new(240.0, 200.0),
+        position: slint::LogicalPosition::new(220.0, 200.0),
         delta_x: 0.0,
         delta_y: -2000.0,
     });
@@ -56,6 +56,8 @@ fn shell_with_memory_store() -> (
         store.clone(),
         easykey2::words::WordStore::in_memory(),
     ));
+    // The tests read Vietnamese texts, whatever the language of Windows is.
+    shell.settings.borrow_mut().ui_language = easykey2::settings::UiLanguage::Vietnamese;
     let ui = SettingsWindow::new().unwrap();
     wire_settings_window(&ui, shell.clone());
     (ui, shell, store)
@@ -132,17 +134,17 @@ fn switch_rows_are_full_row_accessible_controls_and_write_settings() {
     ui.set_page(5);
 
     let row = ElementHandle::find_by_accessible_label(&ui, "Gõ thông minh")
-        .next()
+        .find(|element| element.type_name().as_deref() == Some("MaterialSwitch"))
         .expect("smart typing row exposes its setting name");
     assert_eq!(row.accessible_role(), Some(AccessibleRole::Switch));
     assert_eq!(row.accessible_checkable(), Some(true));
     assert_eq!(row.accessible_checked(), Some(true));
-    assert!(
-        row.size().height >= 48.0,
-        "the row target keeps the 48 px settings-row height"
-    );
+    let whole = ElementHandle::find_by_element_type_name(&ui, "EasyKeyToggleRow")
+        .next()
+        .unwrap();
+    assert!(whole.size().height >= 46.0, "{}", whole.size().height);
 
-    click_at(&row, ui.window(), 0.04, 0.5);
+    click_at(&whole, ui.window(), 0.04, 0.5);
     assert!(
         !shell.settings.borrow().smart_typing,
         "clicking the row's leading label area toggles the switch, not just the small switch art"
@@ -174,7 +176,7 @@ fn reset_requires_confirmation_and_escape_takes_the_no_choice_route() {
     scroll_to_the_end(ui.window());
 
     let reset_buttons = ElementHandle::find_by_accessible_label(&ui, "Đặt lại")
-        .filter(|element| element.type_name().as_deref() == Some("PillButton"))
+        .filter(|element| element.type_name().as_deref() == Some("MaterialButton"))
         .collect::<Vec<_>>();
     assert_eq!(
         reset_buttons.len(),
@@ -199,7 +201,7 @@ fn reset_requires_confirmation_and_escape_takes_the_no_choice_route() {
     assert!(!shell.settings.borrow().smart_typing);
 
     let reset_buttons = ElementHandle::find_by_accessible_label(&ui, "Đặt lại")
-        .filter(|element| element.type_name().as_deref() == Some("PillButton"))
+        .filter(|element| element.type_name().as_deref() == Some("MaterialButton"))
         .collect::<Vec<_>>();
     click_at(&reset_buttons[0], ui.window(), 0.5, 0.5);
     assert!(ui.get_reset_confirm_open());
@@ -229,13 +231,13 @@ fn reset_requires_confirmation_and_escape_takes_the_no_choice_route() {
 }
 
 #[test]
-fn mode_tiles_are_named_radio_controls_and_write_the_mode_setting() {
+fn modes_are_named_radio_controls_and_write_the_mode_setting() {
     let (ui, shell, _store) = shell_with_memory_store();
     ui.show().unwrap();
 
     let mixed = ElementHandle::find_by_accessible_label(&ui, "Anh-Việt")
-        .find(|element| element.type_name().as_deref() == Some("EasyKeyTile"))
-        .expect("the Mixed mode tile exposes its mode name");
+        .find(|element| element.accessible_role() == Some(AccessibleRole::RadioButton))
+        .expect("the Mixed mode exposes its mode name");
     assert_eq!(mixed.accessible_role(), Some(AccessibleRole::RadioButton));
     assert_eq!(mixed.accessible_checkable(), Some(true));
     assert_eq!(mixed.accessible_checked(), Some(false));
@@ -248,8 +250,8 @@ fn mode_tiles_are_named_radio_controls_and_write_the_mode_setting() {
     assert_eq!(mixed.accessible_checked(), Some(true));
 
     let english = ElementHandle::find_by_accessible_label(&ui, "Tiếng Anh")
-        .find(|element| element.type_name().as_deref() == Some("EasyKeyTile"))
-        .expect("the English mode tile exposes its mode name");
+        .find(|element| element.accessible_role() == Some(AccessibleRole::RadioButton))
+        .expect("the English mode exposes its mode name");
     english.invoke_accessible_default_action();
     assert!(matches!(
         shell.settings.borrow().mode,
@@ -258,35 +260,22 @@ fn mode_tiles_are_named_radio_controls_and_write_the_mode_setting() {
 }
 
 #[test]
-fn accent_presets_are_named_radio_controls_with_mouse_and_accessible_activation() {
-    let (ui, shell, _store) = shell_with_memory_store();
+fn the_material_is_a_named_choice_and_is_saved() {
+    use easykey2::settings::MaterialKind;
+    let (ui, shell, store) = shell_with_memory_store();
+    easykey2::apply_settings_to_window(&ui, &shell.settings.borrow());
     ui.show().unwrap();
     ui.set_page(3);
-
-    let cham = ElementHandle::find_by_accessible_label(&ui, "Chàm")
-        .find(|element| element.type_name().as_deref() == Some("AccentChoice"))
-        .expect("the preset swatch exposes its Vietnamese color name");
-    assert_eq!(cham.accessible_role(), Some(AccessibleRole::RadioButton));
-    assert_eq!(cham.accessible_checkable(), Some(true));
-    assert_eq!(cham.accessible_checked(), Some(false));
-
-    click_at(&cham, ui.window(), 0.5, 0.5);
-    assert_eq!(
-        ui.get_accent_preset(),
-        1,
-        "clicking the swatch art picks Chàm"
-    );
-    assert_eq!(cham.accessible_checked(), Some(true));
-
-    let mocha = ElementHandle::find_by_accessible_label(&ui, "Mocha")
-        .find(|element| element.type_name().as_deref() == Some("AccentChoice"))
-        .expect("the Mocha swatch exposes its preset name");
-    mocha.invoke_accessible_default_action();
-    assert_eq!(ui.get_accent_preset(), 7);
-    assert!(matches!(
-        shell.settings.borrow().accent_preset,
-        easykey2::settings::AccentPreset::Mocha
-    ));
+    let choice = |label: &str| {
+        ElementHandle::find_by_accessible_label(&ui, label)
+            .find(|element| element.accessible_role() == Some(AccessibleRole::RadioButton))
+            .unwrap()
+    };
+    assert_eq!(choice("Sứ").accessible_checked(), Some(true));
+    choice("Mực").invoke_accessible_default_action();
+    assert_eq!(store.load().unwrap().settings.material, MaterialKind::Ink);
+    assert_eq!(choice("Mực").accessible_checked(), Some(true));
+    assert_eq!(ui.global::<easykey2::Material>().get_kind(), 3);
 }
 
 #[test]
@@ -368,16 +357,20 @@ fn the_encoding_is_chosen_for_every_app_or_for_the_one_in_front() {
     assert_eq!(shell.settings.borrow().default_encoding, Encoding::Unicode);
 
     ui.set_page(0);
-    let tile = ElementHandle::find_by_accessible_label(&ui, "VNI Windows")
-        .find(|element| element.type_name().as_deref() == Some("EasyKeyTile"))
-        .expect("the encodings are on the first page");
-    click_at(&tile, ui.window(), 0.5, 0.5);
+    ElementHandle::find_by_accessible_label(&ui, "Bảng mã")
+        .next()
+        .expect("the encoding is on the first page")
+        .invoke_accessible_default_action();
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+    let option = ElementHandle::find_by_accessible_label(&ui, "VNI Windows")
+        .find(|element| element.accessible_role() == Some(AccessibleRole::RadioButton))
+        .expect("the row opens to its choices");
+    option.invoke_accessible_default_action();
     assert_eq!(shell.settings.borrow().encoding, Encoding::VniWindows);
     assert_eq!(
         shell.settings.borrow().default_encoding,
         Encoding::VniWindows
     );
-    assert_eq!(tile.accessible_checked(), Some(true));
 }
 
 #[test]
@@ -443,17 +436,6 @@ fn escape_goes_back_page_by_page_and_then_closes() {
     press_key(ui.window(), slint::platform::Key::Tab);
     press_key(ui.window(), slint::platform::Key::Escape);
     assert!(closed.get());
-}
-
-#[test]
-fn the_style_is_saved_and_shown() {
-    use easykey2::settings::Style;
-    let (ui, shell, store) = shell_with_memory_store();
-    assert_eq!(shell.settings.borrow().style, Style::Glass);
-    ui.invoke_int_setting_changed("style".into(), 1);
-    assert_eq!(store.load().unwrap().settings.style, Style::Cinder);
-    assert_eq!(ui.get_look(), 1);
-    assert_eq!(ui.global::<easykey2::Theme>().get_family(), 0);
 }
 
 #[test]

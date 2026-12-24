@@ -61,7 +61,11 @@ const CASES: &[(&str, &str, usize)] = &[
 /// Handles messages until none came for `quiet`. A box that never stops
 /// sending itself messages must not hold the test for ever.
 fn pump(quiet: Duration, escapes: &mut usize) {
-    let limit = Instant::now() + quiet + Duration::from_secs(5);
+    pump_within(quiet, Duration::from_secs(5), escapes);
+}
+
+fn pump_within(quiet: Duration, limit: Duration, escapes: &mut usize) {
+    let limit = Instant::now() + quiet + limit;
     let mut end = Instant::now() + quiet;
     let mut msg = MSG::default();
     let mut seen = std::collections::BTreeMap::<(u32, usize), usize>::new();
@@ -85,9 +89,13 @@ fn pump(quiet: Duration, escapes: &mut usize) {
             if matches!(msg.message, WM_SYSKEYDOWN | WM_SYSKEYUP) {
                 continue;
             }
+            let start = Instant::now();
             unsafe {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+            }
+            if start.elapsed() > Duration::from_secs(1) {
+                println!("message {:#x} took {:?}", msg.message, start.elapsed());
             }
             end = Instant::now() + quiet;
             assert!(
@@ -266,10 +274,31 @@ fn text_box(class: PCWSTR, store: bool) -> (HWND, HWND) {
         // Windows lets a process take the foreground after a key press.
         press(VK_MENU, false);
         press(VK_MENU, true);
+        let start = Instant::now();
         let _ = SetForegroundWindow(window);
         let _ = SetFocus(Some(edit));
-        pump(Duration::from_millis(500), &mut 0);
-        assert_eq!(GetForegroundWindow(), window, "no foreground window here");
+        let focused = start.elapsed();
+        // The first box of a process makes Windows load all it needs for
+        // text, from a cold disk on a new machine. Typing starts after that.
+        static FIRST: AtomicBool = AtomicBool::new(true);
+        let first = FIRST.swap(false, Ordering::Relaxed);
+        let limit = Duration::from_secs(if first { 60 } else { 5 });
+        pump_within(Duration::from_millis(500), limit, &mut 0);
+        if first {
+            println!("first box: focus {focused:?}, ready {:?}", start.elapsed());
+        }
+        // A new machine opens windows of its own at any time, and Windows may
+        // refuse to put ours back. A click it never refuses.
+        let limit = Instant::now() + Duration::from_secs(30);
+        while GetForegroundWindow() != window {
+            let front = title_of(GetForegroundWindow());
+            println!("{front:?} is in front");
+            assert!(Instant::now() < limit, "{front:?} stays in front");
+            click_into(window);
+            pump(Duration::from_millis(500), &mut 0);
+            let _ = SetFocus(Some(edit));
+            pump(Duration::from_millis(500), &mut 0);
+        }
     }
     (window, edit)
 }
@@ -455,6 +484,14 @@ fn select_keyboard(kind: u32, langid: u16, class: GUID, profile: GUID, layout: H
 }
 
 fn select_easykey() {
+    // Apart from the rest, to tell our own time from that of Windows.
+    let start = Instant::now();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        CoCreateInstance::<_, ITfTextInputProcessor>(&CLSID_TIP, None, CLSCTX_INPROC_SERVER)
+            .expect("the text service");
+    }
+    println!("the text service loads in {:?}", start.elapsed());
     select_keyboard(
         TF_PROFILETYPE_INPUTPROCESSOR,
         LANGID_VI_VN,
@@ -581,19 +618,29 @@ fn run_in_notepad(path: &str, langid: u16) {
         to_front();
         pump(Duration::from_secs(3), &mut 0);
     }
-    let ui = unsafe {
-        let window = GetForegroundWindow();
-        let thread = GetWindowThreadProcessId(window, None);
-        // Notepad keeps one process for all files, and with it the keyboard
-        // of the test before.
-        let limit = Instant::now() + Duration::from_secs(20);
-        while GetKeyboardLayout(thread).0 as usize as u16 != langid {
-            assert!(Instant::now() < limit, "Notepad keeps another keyboard");
+    // Notepad keeps one process for all files, and with it the keyboard of
+    // the test before. Look for its window each time: right after the start
+    // another one may stand in front, or Notepad still replaces its own.
+    let limit = Instant::now() + Duration::from_secs(60);
+    let ui = loop {
+        to_front();
+        unsafe {
+            let window = GetForegroundWindow();
+            let thread = GetWindowThreadProcessId(window, None);
+            let layout = GetKeyboardLayout(thread).0 as usize;
+            if title().contains(&name) && layout as u16 == langid {
+                break OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap();
+            }
+            assert!(
+                Instant::now() < limit,
+                "{:?} keeps the keyboard {layout:#x}",
+                title()
+            );
             let layout = LPARAM(langid as isize | (langid as isize) << 16);
-            PostMessageW(Some(window), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), layout).unwrap();
-            pump(Duration::from_millis(500), &mut 0);
+            // The window may be gone by now; the next round finds the new one.
+            let _ = PostMessageW(Some(window), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), layout);
         }
-        OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap()
+        pump(Duration::from_millis(500), &mut 0);
     };
     // Alt+Z goes from Vietnamese to mixed to English and back.
     let switch = || {
@@ -651,11 +698,16 @@ fn run_in_notepad(path: &str, langid: u16) {
             let busy = round % 2 == 1 && !limited;
             let host = if busy { "busy Notepad" } else { "Notepad" };
             score.judge(&format!("{path} {host} {keys:?}"), || {
-                to_front();
                 // The box must be empty before the first key: a slow Notepad may
                 // still be reading the keys of the case before.
                 let limit = Instant::now() + Duration::from_secs(30);
                 loop {
+                    to_front();
+                    // A tip or the toolbar of Notepad may hold the keyboard.
+                    if focused_box().is_none() {
+                        click_into(unsafe { GetForegroundWindow() });
+                        pump(Duration::from_millis(300), &mut 0);
+                    }
                     type_keys("@<");
                     pump(Duration::from_millis(300), &mut 0);
                     let left = focused_box().map(text_of);

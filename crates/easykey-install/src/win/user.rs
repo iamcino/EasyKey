@@ -4,6 +4,7 @@
 use super::{known_folder, quoted, registry, Handle, Wide};
 use crate::legacy::{is_legacy_image, run_value_points_to_legacy, LEGACY_RUN_VALUES};
 use crate::names::*;
+use crate::season;
 use std::io;
 use std::path::{Path, PathBuf};
 use windows::core::{s, w, BOOL, GUID, PCWSTR};
@@ -52,6 +53,55 @@ pub fn set_autostart(shell: Option<&Path>) -> io::Result<()> {
         }
         None => registry::delete_value(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE),
     }
+}
+
+/// What a person chooses in the installer that belongs to their settings.
+/// `None` leaves the setting as it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Choices {
+    /// A name from [`MATERIALS`], or [`CHRISTMAS`].
+    pub material: Option<String>,
+    pub start_with_windows: Option<bool>,
+}
+
+pub fn leave_choices(choices: &Choices) -> io::Result<()> {
+    let start = choices
+        .start_with_windows
+        .map(|on| if on { "1" } else { "0" });
+    let values: Vec<_> = [
+        (CHOSEN_MATERIAL, choices.material.as_deref()),
+        (CHOSEN_START, start),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some((name, registry::Value::Text(value?))))
+    .collect();
+    if values.is_empty() {
+        return Ok(());
+    }
+    registry::set(HKEY_CURRENT_USER, SETTINGS_KEY, &values)
+}
+
+/// The choices, once: they are gone after this.
+pub fn take_choices() -> Choices {
+    let take = |name| {
+        let value = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, name)?;
+        registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, name).ok()?;
+        Some(value)
+    };
+    Choices {
+        material: take(CHOSEN_MATERIAL),
+        start_with_windows: take(CHOSEN_START).map(|value| value == "1"),
+    }
+}
+
+/// The material that this user's settings name now.
+pub fn material_in_use() -> Option<String> {
+    let settings = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, SETTINGS_VALUE)?;
+    let settings: serde_json::Value = serde_json::from_str(&settings).ok()?;
+    if settings.get("christmas").and_then(|on| on.as_bool()) == Some(true) && season::is_now() {
+        return Some(CHRISTMAS.to_owned());
+    }
+    Some(settings.get("material")?.as_str()?.to_owned())
 }
 
 /// Adds the Vietnamese profile to this user's keyboards, or removes it.

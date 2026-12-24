@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+use easykey2::settings::MaterialKind;
 use easykey2::settings::{InputMethod, UiLanguage};
 use easykey2::tray::TrayAction;
 use easykey2::{
@@ -23,15 +25,43 @@ type Shell = ShellState<easykey2::settings::registry::RegistrySettingsStore>;
 #[cfg(windows)]
 type TrayCell = Rc<RefCell<Option<easykey2::tray::native::TrayController>>>;
 
+/// The installer asked what this user wants before there were settings.
+#[cfg(windows)]
+fn take_setup_choices(shell: &Shell) {
+    let choices = easykey_install::win::user::take_choices();
+    if choices == Default::default() {
+        return;
+    }
+    {
+        let mut settings = shell.settings.borrow_mut();
+        if let Some(material) = choices.material.as_deref() {
+            settings.christmas = material == easykey_install::names::CHRISTMAS;
+            if !settings.christmas {
+                settings.material = MaterialKind::parse_wire(material).unwrap_or_default();
+            }
+        }
+        if let Some(start) = choices.start_with_windows {
+            settings.start_with_windows = start;
+        }
+    }
+    shell.save_and_publish();
+}
+
 /// The notice has the colours of the window.
 #[cfg(windows)]
 fn notice_look(ui: &SettingsWindow) -> easykey2::notice::Look {
-    let theme = ui.global::<easykey2::Theme>();
+    let material = ui.global::<easykey2::Material>();
+    let sheet = ui.global::<easykey2::Sheet>();
     let rgb = |color: slint::Color| [color.red(), color.green(), color.blue()];
     easykey2::notice::Look {
-        dark: theme.get_dark(),
-        accent: rgb(theme.get_accent_fill()),
-        on_accent: rgb(theme.get_on_accent()),
+        dark: ui.global::<easykey2::Theme>().get_dark(),
+        paper: rgb(sheet.get_fill()),
+        ink: rgb(material.get_ink()),
+        soft_ink: rgb(material.get_ink2()),
+        radius: sheet.get_radius(),
+        tile_radius: material.get_r_small(),
+        accent: rgb(material.get_fill()),
+        on_accent: rgb(material.get_on_fill()),
     }
 }
 
@@ -76,6 +106,10 @@ fn main() -> Result<(), slint::PlatformError> {
     };
 
     let shell = Rc::new(ShellState::load(store));
+    #[cfg(windows)]
+    if !smoke {
+        take_setup_choices(&shell);
+    }
     let ui = SettingsWindow::new()?;
     apply_settings_to_window(&ui, &shell.settings.borrow());
     easykey2::apply_windows_motion_preference(&ui);
@@ -94,8 +128,10 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(windows)]
     {
         let dark = ui.global::<easykey2::Theme>().get_dark();
-        *tray_cell.borrow_mut() =
-            easykey2::tray::native::TrayController::build(&shell.settings.borrow(), dark);
+        let marks = ui.global::<easykey2::Logo>().get_tray().to_rgba8();
+        *tray_cell.borrow_mut() = marks.and_then(|marks| {
+            easykey2::tray::native::TrayController::build(marks, &shell.settings.borrow(), dark)
+        });
         if let Some(tray) = tray_cell.borrow_mut().as_mut() {
             tray.set_legacy_notice(legacy_detection.notice(), &shell.settings.borrow());
         }
@@ -188,8 +224,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 if settings.switch_notice {
                     notice_window.show(&settings, notice_look(&ui));
                 }
-                if settings.switch_beep {
-                    easykey2::notice_win::beep();
+                if settings.sounds {
+                    easykey2::look::play_mode(&settings);
                 }
             });
         }
@@ -369,8 +405,6 @@ fn main() -> Result<(), slint::PlatformError> {
         onboarding = None;
     } else if let Some(ob) = onboarding.as_mut() {
         apply_settings_to_onboarding(ob, &shell.settings.borrow());
-        ob.set_show_legacy_import(legacy_settings_root_exists());
-        ob.set_legacy_import(shell.settings.borrow().legacy_import_requested);
         easykey2::apply_windows_motion_preference(ob);
         #[cfg(windows)]
         wire_onboarding(
@@ -457,35 +491,15 @@ fn answer_signal(
 }
 
 #[cfg(windows)]
-fn legacy_settings_root_exists() -> bool {
-    use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, HKEY_CURRENT_USER, KEY_READ,
-    };
-    let subkey: Vec<u16> = "Software\\EasyKey\0".encode_utf16().collect();
-    let mut key = std::ptr::null_mut();
-    let status =
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut key) };
-    if status == 0 {
-        unsafe { RegCloseKey(key) };
-        true
-    } else {
-        false
-    }
-}
-
-#[cfg(not(windows))]
-fn legacy_settings_root_exists() -> bool {
-    false
-}
-
-#[cfg(windows)]
 fn sync_tray(
     tray_cell: &Rc<RefCell<Option<easykey2::tray::native::TrayController>>>,
     shell: &Shell,
-    dark: bool,
+    ui: &SettingsWindow,
 ) {
     if let Some(tray) = tray_cell.borrow_mut().as_mut() {
-        tray.sync(&shell.settings.borrow(), dark);
+        let new_version = !ui.get_new_version().version.is_empty();
+        let dark = ui.global::<easykey2::Theme>().get_dark();
+        tray.sync(&shell.settings.borrow(), dark, new_version);
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
 }
@@ -495,7 +509,7 @@ fn sync_tray(
 fn show_state(ui: &SettingsWindow, shell: &Shell, tray_cell: &TrayCell) {
     apply_settings_to_window(ui, &shell.settings.borrow());
     apply_front_to_window(ui, shell);
-    sync_tray(tray_cell, shell, ui.global::<easykey2::Theme>().get_dark());
+    sync_tray(tray_cell, shell, ui);
 }
 
 #[cfg(windows)]
@@ -509,8 +523,7 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
         ui.on_settings_applied(move || {
             if let Some(ui) = weak.upgrade() {
                 apply_front_to_window(&ui, &shell);
-                let dark = ui.global::<easykey2::Theme>().get_dark();
-                sync_tray(&tray_cell, &shell, dark);
+                sync_tray(&tray_cell, &shell, &ui);
                 if easykey2::update_win::is_installed() {
                     easykey2::update_win::sync_autostart(&shell.settings.borrow());
                 }
@@ -522,6 +535,7 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
         let shell = shell.clone();
         let weak = ui.as_weak();
         let convert_cell = Rc::new(RefCell::new(None));
+        let panel = Rc::new(TrayPanel::default());
         ui.on_tray_action(move |raw| {
             let action = TrayAction::from_i32(raw);
             match action {
@@ -533,13 +547,18 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
                         }
                         let by_tray = action == TrayAction::ShowByTray;
                         if by_tray {
-                            place_by_tray(ui.window());
+                            place_by_tray(ui.window(), 12.0);
                         }
                         cino_ui::window::bring_to_front(ui.window());
                         // Its size and scale are only known for sure now.
                         if by_tray {
-                            place_by_tray(ui.window());
+                            place_by_tray(ui.window(), 12.0);
                         }
+                    }
+                }
+                TrayAction::TogglePanel => {
+                    if let Some(ui) = weak.upgrade() {
+                        panel.toggle(&ui, &shell);
                     }
                 }
                 TrayAction::ConvertText => open_convert(&shell, &convert_cell),
@@ -561,9 +580,120 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
     spawn_tray_event_threads(ui.as_weak());
 }
 
-/// Put the window by the tray icon that was just clicked.
+/// The small panel by the tray icon. It is made when it opens and gone when
+/// it closes.
 #[cfg(windows)]
-fn place_by_tray(window: &slint::Window) {
+#[derive(Default)]
+struct TrayPanel {
+    held: RefCell<Option<(easykey2::TrayWindow, slint::Timer)>>,
+    closed: std::cell::Cell<Option<std::time::Instant>>,
+}
+
+#[cfg(windows)]
+impl TrayPanel {
+    fn toggle(self: &Rc<Self>, ui: &SettingsWindow, shell: &Rc<Shell>) {
+        // A click on the icon takes the focus away first, and that closes the
+        // panel: the same click must not open it again.
+        const SAME_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
+        let just_closed = self
+            .closed
+            .take()
+            .is_some_and(|at| at.elapsed() < SAME_CLICK);
+        if self.held.borrow().is_some() {
+            self.close();
+        } else if !just_closed {
+            self.open(ui, shell);
+        }
+    }
+
+    fn close(self: &Rc<Self>) {
+        let Some((window, motion)) = self.held.take() else {
+            return;
+        };
+        self.closed.set(Some(std::time::Instant::now()));
+        let _ = window.hide();
+        // Not from inside the window's own callback.
+        slint::Timer::single_shot(std::time::Duration::from_millis(1), move || {
+            drop((window, motion));
+        });
+    }
+
+    fn open(self: &Rc<Self>, ui: &SettingsWindow, shell: &Rc<Shell>) {
+        use slint::winit_030::winit::event::WindowEvent;
+        use slint::winit_030::winit::platform::windows::WindowExtWindows;
+        use slint::winit_030::{EventResult, WinitWindowAccessor};
+
+        let Ok(window) = easykey2::TrayWindow::new() else {
+            return;
+        };
+        easykey2::apply_windows_motion_preference(&window);
+        easykey2::apply_to_panel(&window, ui, &shell.settings.borrow());
+
+        // What closes the panel, before it acts.
+        let closing = |act: fn(&SettingsWindow)| {
+            let panel = self.clone();
+            let weak = ui.as_weak();
+            move || {
+                panel.close();
+                if let Some(ui) = weak.upgrade() {
+                    act(&ui);
+                }
+            }
+        };
+        window.on_dismissed(closing(|_| {}));
+        window.on_open_window(closing(|ui| {
+            ui.invoke_tray_action(TrayAction::ShowByTray.as_i32());
+        }));
+        window.on_open_convert(closing(|ui| ui.invoke_open_convert()));
+        window.on_update_now(closing(|ui| ui.invoke_update_now()));
+        window.on_update_later(closing(|ui| ui.invoke_update_later()));
+        {
+            let shell = shell.clone();
+            let main = ui.as_weak();
+            let panel = window.as_weak();
+            window.on_mode_chosen(move |value| {
+                let mode = easykey2::mode_from_index(value);
+                shell.change_for_front(|settings, front| settings.choose_mode(front, mode));
+                let (Some(ui), Some(panel)) = (main.upgrade(), panel.upgrade()) else {
+                    return;
+                };
+                apply_settings_to_window(&ui, &shell.settings.borrow());
+                ui.invoke_settings_applied();
+                easykey2::apply_to_panel(&panel, &ui, &shell.settings.borrow());
+                if shell.settings.borrow().sounds {
+                    easykey2::look::play_mode(&shell.settings.borrow());
+                }
+            });
+        }
+        if window.show().is_err() {
+            return;
+        }
+        let panel = self.clone();
+        window.window().on_winit_window_event(move |_, event| {
+            if matches!(event, WindowEvent::Focused(false)) {
+                let panel = panel.clone();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || panel.close());
+            }
+            EventResult::Propagate
+        });
+        // The clear edge for the shadow lies over the edge of the screen.
+        let gap = 12.0 - window.get_margin();
+        place_by_tray(window.window(), gap);
+        cino_ui::window::bring_to_front(window.window());
+        // Its size and scale are only known for sure now.
+        place_by_tray(window.window(), gap);
+        window
+            .window()
+            .with_winit_window(|window| window.set_skip_taskbar(true));
+        let motion = easykey2::watch_windows_motion_preference(&window);
+        *self.held.borrow_mut() = Some((window, motion));
+    }
+}
+
+/// Put the window by the tray icon that was just clicked, `gap` points from
+/// the edges of the screen.
+#[cfg(windows)]
+fn place_by_tray(window: &slint::Window, gap: f32) {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -592,7 +722,7 @@ fn place_by_tray(window: &slint::Window) {
         (click.x, click.y),
         (size.width as i32, size.height as i32),
         (work.left, work.top, work.right, work.bottom),
-        (12.0 * window.scale_factor()) as i32,
+        (gap * window.scale_factor()) as i32,
     );
     window.set_position(slint::PhysicalPosition::new(x, y));
 }
@@ -636,7 +766,7 @@ fn spawn_tray_event_threads(weak: slint::Weak<SettingsWindow>) {
             let weak = weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
-                    ui.invoke_tray_action(TrayAction::ShowByTray.as_i32());
+                    ui.invoke_tray_action(TrayAction::TogglePanel.as_i32());
                 }
             });
         }
@@ -851,7 +981,7 @@ fn wire_shortcut_files(ui: &SettingsWindow, shell: &Rc<Shell>) {
         };
         let settings = shell.settings.borrow();
         let written = std::fs::write(path, easykey2::shortcut_file::write(&settings.shortcuts));
-        let english = settings.ui_language == UiLanguage::English;
+        let english = settings.in_english();
         let count = settings.shortcuts.len();
         let status = match (written.is_ok(), english) {
             (true, false) => format!("Đã lưu {count} mục"),
@@ -936,7 +1066,6 @@ fn wire_onboarding(
                 UiLanguage::Vietnamese
             };
             settings.onboarding_completed = true;
-            settings.legacy_import_requested = ob.get_legacy_import();
         }
         shell.save_and_publish();
         let _ = ob.hide();

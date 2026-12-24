@@ -6,7 +6,6 @@ use serde::Deserialize;
 pub const MANIFEST_FILE: &str = "easykey-update.json";
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
-pub const RELEASES_PAGE: &str = "https://github.com/iamcino/EasyKey/releases";
 
 /// Asked in order; the second host answers when the first does not.
 pub const MANIFEST_URLS: [&str; 2] = [

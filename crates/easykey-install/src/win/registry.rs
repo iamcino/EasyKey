@@ -1,6 +1,7 @@
 //! Small registry helpers, always in the 64-bit view.
 
 use super::Wide;
+use std::ffi::c_void;
 use std::io;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN32_ERROR};
@@ -68,20 +69,23 @@ pub fn set(root: HKEY, key: &str, values: &[(&str, Value)]) -> io::Result<()> {
 
 /// An empty `name` reads the key's default value.
 pub fn text(root: HKEY, key: &str, name: &str) -> Option<String> {
-    let mut buffer = vec![0u16; 4096];
-    let mut size = (buffer.len() * 2) as u32;
-    let status = unsafe {
+    let (key, name) = (Wide::new(key), Wide::new(name));
+    let read = |buffer: Option<*mut c_void>, size: &mut u32| unsafe {
         RegGetValueW(
             root,
-            Wide::new(key).ptr(),
-            Wide::new(name).ptr(),
+            key.ptr(),
+            name.ptr(),
             RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
             None,
-            Some(buffer.as_mut_ptr().cast()),
-            Some(&mut size),
+            buffer,
+            Some(size),
         )
+        .ok()
     };
-    status.ok().ok()?;
+    let mut size = 0;
+    read(None, &mut size).ok()?;
+    let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+    read(Some(buffer.as_mut_ptr().cast()), &mut size).ok()?;
     let units = (size as usize / 2).saturating_sub(1);
     Some(String::from_utf16_lossy(&buffer[..units]))
 }

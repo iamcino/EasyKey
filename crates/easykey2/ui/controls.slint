@@ -1,23 +1,67 @@
-// EasyKey shell controls that extend kit behavior without editing cino-ui.
+// EasyKey's own rows and sheets, on the materials of cino-ui.
 
-import { Theme, Lang, Motion, InputModality, FocusRing, PillButton, ScrollBar, Icon, Fluent } from "@cino-ui";
+import {
+    Theme, Lang, InputModality, FocusRing, ScrollBar, Icon, IconData, Fluent, Motion,
+    Material, MaterialPart, MaterialSurface, MaterialRule, MaterialRow, MaterialOption, MaterialSwitch, MaterialButton,
+} from "@cino-ui";
+import { Ground, Sheet } from "brand.slint";
 
-// What lies over a window. The software renderer cannot blur what is behind,
-// so glass is solid here, or the text below would show through.
-global Sheet {
-    out property <brush> fill: Theme.glass && !Theme.high-contrast
-        ? (Theme.dark ? #161c26 : #f7f9fc).mix(Theme.accent, 0.94)
-        : Theme.glass-popup;
+component Title inherits Text {
+    color: Material.ink;
+    font-size: Theme.fs-body;
+    line-height-factor: 1.21;
+    wrap: word-wrap;
 }
 
-// A settings row at the 48 px height. cino-ui v0.10 uses 8 px vertical
-// padding and a 36 px trailing minimum, which makes even one-line rows 52 px;
-// the EasyKey layout needs 48 px rows so the System page fits 780 x 660.
-export component KeycapPlus inherits Text {
-    text: "+";
-    color: Theme.label2;
-    font-size: Theme.fs-sub;
-    vertical-alignment: center;
+component Words inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    // The control beside it says the title already.
+    in property <bool> named-elsewhere: false;
+    alignment: center;
+    horizontal-stretch: 1;
+    if !root.named-elsewhere: Title { text: root.title; }
+    if root.named-elsewhere: Title { text: root.title; accessible-role: none; }
+    if root.subtitle != "": Text {
+        text: root.subtitle;
+        color: Material.ink2;
+        font-size: Theme.fs-sub;
+        line-height-factor: 1.21;
+        wrap: word-wrap;
+    }
+}
+
+// Rows on one surface, with a name over it.
+export component Card inherits VerticalLayout {
+    in property <string> title;
+    spacing: 6px;
+    if root.title != "": HorizontalLayout {
+        padding-left: 16px;
+        Text {
+            text: root.title;
+            color: Material.ink2;
+            font-size: Theme.fs-sub;
+            font-weight: 500;
+        }
+    }
+    MaterialSurface {
+        height: rows.preferred-height;
+        rows := VerticalLayout {
+            height: self.preferred-height;
+            padding-top: 3px;
+            padding-bottom: 4px;
+            @children
+        }
+    }
+}
+
+export component RowLine {
+    height: 1px;
+    MaterialRule {
+        x: 16px;
+        y: -2px;
+        width: root.width - 32px;
+    }
 }
 
 export component EasyKeyRow {
@@ -25,35 +69,16 @@ export component EasyKeyRow {
     in property <string> subtitle;
 
     HorizontalLayout {
-        padding-left: Theme.sp-4;
-        padding-right: Theme.sp-4;
-        padding-top: Theme.sp-1;
-        padding-bottom: Theme.sp-1;
-        spacing: Theme.sp-4;
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            spacing: 0px;
-            Text {
-                text: root.title;
-                color: Theme.label;
-                font-size: Theme.fs-body;
-                line-height-factor: 1.21;
-                font-weight: 500;
-                wrap: word-wrap;
-            }
-            if root.subtitle != "": Text {
-                text: root.subtitle;
-                color: Theme.label2;
-                font-size: Theme.fs-sub;
-                line-height-factor: 1.21;
-                wrap: word-wrap;
-            }
-        }
+        padding-left: 16px;
+        padding-right: 14px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: Theme.sp-3;
+        Words { title: root.title; subtitle: root.subtitle; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 0;
-            min-height: 40px;
+            min-height: 34px;
             HorizontalLayout {
                 spacing: 8px;
                 @children
@@ -62,235 +87,76 @@ export component EasyKeyRow {
     }
 }
 
-// A settings switch row with the row-level hit target. The kit ToggleRow
-// keeps pointer activation on the 44 x 26 switch art; this composition makes
-// the whole row the same switch control while preserving the kit visual
-// language, keyboard operation, focus ring, and accessible checked state.
+// The whole row turns the switch, not only its picture.
 export component EasyKeyToggleRow inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in-out property <bool> checked;
-    in property <bool> enabled: true;
     callback toggled(bool);
-    out property <bool> has-focus: fs.has-focus;
+    out property <bool> has-focus: switch.has-focus;
 
-    accessible-role: switch;
-    accessible-checkable: true;
-    accessible-checked: root.checked;
-    accessible-label: root.title;
-    accessible-action-default => { root.activate(); }
-
-    function activate() {
-        if (!root.enabled) { return; }
-        root.checked = !root.checked;
-        root.toggled(root.checked);
-    }
-
-    Rectangle {
-        background: ta.has-hover ? Theme.sidebar-sel : transparent;
-        border-radius: Theme.r-control;
-        animate background { duration: Motion.fast; }
-    }
-
-    HorizontalLayout {
-        padding-left: Theme.sp-4;
-        padding-right: Theme.sp-4;
-        padding-top: Theme.sp-1;
-        padding-bottom: Theme.sp-1;
-        spacing: Theme.sp-4;
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            spacing: 0px;
-            Text {
-                text: root.title;
-                color: Theme.label;
-                font-size: Theme.fs-body;
-                line-height-factor: 1.21;
-                font-weight: 500;
-                wrap: word-wrap;
-            }
-            if root.subtitle != "": Text {
-                text: root.subtitle;
-                color: Theme.label2;
-                font-size: Theme.fs-sub;
-                line-height-factor: 1.21;
-                wrap: word-wrap;
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 0;
-            min-height: 40px;
-            Rectangle {
-                width: 44px;
-                height: 26px;
-                border-radius: self.height / 2;
-                background: root.checked ? Theme.accent : Theme.control-off;
-                border-width: root.checked ? 0px : 1px;
-                border-color: Theme.switch-off-border;
-                opacity: root.enabled ? 1.0 : 0.5;
-                animate background { duration: Motion.base; easing: ease-in-out; }
-                Rectangle {
-                    x: root.checked ? parent.width - self.width - 2.5px : 2.5px;
-                    y: 2.5px;
-                    width: Theme.glass && ta.pressed ? 25px : 21px;
-                    height: 21px;
-                    border-radius: self.height / 2;
-                    background: ta.pressed ? Theme.knob-pressed : Theme.knob;
-                    border-width: Theme.glass && ta.pressed ? 1px : 0px;
-                    border-color: Theme.glass-pill-border;
-                    drop-shadow-blur: Theme.glass && ta.pressed ? 5px : 3px;
-                    drop-shadow-color: Theme.knob-shadow;
-                    drop-shadow-offset-y: 1px;
-                    animate x, width, background { duration: Motion.fast; easing: ease-out; }
-                }
-            }
-        }
-    }
-
-    fs := FocusScope {
-        enabled: root.enabled;
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        key-pressed(event) => {
-            if (event.text == Key.Space || event.text == Key.Return) {
-                root.activate();
-                return accept;
-            }
-            reject
-        }
-        focus-gained(reason) => {
-            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
-            if (reason == FocusReason.pointer-click) { InputModality.pointer(); }
-        }
-    }
-    Rectangle {
-        width: 0px;
-        height: 0px;
-        clip: false;
-        FocusRing { focused: fs.has-focus; x: -4px; y: -4px; width: root.width + 8px; height: root.height + 8px; }
-    }
     ta := TouchArea {
-        enabled: root.enabled;
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
         }
         clicked => {
-            fs.focus();
-            root.activate();
+            switch.take-focus();
+            root.checked = !root.checked;
+            Material.touched(root.checked ? 2 : 3);
+            root.toggled(root.checked);
+        }
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: Theme.sp-3;
+        Words { title: root.title; subtitle: root.subtitle; named-elsewhere: true; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            min-height: 34px;
+            switch := MaterialSwitch {
+                label: root.title;
+                checked <=> root.checked;
+                toggled(on) => { root.toggled(on); }
+            }
         }
     }
 }
 
-// A mode radio row at the 46 px geometry. cino-ui v0.10's RadioRow keeps
-// the right visual language but its v0.10 font metrics measure 49 px in the
-// real shell; keeping the title/subtitle line boxes adjacent preserves the
-// design's 46 px row without reducing font size, target width, or outer gaps.
-// One of a few choices side by side. The chosen one is filled with the accent.
-export component EasyKeyTile inherits Rectangle {
+// A way to a list or another page.
+export component ValueRow inherits MaterialRow {
     in property <string> title;
-    in property <string> badge;
-    in property <bool> selected: false;
-    in property <bool> shown: true;
-    callback clicked();
-    callback navigate(bool);
-    public function choose() {
-        InputModality.tab();
-        fs.focus();
-        root.clicked();
-    }
-    out property <bool> has-focus: fs.has-focus;
+    text: root.title;
+    rule: false;
+}
 
-    accessible-role: radio-button;
-    accessible-checkable: true;
-    accessible-checked: root.selected;
-    accessible-label: root.title;
-    accessible-action-default => { root.clicked(); }
-
-    // Equal widths, whatever the text.
-    preferred-width: 0px;
-    max-width: root.shown ? 10000px : 0px;
-    horizontal-stretch: 1;
-    height: (root.badge != "" ? 60px : 34px) + Theme.line-grow;
-    border-radius: Theme.r-control;
-    background: root.selected ? Theme.accent-fill
-        : ta.has-hover ? Theme.sidebar-sel : transparent;
-    border-width: Theme.high-contrast ? 1px : 0px;
-    border-color: Theme.label;
-    animate background { duration: Motion.fast; }
-
-    HorizontalLayout {
-        alignment: center;
-        spacing: Theme.sp-2;
-        if root.badge != "": VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 32px + Theme.line-grow;
-                height: 32px + Theme.line-grow;
-                border-radius: Theme.r-control;
-                background: root.selected ? Theme.on-accent.with-alpha(0.18) : Theme.pill-bg;
-                Text {
-                    width: 100%;
-                    height: 100%;
-                    text: root.badge;
-                    color: root.selected ? Theme.on-accent : Theme.label;
-                    font-size: Theme.fs-heading;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+// A choice that opens in its place, and shuts once it is made.
+export component ChoiceRow inherits VerticalLayout {
+    in property <string> text;
+    in property <IconData> icon;
+    in property <[string]> options;
+    in-out property <int> current;
+    in property <bool> rule: false;
+    callback selected(int);
+    public function shut() { row.open = false; }
+    row := MaterialRow {
+        text: root.text;
+        icon: root.icon;
+        rule: root.rule;
+        value: root.options[root.current];
+        expandable: true;
+        for option[i] in root.options: MaterialOption {
+            text: option;
+            checked: i == root.current;
+            clicked => {
+                root.current = i;
+                root.selected(i);
+                row.open = false;
+                row.take-focus();
             }
-        }
-        Text {
-            text: root.title;
-            color: root.selected ? Theme.on-accent : Theme.label;
-            font-size: root.badge != "" ? Theme.fs-heading : Theme.fs-body;
-            font-weight: root.selected ? 600 : 500;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-
-    fs := FocusScope {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        // One Tab stop for the row: the chosen tile.
-        focus-on-tab-navigation: root.selected;
-        key-pressed(event) => {
-            if (event.text == Key.UpArrow || event.text == Key.LeftArrow) {
-                root.navigate(false);
-                return accept;
-            }
-            if (event.text == Key.DownArrow || event.text == Key.RightArrow) {
-                root.navigate(true);
-                return accept;
-            }
-            if (event.text == Key.Space || event.text == Key.Return) {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
-        focus-gained(reason) => {
-            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
-            if (reason == FocusReason.pointer-click) { InputModality.pointer(); }
-        }
-    }
-    FocusRing { focused: fs.has-focus; x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px; }
-    ta := TouchArea {
-        width: 100%;
-        height: 100%;
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
-        }
-        clicked => {
-            fs.focus();
-            root.clicked();
         }
     }
 }
@@ -348,9 +214,9 @@ export component EasyKeyConfirmSheet inherits Rectangle {
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             background: Sheet.fill;
-            border-radius: Theme.r-group;
+            border-radius: Sheet.radius;
             border-width: 1px;
-            border-color: Theme.glass-border;
+            border-color: Material.ink.with-alpha(0.12);
             drop-shadow-blur: 24px;
             drop-shadow-color: Theme.shadow;
             drop-shadow-offset-y: 8px;
@@ -362,26 +228,26 @@ export component EasyKeyConfirmSheet inherits Rectangle {
                     text: root.heading;
                     font-size: Theme.fs-title;
                     font-weight: 700;
-                    color: Theme.label;
+                    color: Material.ink;
                     wrap: word-wrap;
                 }
                 if root.body != "": Text {
                     text: root.body;
                     font-size: Theme.fs-body;
                     line-height-factor: Theme.lh-body;
-                    color: Theme.label2;
+                    color: Material.ink2;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
                     padding-top: 6px;
                     spacing: 8px;
                     alignment: end;
-                    confirm-button := PillButton {
+                    confirm-button := MaterialButton {
                         text: root.confirm-text;
                         primary: self.has-focus;
                         clicked => { root.confirmed(); }
                     }
-                    cancel-button := PillButton {
+                    cancel-button := MaterialButton {
                         text: root.cancel-text;
                         primary: !confirm-button.has-focus;
                         clicked => { root.cancelled(); }
@@ -414,17 +280,17 @@ export component EasyKeyTextField {
 
     public function focus-input() { input.focus(); }
 
-    height: 32px;
-    min-width: 120px;
+    height: 36px + Theme.line-grow;
+    min-width: 90px;
     horizontal-stretch: 1;
     accessible-role: text-input;
     accessible-label: root.placeholder;
 
     Rectangle {
-        background: Theme.group-alt;
-        border-radius: Theme.r-control;
+        background: Material.ink.with-alpha(0.05);
+        border-radius: Material.r-small;
         border-width: 1px;
-        border-color: input.has-focus ? Theme.accent : Theme.separator;
+        border-color: input.has-focus ? Material.words : Material.ink.with-alpha(0.22);
         FocusRing { focused: input.has-focus; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
     }
     if root.text == "": Text {
@@ -434,7 +300,7 @@ export component EasyKeyTextField {
         height: 100%;
         overflow: elide;
         text: root.placeholder;
-        color: Theme.label2;
+        color: Material.ink2;
         font-size: Theme.fs-body;
         vertical-alignment: center;
     }
@@ -444,7 +310,7 @@ export component EasyKeyTextField {
         height: 100%;
         width: parent.width - 20px;
         text <=> root.text;
-        color: Theme.label;
+        color: Material.ink;
         font-size: Theme.fs-body;
         vertical-alignment: center;
         single-line: true;
@@ -478,17 +344,15 @@ export struct ListPair {
 
 component ShortForm inherits Rectangle {
     in property <string> text;
-    background: Theme.pill-bg;
-    border-radius: Theme.r-control;
-    border-width: 1px;
-    border-color: Theme.separator;
+    background: Material.ink.with-alpha(0.06);
+    border-radius: Material.r-small;
     height: 28px + Theme.line-grow;
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
         Text {
             text: root.text;
-            color: Theme.label;
+            color: Material.ink;
             font-size: Theme.fs-body;
             font-weight: 600;
             vertical-alignment: center;
@@ -512,10 +376,10 @@ component EasyKeyListItem {
 
     Rectangle {
         border-radius: Theme.r-control;
-        background: root.highlighted ? Theme.accent.with-alpha(0.18)
-            : fs.has-focus || ta.has-hover || x-ta.has-hover ? Theme.sidebar-sel : transparent;
+        background: root.highlighted ? Material.fill.with-alpha(0.18)
+            : fs.has-focus || ta.has-hover || x-ta.has-hover ? Material.ink.with-alpha(0.06) : transparent;
         border-width: fs.has-focus ? 1px : 0px;
-        border-color: Theme.accent-fill;
+        border-color: Material.words;
         animate background { duration: Motion.fast; }
     }
     fs := FocusScope {
@@ -542,19 +406,19 @@ component EasyKeyListItem {
         padding-right: 6px;
         spacing: 12px;
         if root.editable: VerticalLayout {
-            width: 132px * (Theme.fs-body / 14px);
+            width: 96px * (Theme.fs-body / 14px);
             alignment: center;
             HorizontalLayout {
                 alignment: start;
                 ShortForm {
-                    max-width: 132px * (Theme.fs-body / 14px);
+                    max-width: 96px * (Theme.fs-body / 14px);
                     text: root.pair.short;
                 }
             }
         }
         Text {
             text: root.editable ? root.pair.full : root.text;
-            color: Theme.label;
+            color: Material.ink;
             font-size: Theme.fs-body;
             vertical-alignment: center;
             overflow: elide;
@@ -566,7 +430,7 @@ component EasyKeyListItem {
                 width: 30px;
                 height: 30px;
                 border-radius: Theme.r-control;
-                background: x-ta.has-hover ? Theme.pill-bg : transparent;
+                background: x-ta.has-hover ? Material.ink.with-alpha(0.08) : transparent;
                 accessible-role: button;
                 accessible-label: Lang.t("Xoá", "Remove");
                 accessible-action-default => { root.remove(); }
@@ -574,7 +438,7 @@ component EasyKeyListItem {
                     width: 16px;
                     height: 16px;
                     icon: Fluent.delete;
-                    color: x-ta.has-hover ? Theme.danger-text : Theme.label2;
+                    color: x-ta.has-hover ? Theme.danger-text : Material.ink2;
                 }
                 x-ta := TouchArea {
                     mouse-cursor: pointer;
@@ -587,6 +451,9 @@ component EasyKeyListItem {
 
 export component EasyKeyListSheet {
     in property <string> title;
+    /// The caption above stays: it drags the window and has the way back.
+    in property <length> caption: 44px;
+    in property <length> window-height;
     in property <string> description;
     in property <[string]> items;
     /// The two parts of each item, for a list of pairs.
@@ -598,9 +465,8 @@ export component EasyKeyListSheet {
     in property <string> second-placeholder;
     in property <string> count-text: Lang.t(root.items.length + " mục", root.items.length + (root.items.length == 1 ? " item" : " items"));
     in property <string> empty-text: Lang.t("Chưa có mục nào", "Nothing here yet");
-    in property <string> hint: Lang.t("Enter để thêm · Delete xoá dòng đang chọn · Esc để đóng", "Enter adds · Delete removes the selected row · Esc closes");
+    in property <string> hint: Lang.t("Enter thêm · Delete xoá · Esc đóng", "Enter adds · Delete removes · Esc closes");
     in property <string> add-text: Lang.t("Thêm", "Add");
-    in property <string> done-text: Lang.t("Xong", "Done");
     in property <string> error;
     in property <string> highlight;
 
@@ -621,8 +487,9 @@ export component EasyKeyListSheet {
     property <int> second-wanted;
     out property <bool> composition-active: input.composition-active;
 
+    y: root.caption;
     width: 100%;
-    height: 100%;
+    height: root.window-height - root.caption;
     accessible-role: AccessibleRole.region;
     accessible-label: root.title;
     init => { input.focus-input(); }
@@ -641,8 +508,18 @@ export component EasyKeyListSheet {
         }
     }
 
-    Rectangle { background: Theme.scrim; }
     TouchArea { }
+    Rectangle {
+        clip: true;
+        // The same ground as that of the window, in the same place.
+        Rectangle {
+            x: 0px;
+            y: -root.caption;
+            width: root.width;
+            height: root.height + root.caption;
+            Ground { }
+        }
+    }
 
     FocusScope {
         width: root.width;
@@ -656,42 +533,15 @@ export component EasyKeyListSheet {
         }
 
         Rectangle {
-            width: min(root.paired ? 600px : 480px, root.width - 48px);
-            height: min(560px, root.height - 48px);
-            x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
-            background: Sheet.fill;
-            border-radius: Theme.r-group;
-            border-width: 1px;
-            border-color: Theme.glass-border;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: Theme.shadow;
-
             VerticalLayout {
                 padding: 20px;
+                padding-top: 4px;
                 spacing: 12px;
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: root.title;
-                        font-size: Theme.fs-title;
-                        font-weight: 700;
-                        color: Theme.label;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: root.count-text;
-                        font-size: Theme.fs-sub;
-                        color: Theme.label2;
-                        vertical-alignment: center;
-                    }
-                }
                 if root.description != "": Text {
                     text: root.description;
                     font-size: Theme.fs-sub;
-                    color: Theme.label2;
+                    color: Material.ink2;
                     wrap: word-wrap;
                 }
 
@@ -718,7 +568,7 @@ export component EasyKeyListSheet {
                         submit => { root.submit-input(); }
                         changed wanted => { self.focus-input(); }
                     }
-                    PillButton {
+                    MaterialButton {
                         text: root.editing != "" ? Lang.t("Lưu", "Save") : root.add-text;
                         primary: true;
                         clicked => {
@@ -743,14 +593,9 @@ export component EasyKeyListSheet {
                     text <=> root.query;
                 }
 
-                Rectangle {
+                MaterialSurface {
                     vertical-stretch: 1;
                     min-height: 120px;
-                    background: Theme.glass ? Theme.group-alt : Theme.group-alt.with-alpha(0.5);
-                    border-radius: Theme.r-control;
-                    border-width: 1px;
-                    border-color: Theme.separator;
-                    clip: true;
 
                     if root.items.length == 0: VerticalLayout {
                         alignment: center;
@@ -758,21 +603,23 @@ export component EasyKeyListSheet {
                         Text {
                             text: root.empty-text;
                             font-size: Theme.fs-body;
-                            color: Theme.label2;
+                            color: Material.ink2;
                             horizontal-alignment: center;
                         }
                         if root.examples.length > 0: HorizontalLayout {
                             alignment: center;
                             spacing: Theme.sp-2;
-                            for pair in root.examples: PillButton {
+                            for pair in root.examples: MaterialButton {
                                 text: pair.short + " → " + pair.full;
                                 clicked => { root.add(pair.short, pair.full); }
                             }
                         }
                     }
                     list := Flickable {
-                        width: parent.width;
-                        height: parent.height;
+                        x: 2px;
+                        y: 3px;
+                        width: parent.width - 4px;
+                        height: parent.height - 7px;
                         content-width: self.width;
                         VerticalLayout {
                             padding: 4px;
@@ -812,15 +659,16 @@ export component EasyKeyListSheet {
                     Text {
                         text: root.hint;
                         font-size: Theme.fs-sub;
-                        color: Theme.label2;
+                        color: Material.ink2;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
-                    PillButton {
-                        text: root.done-text;
-                        primary: true;
-                        clicked => { root.close(); }
+                    Text {
+                        text: root.count-text;
+                        font-size: Theme.fs-sub;
+                        color: Material.ink2;
+                        vertical-alignment: center;
                     }
                 }
             }

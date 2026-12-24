@@ -1,5 +1,5 @@
-use easykey2::{UpdateErrorWindow, UpdateNoticeWindow};
-use i_slint_backend_testing::ElementHandle;
+use easykey2::{NewVersion, TrayWindow};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::ComponentHandle;
 use std::cell::Cell;
@@ -26,59 +26,105 @@ fn click(element: &ElementHandle, window: &slint::Window) {
     });
 }
 
+/// Lets what follows a changed property happen.
+fn settle() {
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(500));
+}
+
+fn named(ui: &impl ComponentHandle, label: &str, role: AccessibleRole) -> Option<ElementHandle> {
+    ElementHandle::find_by_accessible_label(ui, label)
+        .find(|element| element.accessible_role() == Some(role))
+}
+
 #[test]
-fn update_dialogs_focus_primary_and_escape_takes_the_no_choice_route() {
+fn a_new_version_is_offered_in_the_panel_and_on_the_system_page() {
     i_slint_backend_testing::init_no_event_loop();
+    let button = |ui: &TrayWindow, label: &str| named(ui, label, AccessibleRole::Button);
+    let panel = TrayWindow::new().unwrap();
+    panel.show().unwrap();
+    assert!(button(&panel, "Cập nhật").is_none());
 
-    let notice = UpdateNoticeWindow::new().unwrap();
-    notice.show().unwrap();
-    assert!(
-        notice.get_update_has_focus(),
-        "Update is the initial keyboard default in the notice"
-    );
-    let notice_later = Rc::new(Cell::new(false));
-    let notice_closed = Rc::new(Cell::new(false));
-    notice.on_later({
-        let notice_later = notice_later.clone();
-        move || notice_later.set(true)
+    let news = NewVersion {
+        version: "2.0.1".into(),
+        size: "8,4 MB".into(),
+        ..Default::default()
+    };
+    panel.set_new_version(news.clone());
+    let clicks = Rc::new(Cell::new((0, 0)));
+    panel.on_update_now({
+        let clicks = clicks.clone();
+        move || clicks.set((clicks.get().0 + 1, clicks.get().1))
     });
-    notice.on_close_window({
-        let notice_closed = notice_closed.clone();
-        move || notice_closed.set(true)
+    panel.on_update_later({
+        let clicks = clicks.clone();
+        move || clicks.set((clicks.get().0, clicks.get().1 + 1))
     });
-    press_escape(notice.window());
-    assert!(notice_later.get(), "notice Esc chooses Later, not Update");
-    assert!(
-        notice_closed.get(),
-        "notice Esc closes through the no-choice route"
-    );
+    button(&panel, "Cập nhật")
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert_eq!(clicks.get(), (1, 0));
+    button(&panel, "Để sau")
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert_eq!(clicks.get(), (1, 1));
 
-    let notice_x = UpdateNoticeWindow::new().unwrap();
-    notice_x.show().unwrap();
-    let x_later = Rc::new(Cell::new(false));
-    notice_x.on_later({
-        let x_later = x_later.clone();
-        move || x_later.set(true)
+    let ui = easykey2::SettingsWindow::new().unwrap();
+    ui.show().unwrap();
+    ui.set_page(4);
+    ui.set_new_version(NewVersion {
+        problem: "Chữ ký không khớp.".into(),
+        ..news
     });
-    let caption_buttons =
-        ElementHandle::find_by_element_type_name(&notice_x, "CaptionButton").collect::<Vec<_>>();
-    let close_button = caption_buttons.last().expect("caption close button exists");
-    click(close_button, notice_x.window());
-    assert!(x_later.get(), "notice X chooses Later, not Update");
-
-    let error = UpdateErrorWindow::new().unwrap();
-    error.show().unwrap();
     assert!(
-        error.get_retry_has_focus(),
-        "Download again is the initial keyboard default in the error dialog"
+        named(&ui, "Cập nhật", AccessibleRole::Button).is_none(),
+        "a file that is not genuine cannot be installed"
     );
-    let error_closed = Rc::new(Cell::new(false));
-    error.on_close_window({
-        let error_closed = error_closed.clone();
-        move || error_closed.set(true)
+    assert!(named(&ui, "Thử lại", AccessibleRole::Button).is_none());
+    let closed = Rc::new(Cell::new(false));
+    ui.on_update_later({
+        let closed = closed.clone();
+        move || closed.set(true)
     });
-    press_escape(error.window());
-    assert!(error_closed.get(), "error Esc closes without retrying");
+    // The first "Đóng" is the window's own.
+    ElementHandle::find_by_accessible_label(&ui, "Đóng")
+        .filter(|item| item.accessible_role() == Some(AccessibleRole::Button))
+        .last()
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert!(closed.get());
+}
+
+#[test]
+fn the_panel_knows_the_modes_that_are_shown_and_closes_with_escape() {
+    i_slint_backend_testing::init_no_event_loop();
+    let panel = TrayWindow::new().unwrap();
+    panel.show().unwrap();
+    let chosen = Rc::new(Cell::new(-1));
+    panel.on_mode_chosen({
+        let chosen = chosen.clone();
+        move |mode| chosen.set(mode)
+    });
+    let radio = |label: &str| named(&panel, label, AccessibleRole::RadioButton);
+    radio("Anh-Việt")
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert_eq!(chosen.get(), 1);
+    panel.set_only_two_modes(true);
+    panel.set_mode(0);
+    settle();
+    assert!(radio("Anh-Việt").is_none());
+    radio("Tiếng Anh")
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert_eq!(chosen.get(), 2);
+
+    let dismissed = Rc::new(Cell::new(false));
+    panel.on_dismissed({
+        let dismissed = dismissed.clone();
+        move || dismissed.set(true)
+    });
+    press_escape(panel.window());
+    assert!(dismissed.get());
 }
 
 #[test]
@@ -87,21 +133,20 @@ fn mode_arrows_follow_visible_choices_and_move_focus() {
     i_slint_backend_testing::init_no_event_loop();
     let ui = easykey2::SettingsWindow::new().unwrap();
     ui.show().unwrap();
-    let first = ElementHandle::find_by_element_type_name(&ui, "EasyKeyTile")
-        .next()
-        .unwrap();
+    let first = named(&ui, "Tiếng Việt", AccessibleRole::RadioButton).unwrap();
     ui.set_mode(2);
     click(&first, ui.window());
     assert_eq!(ui.get_mode(), 0);
     for (two, key, expected) in [
         (false, Key::DownArrow, 1),
         (false, Key::DownArrow, 2),
-        (false, Key::DownArrow, 0),
-        (false, Key::UpArrow, 2),
-        (true, Key::UpArrow, 0),
+        (false, Key::DownArrow, 2),
+        (false, Key::UpArrow, 1),
         (true, Key::DownArrow, 2),
+        (true, Key::UpArrow, 0),
     ] {
         ui.set_only_two_modes(two);
+        settle();
         ui.window()
             .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
         assert_eq!(ui.get_mode(), expected);

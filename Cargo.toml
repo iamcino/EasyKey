@@ -25,6 +25,10 @@ strip = true
 [profile.release.package.easykey-engine]
 opt-level = 3
 
+# Paints the surfaces of the windows.
+[profile.release.package.cino-ui]
+opt-level = 3
+
 # What `tools/package.py --dev` builds: as fast to use as a release, but
 # quicker to build. Unoptimised, each key and each frame takes 5 times longer.
 [profile.trial]

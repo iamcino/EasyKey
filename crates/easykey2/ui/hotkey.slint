@@ -3,10 +3,10 @@
 
 import {
     Theme, Lang,
-    PillButton,
+    Material, MaterialButton,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
-import { GlassBackdrop } from "brand.slint";
+import { Ground } from "brand.slint";
 import { EasyKeyTextField } from "controls.slint";
 
 export component HotkeyCaptureWindow inherits Window {
@@ -15,11 +15,11 @@ export component HotkeyCaptureWindow inherits Window {
     background: transparent;
     default-font-family: Theme.font;
     preferred-width: 420px;
-    preferred-height: 250px;
+    preferred-height: 274px;
     min-width: 420px;
-    min-height: 250px;
+    min-height: 274px;
     max-width: 420px;
-    max-height: 250px;
+    max-height: 274px;
 
     in property <WindowFrame> frame: {
         active: true, resizable: false, minimize: false, maximize: false,
@@ -72,9 +72,11 @@ export component HotkeyCaptureWindow inherits Window {
     }
 
     WindowShell {
+        x: 0px;
+        y: 0px;
         frame: root.frame;
         maximized: false;
-        GlassBackdrop { }
+        Ground { }
         FocusScope {
             width: 100%;
             height: 100%;
@@ -120,15 +122,15 @@ export component HotkeyCaptureWindow inherits Window {
                     spacing: 5px;
                     Text {
                         text: root.for-convert ? Lang.t("Phím chuyển mã nhanh", "Convert keys") : Lang.t("Đổi phím chuyển", "Change switch keys");
-                        color: Theme.label;
+                        color: Material.ink;
                         font-size: Theme.fs-title;
                         font-weight: 600;
                         wrap: word-wrap;
                     }
                     Text {
-                        text: root.for-convert ? Lang.t("Bấm tổ hợp bạn muốn, ví dụ Ctrl + Alt + U, rồi bấm Lưu. Esc để giữ như cũ.", "Press the keys you want, such as Ctrl + Alt + U, then Save. Esc keeps things as they are.")
-                            : Lang.t("Bấm tổ hợp bạn muốn, ví dụ Alt + Z hoặc Ctrl + Alt + Shift, rồi bấm Lưu. Esc để giữ như cũ.", "Press the keys you want, such as Alt + Z or Ctrl + Alt + Shift, then Save. Esc keeps the old ones.");
-                        color: Theme.label2;
+                        text: root.for-convert ? Lang.t("Bấm tổ hợp mới rồi Lưu, ví dụ Ctrl + Alt + U.", "Press the new keys, then Save. For example: Ctrl + Alt + U.")
+                            : Lang.t("Bấm tổ hợp mới rồi Lưu, ví dụ Alt + Z hoặc Ctrl + Alt + Shift.", "Press the new keys, then Save. For example: Alt + Z or Ctrl + Alt + Shift.");
+                        color: Material.ink2;
                         font-size: Theme.fs-body;
                         wrap: word-wrap;
                     }
@@ -151,16 +153,16 @@ export component HotkeyCaptureWindow inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: end;
-                    save-button := PillButton {
+                    save-button := MaterialButton {
                         text: Lang.t("Lưu", "Save");
                         primary: true;
                         clicked => { root.save-hotkey(root.hotkey-text); }
                     }
-                    if root.can-remove: PillButton {
+                    if root.can-remove: MaterialButton {
                         text: Lang.t("Bỏ phím", "Remove");
                         clicked => { root.remove-hotkey(); }
                     }
-                    PillButton {
+                    MaterialButton {
                         text: Lang.t("Huỷ", "Cancel");
                         clicked => { root.cancel(); }
                     }

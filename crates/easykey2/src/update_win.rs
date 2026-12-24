@@ -4,12 +4,9 @@
 //! time. Nothing is installed without a click on "Update".
 
 use crate::settings::registry::RegistrySettingsStore;
-use crate::settings::{Settings, UiLanguage};
-use crate::{
-    apply_theme_to_component, apply_windows_motion_preference, bind_frame_for, SettingsWindow,
-    ShellState, UpdateErrorWindow, UpdateNoticeWindow,
-};
-use easykey_install::manifest::{pinned_thumbprints, Manifest, RELEASES_PAGE};
+use crate::settings::Settings;
+use crate::{NewVersion, SettingsWindow, ShellState};
+use easykey_install::manifest::{pinned_thumbprints, Manifest};
 use easykey_install::package::{check, is_genuine, Check, CheckError, PackageError, Update};
 use easykey_install::win::fetch::WinHttp;
 use easykey_install::win::signature::Authenticode;
@@ -17,7 +14,7 @@ use easykey_install::win::{machine, user};
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::cell::{Cell, RefCell};
 use std::os::windows::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -50,22 +47,16 @@ pub fn sync_autostart(settings: &Settings) {
     }
 }
 
-struct Held<W> {
-    window: W,
-    _frame: Timer,
-}
-
 pub struct Updater {
     ui: slint::Weak<SettingsWindow>,
     shell: Rc<ShellState<RegistrySettingsStore>>,
-    this: Weak<Updater>,
     /// Startup and 6-hour checks.
     timers: [Timer; 2],
     busy: Cell<bool>,
     /// "Later" holds until the shell restarts or the person asks.
     postponed: RefCell<Option<String>>,
-    notice: RefCell<Option<Held<UpdateNoticeWindow>>>,
-    error: RefCell<Option<Held<UpdateErrorWindow>>>,
+    /// The package that waits for a click.
+    offered: RefCell<Option<(Manifest, PathBuf)>>,
 }
 
 thread_local! {
@@ -75,15 +66,13 @@ thread_local! {
 
 impl Updater {
     pub fn start(ui: &SettingsWindow, shell: Rc<ShellState<RegistrySettingsStore>>) -> Rc<Self> {
-        let updater = Rc::new_cyclic(|this| Updater {
+        let updater = Rc::new(Updater {
             ui: ui.as_weak(),
             shell,
-            this: this.clone(),
             timers: Default::default(),
             busy: Cell::new(false),
             postponed: RefCell::default(),
-            notice: RefCell::default(),
-            error: RefCell::default(),
+            offered: RefCell::default(),
         });
         UPDATER.with(|slot| *slot.borrow_mut() = Rc::downgrade(&updater));
 
@@ -100,6 +89,24 @@ impl Updater {
             move || {
                 if let Some(updater) = updater.upgrade() {
                     updater.check(true);
+                }
+            }
+        });
+        ui.on_update_now({
+            let updater = Rc::downgrade(&updater);
+            move || {
+                if let Some(updater) = updater.upgrade() {
+                    updater.accepted();
+                }
+            }
+        });
+        ui.on_update_later({
+            let updater = Rc::downgrade(&updater);
+            move || {
+                if let Some(updater) = updater.upgrade() {
+                    let version = updater.offered.take().map(|(m, _)| m.version.to_string());
+                    updater.postponed.replace(version);
+                    updater.show(NewVersion::default());
                 }
             }
         });
@@ -120,7 +127,7 @@ impl Updater {
     }
 
     fn english(&self) -> bool {
-        self.shell.settings.borrow().ui_language == UiLanguage::English
+        self.shell.settings.borrow().in_english()
     }
 
     fn status(&self, vi: &str, en: &str) {
@@ -176,10 +183,14 @@ impl Updater {
             self.resume_typing();
         }
         match result.update {
-            Update::None => self.status(
-                &format!("Đang dùng bản mới nhất · kiểm tra lúc {time}"),
-                &format!("Up to date · checked at {time}"),
-            ),
+            Update::None => {
+                self.offered.take();
+                self.show(NewVersion::default());
+                self.status(
+                    &format!("Đang dùng bản mới nhất · kiểm tra lúc {time}"),
+                    &format!("Up to date · checked at {time}"),
+                );
+            }
             Update::Ready(manifest, path) => {
                 let version = manifest.version.to_string();
                 self.status(
@@ -197,7 +208,7 @@ impl Updater {
                     &format!("Chưa tải được bản {version} lúc {time}"),
                     &format!("Version {version} was not downloaded at {time}"),
                 );
-                // The dialog is about a file that is not genuine (R-UPD-3).
+                // The block is about a file that is not genuine (R-UPD-3).
                 // A lost connection only needs the status line.
                 if matches!(error, PackageError::NotGenuine) {
                     self.report(&version);
@@ -213,134 +224,90 @@ impl Updater {
         }
     }
 
-    fn offer(&self, manifest: Manifest, path: PathBuf) {
-        if let Some(held) = self.notice.borrow().as_ref() {
-            cino_ui::window::bring_to_front(held.window.window());
-            return;
+    /// What waits for the person, in the window, the panel and the tray icon.
+    fn show(&self, news: NewVersion) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_new_version(news);
+            ui.invoke_settings_applied();
         }
-        let Ok(window) = UpdateNoticeWindow::new() else {
-            return;
-        };
+    }
+
+    fn offer(&self, manifest: Manifest, path: PathBuf) {
         let english = self.english();
-        apply_theme_to_component(&window, &self.shell.settings.borrow());
-        apply_windows_motion_preference(&window);
-        let version = manifest.version.to_string();
         let notes = if english {
             &manifest.notes.en
         } else {
             &manifest.notes.vi
         };
-        window.set_new_version(version.as_str().into());
-        window.set_current_version(RUNNING.into());
-        window.set_size_text(size_text(manifest.size, english).into());
-        window.set_notes(crate::shared_string_model(
-            notes
-                .iter()
-                .take(3)
-                .map(|note| note.chars().take(90).collect()),
-        ));
+        self.show(NewVersion {
+            version: manifest.version.to_string().into(),
+            size: size_text(manifest.size, english).into(),
+            notes: crate::shared_string_model(
+                notes
+                    .iter()
+                    .take(3)
+                    .map(|note| note.chars().take(90).collect()),
+            ),
+            problem: Default::default(),
+        });
+        self.offered.replace(Some((manifest, path)));
+    }
 
-        window.on_drag_window({
-            let window = window.as_weak();
-            move || {
-                if let Some(window) = window.upgrade() {
-                    cino_ui::window::drag(window.window());
-                }
-            }
-        });
-        window.on_release_notes(open_releases);
-        let this = self.this.clone();
-        window.on_later(move || {
-            if let Some(updater) = this.upgrade() {
-                updater.postponed.replace(Some(version.clone()));
-            }
-        });
-        let this = self.this.clone();
-        window.on_close_window(move || close_later(&this));
-        let this = self.this.clone();
-        window.on_update_now(move || {
-            if let Some(updater) = this.upgrade() {
-                updater.install(&manifest, &path);
-                close_later(&this);
-            }
-        });
-        if window.show().is_ok() {
-            let frame = bind_frame_for(&window, false, false, |window, frame| {
-                window.set_frame(frame);
-            });
-            self.notice.replace(Some(Held {
-                window,
-                _frame: frame,
-            }));
+    /// The click on "Update", or on "Try again" after a failure.
+    fn accepted(&self) {
+        let offered = self.offered.take();
+        self.show(NewVersion::default());
+        match offered {
+            Some((manifest, path)) => self.install(manifest, path),
+            None => self.check(true),
         }
     }
 
     fn report(&self, version: &str) {
-        if self.error.borrow().is_some() {
-            return;
-        }
-        let Ok(window) = UpdateErrorWindow::new() else {
-            return;
+        self.offered.take();
+        let problem = if self.english() {
+            "The signature of the file did not match, so EasyKey deleted it. Nothing was changed."
+        } else {
+            "Chữ ký của file tải về không khớp nên EasyKey đã xoá file. Chưa có gì bị thay đổi."
         };
-        apply_theme_to_component(&window, &self.shell.settings.borrow());
-        apply_windows_motion_preference(&window);
-        window.set_new_version(version.into());
-        window.set_current_version(RUNNING.into());
-        window.on_drag_window({
-            let window = window.as_weak();
-            move || {
-                if let Some(window) = window.upgrade() {
-                    cino_ui::window::drag(window.window());
-                }
-            }
+        self.show(NewVersion {
+            version: version.into(),
+            problem: problem.into(),
+            ..Default::default()
         });
-        window.on_open_releases(open_releases);
-        let this = self.this.clone();
-        window.on_close_window(move || close_later(&this));
-        let this = self.this.clone();
-        window.on_retry_download(move || {
-            if let Some(updater) = this.upgrade() {
-                updater.check(true);
-                close_later(&this);
-            }
-        });
-        if window.show().is_ok() {
-            let frame = bind_frame_for(&window, false, false, |window, frame| {
-                window.set_frame(frame);
-            });
-            self.error.replace(Some(Held {
-                window,
-                _frame: frame,
-            }));
-        }
     }
 
     /// The installer asks for permission, replaces this shell and starts
     /// the new one.
-    fn install(&self, manifest: &Manifest, path: &Path) {
+    fn install(&self, manifest: Manifest, path: PathBuf) {
         // Held until the installer ends: nobody can swap the file between
         // this last verification and its start.
         let guard = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ)
-            .open(path);
+            .open(&path);
         let version = manifest.version.to_string();
-        if guard.is_err() || !is_genuine(&Authenticode, manifest, path) {
+        if guard.is_err() || !is_genuine(&Authenticode, &manifest, &path) {
             drop(guard);
-            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(&path);
             self.report(&version);
             return;
         }
-        let mut command = Command::new(path);
+        let mut command = Command::new(&path);
         command.arg("--update");
-        if self.english() {
-            command.arg("--english");
-        }
+        command.arg(if self.english() {
+            "--english"
+        } else {
+            "--vietnamese"
+        });
         match command.spawn() {
             Ok(mut installer) => {
                 std::thread::spawn(move || {
                     let _ = installer.wait();
                     drop(guard);
+                    // Still here, so it was not installed: say no when
+                    // Windows asks, for one.
+                    on_updater(move |updater| updater.offer(manifest, path));
                 });
             }
             Err(error) => {
@@ -359,28 +326,8 @@ fn on_updater(act: impl FnOnce(&Updater) + Send + 'static) {
     });
 }
 
-/// Hides both dialogs now and frees them after the callback that asked.
-fn close_later(updater: &Weak<Updater>) {
-    let Some(updater) = updater.upgrade() else {
-        return;
-    };
-    let notice = updater.notice.take();
-    let error = updater.error.take();
-    if let Some(held) = &notice {
-        let _ = held.window.hide();
-    }
-    if let Some(held) = &error {
-        let _ = held.window.hide();
-    }
-    Timer::single_shot(Duration::from_millis(1), move || drop((notice, error)));
-}
-
 fn package_dir() -> std::io::Result<PathBuf> {
     Ok(user::user_data_dir()?.join("update"))
-}
-
-fn open_releases() {
-    let _ = Command::new("explorer.exe").arg(RELEASES_PAGE).spawn();
 }
 
 fn local_time() -> String {

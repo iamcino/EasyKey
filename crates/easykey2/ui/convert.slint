@@ -2,10 +2,10 @@
 
 import {
     Theme, Lang, InputModality,
-    PillButton, Segmented, Switch, ScrollBar, FocusRing,
+    Material, MaterialSurface, MaterialButton, MaterialSwitch, KeyPicker, ScrollBar, FocusRing,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
-import { GlassBackdrop } from "brand.slint";
+import { Ground } from "brand.slint";
 
 component TextBox {
     in property <string> label;
@@ -38,7 +38,7 @@ component TextBox {
         y: 2px;
         width: max(parent.width - 16px, 0px);
         text: root.placeholder;
-        color: Theme.label2;
+        color: Material.ink2;
         font-size: Theme.fs-body;
         wrap: word-wrap;
     }
@@ -54,9 +54,9 @@ component TextBox {
             width: flick.width;
             height: flick.content-height;
             text <=> root.text;
-            color: Theme.label;
-            selection-background-color: Theme.accent-fill;
-            selection-foreground-color: Theme.on-accent;
+            color: Material.ink;
+            selection-background-color: Material.fill;
+            selection-foreground-color: Material.on-fill;
             font-size: Theme.fs-body;
             single-line: false;
             wrap: word-wrap;
@@ -87,14 +87,9 @@ component TextBox {
 }
 
 // One side: its encoding on top, the text, and what can be done with it.
-component Side inherits Rectangle {
+component Side inherits MaterialSurface {
     in property <string> title;
     in property <string> note;
-    in property <bool> focused;
-    background: Theme.group;
-    border-radius: Theme.r-group;
-    border-width: 1px;
-    border-color: root.focused ? Theme.accent : Theme.separator;
     horizontal-stretch: 1;
     vertical-stretch: 1;
     // Both sides get the same width, whatever their texts.
@@ -105,7 +100,7 @@ component Side inherits Rectangle {
         HorizontalLayout {
             Text {
                 text: root.title;
-                color: Theme.label;
+                color: Material.ink;
                 font-size: Theme.fs-heading;
                 font-weight: 600;
                 horizontal-stretch: 1;
@@ -113,7 +108,7 @@ component Side inherits Rectangle {
             }
             Text {
                 text: root.note;
-                color: Theme.label2;
+                color: Material.ink2;
                 font-size: Theme.fs-sub;
                 vertical-alignment: center;
             }
@@ -132,14 +127,12 @@ component SwapButton {
     height: 36px;
     Rectangle {
         border-radius: self.height / 2;
-        background: ta.has-hover ? Theme.sidebar-sel : Theme.pill-bg;
-        border-width: 1px;
-        border-color: Theme.separator;
+        background: Material.ink.with-alpha(ta.has-hover ? 0.12 : 0.06);
         Image {
             width: 20px;
             height: 20px;
             source: @image-url("../../../assets/swap.svg");
-            colorize: Theme.label;
+            colorize: Material.ink;
         }
     }
     fs := FocusScope {
@@ -159,7 +152,7 @@ component SwapButton {
 }
 
 component Label inherits Text {
-    color: Theme.label;
+    color: Material.ink;
     font-size: Theme.fs-body;
     font-weight: 500;
     vertical-alignment: center;
@@ -213,9 +206,11 @@ export component ConvertWindow inherits Window {
     }
 
     WindowShell {
+        x: 0px;
+        y: 0px;
         frame: root.frame;
         maximized: false;
-        GlassBackdrop { }
+        Ground { }
         FocusScope {
             width: 100%;
             height: 100%;
@@ -248,10 +243,17 @@ export component ConvertWindow inherits Window {
                             title: Lang.t("Từ", "From");
                             note: root.from != 0 || root.found < 0 ? ""
                                 : Lang.t("Nhận ra: ", "Found: ") + root.names[root.found];
-                            focused: source-box.has-focus;
-                            Segmented {
-                                accessible-label: Lang.t("Từ", "From");
-                                options: [Lang.t("Tự động", "Auto"), root.names[0], root.names[1], "VNI"];
+                            KeyPicker {
+                                label: Lang.t("Từ", "From");
+                                key-width: 82px;
+                                key-height: 32px;
+                                legend-size: 14px;
+                                choices: [
+                                    { key: Lang.t("Tự động", "Auto"), name: Lang.t("Tự động", "Auto") },
+                                    { key: root.names[0], name: root.names[0] },
+                                    { key: root.names[1], name: root.names[1] },
+                                    { key: "VNI", name: "VNI" },
+                                ];
                                 current <=> root.from;
                                 selected => { root.convert(); }
                             }
@@ -264,7 +266,7 @@ export component ConvertWindow inherits Window {
                             HorizontalLayout {
                                 alignment: end;
                                 spacing: Theme.sp-2;
-                                if root.source != "": PillButton {
+                                if root.source != "": MaterialButton {
                                     text: Lang.t("Xoá", "Clear");
                                     clicked => {
                                         root.source = "";
@@ -272,7 +274,7 @@ export component ConvertWindow inherits Window {
                                         source-box.focus-input();
                                     }
                                 }
-                                PillButton {
+                                MaterialButton {
                                     text: Lang.t("Dán", "Paste");
                                     primary: root.source == "";
                                     clicked => {
@@ -295,10 +297,17 @@ export component ConvertWindow inherits Window {
                                 : root.to == 2 ? Lang.t("Dùng phông VNI-Times", "Use VNI-Times")
                                 : root.to == 3 ? Lang.t("Unicode, dấu tách rời khỏi chữ", "Unicode, marks apart from letters")
                                 : "";
-                            focused: result-box.has-focus;
-                            Segmented {
-                                accessible-label: Lang.t("Sang", "To");
-                                options: [root.names[0], root.names[1], "VNI", root.names[3]];
+                            KeyPicker {
+                                label: Lang.t("Sang", "To");
+                                key-width: 82px;
+                                key-height: 32px;
+                                legend-size: 14px;
+                                choices: [
+                                    { key: root.names[0], name: root.names[0] },
+                                    { key: root.names[1], name: root.names[1] },
+                                    { key: "VNI", name: "VNI" },
+                                    { key: root.names[3], name: root.names[3] },
+                                ];
                                 current <=> root.to;
                                 selected => { root.convert(); }
                             }
@@ -310,7 +319,7 @@ export component ConvertWindow inherits Window {
                             }
                             HorizontalLayout {
                                 alignment: end;
-                                PillButton {
+                                MaterialButton {
                                     text: root.copied ? Lang.t("Đã sao chép", "Copied") : Lang.t("Sao chép", "Copy");
                                     primary: root.result != "";
                                     enabled: root.result != "";
@@ -325,13 +334,17 @@ export component ConvertWindow inherits Window {
                     HorizontalLayout {
                         spacing: Theme.sp-3;
                         Label { text: Lang.t("Kiểu chữ", "Letters"); }
-                        Segmented {
-                            accessible-label: Lang.t("Kiểu chữ", "Letters");
-                            min-width: 430px * (Theme.fs-body / 14px);
-                            options: [
-                                Lang.t("Giữ nguyên", "As they are"), Lang.t("CHỮ HOA", "CAPITALS"),
-                                Lang.t("chữ thường", "small"), Lang.t("Hoa Đầu Từ", "Each Word"),
-                                Lang.t("Hoa đầu câu", "Sentence"),
+                        KeyPicker {
+                            label: Lang.t("Kiểu chữ", "Letters");
+                            key-width: 106px;
+                            key-height: 32px;
+                            legend-size: 14px;
+                            choices: [
+                                { key: Lang.t("Giữ nguyên", "As they are"), name: Lang.t("Giữ nguyên", "As they are") },
+                                { key: Lang.t("CHỮ HOA", "CAPITALS"), name: Lang.t("CHỮ HOA", "CAPITALS") },
+                                { key: Lang.t("chữ thường", "small"), name: Lang.t("chữ thường", "small") },
+                                { key: Lang.t("Hoa Đầu Từ", "Each Word"), name: Lang.t("Hoa Đầu Từ", "Each Word") },
+                                { key: Lang.t("Hoa đầu câu", "Sentence"), name: Lang.t("Hoa đầu câu", "Sentence") },
                             ];
                             current <=> root.letter-case;
                             selected => { root.convert(); }
@@ -340,8 +353,8 @@ export component ConvertWindow inherits Window {
                         Label { text: Lang.t("Bỏ dấu", "Remove marks"); }
                         VerticalLayout {
                             alignment: center;
-                            Switch {
-                                accessible-label: Lang.t("Bỏ dấu", "Remove marks");
+                            MaterialSwitch {
+                                label: Lang.t("Bỏ dấu", "Remove marks");
                                 checked <=> root.strip-marks;
                                 toggled => { root.convert(); }
                             }

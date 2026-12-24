@@ -1,0 +1,78 @@
+// The panel that a click on the tray icon opens: the mode, and the ways on.
+
+import { Theme, Lang, Fluent, Material, MaterialRow, TrayPanel } from "@cino-ui";
+import { RowLine } from "controls.slint";
+import { NewVersion, NewVersionBlock } from "updates.slint";
+
+export component TrayWindow inherits Window {
+    title: "EasyKey";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    // Room for the shadow.
+    out property <length> margin: 24px;
+    preferred-width: panel.width + 2 * root.margin;
+    preferred-height: panel.height + 2 * root.margin;
+
+    in property <int> mode;
+    in property <bool> only-two-modes;
+    in property <string> note;
+    in property <string> method;
+    in property <[string]> switch-keys;
+    in property <NewVersion> new-version;
+    callback update-now();
+    callback update-later();
+    callback mode-chosen(int);
+    callback open-window();
+    callback open-convert();
+    callback dismissed();
+
+    pure function place() -> int {
+        return !root.only-two-modes ? root.mode : root.mode == 2 ? 1 : 0;
+    }
+    changed mode => { panel.current = root.place(); }
+    changed only-two-modes => { panel.current = root.place(); }
+    init => {
+        panel.current = root.place();
+        panel.take-focus();
+    }
+    public function take-focus() { panel.take-focus(); }
+
+    panel := TrayPanel {
+        x: root.margin;
+        y: root.margin;
+        title: panel.choices[panel.current].name;
+        label: Lang.t("Chế độ gõ", "Typing mode");
+        note: root.note;
+        keys: root.switch-keys;
+        cue: root.only-two-modes ? 4 : 8;
+        choices: !root.only-two-modes ? [
+            { key: "V", name: Lang.t("Tiếng Việt", "Vietnamese") },
+            { key: "EV", name: Lang.t("Anh-Việt", "Mixed") },
+            { key: "E", name: Lang.t("Tiếng Anh", "English") },
+        ] : [
+            { key: "V", name: Lang.t("Tiếng Việt", "Vietnamese") },
+            { key: "E", name: Lang.t("Tiếng Anh", "English") },
+        ];
+        selected(i) => { root.mode-chosen(!root.only-two-modes || i == 0 ? i : 2); }
+        dismissed => { root.dismissed(); }
+        if root.new-version.version != "": NewVersionBlock {
+            news: root.new-version;
+            update => { root.update-now(); }
+            later => { root.update-later(); }
+        }
+        if root.new-version.version != "": RowLine { }
+        MaterialRow {
+            text: Lang.t("Chuyển mã", "Convert text");
+            rule: false;
+            clicked => { root.open-convert(); }
+        }
+        MaterialRow {
+            text: Lang.t("Mở EasyKey", "Open EasyKey");
+            value: root.method;
+            rule: false;
+            clicked => { root.open-window(); }
+        }
+    }
+}

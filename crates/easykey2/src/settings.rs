@@ -70,26 +70,17 @@ setting_enum!(UiLanguage, UiLanguage::Windows,
     Vietnamese => "vi",
     English => "en",
 );
-setting_enum!(Style, Style::Glass,
+setting_enum!(MaterialKind, MaterialKind::Porcelain,
+    Porcelain => "porcelain",
     Glass => "glass",
-    Cinder => "cinder",
+    Paper => "paper",
+    Ink => "ink",
 );
 setting_enum!(ColorMode, ColorMode::Windows,
     Windows => "windows",
     Light => "light",
     Dark => "dark",
 );
-setting_enum!(AccentPreset, AccentPreset::Windows,
-    Windows => "windows",
-    Indigo => "indigo",
-    Lavender => "lavender",
-    Teal => "teal",
-    Lime => "lime",
-    Coral => "coral",
-    Pink => "pink",
-    Mocha => "mocha",
-);
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShortcutEntry {
     pub trigger: String,
@@ -123,12 +114,14 @@ pub struct Settings {
     pub learn_corrections: bool,
     pub per_app_mode: bool,
     pub switch_notice: bool,
-    pub switch_beep: bool,
+    pub sounds: bool,
     pub ui_language: UiLanguage,
     pub color_mode: ColorMode,
-    /// How the windows look: Liquid Glass or plain.
-    pub style: Style,
-    pub accent_preset: AccentPreset,
+    /// What the windows are made of.
+    pub material: MaterialKind,
+    /// Christmas in place of the material, while the season lasts.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub christmas: bool,
     pub start_with_windows: bool,
     pub run_as_admin: bool,
     pub warn_other_ime: bool,
@@ -145,7 +138,21 @@ pub struct Settings {
     /// Apps EasyKey leaves alone.
     pub off_apps: Vec<String>,
     pub onboarding_completed: bool,
-    pub legacy_import_requested: bool,
+}
+
+impl Settings {
+    /// Auto is the language of Windows: Vietnamese there, English for every
+    /// other one.
+    pub fn in_english(&self) -> bool {
+        match self.ui_language {
+            UiLanguage::Vietnamese => false,
+            UiLanguage::English => true,
+            #[cfg(windows)]
+            UiLanguage::Windows => !cino_ui::windows::windows_is_vietnamese(),
+            #[cfg(not(windows))]
+            UiLanguage::Windows => false,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -175,11 +182,11 @@ impl Default for Settings {
             learn_corrections: false,
             per_app_mode: true,
             switch_notice: true,
-            switch_beep: false,
+            sounds: false,
             ui_language: UiLanguage::Windows,
             color_mode: ColorMode::Windows,
-            style: Style::Glass,
-            accent_preset: AccentPreset::Windows,
+            material: MaterialKind::Porcelain,
+            christmas: false,
             start_with_windows: true,
             run_as_admin: false,
             warn_other_ime: true,
@@ -202,7 +209,6 @@ impl Default for Settings {
             .map(String::from)
             .to_vec(),
             onboarding_completed: false,
-            legacy_import_requested: false,
         }
     }
 }
@@ -532,7 +538,7 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
         ),
         per_app_mode: obj_bool(obj, "per_app_mode", defaults.per_app_mode, &mut repairs),
         switch_notice: obj_bool(obj, "switch_notice", defaults.switch_notice, &mut repairs),
-        switch_beep: obj_bool(obj, "switch_beep", defaults.switch_beep, &mut repairs),
+        sounds: obj_bool(obj, "sounds", defaults.sounds, &mut repairs),
         ui_language: obj_enum(
             obj,
             "ui_language",
@@ -547,20 +553,14 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             ColorMode::parse_wire,
             &mut repairs,
         ),
-        style: obj_enum(
+        material: obj_enum(
             obj,
-            "style",
-            defaults.style,
-            Style::parse_wire,
+            "material",
+            defaults.material,
+            MaterialKind::parse_wire,
             &mut repairs,
         ),
-        accent_preset: obj_enum(
-            obj,
-            "accent_preset",
-            defaults.accent_preset,
-            AccentPreset::parse_wire,
-            &mut repairs,
-        ),
+        christmas: obj_bool(obj, "christmas", defaults.christmas, &mut repairs),
         start_with_windows: obj_bool(
             obj,
             "start_with_windows",
@@ -591,12 +591,6 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             obj,
             "onboarding_completed",
             defaults.onboarding_completed,
-            &mut repairs,
-        ),
-        legacy_import_requested: obj_bool(
-            obj,
-            "legacy_import_requested",
-            defaults.legacy_import_requested,
             &mut repairs,
         ),
     };
@@ -886,7 +880,7 @@ mod tests {
         let raw = r#"{
             "schema_version": 1,
             "mode": "not-a-mode",
-            "accent_preset": "no-such-color",
+            "material": "no-such-material",
             "input_method": "vni",
             "smart_typing": false,
             "switch_notice": false
@@ -897,7 +891,7 @@ mod tests {
         assert!(!loaded.settings.smart_typing);
         assert!(!loaded.settings.switch_notice);
         assert!(loaded.repairs.iter().any(|r| r.field == "mode"));
-        assert!(loaded.repairs.iter().any(|r| r.field == "accent_preset"));
+        assert!(loaded.repairs.iter().any(|r| r.field == "material"));
     }
 
     #[cfg(windows)]

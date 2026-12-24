@@ -2,17 +2,22 @@
 
 import {
     Theme, Lang, Motion, InputModality, Icon, Fluent,
-    Page, FocusRing,
-    WindowFrame, AppLayout, WindowShell, ResizeFrame, Segmented,
+    Page, FocusRing, Material,
+    WindowFrame, AppLayout, WindowShell, ResizeFrame, KeyPicker,
 } from "@cino-ui";
+import { BeVietnamPro } from "@cino-ui-fonts/be-vietnam-pro.slint";
 
-export { Theme, Lang, Motion, InputModality } from "@cino-ui";
+export { Theme, Lang, Motion, InputModality, Material } from "@cino-ui";
+export { Logo, Sheet } from "brand.slint";
+export { BeVietnamPro }
+export { TrayWindow } from "tray.slint";
 export { OnboardingWindow } from "onboarding.slint";
-export { UpdateNoticeWindow, UpdateErrorWindow } from "updates.slint";
 export { HotkeyCaptureWindow } from "hotkey.slint";
 export { ConvertWindow } from "convert.slint";
 
-import { EasyKeyMark, GlassBackdrop } from "brand.slint";
+import { EasyKeyMark, Ground } from "brand.slint";
+import { NewVersion } from "updates.slint";
+export { NewVersion }
 import { EasyKeyConfirmSheet, EasyKeyListSheet, ListPair } from "controls.slint";
 import {
     TypingPage, SettingsList, WordsPage, ShortcutsPage, AppsPage, AppearancePage, SystemPage, AdvancedPage, AboutPage,
@@ -27,7 +32,7 @@ component BackButton {
     height: 32px;
     Rectangle {
         border-radius: Theme.r-control;
-        background: ta.has-hover ? Theme.sidebar-sel : transparent;
+        background: ta.has-hover ? Material.ink.with-alpha(0.07) : transparent;
     }
     HorizontalLayout {
         padding-left: 6px;
@@ -35,11 +40,11 @@ component BackButton {
         spacing: 6px;
         VerticalLayout {
             alignment: center;
-            Icon { width: 18px; height: 18px; icon: Fluent.back; color: Theme.label; }
+            Icon { width: 18px; height: 18px; icon: Fluent.back; color: Material.ink; }
         }
         Text {
             text: root.title;
-            color: Theme.label;
+            color: Material.ink;
             font-size: Theme.fs-heading;
             font-weight: 700;
             vertical-alignment: center;
@@ -65,6 +70,35 @@ component BackButton {
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
+// The way to the settings, beside the buttons of the window.
+component GearButton {
+    callback clicked();
+    accessible-role: button;
+    accessible-label: Lang.t("Cài đặt", "Settings");
+    accessible-action-default => { root.clicked(); }
+    width: 36px;
+    height: 32px;
+    Rectangle {
+        border-radius: Theme.r-control;
+        background: ta.has-hover ? Material.ink.with-alpha(0.07) : transparent;
+    }
+    Icon { width: 18px; height: 18px; icon: Fluent.settings; color: Material.ink; }
+    fs := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+        }
+    }
+    FocusRing { focused: fs.has-focus; x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
 export component SettingsWindow inherits Window {
     title: "EasyKey";
     no-frame: true;
@@ -72,10 +106,10 @@ export component SettingsWindow inherits Window {
     default-font-family: Theme.font;
     // Small: most people open it for a moment. Everything that is set once
     // and forgotten is one step away.
-    preferred-width: 480px;
-    preferred-height: 416px;
-    min-width: 480px;
-    min-height: 416px;
+    preferred-width: 440px;
+    preferred-height: 492px;
+    min-width: 440px;
+    min-height: 492px;
 
     in property <WindowFrame> frame: {
         active: true, resizable: true, minimize: true, maximize: false,
@@ -128,6 +162,9 @@ export component SettingsWindow inherits Window {
     callback open-word-folder();
     callback open-spelling();
     callback check-updates();
+    in property <NewVersion> new-version;
+    callback update-now();
+    callback update-later();
     callback reset-settings();
 
     in-out property <int> page: 0;
@@ -158,11 +195,11 @@ export component SettingsWindow inherits Window {
     in-out property <bool> sentence-caps: false;
     in-out property <bool> per-app-mode: true;
     in-out property <bool> switch-notice: true;
-    in-out property <bool> switch-beep: false;
+    in-out property <bool> sounds: false;
     in-out property <int> ui-language: 0;
     in-out property <int> color-mode: 0;
-    in-out property <int> look: 0;
-    in-out property <int> accent-preset: 0;
+    in-out property <int> material: 0;
+    in property <bool> season;
     in-out property <bool> start-with-windows: true;
     in-out property <bool> run-as-admin: false;
     in-out property <bool> warn-other-ime: true;
@@ -199,6 +236,16 @@ export component SettingsWindow inherits Window {
     in-out property <string> active-app-name;
     in-out property <string> input-path;
     in-out property <string> input-path-reason;
+    // Why nothing is typed in the app in front, or empty.
+    in property <string> typing-note;
+
+    // The ground at the edges of a page that scrolls.
+    property <color> fade: !Material.drawn ? Theme.window-bg
+        : Material.kind == 0 ? (Theme.dark ? #080c1a : #eaf0f9)
+        : Material.kind == 1 ? (Theme.dark ? #0c0f33 : #f7f7fe)
+        : Material.kind == 2 ? (Theme.dark ? #221008 : #f7e2c8)
+        : Material.kind == 3 ? (Theme.dark ? #14141a : #f7f7f5)
+        : (Theme.dark ? #101d1a : #e2eae6);
 
     // Back to the first page, with nothing over it.
     public function go-home() {
@@ -210,9 +257,27 @@ export component SettingsWindow inherits Window {
         root.off-sheet-open = false;
         root.reset-confirm-open = false;
     }
+    property <bool> sheet-open: root.shortcut-sheet-open || root.word-sheet-open || root.learned-sheet-open
+        || root.game-sheet-open || root.off-sheet-open;
+    property <string> sheet-title: root.shortcut-sheet-open ? Lang.t("Bảng gõ tắt", "Shortcut list")
+        : root.word-sheet-open ? Lang.t("Danh sách từ riêng", "Your own word list")
+        : root.learned-sheet-open ? Lang.t("Từ đã nhớ", "Remembered words")
+        : root.game-sheet-open ? Lang.t("Chế độ game", "Game mode")
+        : Lang.t("Tắt EasyKey", "EasyKey off");
+    function close-sheet() {
+        root.shortcut-sheet-open = false;
+        root.word-sheet-open = false;
+        root.learned-sheet-open = false;
+        root.game-sheet-open = false;
+        root.off-sheet-open = false;
+        root.shortcut-error = "";
+        root.word-error = "";
+        root.app-error = "";
+    }
     function go-back() {
+        if (root.sheet-open) { root.close-sheet(); return; }
         // The pages that are reached through the list of settings.
-        root.page = root.page >= 2 && root.page <= 6 ? 9 : 0;
+        root.page = root.page >= 2 && root.page <= 7 ? 9 : 0;
     }
 
     pure function page-title(page: int) -> string {
@@ -228,9 +293,12 @@ export component SettingsWindow inherits Window {
     }
 
     WindowShell {
+        x: 0px;
+        y: 0px;
         frame: root.frame;
         maximized: root.maximized;
-        GlassBackdrop { }
+        // The scene of the material, where a page leaves room for it.
+        Ground { foot: !root.sheet-open && (root.page == 0 || root.page == 3 || root.page == 6 || root.page == 9) ? 104px : 0px; }
         FocusScope {
             width: 100%;
             height: 100%;
@@ -262,6 +330,8 @@ export component SettingsWindow inherits Window {
                         // There at once: most visits last a moment.
                         entrance: false;
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         TypingPage {
                             mode <=> root.mode;
                             input-method <=> root.input-method;
@@ -270,21 +340,31 @@ export component SettingsWindow inherits Window {
                             int-setting-changed(k, v) => { root.int-setting-changed(k, v); }
                             open(page) => {
                                 if (page == 8) { root.open-convert(); return; }
-                                if (page == 7) { root.reload-words(); }
                                 root.page = page;
                             }
+                            shortcut-count: root.shortcut-count;
+                            note: root.typing-note;
                             switch-keys: root.switch-keys;
                             change-switch-keys => { root.change-switch-keys(); }
                         }
                     }
                     if root.page == 9: Page {
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         SettingsList {
-                            open(page) => { root.page = page; }
+                            app-version: root.app-version;
+                            new-version: root.new-version.version;
+                            open(page) => {
+                                if (page == 7) { root.reload-words(); }
+                                root.page = page;
+                            }
                         }
                     }
                     if root.page == 1: Page {
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         ShortcutsPage {
                             shortcuts-enabled <=> root.shortcuts-enabled;
                             match-shortcut-case <=> root.match-shortcut-case;
@@ -303,10 +383,12 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 2: Page {
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         AppsPage {
                             per-app-mode <=> root.per-app-mode;
                             switch-notice <=> root.switch-notice;
-                            switch-beep <=> root.switch-beep;
+                            sounds <=> root.sounds;
                             game-count: root.game-count;
                             app-known: root.app-known;
                             off-count: root.off-count;
@@ -324,17 +406,20 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 3: Page {
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         AppearancePage {
                             ui-language <=> root.ui-language;
                             color-mode <=> root.color-mode;
-                            look <=> root.look;
-                            accent-preset <=> root.accent-preset;
+                            material <=> root.material;
+                            season: root.season;
                             int-setting-changed(k, v) => { root.int-setting-changed(k, v); }
-                            bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
                         }
                     }
                     if root.page == 4: Page {
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         SystemPage {
                             start-with-windows <=> root.start-with-windows;
                             run-as-admin <=> root.run-as-admin;
@@ -346,11 +431,16 @@ export component SettingsWindow inherits Window {
                             update-busy: root.update-busy;
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
                             check-updates => { root.check-updates(); }
+                            new-version: root.new-version;
+                            update-now => { root.update-now(); }
+                            update-later => { root.update-later(); }
                             request-reset-settings => { root.reset-confirm-open = true; }
                         }
                     }
                     if root.page == 5: Page {
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         AdvancedPage {
                             smart-typing <=> root.smart-typing;
                             convert-keys: root.convert-keys;
@@ -366,6 +456,8 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 7: Page {
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         WordsPage {
                             correct-previous <=> root.correct-previous;
                             private-words <=> root.private-words;
@@ -381,6 +473,8 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 6: Page {
                         top-inset: 4px;
+                        fade-edges: true;
+                        fade-color: root.fade;
                         AboutPage { app-version: root.app-version; }
                     }
                 }
@@ -395,7 +489,7 @@ export component SettingsWindow inherits Window {
     }
     // The name of the window, or the way back with the name of the page. It
     // lies on the caption, which still drags the window beside it.
-    if root.page == 0: HorizontalLayout {
+    if root.page == 0 && !root.sheet-open: HorizontalLayout {
         x: 20px;
         y: 0px;
         width: 160px;
@@ -407,23 +501,30 @@ export component SettingsWindow inherits Window {
         }
         Text {
             text: "EasyKey";
-            color: Theme.label;
+            color: Material.ink;
             font-size: Theme.fs-heading;
             font-weight: 700;
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
     }
-    if root.page != 0: BackButton {
+    if root.page == 0 && !root.sheet-open: GearButton {
+        x: root.width - 2 * root.frame.button-width - self.width - 2px;
+        y: (root.frame.caption-height - self.height) / 2;
+        clicked => { root.page = 9; }
+    }
+    if root.page != 0 || root.sheet-open: BackButton {
         x: 14px;
         y: (root.frame.caption-height - self.height) / 2;
-        title: root.page-title(root.page);
+        title: root.sheet-open ? root.sheet-title : root.page-title(root.page);
         clicked => { root.go-back(); }
     }
 
     if root.shortcut-sheet-open: EasyKeyListSheet {
-        title: Lang.t("Bảng gõ tắt", "Shortcut list");
-        description: Lang.t("Gõ chữ tắt rồi phím cách, EasyKey thay bằng nội dung.", "Type the short form and a space, and EasyKey puts in the full text.");
+        title: root.sheet-title;
+        caption: root.frame.caption-height;
+        window-height: root.height;
+        description: Lang.t("Gõ chữ tắt rồi phím cách.", "Type the short form, then a space.");
         items: root.shortcut-items;
         pairs: root.shortcut-pairs;
         examples: [
@@ -439,13 +540,15 @@ export component SettingsWindow inherits Window {
         highlight: root.shortcut-highlight;
         add(t, full) => { root.shortcut-add(t, full); }
         remove(t) => { root.shortcut-remove(t); }
-        close => { root.shortcut-sheet-open = false; root.shortcut-error = ""; }
+        close => { root.close-sheet(); }
     }
     if root.word-sheet-open: EasyKeyListSheet {
-        title: Lang.t("Danh sách từ riêng", "Your own word list");
+        title: root.sheet-title;
+        caption: root.frame.caption-height;
+        window-height: root.height;
         description: root.word-kind == 0
-            ? Lang.t("Từ này luôn giữ đúng các phím bạn gõ, ví dụ: iphone, mask.", "This word always stays as you type it, for example: iphone, mask.")
-            : Lang.t("Từ này luôn ra tiếng Việt. Nhập từ có dấu, ví dụ: đắk, ít.", "This word is always Vietnamese. Enter it with its marks, for example: đắk, ít.");
+            ? Lang.t("Luôn giữ như bạn gõ, ví dụ: iphone, mask.", "Always stays as typed, for example: iphone, mask.")
+            : Lang.t("Luôn ra tiếng Việt. Nhập có dấu, ví dụ: đắk, ít.", "Always Vietnamese. Enter it with marks, for example: đắk, ít.");
         items: root.word-items;
         found(item, query) => { root.list-found(item, query) }
         placeholder: root.word-kind == 0 ? "iphone" : "đắk";
@@ -453,25 +556,38 @@ export component SettingsWindow inherits Window {
         highlight: root.word-highlight;
         add(t, _) => { root.word-add(t, root.word-kind); }
         remove(t) => { root.word-remove(t); }
-        close => { root.word-sheet-open = false; root.word-error = ""; }
-        Segmented {
-            options: [Lang.t("Giữ như gõ", "As typed"), Lang.t("Tiếng Việt", "Vietnamese")];
-            current <=> root.word-kind;
+        close => { root.close-sheet(); }
+        HorizontalLayout {
+            alignment: center;
+            KeyPicker {
+                label: Lang.t("Từ này", "This word");
+                key-width: 150px;
+                key-height: 34px;
+                choices: [
+                    { key: Lang.t("Giữ như gõ", "As typed"), name: Lang.t("Giữ như gõ", "As typed") },
+                    { key: Lang.t("Tiếng Việt", "Vietnamese"), name: Lang.t("Tiếng Việt", "Vietnamese") },
+                ];
+                current <=> root.word-kind;
+            }
         }
     }
     if root.learned-sheet-open: EasyKeyListSheet {
-        title: Lang.t("Từ đã nhớ", "Remembered words");
-        description: Lang.t("EasyKey nghiêng về tiếng Anh cho các từ này, trừ khi từ trước là tiếng Việt. Thêm từ theo phím gõ, ví dụ: its.", "EasyKey leans to English for these words unless the word before is Vietnamese. Add a word as typed, for example: its.");
+        title: root.sheet-title;
+        caption: root.frame.caption-height;
+        window-height: root.height;
+        description: Lang.t("EasyKey ưu tiên giữ tiếng Anh cho các từ này, ví dụ: its.", "EasyKey prefers English for these words, for example: its.");
         items: root.learned-items;
         found(item, query) => { root.list-found(item, query) }
         placeholder: "its";
         error: root.word-error;
         add(t, _) => { root.word-add(t, 2); }
         remove(t) => { root.learned-remove(t); }
-        close => { root.learned-sheet-open = false; root.word-error = ""; }
+        close => { root.close-sheet(); }
     }
     if root.game-sheet-open: EasyKeyListSheet {
-        title: Lang.t("Chế độ game", "Game mode");
+        title: root.sheet-title;
+        caption: root.frame.caption-height;
+        window-height: root.height;
         description: Lang.t("Thêm tên hoặc đường dẫn exe của game.", "Add a game exe name or path.");
         items: root.game-items;
         placeholder: "game.exe";
@@ -479,10 +595,12 @@ export component SettingsWindow inherits Window {
         highlight: root.app-highlight;
         add(t, _) => { root.app-add(t, false); }
         remove(t) => { root.app-remove(t, false); }
-        close => { root.game-sheet-open = false; root.app-error = ""; }
+        close => { root.close-sheet(); }
     }
     if root.off-sheet-open: EasyKeyListSheet {
-        title: Lang.t("Tắt EasyKey", "EasyKey off");
+        title: root.sheet-title;
+        caption: root.frame.caption-height;
+        window-height: root.height;
         description: Lang.t("Thêm tên hoặc đường dẫn exe của ứng dụng.", "Add an app's exe name or path.");
         items: root.off-items;
         placeholder: "app.exe";
@@ -490,7 +608,7 @@ export component SettingsWindow inherits Window {
         highlight: root.app-highlight;
         add(t, _) => { root.app-add(t, true); }
         remove(t) => { root.app-remove(t, true); }
-        close => { root.off-sheet-open = false; root.app-error = ""; }
+        close => { root.close-sheet(); }
     }
     if root.shortcut-file-question != "": EasyKeyConfirmSheet {
         heading: Lang.t("Thêm vào hay thay toàn bộ?", "Add or replace?");
@@ -504,7 +622,7 @@ export component SettingsWindow inherits Window {
     }
     if root.reset-confirm-open: EasyKeyConfirmSheet {
         heading: Lang.t("Đặt lại mọi cài đặt?", "Reset all settings?");
-        body: Lang.t("EasyKey sẽ đưa mọi cài đặt về mặc định. Bảng gõ tắt vẫn được giữ nguyên.", "EasyKey will reset every setting to its default. Your shortcut list is kept.");
+        body: Lang.t("Bảng gõ tắt vẫn được giữ.", "Your shortcut list is kept.");
         confirm-text: Lang.t("Đặt lại", "Reset");
         confirmed => { root.reset-confirm-open = false; root.reset-settings(); }
         cancelled => { root.reset-confirm-open = false; }

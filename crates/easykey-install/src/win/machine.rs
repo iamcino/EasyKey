@@ -99,7 +99,9 @@ pub fn installed_shell() -> Option<PathBuf> {
     Some(folder.join(SHELL_EXE))
 }
 
-pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
+/// `icon` is the one of the shell's icons that the Start menu shows; none
+/// keeps the one it shows now.
+pub fn install(package: &Package, setup: &Path, icon: Option<u32>) -> Result<(), Failure> {
     let files = |_: io::Error| Failure::Files;
     if is_wrong_processor() {
         return Err(Failure::WrongProcessor);
@@ -155,7 +157,10 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
     }
 
     let shell = folder.join(SHELL_EXE);
-    let _ = start_menu_entry().and_then(|entry| link::write(&entry, &shell));
+    let _ = start_menu_entry().and_then(|entry| {
+        let icon = icon.or_else(|| link::icon(&entry).ok()).unwrap_or(0);
+        link::write(&entry, &shell, icon)
+    });
     admin_start::point_to(&shell);
     remove_versions(&root, Some(&folder));
     let size_kb = (unpacked.iter().map(|(_, b)| b.len()).sum::<usize>() + setup_bytes.len()) / 1024;
