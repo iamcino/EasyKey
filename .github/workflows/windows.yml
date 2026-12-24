@@ -145,7 +145,8 @@ jobs:
           $path = $shell.Path
           $shell | Stop-Process
           $shell | Wait-Process
-          Start-Process $path -ArgumentList "--tray" -RedirectStandardError "$env:RUNNER_TEMP\easykey.log"
+          # Not -RedirectStandardError: that ends with this step.
+          python -c "import os, subprocess, sys; subprocess.Popen([sys.argv[1], '--tray'], stderr=open(os.path.join(os.environ['RUNNER_TEMP'], 'easykey.log'), 'wb'), creationflags=subprocess.DETACHED_PROCESS)" $path
           Start-Sleep 5
           Get-Process EasyKey | Format-List Path
       - name: Type into a page in Edge through the hook
