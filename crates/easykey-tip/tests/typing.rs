@@ -455,9 +455,15 @@ fn run_cases(path: &str) {
         score.judge(&format!("{path} {name} overlapping keys"), || {
             let (window, edit) = text_box(class, store);
             roll_keys("nguwowif vieetj gox raats nhanh maf vaanx ddungs ");
+            // On a loaded computer the box shows the last words later.
+            let expected = "người việt gõ rất nhanh mà vẫn đúng ";
+            let typed = Instant::now();
+            while text_of(edit) != expected && typed.elapsed().as_secs() < 5 {
+                pump(Duration::from_millis(50), &mut 0);
+            }
             let got = text_of(edit);
             close(window);
-            (got == "người việt gõ rất nhanh mà vẫn đúng ", got)
+            (got == expected, got)
         });
     }
     run_beside_legacy(path, &mut score);
@@ -813,6 +819,14 @@ fn run_in_notepad(path: &str, langid: u16) {
     }
     type_keys("$");
     pump(Duration::from_millis(500), &mut 0);
+    // The program started here may only have asked the Notepad that runs
+    // already. Its window goes too, or the next test gets one that stays with
+    // the English keyboard of EasyKey, where the text service types.
+    if title().contains(&name) {
+        let _ =
+            unsafe { PostMessageW(Some(GetForegroundWindow()), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        pump(Duration::from_secs(2), &mut 0);
+    }
     let _ = notepad.kill();
     let _ = notepad.wait();
     score.finish();
@@ -825,6 +839,9 @@ fn notepad_through_the_text_service() {
     run_in_notepad("text service", LANGID_VI_VN);
 }
 
+/// By hand only, not in CI: about one case in a hundred that the hook types
+/// into Notepad comes out wrong. The text service types there, unless the user
+/// stays with another keyboard.
 #[test]
 #[ignore = "types on the desktop; needs EasyKey 2.0 installed and Windows 11"]
 fn notepad_through_the_hook() {

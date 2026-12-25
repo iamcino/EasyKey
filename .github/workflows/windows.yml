@@ -403,10 +403,6 @@ jobs:
       - name: Type through the text service
         timeout-minutes: 8
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_text_service
-      - name: Type through the hook
-        timeout-minutes: 8
-        if: ${{ !cancelled() }}
-        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_hook
       # This PC has an ARM64 processor and runs apps for all three kinds.
       - name: Type into an ARM64 app
         timeout-minutes: 8

@@ -202,7 +202,7 @@ prepare the computer for it.
 | Web page, password field and address bar in Edge | yes | yes |
 | 32-bit apps | yes | |
 | Store apps | yes | |
-| Notepad of Windows 11, started by hand | yes | yes |
+| Notepad of Windows 11 | yes | by hand |
 | While EasyKey Legacy runs, and after it ended | yes | yes |
 | Beside the Vietnamese keyboards of Windows | | yes |
 
