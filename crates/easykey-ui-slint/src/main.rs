@@ -3,17 +3,14 @@
 //! changes are only printed, so the shell can be measured on its own.
 
 use easykey_ui_slint::{
-    render_cpu, theme_colours, times_ms, write_png, SettingsWindow, ShellState, ShortcutPair,
-    TrayWindow,
+    filter_pairs, pixels_to_image, render_cpu, set_colours, theme_colours, times_ms, write_png,
+    SettingsWindow, ShellState, ShortcutPair, TrayWindow, TrialPaint,
 };
-use slint::{ComponentHandle, Model, ModelRc, RenderingState, VecModel};
-use std::cell::{Cell, RefCell};
+use slint::winit_030::WinitWindowAccessor;
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
-
-use cino_ui::draw::gpu::Card;
-use cino_ui::draw::material::Kind;
-use cino_ui::draw::window::{Ground, Item, Painter, What, Window};
 
 struct NeverRawInput;
 impl slint::winit_030::CustomApplicationHandler for NeverRawInput {
@@ -54,140 +51,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .select();
 
     let state = Rc::new(RefCell::new(ShellState { tray: tray_mode, ..ShellState::default() }));
-    let painter: Rc<RefCell<Option<Painter>>> = Rc::new(RefCell::new(None));
-    let dirty = Rc::new(Cell::new(true));
-    let first = Rc::new(Cell::new(true));
-
+    let paint = TrialPaint::new(started);
     if tray_mode {
-        run_tray(state, painter, dirty, first, started)
+        run_tray(state, started)
     } else {
-        run_settings(state, painter, dirty, first, started)
+        run_settings(state, paint, started)
     }
-}
-
-fn set_colours(ui: &SettingsWindow, state: &ShellState) {
-    let (_, ink, ink2, _) = theme_colours(state.kind(), state.dark);
-    ui.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
-    ui.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
-    ui.set_dark(state.dark);
-}
-
-fn paint(
-    ui: &SettingsWindow,
-    state: &Rc<RefCell<ShellState>>,
-    painter: &Rc<RefCell<Option<Painter>>>,
-    dirty: &Rc<Cell<bool>>,
-    first: &Rc<Cell<bool>>,
-    started: Instant,
-    scale: f32,
-) {
-    if !dirty.get() {
-        return; // At rest the shell draws nothing again.
-    }
-    let snapshot = *state.borrow();
-    let image = {
-        let mut guard = painter.borrow_mut();
-        if let Some(p) = guard.as_mut() {
-            let items: Vec<Item> = snapshot
-                .items()
-                .iter()
-                .map(|(at, s)| Item { at: *at, alpha: 1.0, what: What::Surface(*s) })
-                .collect();
-            let ground = if snapshot.kind() == Kind::Glass
-                && std::env::var_os("EK_NO_TRANSPARENCY").is_none()
-            {
-                Ground::Clear(0.5)
-            } else {
-                Ground::Solid
-            };
-            let win = Window {
-                kind: snapshot.kind(),
-                dark: snapshot.dark,
-                width: if snapshot.tray { 368.0 } else { 440.0 },
-                height: if snapshot.tray { 300.0 } else { 528.0 },
-                scale,
-                ground,
-                items: &items,
-            };
-            p.draw(&win).and_then(|t| slint::Image::try_from(t).ok())
-        } else {
-            None
-        }
-    };
-    let image = match image {
-        Some(i) => i,
-        None => {
-            // No card, or the shaders are still building: the CPU draws the
-            // same surfaces through draw::material::surface.
-            let pixels = render_cpu(&snapshot, scale);
-            let mut buffer =
-                slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(pixels.width, pixels.height);
-            for (dst, src) in buffer.make_mut_slice().iter_mut().zip(pixels.data.iter()) {
-                *dst = slint::Rgba8Pixel { r: src[0], g: src[1], b: src[2], a: src[3] };
-            }
-            slint::Image::from_rgba8(buffer)
-        }
-    };
-    if std::env::var_os("EK_DEBUG_PAINT").is_some() {
-        let _ = std::fs::write(
-            "renders-trial/paint.log",
-            format!("painted scale={scale} size={}x{}\n", image.size().width, image.size().height),
-        );
-    }
-    ui.set_core_image(image);
-    dirty.set(false);
-    // The image was set while this frame was already being drawn, so one
-    // more frame is needed to show it. After that the shell stays at rest.
-    ui.window().request_redraw();
-    if first.replace(false) {
-        println!(
-            "easykey-ui-slint: first frame after {} ms",
-            started.elapsed().as_millis()
-        );
-    }
-}
-
-fn wire_painter(
-    ui: &SettingsWindow,
-    state: &Rc<RefCell<ShellState>>,
-    painter: &Rc<RefCell<Option<Painter>>>,
-    dirty: &Rc<Cell<bool>>,
-    first: &Rc<Cell<bool>>,
-    started: Instant,
-) {
-    let weak = ui.as_weak();
-    let (st, pa, di, fi) = (state.clone(), painter.clone(), dirty.clone(), first.clone());
-    let _ = ui.window().set_rendering_notifier(move |rendering_state, api| {
-        let Some(ui) = weak.upgrade() else { return };
-        match rendering_state {
-            RenderingState::RenderingSetup => {
-                if let slint::GraphicsAPI::WGPU30 { device, queue, .. } = api {
-                    *pa.borrow_mut() =
-                        Some(Painter::on(Card { device: device.clone(), queue: queue.clone() }));
-                }
-            }
-            RenderingState::BeforeRendering => {
-                let scale = ui.window().scale_factor();
-                paint(&ui, &st, &pa, &di, &fi, started, scale);
-            }
-            RenderingState::RenderingTeardown => {
-                *pa.borrow_mut() = None;
-            }
-            _ => {}
-        }
-    });
 }
 
 fn run_settings(
     state: Rc<RefCell<ShellState>>,
-    painter: Rc<RefCell<Option<Painter>>>,
-    dirty: Rc<Cell<bool>>,
-    first: Rc<Cell<bool>>,
+    paint: TrialPaint,
     started: Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let ui = SettingsWindow::new()?;
     set_colours(&ui, &state.borrow());
-    wire_painter(&ui, &state, &painter, &dirty, &first, started);
+    paint.attach(&ui, &state);
+    let dirty = paint.dirty.clone();
 
     // A small real list; EK_TRIAL_1000=1 fills 1,000 rows for scroll checks.
     let pairs: Rc<VecModel<ShortcutPair>> = Rc::new(VecModel::default());
@@ -213,6 +93,7 @@ fn run_settings(
             let _ = ui_ref;
             let (st2, di2, an2) = (st.clone(), di.clone(), an.clone());
             let ui_w2 = ui_w.clone();
+            let tm2 = tm.clone();
             tm.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
                 let Some(ui) = ui_w2.upgrade() else { return };
                 let snapshot = *st2.borrow();
@@ -237,8 +118,7 @@ fn run_settings(
                 di2.set(true);
                 ui.window().request_redraw();
                 if settled {
-                    // Timer stops at rest: no redraw loop when idle.
-                    // (Stopped by the outer check below on the next tick.)
+                    tm2.stop(); // At rest: no redraw loop when idle.
                 }
             });
             let _ = an;
@@ -276,26 +156,81 @@ fn run_settings(
             }
         });
     }
-    {
+    // Search, add, edit, remove keep one full list and one filtered view.
+    let rebuild = {
         let (all2, pairs2) = (all.clone(), pairs.clone());
+        Rc::new(move |query: &str| {
+            let rows = filter_pairs(&all2.borrow(), query);
+            pairs2.set_vec(rows);
+        })
+    };
+    {
+        let rebuild = rebuild.clone();
+        ui.on_search_changed(move |q| rebuild(&q));
+    }
+    {
+        let ui_w = ui.as_weak();
+        ui.on_shortcut_edit_requested(move |key, value| {
+            if let Some(ui) = ui_w.upgrade() {
+                ui.set_new_key(key.clone());
+                ui.set_new_value(value);
+                ui.set_editing_key(key);
+                ui.set_editing_shortcut(true);
+            }
+        });
+    }
+    {
+        let (all2, rebuild2) = (all.clone(), rebuild.clone());
+        let ui_w = ui.as_weak();
         ui.on_shortcut_add(move |key, value| {
             if key.is_empty() {
                 return;
             }
             println!("shortcut-add {key}={value}");
-            all2.borrow_mut().push(ShortcutPair { key: key.clone(), value: value.clone() });
-            pairs2.push(ShortcutPair { key, value });
+            all2.borrow_mut().push(ShortcutPair { key, value });
+            if let Some(ui) = ui_w.upgrade() {
+                rebuild2(&ui.get_shortcut_search());
+            }
         });
     }
     {
-        let (all2, pairs2) = (all.clone(), pairs.clone());
+        let (all2, rebuild2) = (all.clone(), rebuild.clone());
+        let ui_w = ui.as_weak();
+        ui.on_shortcut_edit(move |old, key, value| {
+            println!("shortcut-edit {old} -> {key}={value}");
+            {
+                let mut all = all2.borrow_mut();
+                if let Some(row) = all.iter_mut().find(|p| p.key == old) {
+                    row.key = key;
+                    row.value = value;
+                }
+            }
+            if let Some(ui) = ui_w.upgrade() {
+                ui.set_editing_shortcut(false);
+                ui.set_editing_key("".into());
+                rebuild2(&ui.get_shortcut_search());
+            }
+        });
+    }
+    {
+        let (all2, rebuild2) = (all.clone(), rebuild.clone());
+        let ui_w = ui.as_weak();
         ui.on_shortcut_remove(move |key| {
             println!("shortcut-remove {key}");
             all2.borrow_mut().retain(|p| p.key != key);
-            for i in (0..pairs2.row_count()).rev() {
-                if pairs2.row_data(i).map(|p| p.key == key).unwrap_or(false) {
-                    pairs2.remove(i);
-                }
+            if let Some(ui) = ui_w.upgrade() {
+                rebuild2(&ui.get_shortcut_search());
+            }
+        });
+    }
+    {
+        let (st, di) = (state.clone(), dirty.clone());
+        let ui_w = ui.as_weak();
+        ui.on_page_changed(move |page| {
+            st.borrow_mut().page = page;
+            di.set(true);
+            if let Some(ui) = ui_w.upgrade() {
+                ui.window().request_redraw();
             }
         });
     }
@@ -313,51 +248,73 @@ fn run_settings(
 
     ui.show()?;
     {
-        // First picture outside the rendering pass: setting the image from
-        // BeforeRendering alone did not reach the frame on this stack.
-        let (st, pa, di, fi) = (state.clone(), painter.clone(), dirty.clone(), first.clone());
+        let (st, pa) = (state.clone(), paint.clone());
         let ui_w = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(30), move || {
             if let Some(ui) = ui_w.upgrade() {
-                let scale = ui.window().scale_factor();
-                paint(&ui, &st, &pa, &di, &fi, started, scale);
+                pa.paint_now(&ui, &st);
             }
         });
     }
-    let _ = timer;
+    let _ = (timer, started);
     slint::run_event_loop_until_quit()?;
     Ok(())
 }
 
 fn run_tray(
     state: Rc<RefCell<ShellState>>,
-    painter: Rc<RefCell<Option<Painter>>>,
-    dirty: Rc<Cell<bool>>,
-    first: Rc<Cell<bool>>,
     started: Instant,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // The tray panel gets its picture through the CPU fallback in this
-    // trial; giving it its own GPU notifier is still open (one notifier
-    // per window, see spec point 3).
-    let _ = (painter, first, started);
-    let snapshot = *state.borrow();
-    let pixels = render_cpu(&snapshot, 1.0);
-    let mut buffer =
-        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(pixels.width, pixels.height);
-    for (dst, src) in buffer.make_mut_slice().iter_mut().zip(pixels.data.iter()) {
-        *dst = slint::Rgba8Pixel { r: src[0], g: src[1], b: src[2], a: src[3] };
-    }
-    dirty.set(false);
-
+    // Panel by the tray: CPU picture only, as in EasyKey 2.1.0.
+    let _ = started;
     let panel = TrayWindow::new()?;
-    panel.set_core_image(slint::Image::from_rgba8(buffer));
-    let (_, ink, ink2, _) = theme_colours(snapshot.kind(), snapshot.dark);
-    panel.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
-    panel.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
-    panel.on_mode_chosen(|mode| println!("mode-chosen {mode}"));
+    let redraw = {
+        let st = state.clone();
+        let weak = panel.as_weak();
+        Rc::new(move || {
+            if let Some(panel) = weak.upgrade() {
+                let snapshot = *st.borrow();
+                panel.set_core_image(pixels_to_image(&render_cpu(&snapshot, 1.0)));
+                let (_, ink, ink2, _) = theme_colours(snapshot.kind(), snapshot.dark);
+                panel.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
+                panel.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
+            }
+        })
+    };
+    redraw();
+    {
+        let st = state.clone();
+        let redraw = redraw.clone();
+        panel.on_mode_chosen(move |mode| {
+            println!("mode-chosen {mode}");
+            st.borrow_mut().mode = mode;
+            redraw();
+        });
+    }
     panel.on_open_window(|| println!("open-window"));
     panel.on_open_convert(|| println!("open-convert"));
-    panel.on_dismissed(|| println!("dismissed"));
+    {
+        let weak = panel.as_weak();
+        panel.on_dismissed(move || {
+            println!("dismissed");
+            if let Some(panel) = weak.upgrade() {
+                let _ = panel.hide();
+            }
+        });
+    }
+    // Left click opens it (host does that); losing focus closes it.
+    {
+        let weak = panel.as_weak();
+        panel.window().on_winit_window_event(move |_, event| {
+            use slint::winit_030::winit::event::WindowEvent;
+            if matches!(event, WindowEvent::Focused(false)) {
+                if let Some(panel) = weak.upgrade() {
+                    panel.invoke_dismissed();
+                }
+            }
+            slint::winit_030::EventResult::Propagate
+        });
+    }
     panel.show()?;
     slint::run_event_loop_until_quit()?;
     Ok(())

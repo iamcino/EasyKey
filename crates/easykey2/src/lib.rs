@@ -25,6 +25,10 @@ pub mod shortcut_file;
 #[cfg(windows)]
 pub mod system_win;
 pub mod tray;
+#[cfg(all(feature = "ui-slint-trial", windows))]
+pub mod trial_host;
+#[cfg(feature = "ui-slint-trial")]
+pub mod trial_shell;
 #[cfg(windows)]
 pub mod update_win;
 pub mod words;

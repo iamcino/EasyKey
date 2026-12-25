@@ -1,0 +1,213 @@
+//! Windows host for the trial shell: tray icon, hook and focus watch.
+//! Only compiled with feature `ui-slint-trial`. The native shell's
+//! onboarding, updater and convert windows stay out of this trial path.
+
+use crate::hook::HookDriver;
+use crate::settings::SettingsStore;
+use crate::tray::TrayAction;
+use crate::trial_shell::{apply_trial_panel, DrawState, TrialPaint, TrialSettingsWindow, TrialTrayWindow};
+use crate::ShellState;
+use easykey_ui_slint::{pixels_to_image, render_cpu};
+use slint::winit_030::WinitWindowAccessor;
+use slint::ComponentHandle;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+pub struct TrialHost {
+    _hook: Arc<crate::hook_win::HookRuntime>,
+    _focus: crate::focus_win::FocusWatch,
+    tray: Rc<RefCell<Option<crate::tray::native::TrayController>>>,
+    panel: Rc<RefCell<Option<TrialTrayWindow>>>,
+}
+
+pub fn start<S: SettingsStore + 'static>(
+    ui: &TrialSettingsWindow,
+    shell: Rc<ShellState<S>>,
+    draw: Rc<RefCell<DrawState>>,
+    paint: TrialPaint,
+) -> Option<TrialHost> {
+    // Hook: same runtime as the shipped shell, UI only via event loop.
+    let driver = HookDriver::new(&shell.settings.borrow());
+    let runtime = Arc::new(crate::hook_win::HookRuntime::new(driver));
+    runtime.refresh(&shell.settings.borrow());
+    crate::hook_win::install_for_shared(&runtime);
+    crate::hook_win::set_words_shared(shell.words_snapshot());
+    {
+        let weak = std::sync::Mutex::new(ui.as_weak());
+        crate::hook_win::set_switch_handler(Box::new(move || {
+            if let Ok(weak) = weak.lock() {
+                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_switched_by_keys());
+            }
+        }));
+    }
+    {
+        let weak = std::sync::Mutex::new(ui.as_weak());
+        crate::hook_win::set_chat_handler(Box::new(move |open| {
+            if let Ok(weak) = weak.lock() {
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.invoke_game_chat(open));
+            }
+        }));
+    }
+    {
+        let weak = std::sync::Mutex::new(ui.as_weak());
+        crate::hook_win::set_restored_handler(Box::new(move |word| {
+            if let Ok(weak) = weak.lock() {
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.invoke_word_restored(word.into()));
+            }
+        }));
+    }
+    let focus = {
+        let (shell, weak, draw, paint) = (shell.clone(), ui.as_weak(), draw.clone(), paint.clone());
+        crate::focus_win::watch(move |app| {
+            shell.app_in_front(app);
+            if let Some(ui) = weak.upgrade() {
+                let settings = shell.settings.borrow();
+                crate::trial_shell::apply_trial_settings(&ui, &settings);
+                crate::trial_shell::sync_draw(&mut draw.borrow_mut(), &settings);
+                paint.mark_dirty();
+                ui.window().request_redraw();
+            }
+        })
+    };
+
+    // Tray icon marks come from the shipped shell's logo sheet, made once
+    // and never shown. This is the feature-only path.
+    let tray = Rc::new(RefCell::new(None::<crate::tray::native::TrayController>));
+    if let Ok(probe) = crate::SettingsWindow::new() {
+        let dark = draw.borrow().dark;
+        let marks = probe.global::<crate::Logo>().get_tray().to_rgba8();
+        *tray.borrow_mut() = marks.and_then(|marks| {
+            crate::tray::native::TrayController::build(marks, &shell.settings.borrow(), dark)
+        });
+    }
+    let panel: Rc<RefCell<Option<TrialTrayWindow>>> = Rc::new(RefCell::new(None));
+    {
+        let (shell, weak, tray, panel) = (shell.clone(), ui.as_weak(), tray.clone(), panel.clone());
+        ui.on_tray_action(move |raw| {
+            match TrayAction::from_i32(raw) {
+                TrayAction::ShowSettings | TrayAction::ShowByTray => {
+                    close_panel(&panel);
+                    if let Some(ui) = weak.upgrade() {
+                        let _ = ui.show();
+                    }
+                }
+                TrayAction::TogglePanel => {
+                    if let Some(ui) = weak.upgrade() {
+                        toggle_panel(&panel, &ui, &shell);
+                    }
+                }
+                TrayAction::ConvertText => {} // Convert window is out of scope.
+                TrayAction::Exit => {
+                    let _ = slint::quit_event_loop();
+                }
+                TrayAction::None => {}
+            }
+            if let Some(tray) = tray.borrow_mut().as_mut() {
+                tray.sync(&shell.settings.borrow(), false, false);
+            }
+            crate::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
+        });
+    }
+    spawn_tray_threads(ui.as_weak());
+    Some(TrialHost { _hook: runtime, _focus: focus, tray, panel })
+}
+
+fn close_panel(panel: &Rc<RefCell<Option<TrialTrayWindow>>>) {
+    if let Some(panel) = panel.take() {
+        let _ = panel.hide();
+        slint::Timer::single_shot(std::time::Duration::from_millis(1), move || drop(panel));
+    }
+}
+
+fn toggle_panel<S: SettingsStore + 'static>(
+    panel: &Rc<RefCell<Option<TrialTrayWindow>>>,
+    ui: &TrialSettingsWindow,
+    shell: &Rc<ShellState<S>>,
+) {
+    if panel.borrow().is_some() {
+        close_panel(panel);
+        return;
+    }
+    let Ok(window) = TrialTrayWindow::new() else { return };
+    apply_trial_panel(&window, shell, "");
+    let mut draw = DrawState { tray: true, ..DrawState::default() };
+    crate::trial_shell::sync_draw(&mut draw, &shell.settings.borrow());
+    window.set_core_image(pixels_to_image(&render_cpu(&draw, 1.0)));
+    let (shell2, main, panel2) = (shell.clone(), ui.as_weak(), panel.clone());
+    window.on_mode_chosen(move |value| {
+        let mode = crate::mode_from_index(value);
+        shell2.change_for_front(|settings, front| settings.choose_mode(front, mode));
+        if let Some(ui) = main.upgrade() {
+            crate::trial_shell::apply_trial_settings(&ui, &shell2.settings.borrow());
+        }
+        crate::hook_win::refresh_shared(&shell2.engine_settings(), shell2.reach());
+        let _ = &panel2;
+    });
+    let (panel2, main) = (panel.clone(), ui.as_weak());
+    window.on_open_window(move || {
+        close_panel(&panel2);
+        if let Some(ui) = main.upgrade() {
+            ui.invoke_tray_action(TrayAction::ShowByTray.as_i32());
+        }
+    });
+    let panel2 = panel.clone();
+    window.on_open_convert(move || close_panel(&panel2));
+    let panel2 = panel.clone();
+    window.on_dismissed(move || close_panel(&panel2));
+    {
+        let panel2 = panel.clone();
+        window.window().on_winit_window_event(move |_, event| {
+            use slint::winit_030::winit::event::WindowEvent;
+            if matches!(event, WindowEvent::Focused(false)) {
+                let panel = panel2.clone();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || close_panel(&panel));
+            }
+            slint::winit_030::EventResult::Propagate
+        });
+    }
+    let _ = window.show();
+    *panel.borrow_mut() = Some(window);
+}
+
+fn spawn_tray_threads(weak: slint::Weak<TrialSettingsWindow>) {
+    use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
+    let menu_weak = weak.clone();
+    std::thread::spawn(move || {
+        while let Ok(event) = tray_icon::menu::MenuEvent::receiver().recv() {
+            let action = crate::tray::action_for_menu_id(event.id().0.as_str());
+            if action == TrayAction::None {
+                continue;
+            }
+            let weak = menu_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_tray_action(action.as_i32());
+                }
+            });
+        }
+    });
+    std::thread::spawn(move || {
+        let mut doubled = false;
+        while let Ok(event) = TrayIconEvent::receiver().recv() {
+            let action = match event {
+                TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+                    doubled = true;
+                    TrayAction::ShowByTray
+                }
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
+                    if !std::mem::take(&mut doubled) =>
+                {
+                    TrayAction::TogglePanel
+                }
+                _ => continue,
+            };
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_tray_action(action.as_i32());
+                }
+            });
+        }
+    });
+}

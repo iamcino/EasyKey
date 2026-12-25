@@ -1,0 +1,34 @@
+name: ui-slint
+
+# Trial Slint shell only: no typing-engine test suite on this path.
+on:
+  pull_request:
+    paths:
+      - "crates/easykey-ui-slint/**"
+      - "crates/easykey2/src/trial_shell.rs"
+      - "crates/easykey2/src/trial_host.rs"
+      - "crates/easykey2/Cargo.toml"
+      - ".github/workflows/ui-slint.yml"
+  push:
+    branches: [trial/ui-slint]
+    paths:
+      - "crates/easykey-ui-slint/**"
+      - "crates/easykey2/src/trial_shell.rs"
+      - "crates/easykey2/src/trial_host.rs"
+      - "crates/easykey2/Cargo.toml"
+      - ".github/workflows/ui-slint.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ui-slint:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trial shell unit tests
+        run: cargo test -p easykey-ui-slint
+      - name: EasyKey.exe trial wiring compiles and maps settings
+        run: cargo test -p easykey2 --features ui-slint-trial --lib trial_shell
+      - name: Shipped shell still builds without the feature
+        run: cargo check -p easykey2

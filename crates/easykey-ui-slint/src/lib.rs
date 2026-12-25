@@ -6,8 +6,14 @@
 
 slint::include_modules!();
 
+use cino_ui::draw::gpu::Card;
 use cino_ui::draw::material::{surface, Kind, Part, Surface, PAD};
+use cino_ui::draw::window::{Ground, Item, Painter, What, Window};
 use cino_ui::draw::Pixels;
+use slint::{ComponentHandle, RenderingState};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Instant;
 
 /// Reaction times in milliseconds: press, on, off, linger. Taken from
 /// `themes/<id>/theme.json` as resolved in Cino UI `ui/theme-data.slint`
@@ -170,6 +176,97 @@ pub fn render_cpu(state: &ShellState, scale: f32) -> Pixels {
     out
 }
 
+/// Rows matching a search text, case-insensitive, on key or value.
+pub fn filter_pairs(all: &[ShortcutPair], query: &str) -> Vec<ShortcutPair> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return all.to_vec();
+    }
+    all.iter()
+        .filter(|p| p.key.to_lowercase().contains(&q) || p.value.to_lowercase().contains(&q))
+        .cloned()
+        .collect()
+}
+
+pub fn set_colours(ui: &SettingsWindow, state: &ShellState) {
+    let (_, ink, ink2, _) = theme_colours(state.kind(), state.dark);
+    ui.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
+    ui.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
+    ui.set_dark(state.dark);
+}
+
+pub fn pixels_to_image(pixels: &Pixels) -> slint::Image {
+    let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(pixels.width, pixels.height);
+    for (dst, src) in buffer.make_mut_slice().iter_mut().zip(pixels.data.iter()) {
+        *dst = slint::Rgba8Pixel { r: src[0], g: src[1], b: src[2], a: src[3] };
+    }
+    slint::Image::from_rgba8(buffer)
+}
+
+/// GPU painter for one SettingsWindow, with CPU fallback and rest state.
+#[derive(Clone)]
+pub struct TrialPaint {
+    painter: Rc<RefCell<Option<Painter>>>,
+    pub dirty: Rc<Cell<bool>>,
+    first: Rc<Cell<bool>>,
+    started: Instant,
+}
+
+impl TrialPaint {
+    pub fn new(started: Instant) -> Self {
+        Self { painter: Rc::new(RefCell::new(None)), dirty: Rc::new(Cell::new(true)), first: Rc::new(Cell::new(true)), started }
+    }
+    pub fn mark_dirty(&self) {
+        self.dirty.set(true);
+    }
+    pub fn paint_now(&self, ui: &SettingsWindow, state: &Rc<RefCell<ShellState>>) {
+        if !self.dirty.get() {
+            return;
+        }
+        let snapshot = *state.borrow();
+        let scale = ui.window().scale_factor();
+        let image = {
+            let mut guard = self.painter.borrow_mut();
+            if let Some(p) = guard.as_mut() {
+                let items: Vec<Item> = snapshot.items().iter().map(|(at, s)| Item { at: *at, alpha: 1.0, what: What::Surface(*s) }).collect();
+                let ground = if snapshot.kind() == Kind::Glass && std::env::var_os("EK_NO_TRANSPARENCY").is_none() {
+                    Ground::Clear(0.5)
+                } else {
+                    Ground::Solid
+                };
+                let win = Window { kind: snapshot.kind(), dark: snapshot.dark, width: if snapshot.tray { 368.0 } else { 440.0 }, height: if snapshot.tray { 300.0 } else { 528.0 }, scale, ground, items: &items };
+                p.draw(&win).and_then(|t| slint::Image::try_from(t).ok())
+            } else {
+                None
+            }
+        };
+        let image = image.unwrap_or_else(|| pixels_to_image(&render_cpu(&snapshot, scale)));
+        ui.set_core_image(image);
+        self.dirty.set(false);
+        ui.window().request_redraw();
+        if self.first.replace(false) {
+            println!("easykey-ui-slint: first frame after {} ms", self.started.elapsed().as_millis());
+        }
+    }
+    pub fn attach(&self, ui: &SettingsWindow, state: &Rc<RefCell<ShellState>>) {
+        let weak = ui.as_weak();
+        let (me, st) = (self.clone(), state.clone());
+        let _ = ui.window().set_rendering_notifier(move |rendering_state, api| {
+            let Some(ui) = weak.upgrade() else { return };
+            match rendering_state {
+                RenderingState::RenderingSetup => {
+                    if let slint::GraphicsAPI::WGPU30 { device, queue, .. } = api {
+                        *me.painter.borrow_mut() = Some(Painter::on(Card { device: device.clone(), queue: queue.clone() }));
+                    }
+                }
+                RenderingState::BeforeRendering => me.paint_now(&ui, &st),
+                RenderingState::RenderingTeardown => *me.painter.borrow_mut() = None,
+                _ => {}
+            }
+        });
+    }
+}
+
 /// Write a CPU render as PNG, for side-by-side checks against the core.
 pub fn write_png(pixels: &Pixels, path: &std::path::Path) -> std::io::Result<()> {
     let file = std::fs::File::create(path)?;
@@ -200,6 +297,18 @@ mod tests {
         assert_eq!(times_ms(Kind::Glass), [90, 300, 220, 420]);
         assert_eq!(times_ms(Kind::Paper)[1], 0);
         assert_eq!(times_ms(Kind::Ink)[3], 1300);
+    }
+
+    #[test]
+    fn search_filters_on_key_and_value() {
+        let all = vec![
+            ShortcutPair { key: "vn".into(), value: "Việt Nam".into() },
+            ShortcutPair { key: "ek".into(), value: "EasyKey".into() },
+        ];
+        assert_eq!(filter_pairs(&all, "VN").len(), 1);
+        assert_eq!(filter_pairs(&all, "easy").len(), 1);
+        assert_eq!(filter_pairs(&all, "").len(), 2);
+        assert_eq!(filter_pairs(&all, "zzz").len(), 0);
     }
 
     #[test]

@@ -24,21 +24,31 @@ EK_NO_TRANSPARENCY=1 ...  # glass falls back to a solid ground
 ```
 
 In EasyKey it is behind the off-by-default feature `ui-slint-trial` of
-`easykey2`, so the shipped shell builds exactly as before. The trial
-binary is not EasyKey.exe: it does not touch the engine, the TIP, the
-keyboard hook, the tray icon or any settings file. Setting changes are
-printed (`int-setting-changed`, `shortcut-add`, ...), not stored.
+`easykey2`, so the shipped shell builds exactly as before. With the
+feature on, `easykey2` (EasyKey.exe) runs this shell in its own process:
+`crates/easykey2/src/trial_shell.rs` plays `Settings` from `ShellState`
+into the window and stores every reported change back through
+`ShellState` (UI never writes a settings file), and
+`crates/easykey2/src/trial_host.rs` keeps the tray icon, the keyboard
+hook and the focus watch alive while the window is hidden. The trial
+binary (`easykey-ui-slint`) is only the standalone measuring shell: it
+does not touch the engine, the TIP, the hook or any settings file, and
+its setting changes are printed, not stored.
 
 ## What is in
 
 - Main window 440x528: mode keys V / EV / E, input method, encoding,
   shortcuts, convert, appearance rows, and the material scene at the foot
   of the window, staged by mode (V all, EV half, E bare material).
-- Tray panel: three modes, convert, open EasyKey, update row. CPU picture
-  only for now (see below).
-- Shortcuts page: search, add, remove, a virtualised list; 1,000 rows
-  with `EK_TRIAL_1000=1`. Text input is a plain Slint `TextInput`, so the
-  field takes whatever the OS input method gives it.
+- Tray panel: three modes, convert, open EasyKey, update row, fixed
+  positions matching the core-drawn items. CPU picture only, as in
+  EasyKey 2.1.0. Opens on a left click on the tray icon (in the feature
+  build) and closes when it loses focus (`Focused(false)` -> `dismissed`).
+- Shortcuts page: search (Rust filters the full list), add, edit (the
+  Edit button loads the row, the Add button becomes Save), remove, a
+  virtualised list; 1,000 rows with `EK_TRIAL_1000=1`. Text input is a
+  plain Slint `TextInput`, so the field takes whatever the OS input
+  method gives it.
 - Appearance page: four materials (Porcelain, Glass, Paper, Ink), light /
   dark / automatic, Vietnamese / English; the whole window redraws.
 - Reaction numbers `on` / `press` / `glow` / `touch` are run by the shell
@@ -65,6 +75,25 @@ printed (`int-setting-changed`, `shortcut-add`, ...), not stored.
    used here as `Part::Scene`; a documented stage mapping (mode to
    `on`/`press`) would keep shells from re-deriving `Surface::stage`.
 
+## Measured on this machine (26 Dec 2026)
+
+One machine only, display on a VirtIO GPU (the Radeon 780M numbers are
+not claimed), Windows 11 build 26300, release builds, window at 125%
+DPI (456x567 physical for the 440x528 window):
+
+| Measure | Result |
+| --- | --- |
+| First frame, trial shell | 3110, 3125, 3136 ms (3 runs, median 3125) — slow; wgpu start on VirtIO |
+| Window visible, trial shell | median 2926 ms (5 runs) |
+| Private memory, trial shell open | about 11 MB (3 runs) |
+| Private memory, EasyKey.exe feature build, window open 8 s | about 14.4 MB (1 run) |
+| CPU at rest, window open | 0 ms in 5 s (1 run); dirty flag plus a stopped animation timer |
+| Exe size | trial 13,007,872 B; EasyKey.exe with feature 22,567,424 B |
+
+Not the spec table yet: no freshly rebooted machine, no 5-run medians
+for memory, no 7 s frame pacing, no tray/after-close memory for the
+feature build, no installer size.
+
 ## Not tried yet
 
 - The two measurement machines of the spec as a pair (this run used one
@@ -72,12 +101,21 @@ printed (`int-setting-changed`, `shortcut-add`, ...), not stored.
   780M numbers are not claimed), and the Ryzen AI HX 370 machine at all.
 - Frame pacing over 7 s of page/mode switching at 60 and 120 Hz.
 - Memory in the tray, and 1 and 4 minutes after the fifth close
-  (the trial has no tray host and no 2-minute restart).
-- Narrator, high contrast, 150% text scale, 100-200% DPI and moving the
-  window between monitors with different scaling.
+  (the 2-minute restart of EasyKey 2.1.0 is not in the trial path).
+- Narrator, high contrast, 150% text scale, 100%, 150%, 200% DPI and
+  moving the window between monitors with different scaling. Only
+  125% was seen, from the window size above.
 - Glass bending the desktop itself: Windows does not give an app that
   picture, so the desktop shows through straight (`Ground::Clear`),
   while cards and keys bend what is below them inside the window.
+  Glass on a real window over a real desktop was not captured here;
+  only the CPU renders and the porcelain window were.
 - Typing Vietnamese into the shortcut fields with EasyKey itself
-  (UX-IME-01), and the raw-input/hook check with the real hook.
-- The installer size: only the single trial exe is measured.
+  (UX-IME-01), and the raw-input/hook check with the real hook. The
+  backend keeps `listen_device_events(Never)` (the shipped shell's
+  `OnlyTheTray` handler), and the feature build installs the real
+  hook, but scripted input in this sandbox never reached the window
+  (it would not take the foreground), so this stays unverified.
+- A second start showing the existing window in the trial path: the
+  single-instance signal in `main.rs` still holds the shipped window.
+- The installer size: only the single exes are measured.

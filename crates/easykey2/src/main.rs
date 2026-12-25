@@ -113,6 +113,13 @@ fn main() -> Result<(), slint::PlatformError> {
     if !smoke {
         take_setup_choices(&shell);
     }
+    // Trial Slint shell in this same process (feature `ui-slint-trial`).
+    // The backend above already keeps `listen_device_events(Never)`, so
+    // the keyboard hook is not bypassed in these windows.
+    #[cfg(feature = "ui-slint-trial")]
+    {
+        return easykey2::trial_shell::run_trial_shell(shell, !in_tray);
+    }
     #[cfg(windows)]
     let ui = easykey2::system_win::by_card(SettingsWindow::new)?;
     #[cfg(not(windows))]
