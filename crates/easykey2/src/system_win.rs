@@ -3,20 +3,23 @@
 
 use crate::settings::registry::RegistrySettingsStore;
 use crate::settings::UiLanguage;
-use crate::update_win::is_installed;
+use crate::update_win::{is_installed, untouched_for};
 use crate::{apply_settings_to_window, SettingsWindow, ShellState};
 use easykey_install::names::{
-    ADMIN_START_ARG, NORMAL_START_ARG, SETUP_EXE, SHELL_BY_TASK_ARG, UPDATES_ON_ARG,
+    ADMIN_START_ARG, NORMAL_START_ARG, SETUP_EXE, SHELL_BY_TASK_ARG, SHELL_TRAY_ARG, UPDATES_ON_ARG,
 };
 use easykey_install::win::admin_start::{self, Task};
 use easykey_install::win::user;
 use slint::winit_030::winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents};
 use slint::winit_030::{CustomApplicationHandler, EventResult};
 use slint::ComponentHandle;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 type Shell = ShellState<RegistrySettingsStore>;
 
@@ -25,9 +28,19 @@ type Shell = ShellState<RegistrySettingsStore>;
 enum Next {
     WithRights,
     WithoutRights,
+    /// To give back the memory of the graphics card.
+    InTheTray,
+    /// The graphics card did not start.
+    OnTheProcessor,
 }
 
 static NEXT: Mutex<Option<Next>> = Mutex::new(None);
+
+fn start_afterwards(what: Next) {
+    if let Ok(mut next) = NEXT.lock() {
+        next.get_or_insert(what);
+    }
+}
 
 /// At startup, before this process becomes the shell: true when a shell
 /// with administrator rights starts instead, so this one has to end.
@@ -54,9 +67,15 @@ pub fn start_next() {
     let started = match next {
         Next::WithRights => admin_start::start(&shell, ""),
         Next::WithoutRights => admin_start::start_without_rights(&shell).is_ok(),
+        Next::InTheTray => Command::new(&shell).arg(SHELL_TRAY_ARG).spawn().is_ok(),
+        Next::OnTheProcessor => Command::new(&shell)
+            .arg("--settings")
+            .env("SLINT_BACKEND", "winit-software")
+            .spawn()
+            .is_ok(),
     };
     if !started {
-        let _ = std::process::Command::new(shell).spawn();
+        let _ = Command::new(shell).spawn();
     }
 }
 
@@ -106,13 +125,11 @@ pub fn wire_admin_switch(ui: &SettingsWindow, shell: Rc<Shell>, tell: impl Fn(&s
             apply_settings_to_window(&ui, &shell.settings.borrow());
         }
         if done && user::is_elevated() != wanted {
-            if let Ok(mut next) = NEXT.lock() {
-                *next = Some(if wanted {
-                    Next::WithRights
-                } else {
-                    Next::WithoutRights
-                });
-            }
+            start_afterwards(if wanted {
+                Next::WithRights
+            } else {
+                Next::WithoutRights
+            });
             let _ = slint::quit_event_loop();
         }
     });
@@ -184,8 +201,8 @@ fn ask_windows(switch: &str) -> std::io::Result<()> {
     }
 }
 
-/// The graphics card draws the windows, through Direct3D 12. It has started
-/// before the first window opens, so where it cannot, the processor draws.
+/// The graphics card draws the windows, through Direct3D 12, and starts with
+/// the first of them. The processor draws where there is no card.
 ///
 /// `in_tray` when no window opens by itself: see [`make_windows`].
 pub fn select_backend(in_tray: bool) {
@@ -194,33 +211,164 @@ pub fn select_backend(in_tray: bool) {
     };
 
     MAKE_WINDOWS.store(!in_tray, Ordering::Relaxed);
-    let backend = || {
-        slint::BackendSelector::new()
-            .with_winit_custom_application_handler(OnlyTheTray)
-            .with_winit_window_attributes_hook(|window| {
-                // Windows gives round corners a shadow, around the whole window.
-                window.with_corner_preference(if OWN_SHADOW.get() {
-                    CornerPreference::DoNotRound
-                } else {
-                    CornerPreference::Round
-                })
+    let backend = slint::BackendSelector::new()
+        .with_winit_custom_application_handler(OnlyTheTray)
+        .with_winit_window_attributes_hook(|window| {
+            // Windows gives round corners a shadow, around the whole window.
+            window.with_corner_preference(if OWN_SHADOW.get() {
+                CornerPreference::DoNotRound
+            } else {
+                CornerPreference::Round
             })
-    };
+        });
     // Whoever names a renderer gets it.
     let selected = if std::env::var_os("SLINT_BACKEND").is_some() {
-        backend().select()
-    } else {
-        let by_card = cino_ui::windows::graphics()
-            .is_some_and(|card| backend().require_wgpu_30(card).select().is_ok());
-        if by_card {
-            return;
+        backend.select()
+    } else if std::env::var_os(DRAW_THROUGH).is_some() || has_card() {
+        if std::env::var_os(DRAW_THROUGH).is_none() {
+            std::env::set_var(DRAW_THROUGH, "dx12");
         }
-        backend().renderer_name("software".into()).select()
+        CARD.store(true, Ordering::Relaxed);
+        by_card(|| backend.select())
+    } else {
+        backend.renderer_name("software".into()).select()
     };
     if let Err(error) = selected {
         // Slint picks its own then, without the handler.
         tracing::warn!(%error, "backend");
     }
+}
+
+/// The graphics card draws. False on the processor.
+static CARD: AtomicBool = AtomicBool::new(false);
+
+/// Slint reads both for each window. Set, the second one keeps it from
+/// starting every driver only to see whether there is a card.
+const DRAW_THROUGH: &str = "WGPU_BACKEND";
+const DO_NOT_LOOK: &str = "SLINT_WGPU_CPU";
+
+/// Is there a graphics card? This does not start its driver.
+fn has_card() -> bool {
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
+    };
+    // SAFETY: COM objects that count their owners, used on this thread only.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return false;
+        };
+        (0..)
+            .map_while(|index| factory.EnumAdapters1(index).ok())
+            .filter_map(|adapter| adapter.GetDesc1().ok())
+            .any(|card| card.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+    }
+}
+
+/// Make a window that the graphics card draws, where there is one.
+pub fn by_card<T>(make: impl FnOnce() -> T) -> T {
+    if !CARD.load(Ordering::Relaxed) {
+        return make();
+    }
+    // Not for longer: a program that EasyKey starts would get it as well.
+    std::env::set_var(DO_NOT_LOOK, "1");
+    let made = make();
+    std::env::remove_var(DO_NOT_LOOK);
+    made
+}
+
+/// Make a small window that has to be there at once. The processor draws it:
+/// for each window the card needs up to a second to start.
+pub fn by_processor<C: ComponentHandle>(
+    make: impl FnOnce() -> Result<C, slint::PlatformError>,
+) -> Result<C, slint::PlatformError> {
+    if !CARD.load(Ordering::Relaxed) {
+        return make();
+    }
+    let through = std::env::var_os(DRAW_THROUGH).unwrap_or_default();
+    // No such way: Slint finds no card, and takes the processor.
+    std::env::set_var(DRAW_THROUGH, "none");
+    let made = make();
+    if let Ok(component) = &made {
+        // Slint chooses here at the latest.
+        component.window();
+    }
+    std::env::set_var(DRAW_THROUGH, through);
+    made
+}
+
+/// The event loop has ended with an error. If the card did not start, EasyKey
+/// opens again on the processor.
+pub fn after_error() {
+    if CARD.load(Ordering::Relaxed) {
+        start_afterwards(Next::OnTheProcessor);
+    }
+}
+
+/// The very end. A driver that is given back while the program ends can take
+/// it down, so then Windows cleans up.
+pub fn leave(failed: bool) {
+    if CARD.load(Ordering::Relaxed) {
+        std::process::exit(failed.into());
+    }
+}
+
+/// How long nobody has touched the computer before EasyKey starts anew.
+const LEFT_ALONE: Duration = Duration::from_secs(120);
+
+thread_local! {
+    static REST: slint::Timer = slint::Timer::default();
+    static MAY_REST: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+}
+
+/// After a window was open, the driver of the card keeps up to 250 MB until
+/// the program ends. So EasyKey starts anew, in the tray, once its windows are
+/// closed, nobody is at the computer and `may` allows it.
+pub fn rest_when_left_alone(may: impl Fn() -> bool + 'static) {
+    MAY_REST.set(Some(Box::new(may)));
+    if MAKE_WINDOWS.load(Ordering::Relaxed) {
+        wait_to_rest();
+    }
+}
+
+fn wait_to_rest() {
+    if !CARD.load(Ordering::Relaxed) {
+        return;
+    }
+    REST.with(|timer| {
+        timer.start(slint::TimerMode::Repeated, LEFT_ALONE / 4, || {
+            let may = MAY_REST.with_borrow(|may| may.as_ref().is_some_and(|may| may()));
+            if may && untouched_for() >= LEFT_ALONE && !is_a_window_open() {
+                tracing::info!("starts anew to give memory back");
+                start_afterwards(Next::InTheTray);
+                let _ = slint::quit_event_loop();
+            }
+        });
+    });
+}
+
+/// Also a dialog of Windows that EasyKey has opened, and a window that is
+/// minimised. The window with which winit wakes itself counts as visible, but
+/// nobody sees it.
+fn is_a_window_open() -> bool {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumThreadWindows, GetClassNameW, IsWindowVisible,
+    };
+    unsafe extern "system" fn look(window: HWND, open: LPARAM) -> i32 {
+        let mut name = [0; 64];
+        let length = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
+        let name = String::from_utf16_lossy(&name[..length.max(0) as usize]);
+        let seen = IsWindowVisible(window) != 0 && name != "Winit Thread Event Target";
+        if seen {
+            *(open as *mut bool) = true;
+        }
+        (!seen).into()
+    }
+    let mut open = false;
+    // SAFETY: `look` gets the pointer to `open` only during this call.
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(look), &raw mut open as LPARAM) };
+    open
 }
 
 thread_local! {
@@ -249,7 +397,9 @@ static MAKE_WINDOWS: AtomicBool = AtomicBool::new(true);
 /// megabytes, all day, for a window that most days nobody opens. So after a
 /// start in the tray it has to wait for this.
 pub fn make_windows() {
-    MAKE_WINDOWS.store(true, Ordering::Relaxed);
+    if !MAKE_WINDOWS.swap(true, Ordering::Relaxed) {
+        wait_to_rest();
+    }
 }
 
 struct OnlyTheTray;

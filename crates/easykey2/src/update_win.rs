@@ -402,7 +402,7 @@ fn package_dir() -> std::io::Result<PathBuf> {
 }
 
 /// Since the last key or movement of the mouse.
-fn untouched_for() -> Duration {
+pub(crate) fn untouched_for() -> Duration {
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     let mut last = LASTINPUTINFO {

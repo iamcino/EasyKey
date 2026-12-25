@@ -113,6 +113,9 @@ fn main() -> Result<(), slint::PlatformError> {
     if !smoke {
         take_setup_choices(&shell);
     }
+    #[cfg(windows)]
+    let ui = easykey2::system_win::by_card(SettingsWindow::new)?;
+    #[cfg(not(windows))]
     let ui = SettingsWindow::new()?;
     apply_settings_to_window(&ui, &shell.settings.borrow());
     easykey2::apply_windows_motion_preference(&ui);
@@ -430,7 +433,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut onboarding = if show_settings {
         None
     } else {
-        Some(OnboardingWindow::new()?)
+        #[cfg(windows)]
+        let made = easykey2::system_win::by_card(OnboardingWindow::new)?;
+        #[cfg(not(windows))]
+        let made = OnboardingWindow::new()?;
+        Some(made)
     };
 
     if in_tray {
@@ -492,12 +499,32 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    #[cfg(windows)]
+    if !smoke {
+        let (shell, weak) = (shell.clone(), ui.as_weak());
+        easykey2::system_win::rest_when_left_alone(move || {
+            // Both would be told a second time.
+            let nothing_new = weak
+                .upgrade()
+                .is_some_and(|ui| ui.get_new_version().version.is_empty());
+            nothing_new && !shell.legacy_running.get() && shell.other_keyboard.get().is_none()
+        });
+    }
+
     let result = slint::run_event_loop_until_quit();
     #[cfg(windows)]
     {
+        use easykey2::system_win;
+        if let Err(error) = &result {
+            tracing::error!(%error, "the windows ended");
+            system_win::after_error();
+        }
+        // The icon would stay in the taskbar otherwise.
+        tray_cell.take();
         // The next shell can only start once this one has given up its place.
         drop(_instance);
-        easykey2::system_win::start_next();
+        system_win::start_next();
+        system_win::leave(result.is_err());
     }
     result
 }
@@ -700,7 +727,9 @@ impl TrayPanel {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
         use slint::winit_030::{EventResult, WinitWindowAccessor};
 
-        let Ok(window) = easykey2::system_win::with_own_shadow(easykey2::TrayWindow::new) else {
+        let Ok(window) = easykey2::system_win::by_processor(|| {
+            easykey2::system_win::with_own_shadow(easykey2::TrayWindow::new)
+        }) else {
             return;
         };
         easykey2::apply_windows_motion_preference(&window);
@@ -901,7 +930,7 @@ fn open_convert(shell: &Shell, cell: &Rc<RefCell<Option<HeldConvertWindow>>>) {
         cino_ui::window::bring_to_front(held.window.window());
         return;
     }
-    let Ok(window) = easykey2::ConvertWindow::new() else {
+    let Ok(window) = easykey2::system_win::by_processor(easykey2::ConvertWindow::new) else {
         return;
     };
     apply_theme_to_component(&window, &shell.settings.borrow());
@@ -965,7 +994,7 @@ fn open_hotkey_capture(
         cino_ui::window::bring_to_front(held.window.window());
         return;
     }
-    let Ok(dialog) = HotkeyCaptureWindow::new() else {
+    let Ok(dialog) = easykey2::system_win::by_processor(HotkeyCaptureWindow::new) else {
         return;
     };
     apply_theme_to_component(&dialog, &shell.settings.borrow());

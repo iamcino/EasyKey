@@ -61,9 +61,12 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_Graphics_Gdi",
 ] }
 
-# COM (UI Automation) only: the password check in browsers, WPF, Electron.
+# COM only: UI Automation for the password check in browsers, WPF, Electron,
+# and DXGI to look for a graphics card.
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_System_Com",
     "Win32_System_Threading",
     "Win32_UI_Accessibility",

@@ -561,6 +561,14 @@ and can be undone. Legacy itself is never changed:
   on the System page with what is new, "Update" and "Later". It never opens
   a window by itself. A file that is not genuine is named there and cannot
   be installed.
+- **Drawing:** the graphics card draws Settings and the welcome window,
+  through Direct3D 12. Its driver starts with the first window, not with
+  EasyKey. The processor draws the panel by the tray, "Convert text" and the
+  box for the keys, which have to open at once, and everything where there is
+  no card. If the card does not start, EasyKey opens again and the processor
+  draws. A driver may keep its memory until the program ends, so once the
+  windows are closed and nobody has touched the computer for two minutes,
+  EasyKey starts anew in the tray.
 - **Installer:** one window with the five themes and one box: start with
   Windows, in place of EasyKey Legacy where that one does so now. The
   material is also the icon in the Start menu.
