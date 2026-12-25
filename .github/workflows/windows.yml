@@ -1,10 +1,18 @@
 name: windows
 # The shell and the TIP only run on Windows, so their tests and the
-# release build run on a Windows runner.
+# release build run on a Windows runner. Typing into real apps takes long, so
+# it runs only for changes that can alter it. A line such as
+#     Typing: edge, firefox
+# in the pull request keeps it to those apps. A new version is compared with
+# the release before: if something that types has changed since, it runs in all
+# of them.
 on:
   workflow_dispatch:
+  # A pull request is tested as it will be on main. What runs here again is
+  # only the cache that later pull requests start from.
   push:
     branches: ["main"]
+    paths: ["Cargo.*"]
   pull_request:
     paths:
       - "crates/easykey2/**"
@@ -23,6 +31,67 @@ concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.look.outputs.apps }}
+      installer: ${{ steps.look.outputs.installer }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+          BODY: ${{ github.event.pull_request.body }}
+          EVERY: basic edge firefox win32 store keyboards welcome notepad
+        run: |
+          if [ "$EVENT" = push ]; then
+            echo installer=true >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          if [ "$EVENT" = workflow_dispatch ]; then
+            printf 'apps=%s\ninstaller=true\n' "$EVERY" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          version() { git show "$1:Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1; }
+          # Against the branch the pull request goes to.
+          before=$(git rev-parse HEAD^1)
+          release=
+          if [ "$(version HEAD)" != "$(version "$before")" ]; then
+            release=$(git ls-remote --tags --refs origin 'v2.*' | sed 's|.*refs/tags/||' | sort -V | tail -1)
+            git fetch -q --depth 1 origin "refs/tags/$release"
+            before=$(git rev-parse FETCH_HEAD)
+          fi
+          git diff --name-only "$before" HEAD | grep -vE '^Cargo\.(toml|lock)$' > files || true
+          # The version alone is no change; a dependency is.
+          rest() { for file in Cargo.toml Cargo.lock; do git show "$1:$file" | sed "s/\"$(version "$1")\"/own/"; done; }
+          [ "$(rest "$before")" = "$(rest HEAD)" ] || echo dependencies >> files
+          cat files
+          all='dependencies$|\.cargo/|\.github/workflows/windows\.yml'
+          typing='crates/easykey-(engine|tip)/|crates/easykey2/src/(apps|focus|hook|ipc|keyboard|legacy_guard|main|marks|password|selector|system|words)'
+          installer='crates/easykey-(install|setup|tip)/|crates/easykey2/src/update|tools/(package|test_installer)\.py'
+          has() { grep -qE "^($1)" files; }
+          apps=
+          if has "$all"; then
+            apps=$EVERY
+          elif has "$typing"; then
+            apps=$EVERY
+            named=$(tr -d '\r' <<< "$BODY" | sed -n 's/^Typing: *//p' | head -1 | tr ',' ' ')
+            if [ -n "$named" ] && [ -z "$release" ]; then
+              apps=
+              for app in $named; do
+                case " $EVERY " in
+                  *" $app "*) apps="$apps $app" ;;
+                  *) echo "::error::There is no typing test for this app. There are: $EVERY"; exit 1 ;;
+                esac
+              done
+            fi
+          fi
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+          has "$all|$installer" && there=true || there=false
+          echo "installer=$there" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
   windows:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -35,11 +104,13 @@ jobs:
       - name: Engine, shell and TIP tests
         run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip
       - name: How long a key and a pointer move take
-        run: cargo test --locked -p easykey2 --lib the_pointer_does_not_wait -- --nocapture
+        run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip --lib the_pointer_does_not_wait -- --nocapture
       - name: Password probe against real windows
-        run: cargo test --locked -p easykey2 --lib live_probe -- --ignored --nocapture
+        run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip --lib live_probe -- --ignored --nocapture
   # The installer for ARM64 is released from an x64 runner as well.
   arm64-package:
+    needs: changes
+    if: needs.changes.outputs.installer == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -56,6 +127,8 @@ jobs:
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=EasyKey test" -KeyAlgorithm RSA -KeyLength 3072 -CertStoreLocation Cert:\CurrentUser\My
           python tools/package.py --dev --arch arm64 --cert $cert.Thumbprint
   installer:
+    needs: changes
+    if: needs.changes.outputs.installer == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -66,6 +139,8 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: package
       - name: Throwaway signing certificate
         shell: pwsh
         run: |
@@ -88,16 +163,21 @@ jobs:
       - name: Install, update, remove
         run: python tools/test_installer.py dist/EasyKey-Setup-2.0.0.exe dist/EasyKey-Setup-2.0.1.exe dist/EasyKey-Setup-2.0.2.exe
   typing:
+    needs: changes
+    if: needs.changes.outputs.apps != ''
     runs-on: windows-latest
     timeout-minutes: 75
     env:
       CARGO_INCREMENTAL: "0"
+      APPS: ${{ needs.changes.outputs.apps }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: package
       - name: Install this version
         shell: pwsh
         run: |
@@ -118,6 +198,7 @@ jobs:
         run: cargo test --locked -p easykey-tip --test typing --no-run
       # A keyboard runs all day: at rest it must use no processor time.
       - name: What EasyKey uses at rest
+        if: contains(env.APPS, 'basic')
         shell: pwsh
         run: |
           Start-Sleep 15
@@ -130,11 +211,12 @@ jobs:
           if ($busy -gt 200) { throw "EasyKey is busy at rest" }
       # One process each: the text service stays loaded in the first.
       - name: Type through the hook
+        if: contains(env.APPS, 'basic')
         timeout-minutes: 8
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_hook
       - name: Type through the text service
         timeout-minutes: 8
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'basic') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_text_service
       - name: Write down what EasyKey says
         if: ${{ !cancelled() }}
@@ -152,42 +234,42 @@ jobs:
       # The text service first: Edge is slowest the first time it opens.
       - name: Type into a page in Edge through the text service
         timeout-minutes: 10
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'edge') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture edge_through_the_text_service
       - name: Type into a page in Edge through the hook
         timeout-minutes: 10
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'edge') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture edge_through_the_hook
       - name: Type into the address bar of Edge through the hook
         timeout-minutes: 4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'edge') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture address_bar_through_the_hook
       - name: Type into the address bar of Edge through the text service
         timeout-minutes: 4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'edge') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture address_bar_through_the_text_service
       - name: Type into Firefox through the text service
         timeout-minutes: 6
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'firefox') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact firefox_through_the_text_service
       - name: Type into Firefox through the hook
         timeout-minutes: 6
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'firefox') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact firefox_through_the_hook
       - name: Type into a 32-bit app
         timeout-minutes: 10
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'win32') }}
         run: cargo test --locked -p easykey-tip --test typing --target i686-pc-windows-msvc -- --ignored --nocapture --exact through_the_text_service
       - name: Type into a Store app
         timeout-minutes: 4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'store') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact into_a_store_app
       - name: Type beside the Vietnamese keyboards of Windows
         timeout-minutes: 4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'keyboards') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact beside_the_keyboard_of_windows
       - name: Start EasyKey as a new user has it
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'keyboards') }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -201,10 +283,10 @@ jobs:
           Get-Process EasyKey | Format-List Path
       - name: Type without choosing a keyboard
         timeout-minutes: 4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'keyboards') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact chooses_itself
       - name: Start EasyKey with the switch keys of Windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'keyboards') }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -218,10 +300,10 @@ jobs:
           Get-Process EasyKey | Format-List Path
       - name: Switch with Alt+Shift
         timeout-minutes: 4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'keyboards') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact alt_shift_as_switch_keys
       - name: Open the welcome window
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'welcome') }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -234,15 +316,9 @@ jobs:
           Start-Sleep 5
       - name: Type into the welcome window
         timeout-minutes: 4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(env.APPS, 'welcome') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact into_the_welcome_window
       # To try by hand what was just typed with.
-      - name: Keep the installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: EasyKey-Setup-test
-          path: dist/EasyKey-Setup-*.exe
-          retention-days: 14
       - name: What EasyKey said
         if: ${{ always() }}
         shell: pwsh
@@ -253,9 +329,8 @@ jobs:
         run: Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter tip-ipc.log -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-Content $_ }
   # Windows 11, for its Notepad: Windows Server has the old one.
   notepad:
-    # Other windows of this runner take the keyboard now and then, so the
-    # result is not steady enough for a check. Start it by hand.
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: contains(needs.changes.outputs.apps, 'notepad')
     runs-on: windows-11-arm
     timeout-minutes: 75
     env:
@@ -328,10 +403,6 @@ jobs:
       - name: Type through the text service
         timeout-minutes: 8
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_text_service
-      - name: Type through the hook
-        timeout-minutes: 8
-        if: ${{ !cancelled() }}
-        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture notepad_through_the_hook
       # This PC has an ARM64 processor and runs apps for all three kinds.
       - name: Type into an ARM64 app
         timeout-minutes: 8

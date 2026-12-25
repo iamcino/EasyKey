@@ -144,14 +144,21 @@ pub mod win {
 
     thread_local! {
         static KEEPER: RefCell<Keeper> = RefCell::default();
-        static CHOSEN: Cell<Option<Instant>> = const { Cell::new(None) };
+        /// A change before this is ours, seen late, and not one of the person.
+        static OURS_UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
     }
 
-    /// A change this soon after our own choice is ours, seen late, and not
-    /// one of the person.
-    const OURS: Duration = Duration::from_secs(2);
+    /// An app that was open already may take this long to follow our choice.
+    const CHOICE: Duration = Duration::from_secs(2);
+    /// Showing a logo ends where it began. Short, as it comes with every step
+    /// from V to EV, and the person may choose ENG right after.
+    const LOGO: Duration = Duration::from_millis(800);
     /// How long Windows may take to pass a choice on to the app.
     const SETTLE: Duration = Duration::from_millis(200);
+
+    fn ours_for(time: Duration) {
+        OURS_UNTIL.set(OURS_UNTIL.get().max(Some(Instant::now() + time)));
+    }
 
     fn thread_in_front() -> u32 {
         unsafe { GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut()) }
@@ -187,9 +194,9 @@ pub mod win {
     pub fn text_service_moved(ipc: &Rc<ShellIpc>, went_to: impl Fn(/* english */ bool) + 'static) {
         let ipc = ipc.clone();
         slint::Timer::single_shot(SETTLE, move || {
-            let recently = CHOSEN.get().is_some_and(|at| at.elapsed() < OURS);
+            let ours = OURS_UNTIL.get().is_some_and(|until| Instant::now() < until);
             match look(&ipc) {
-                Some(english) if !recently => went_to(english),
+                Some(english) if !ours => went_to(english),
                 _ => {}
             }
         });
@@ -205,14 +212,15 @@ pub mod win {
             .then(|| keyboard.language.is_english())
     }
 
-    /// The logo of the keyboard is another one. The taskbar reads it again
-    /// when the keyboard changes, so that goes to the other language and back.
-    pub fn show_logo_again() {
+    /// The logo of the keyboard under VIE, under ENG or both is another one.
+    /// The taskbar reads it again when the keyboard changes, so the one in use
+    /// goes to the other language and back. The other one needs nothing.
+    pub fn show_logo_again(changed: [bool; 2]) {
         use easykey_install::win::user::{leave_keyboard_for_a_moment, select_keyboard};
-        let Some(english) = leave_keyboard_for_a_moment() else {
+        let Some(english) = leave_keyboard_for_a_moment(changed) else {
             return;
         };
-        CHOSEN.set(Some(Instant::now()));
+        ours_for(LOGO);
         slint::Timer::single_shot(Duration::from_millis(50), move || {
             if let Err(error) = select_keyboard(english) {
                 tracing::warn!(%error, "the keyboard did not come back");
@@ -232,7 +240,7 @@ pub mod win {
     /// ENG for the English mode, where Windows has it, else VIE.
     fn choose_easykey(ipc: &Rc<ShellIpc>, english: bool) {
         use easykey_install::win::user::select_keyboard;
-        CHOSEN.set(Some(Instant::now()));
+        ours_for(CHOICE);
         let wanted = english;
         let english = wanted && select_keyboard(true).is_ok();
         if !english {

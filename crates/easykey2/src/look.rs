@@ -35,7 +35,6 @@ where
         ColorMode::Light => false,
         ColorMode::Windows => crate::windows_dark_mode().unwrap_or(true),
     });
-    theme.set_family(0);
     material.set_kind(shown(settings));
     material.set_notice_sounds(settings.sounds);
     material.set_touch_sounds(false);

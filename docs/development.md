@@ -30,10 +30,16 @@ A wrong word becomes a case in [`corpus`](../corpus/README.md) first, then a fix
 |---|---|
 | `corpus` | the format of the typing cases |
 | `perf` | every typing case against the engine, and the time for each key |
-| `windows` | the app, the installer with an update and a broken package, the ARM64 package, and typing in text boxes, Edge, 32-bit apps and Store apps |
+| `windows` | the app, the installer with an update and a broken package, the ARM64 package, and typing in text boxes, Edge, Firefox, Notepad, 32-bit apps and Store apps |
 | `release` | builds and signs a release from a tag |
 
-The `notepad` job of `windows` types into Notepad on an ARM64 computer. Start it by hand: other windows of that computer sometimes take the keyboard.
+Each workflow runs only for changes it can say something about. Typing into real apps takes long, so `windows` does it only when a change can alter typing or a dependency changes. A pull request with a new version is compared with the release before instead. A fix for one app can keep to that app with a line in the pull request:
+
+```
+Typing: edge, firefox
+```
+
+There are `basic` (plain text boxes, and what EasyKey uses at rest), `edge`, `firefox`, `win32`, `store`, `keyboards`, `welcome` and `notepad`.
 
 ## Make a package
 
