@@ -23,7 +23,9 @@ use windows::Win32::Security::SECURITY_CAPABILITIES;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
-use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard,
+};
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Threading::*;
@@ -1151,6 +1153,14 @@ fn press_with_ctrl(vk: VIRTUAL_KEY) {
 
 /// All of the text in the field with the focus.
 fn copied_text() -> String {
+    // SAFETY: plain calls. What an earlier test copied must not pass for the
+    // text of a box that copied nothing.
+    unsafe {
+        if OpenClipboard(None).is_ok() {
+            let _ = EmptyClipboard();
+            let _ = CloseClipboard();
+        }
+    }
     press_with_ctrl(VK_A);
     press_with_ctrl(VK_C);
     const CF_UNICODETEXT: u32 = 13;
@@ -1267,6 +1277,20 @@ fn run_in_firefox(path: &str) {
     // The first key wakes the text service of a new process.
     type_keys("a");
     pump(Duration::from_secs(3), &mut 0);
+    // A new Firefox still fills its address bar after the page is there.
+    let limit = Instant::now() + Duration::from_secs(40);
+    let ready = || {
+        press_with_ctrl(VK_L);
+        press(VK_BACK, false);
+        press(VK_BACK, true);
+        type_keys("1");
+        pump(Duration::from_millis(700), &mut 0);
+        copied_text() == "1"
+    };
+    while !(ready() && ready()) {
+        assert!(Instant::now() < limit, "the address bar takes no keys");
+        back_to(front);
+    }
     let mut score = Score::default();
     for (keys, expected) in [
         ("vieetj ", "việt "),
