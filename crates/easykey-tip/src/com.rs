@@ -1142,7 +1142,13 @@ unsafe fn add_profile(
 ) -> Result<()> {
     let (name, icon) = (wide(DISPLAY_NAME), wide(dll));
     let (name, icon) = (&name[..name.len() - 1], &icon[..icon.len() - 1]);
-    profiles.AddLanguageProfile(&CLSID_TIP, langid, profile, name, icon, 0)
+    profiles.AddLanguageProfile(&CLSID_TIP, langid, profile, name, icon, icon_of(langid))
+}
+
+/// Which icon of this DLL stands beside the keyboard: V, or E under ENG
+/// (`build.rs` puts them in this order).
+fn icon_of(langid: u16) -> u32 {
+    u32::from(langid == LANGID_EN_US)
 }
 
 fn register_profile(profiles: &ITfInputProcessorProfiles, langid: u16, profile: &GUID, dll: &str) {
@@ -1159,7 +1165,7 @@ fn register_profile(profiles: &ITfInputProcessorProfiles, langid: u16, profile: 
     let _ = reg_set_dword(&prof_key, "Enable", 1);
     let _ = reg_set_sz(&prof_key, Some("Description"), DISPLAY_NAME);
     let _ = reg_set_sz(&prof_key, Some("IconFile"), dll);
-    let _ = reg_set_dword(&prof_key, "IconIndex", 0);
+    let _ = reg_set_dword(&prof_key, "IconIndex", icon_of(langid));
 }
 
 /// Registers for every user, or reports why not. Unlike the test path below

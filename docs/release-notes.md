@@ -4,6 +4,7 @@
 
 - Bấm đúp thật nhanh vào biểu tượng ở khay hệ thống chỉ mở cửa sổ chính. Ở bản 2.0.1, bảng chọn có thể mở theo, nằm đè lên và không tự đóng.
 - Khi máy rất bận và trình duyệt vừa mở, EasyKey chờ chắc đó không phải ô mật khẩu rồi mới bỏ dấu.
+- Trong danh sách bàn phím của Windows (Win+Space), EasyKey ở ENG mang chữ E, ở VIE mang chữ V.
 
 ### Về EasyKey
 
@@ -29,6 +30,7 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 - A quick double click on the icon by the clock opens the main window alone. In 2.0.1 the small panel could open too, cover it and stay.
 - On a very busy computer, with a browser just opened, EasyKey waits until it is sure that a field is no password box before it sets marks.
+- In the keyboard list of Windows (Win+Space), EasyKey shows an E under ENG and a V under VIE.
 
 ### About EasyKey
 

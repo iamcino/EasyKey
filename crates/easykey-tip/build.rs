@@ -11,14 +11,19 @@ fn main() {
     describe_file();
 }
 
-/// The icon and the names that Windows shows for the file.
+/// The icons and the names that Windows shows for the file. The second icon is
+/// for the keyboard under ENG.
 fn describe_file() {
-    println!("cargo:rerun-if-changed=../../assets/easykey.ico");
+    const ICONS: [&str; 2] = ["../../assets/easykey.ico", "../../assets/easykey-e.ico"];
+    for icon in ICONS {
+        println!("cargo:rerun-if-changed={icon}");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     winresource::WindowsResource::new()
-        .set_icon("../../assets/easykey.ico")
+        .set_icon_with_id(ICONS[0], "1")
+        .set_icon_with_id(ICONS[1], "2")
         .set("FileDescription", "EasyKey")
         .set("ProductName", "EasyKey")
         .set("LegalCopyright", "© Cino")

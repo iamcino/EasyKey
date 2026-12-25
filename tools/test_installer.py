@@ -187,12 +187,16 @@ def expect_installed(version):
     for language, profile in PROFILES.items():
         listed = [value(HKLM, rf"{CTF}\LanguageProfile\{profile}", name) for name in ("Description", "IconFile")]
         check(f"{version}: Windows lists the {language} keyboard by its name", listed == ["EasyKey", str(folder / "easykey-tip.dll")], ascii(listed))
+        # V, then E: under ENG the keyboard types English.
+        index = value(HKLM, rf"{CTF}\LanguageProfile\{profile}", "IconIndex")
+        check(f"{version}: the {language} keyboard has its own letter", index == list(PROFILES).index(language), index)
     names = sorted(path.name for path in folder.iterdir())
     check(f"{version}: its files", names == ["EasyKey-Setup.exe", "EasyKey.exe", "easykey-tip.dll", "easykey-tip32.dll"], names)
     shell = folder / "EasyKey.exe"
     check(f"{version}: Windows shows the name", description(shell) == "EasyKey", description(shell))
     for file in (shell, folder / "easykey-tip.dll"):
         check(f"{version}: {file.name} has an icon", icons(file) > 0)
+    check(f"{version}: easykey-tip.dll has the V and the E", icons(folder / "easykey-tip.dll") == 2, icons(folder / "easykey-tip.dll"))
     run_value = value(HKCU, RUN, "EasyKey2") or ""
     check(f"{version}: starts with Windows from here", str(folder) in run_value, run_value)
 
