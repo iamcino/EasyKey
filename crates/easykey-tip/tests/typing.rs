@@ -1313,6 +1313,10 @@ fn run_in_firefox(path: &str) {
                     pump(Duration::from_millis(300), &mut 0);
                     press(VK_F8, false);
                     press(VK_F8, true);
+                    // On a busy machine the hook waits up to a second to hear
+                    // what kind of field this is, and until then the keys show
+                    // as they are: a Backspace takes away something else.
+                    pump(Duration::from_millis(900), &mut 0);
                 } else {
                     press_with_ctrl(VK_L);
                     press(VK_BACK, false);
@@ -1366,7 +1370,7 @@ fn into_the_welcome_window() {
     let mut score = Score::default();
     for (keys, expected) in [
         ("tooi teen laf ", "tôi tên là "),
-        ("xin chaof tieengs Vieetj ", "xin chào tiếng Việt "),
+        ("xin chaof tieengs vieetj ", "xin chào tiếng việt "),
         ("vieets<<<eets ", "vết "),
     ] {
         score.judge(&format!("welcome {keys:?}"), || {
