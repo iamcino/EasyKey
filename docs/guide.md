@@ -90,6 +90,8 @@ If you do this often, set **Convert keys** in Settings › Typing: copy, press t
 
 EasyKey looks for a new version when it starts and every 6 hours. When there is one, the tray icon shows an arrow. Nothing is installed until you click **Update**. You can turn this off in Settings › System.
 
+To leave it all to EasyKey, turn on **Install updates automatically** there. Windows asks for permission once. After that, new versions install while you are not using the PC.
+
 Remove EasyKey in the apps list of Windows. Your settings and shortcuts stay unless you choose to delete them.
 
 ## Troubleshooting

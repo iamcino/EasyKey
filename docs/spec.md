@@ -497,7 +497,7 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
   - Off: free mark placement, modern marks, only 2 modes, Unicode combining,
     shortcuts in English mode, match capitalization, abbreviated consonants,
     capital at the start of a sentence, own words, words taken back with
-    Esc, sounds, run as administrator.
+    Esc, sounds, run as administrator, install updates automatically.
   - Language, light or dark follow Windows ("Auto"). The material is
     porcelain unless the installer was told otherwise.
 - "Choose EasyKey as the keyboard" (R-ARCH-6): when an app comes to the

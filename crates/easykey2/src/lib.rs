@@ -811,6 +811,7 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     ui.set_choose_keyboard(settings.choose_keyboard);
     ui.set_tray_icon(settings.tray_icon);
     ui.set_auto_update(settings.auto_update);
+    ui.set_install_updates(settings.install_updates);
     ui.set_modern_marks(settings.modern_marks);
     ui.set_free_mark(settings.free_mark);
     ui.set_combining_marks(settings.combining_marks);
@@ -1071,6 +1072,12 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                 }
                 return;
             }
+            if key == "install_updates" && value {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_install_updates_wanted();
+                }
+                return;
+            }
             // The link itself is the setting.
             if key == "on_desktop" {
                 if let Some(ui) = weak.upgrade() {
@@ -1107,6 +1114,7 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                     "choose_keyboard" => settings.choose_keyboard = value,
                     "tray_icon" => settings.tray_icon = value,
                     "auto_update" => settings.auto_update = value,
+                    "install_updates" => settings.install_updates = value,
                     "modern_marks" => settings.modern_marks = value,
                     "free_mark" => settings.free_mark = value,
                     "combining_marks" => settings.combining_marks = value,

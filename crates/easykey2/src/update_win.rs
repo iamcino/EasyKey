@@ -1,12 +1,15 @@
 //! Updates and removal in the shell (R-UPD-1 to R-UPD-5).
 //!
 //! The network and the disk are used on a worker thread, one check at a
-//! time. Nothing is installed without a click on "Update".
+//! time. Nothing is installed without a click on "Update", unless the person
+//! lets EasyKey install updates by itself: then it waits until nobody uses the
+//! PC, and the update task does the rest (`admin_start::update`).
 
 use crate::settings::registry::RegistrySettingsStore;
 use crate::settings::Settings;
 use crate::{NewVersion, SettingsWindow, ShellState};
 use easykey_install::manifest::{pinned_thumbprints, Manifest};
+use easykey_install::names::{QUIET_UPDATE_ARG, UPDATE_DIR};
 use easykey_install::package::{check, is_genuine, Check, CheckError, PackageError, Update};
 use easykey_install::win::fetch::WinHttp;
 use easykey_install::win::signature::Authenticode;
@@ -22,6 +25,10 @@ use std::time::Duration;
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// Leaves the first seconds after sign-in to other programs.
 const AFTER_START: Duration = Duration::from_secs(20);
+/// How long nobody has touched the PC before an update installs itself, and
+/// how often it looks.
+const AWAY: Duration = Duration::from_secs(2 * 60);
+const LOOK_AGAIN: Duration = Duration::from_secs(20);
 const FILE_SHARE_READ: u32 = 1;
 
 const RUNNING: &str = env!("CARGO_PKG_VERSION");
@@ -57,6 +64,11 @@ pub struct Updater {
     postponed: RefCell<Option<String>>,
     /// The package that waits for a click.
     offered: RefCell<Option<(Manifest, PathBuf)>>,
+    /// The package that waits until nobody uses the PC.
+    waiting: RefCell<Option<(Manifest, PathBuf)>>,
+    away: Timer,
+    /// This version did not install by itself: from here it is offered.
+    refused: RefCell<Option<String>>,
 }
 
 thread_local! {
@@ -73,6 +85,9 @@ impl Updater {
             busy: Cell::new(false),
             postponed: RefCell::default(),
             offered: RefCell::default(),
+            waiting: RefCell::default(),
+            away: Timer::default(),
+            refused: RefCell::default(),
         });
         UPDATER.with(|slot| *slot.borrow_mut() = Rc::downgrade(&updater));
 
@@ -156,11 +171,11 @@ impl Updater {
                     &dir,
                 )
             });
-            on_updater(move |updater| updater.checked(result));
+            on_updater(move |updater| updater.checked(result, asked));
         });
     }
 
-    fn checked(&self, result: Result<Check, CheckError>) {
+    fn checked(&self, result: Result<Check, CheckError>, asked: bool) {
         self.busy.set(false);
         let time = local_time();
         let result = match result {
@@ -193,6 +208,14 @@ impl Updater {
             }
             Update::Ready(manifest, path) => {
                 let version = manifest.version.to_string();
+                if !asked && self.installs_itself(&version) {
+                    self.status(
+                        &format!("Có bản {version} · sẽ tự cài khi bạn không dùng máy"),
+                        &format!("Version {version} installs when you are not using the PC"),
+                    );
+                    self.wait(manifest, path);
+                    return;
+                }
                 self.status(
                     &format!("Có bản {version} · kiểm tra lúc {time}"),
                     &format!("Version {version} is available · checked at {time}"),
@@ -217,6 +240,52 @@ impl Updater {
         }
     }
 
+    fn installs_itself(&self, version: &str) -> bool {
+        self.shell.settings.borrow().install_updates
+            && is_installed()
+            && self.postponed.borrow().as_deref() != Some(version)
+            && self.refused.borrow().as_deref() != Some(version)
+    }
+
+    fn wait(&self, manifest: Manifest, path: PathBuf) {
+        self.offered.take();
+        self.show(NewVersion::default());
+        self.waiting.replace(Some((manifest, path)));
+        self.away.start(TimerMode::Repeated, LOOK_AGAIN, || {
+            on_updater(Updater::look_whether_away)
+        });
+    }
+
+    fn look_whether_away(&self) {
+        // Settings may be open on the screen of someone who only reads.
+        let open = self.ui.upgrade().is_some_and(|ui| ui.window().is_visible());
+        if self.busy.get() || open || untouched_for() < AWAY || crate::notice_win::full_screen() {
+            return;
+        }
+        self.away.stop();
+        let Some((manifest, path)) = self.waiting.take() else {
+            return;
+        };
+        // Switched off, or clicked, in the meantime.
+        if !self.installs_itself(&manifest.version.to_string()) {
+            return self.offer(manifest, path);
+        }
+        let Some(setup) = crate::system_win::setup_program() else {
+            return self.offer(manifest, path);
+        };
+        self.busy.set(true);
+        std::thread::spawn(move || {
+            // It ends this shell and starts the new one.
+            let result = Command::new(setup).arg(QUIET_UPDATE_ARG).status();
+            tracing::warn!(?result, "the update did not install by itself");
+            on_updater(move |updater| {
+                updater.busy.set(false);
+                updater.refused.replace(Some(manifest.version.to_string()));
+                updater.offer(manifest, path);
+            });
+        });
+    }
+
     fn resume_typing(&self) {
         match user::resume_typing() {
             Ok(()) => crate::hook_win::set_pass_through_shared(false),
@@ -233,6 +302,8 @@ impl Updater {
     }
 
     fn offer(&self, manifest: Manifest, path: PathBuf) {
+        self.away.stop();
+        self.waiting.take();
         let english = self.english();
         let notes = if english {
             &manifest.notes.en
@@ -327,7 +398,24 @@ fn on_updater(act: impl FnOnce(&Updater) + Send + 'static) {
 }
 
 fn package_dir() -> std::io::Result<PathBuf> {
-    Ok(user::user_data_dir()?.join("update"))
+    Ok(user::user_data_dir()?.join(UPDATE_DIR))
+}
+
+/// Since the last key or movement of the mouse.
+fn untouched_for() -> Duration {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: Windows fills the structure, whose size it is told.
+    unsafe {
+        if GetLastInputInfo(&mut last) == 0 {
+            return Duration::ZERO;
+        }
+        Duration::from_millis(GetTickCount().wrapping_sub(last.dwTime).into())
+    }
 }
 
 fn local_time() -> String {

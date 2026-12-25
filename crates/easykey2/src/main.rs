@@ -168,11 +168,13 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let notice_window = notice_window.clone();
         let weak = ui.as_weak();
-        easykey2::system_win::wire_admin_switch(&ui, shell.clone(), move |text| {
+        let tell = move |text: &str| {
             if let Some(ui) = weak.upgrade() {
                 notice_window.tell(text, notice_look(&ui));
             }
-        });
+        };
+        easykey2::system_win::wire_admin_switch(&ui, shell.clone(), tell.clone());
+        easykey2::system_win::wire_update_switch(&ui, shell.clone(), tell);
     }
 
     let hotkey_dialog = Rc::new(RefCell::new(None::<HeldHotkeyDialog>));

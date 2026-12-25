@@ -116,6 +116,9 @@ export component SettingsWindow inherits Window {
     // whether it came true.
     callback admin-start-changed(bool);
     callback admin-start-done(bool, bool);
+    // The same for updates that install themselves. Off needs no answer.
+    callback install-updates-wanted();
+    callback install-updates-allowed(bool);
     callback open-shortcut-list();
     callback open-convert();
     callback shortcut-edit(string, string, string);
@@ -183,6 +186,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> tray-icon: true;
     in-out property <bool> on-desktop: false;
     in-out property <bool> auto-update: true;
+    in-out property <bool> install-updates: false;
     in property <string> app-version: "2.0.0";
     in property <string> update-status: Lang.t("Chưa kiểm tra", "Not checked yet");
     in property <bool> update-busy;
@@ -411,6 +415,7 @@ export component SettingsWindow inherits Window {
                             tray-icon <=> root.tray-icon;
                             on-desktop <=> root.on-desktop;
                             auto-update <=> root.auto-update;
+                            install-updates <=> root.install-updates;
                             app-version: root.app-version;
                             update-status: root.update-status;
                             update-busy: root.update-busy;

@@ -109,7 +109,7 @@ impl Drop for SwitchNotice {
 }
 
 /// A game, a film or a presentation has the whole screen.
-fn full_screen() -> bool {
+pub(crate) fn full_screen() -> bool {
     let mut state = 0;
     let asked = unsafe { SHQueryUserNotificationState(&mut state) };
     asked >= 0

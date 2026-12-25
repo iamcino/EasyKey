@@ -78,7 +78,7 @@ Not in 2.0.0. Design:
 | ID | Requirement |
 |---|---|
 | R-UPD-1 | Checks the release manifest at startup and every 6 hours while the setting is on (default on), and on demand from Settings. |
-| R-UPD-2 | Nothing installs without the user's click. |
+| R-UPD-2 | Nothing installs without the user's click, unless they switch on "Install updates automatically" (default off). Then a new version installs while nobody uses the PC, with no window and no UAC prompt. |
 | R-UPD-3 | Before install, verify sha256 against the manifest and the Authenticode signer against the pinned self-signed thumbprint. On failure: delete the file, show the error state, offer no install action, and change nothing. |
 | R-UPD-4 | If the manifest marks the running version as bad, EasyKey stops typing (the **pass-through** switch) and offers the fixed version. There is no downgrade path. |
 | R-UPD-5 | A package that is not signed with the pinned certificate, or not at the release address of its version, is refused. |

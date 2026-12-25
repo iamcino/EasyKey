@@ -5,9 +5,13 @@
 //! Windows allows, and deleted at the next restart. Its old path is then
 //! free at once, so installing again before a restart is safe.
 
+use super::fetch::WinHttp;
 use super::packed::Packed;
+use super::signature::Authenticode;
 use super::{admin_start, known_folder, link, quoted, registry, Wide};
+use crate::manifest::{package_file, pinned_thumbprints};
 use crate::names::*;
+use crate::package;
 use registry::Value;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -168,6 +172,33 @@ pub fn install(package: &Package, setup: &Path, icon: Option<u32>) -> Result<(),
         .map_err(|_| Failure::UninstallEntry)
 }
 
+/// Elevated, started by the update task. Gets the newest version and runs its
+/// setup program for the per-machine steps. Whoever can start the task can
+/// only bring this about: the manifest comes from the release address, and
+/// the package is verified in a folder that only administrators can change.
+pub fn update(running: &str) -> io::Result<()> {
+    let running = running.parse().map_err(io::Error::other)?;
+    let refused = |error: String| io::Error::other(error);
+    let manifest = package::latest(&WinHttp, &pinned_thumbprints())
+        .map_err(|error| refused(format!("{error:?}")))?;
+    if !manifest.is_newer_than(&running) {
+        return Err(refused("already the newest".into()));
+    }
+    let folder = install_root()?.join(UPDATE_DIR);
+    remove_tree(&folder);
+    std::fs::create_dir_all(&folder)?;
+    // The shell has it already. If that copy is not genuine it is fetched.
+    let name = package_file(&manifest.version);
+    if let Ok(data) = super::user::user_data_dir() {
+        let _ = std::fs::copy(data.join(UPDATE_DIR).join(&name), folder.join(&name));
+    }
+    let done = package::download(&WinHttp, &Authenticode, &manifest, &folder)
+        .map_err(|error| refused(format!("{error:?}")))
+        .and_then(|setup| succeeded(Command::new(setup).arg(MACHINE_INSTALL_ARG)));
+    remove_tree(&folder);
+    done
+}
+
 pub fn uninstall() -> Result<(), Failure> {
     registry::delete_key(HKEY_LOCAL_MACHINE, UNINSTALL_KEY).map_err(|_| Failure::Unregistration)?;
     if let Some(tip) = registered_tip().filter(|dll| dll.exists()) {
@@ -180,6 +211,7 @@ pub fn uninstall() -> Result<(), Failure> {
     }
     if let Ok(root) = install_root() {
         remove_versions(&root, None);
+        remove_tree(&root.join(UPDATE_DIR));
         let _ = std::fs::remove_dir(&root);
     }
     sweep_leftovers();

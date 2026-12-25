@@ -130,6 +130,8 @@ pub struct Settings {
     /// The icon beside the clock. Without it EasyKey opens from the Start menu.
     pub tray_icon: bool,
     pub auto_update: bool,
+    /// Install what the check finds, without a click.
+    pub install_updates: bool,
     pub modern_marks: bool,
     pub only_two_modes: bool,
     pub switch_keys: String,
@@ -195,6 +197,7 @@ impl Default for Settings {
             choose_keyboard: true,
             tray_icon: true,
             auto_update: true,
+            install_updates: false,
             modern_marks: false,
             only_two_modes: false,
             switch_keys: "Alt+Z".into(),
@@ -580,6 +583,12 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
         ),
         tray_icon: obj_bool(obj, "tray_icon", defaults.tray_icon, &mut repairs),
         auto_update: obj_bool(obj, "auto_update", defaults.auto_update, &mut repairs),
+        install_updates: obj_bool(
+            obj,
+            "install_updates",
+            defaults.install_updates,
+            &mut repairs,
+        ),
         modern_marks: obj_bool(obj, "modern_marks", defaults.modern_marks, &mut repairs),
         only_two_modes: obj_bool(obj, "only_two_modes", defaults.only_two_modes, &mut repairs),
         switch_keys: obj_string(obj, "switch_keys", &defaults.switch_keys, &mut repairs),
@@ -842,6 +851,7 @@ mod tests {
         assert!(s.esc_restore);
         assert!(s.per_app_mode);
         assert!(s.auto_update);
+        assert!(!s.install_updates);
         assert!(s.start_with_windows);
         assert!(s.warn_other_ime);
         assert!(s.choose_keyboard);

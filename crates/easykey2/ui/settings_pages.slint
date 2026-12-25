@@ -502,6 +502,7 @@ export component SystemPage inherits VerticalLayout {
     in-out property <bool> tray-icon;
     in-out property <bool> on-desktop;
     in-out property <bool> auto-update;
+    in-out property <bool> install-updates;
     in property <string> app-version;
     in property <string> update-status;
     in property <bool> update-busy;
@@ -580,6 +581,13 @@ export component SystemPage inherits VerticalLayout {
             subtitle: Lang.t("Lúc mở và mỗi 6 giờ", "At startup and every 6 hours");
             checked <=> root.auto-update;
             toggled(v) => { root.bool-setting-changed("auto_update", v); }
+        }
+        if root.auto-update: RowLine { }
+        if root.auto-update: EasyKeyToggleRow {
+            title: Lang.t("Tự cài bản mới", "Install updates automatically");
+            subtitle: Lang.t("Khi bạn không dùng máy", "While you are not using the PC");
+            checked <=> root.install-updates;
+            toggled(v) => { root.bool-setting-changed("install_updates", v); }
         }
     }
 

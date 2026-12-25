@@ -1,11 +1,15 @@
-//! The "Run as administrator" switch.
+//! The switches that ask Windows first: "Run as administrator" and "Install
+//! updates automatically".
 
 use crate::settings::registry::RegistrySettingsStore;
 use crate::settings::UiLanguage;
 use crate::update_win::is_installed;
 use crate::{apply_settings_to_window, SettingsWindow, ShellState};
-use easykey_install::names::{ADMIN_START_ARG, NORMAL_START_ARG, SETUP_EXE, SHELL_BY_TASK_ARG};
-use easykey_install::win::{admin_start, user};
+use easykey_install::names::{
+    ADMIN_START_ARG, NORMAL_START_ARG, SETUP_EXE, SHELL_BY_TASK_ARG, UPDATES_ON_ARG,
+};
+use easykey_install::win::admin_start::{self, Task};
+use easykey_install::win::user;
 use slint::winit_030::winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents};
 use slint::winit_030::{CustomApplicationHandler, EventResult};
 use slint::ComponentHandle;
@@ -56,7 +60,7 @@ pub fn start_next() {
     }
 }
 
-fn setup_program() -> Option<PathBuf> {
+pub fn setup_program() -> Option<PathBuf> {
     let setup = std::env::current_exe().ok()?.with_file_name(SETUP_EXE);
     setup.exists().then_some(setup)
 }
@@ -70,17 +74,7 @@ pub fn wire_admin_switch(ui: &SettingsWindow, shell: Rc<Shell>, tell: impl Fn(&s
         ui.on_admin_start_changed(move |wanted| {
             let Some(ui) = weak.upgrade() else { return };
             let english = matches!(shell.settings.borrow().ui_language, UiLanguage::English);
-            let refusal = if !is_installed() || setup_program().is_none() {
-                Some(("Cần cài EasyKey trước", "Install EasyKey first"))
-            } else if wanted && !admin_start::can_be_admin() {
-                Some((
-                    "Tài khoản này không có quyền Admin",
-                    "This account has no administrator rights",
-                ))
-            } else {
-                None
-            };
-            if let Some((vi, en)) = refusal {
+            if let Some((vi, en)) = refusal(wanted) {
                 apply_settings_to_window(&ui, &shell.settings.borrow());
                 tell(if english { en } else { vi });
                 return;
@@ -88,7 +82,11 @@ pub fn wire_admin_switch(ui: &SettingsWindow, shell: Rc<Shell>, tell: impl Fn(&s
             // The UAC prompt waits for the person; the window must not.
             let weak = weak.clone();
             std::thread::spawn(move || {
-                let done = ask_windows(wanted);
+                let done = ask_windows(if wanted {
+                    ADMIN_START_ARG
+                } else {
+                    NORMAL_START_ARG
+                });
                 if let Err(error) = &done {
                     tracing::warn!(%error, "administrator start was not changed");
                 }
@@ -120,13 +118,65 @@ pub fn wire_admin_switch(ui: &SettingsWindow, shell: Rc<Shell>, tell: impl Fn(&s
     });
 }
 
-fn ask_windows(wanted: bool) -> std::io::Result<()> {
-    let setup = setup_program().ok_or(std::io::ErrorKind::NotFound)?;
-    let switch = if wanted {
-        ADMIN_START_ARG
+/// "Install updates automatically", when switched on. Windows asks this once;
+/// the task it allows stays, so that switching off and on asks nothing. The
+/// task can only bring the newest EasyKey.
+pub fn wire_update_switch(ui: &SettingsWindow, shell: Rc<Shell>, tell: impl Fn(&str) + 'static) {
+    let weak = ui.as_weak();
+    {
+        let shell = shell.clone();
+        ui.on_install_updates_wanted(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some((vi, en)) = refusal(true) {
+                apply_settings_to_window(&ui, &shell.settings.borrow());
+                tell(if shell.settings.borrow().in_english() {
+                    en
+                } else {
+                    vi
+                });
+                return;
+            }
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let ready = std::env::current_exe()
+                    .is_ok_and(|shell| admin_start::is_ready(Task::Update, &shell));
+                let allowed = ready
+                    || ask_windows(UPDATES_ON_ARG)
+                        .inspect_err(|error| tracing::warn!(%error, "updates stay by hand"))
+                        .is_ok();
+                let _ = weak
+                    .upgrade_in_event_loop(move |ui| ui.invoke_install_updates_allowed(allowed));
+            });
+        });
+    }
+    let weak = ui.as_weak();
+    ui.on_install_updates_allowed(move |allowed| {
+        if allowed {
+            shell.settings.borrow_mut().install_updates = true;
+            shell.save_and_publish();
+        }
+        if let Some(ui) = weak.upgrade() {
+            apply_settings_to_window(&ui, &shell.settings.borrow());
+        }
+    });
+}
+
+/// Why the setup program cannot be asked for administrator rights.
+fn refusal(wanted: bool) -> Option<(&'static str, &'static str)> {
+    if !is_installed() || setup_program().is_none() {
+        Some(("Cần cài EasyKey trước", "Install EasyKey first"))
+    } else if wanted && !admin_start::can_be_admin() {
+        Some((
+            "Tài khoản này không có quyền Admin",
+            "This account has no administrator rights",
+        ))
     } else {
-        NORMAL_START_ARG
-    };
+        None
+    }
+}
+
+fn ask_windows(switch: &str) -> std::io::Result<()> {
+    let setup = setup_program().ok_or(std::io::ErrorKind::NotFound)?;
     let arguments = format!("{switch} {}", admin_start::current_user()?);
     match user::run_elevated(&setup, &arguments)? {
         0 => Ok(()),

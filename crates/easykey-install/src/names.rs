@@ -59,9 +59,24 @@ pub const SHELL_SHOW_EVENT: &str = r"Local\EasyKey2-Show";
 pub const SHELL_QUIT_EVENT: &str = r"Local\EasyKey2-Quit";
 /// Followed by the user's SID, as each user decides for themselves.
 pub const ADMIN_TASK_PREFIX: &str = "EasyKey2-";
+/// For the elevated setup program: the per-machine steps. An older version
+/// starts a newer one with it, so it stays.
+pub const MACHINE_INSTALL_ARG: &str = "--machine-install";
 /// For the elevated setup program, followed by the SID of who asked.
 pub const ADMIN_START_ARG: &str = "--machine-admin-start";
 pub const NORMAL_START_ARG: &str = "--machine-normal-start";
+/// Followed by the user's SID. Not the prefix above with more behind it, as
+/// that one is read back as a SID.
+pub const UPDATE_TASK_PREFIX: &str = "EasyKey update ";
+/// For the elevated setup program, followed by the SID of who asked.
+pub const UPDATES_ON_ARG: &str = "--machine-updates-on";
+/// What the update task tells the installed setup program.
+pub const UPDATE_BY_TASK_ARG: &str = "--machine-update";
+/// Update without a window and without asking, through that task.
+pub const QUIET_UPDATE_ARG: &str = "--quiet-update";
+/// The update task keeps its package here, beside the versions. Only
+/// administrators can write to it.
+pub const UPDATE_DIR: &str = "update";
 /// The shell was started by that task.
 pub const SHELL_BY_TASK_ARG: &str = "--by-task";
 /// Start in the tray without opening Settings.

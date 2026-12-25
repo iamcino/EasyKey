@@ -6,13 +6,18 @@
 //! task's shell is the one that stays. A task that is missing or refuses
 //! only means EasyKey runs without the rights.
 //!
-//! Only the elevated setup program creates or removes the task. It starts a
+//! Installing updates by itself works the same way: a second task starts the
+//! installed setup program, which gets the update on its own and takes
+//! nothing from who started it.
+//!
+//! Only the elevated setup program creates or removes a task. Each starts a
 //! file under Program Files, which only administrators can change.
 
 use crate::names::*;
 use crate::task_xml;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use windows::core::{Interface, BSTR};
 use windows::Win32::Foundation::{LocalFree, HLOCAL, VARIANT_BOOL};
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
@@ -29,6 +34,38 @@ use windows::Win32::System::TaskScheduler::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::System::Variant::VARIANT;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Task {
+    /// The shell, as administrator.
+    Shell,
+    /// The setup program, to install the newest version.
+    Update,
+}
+
+impl Task {
+    fn name(self, user: &str) -> BSTR {
+        BSTR::from(format!("{}{user}", self.prefix()))
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Task::Shell => ADMIN_TASK_PREFIX,
+            Task::Update => UPDATE_TASK_PREFIX,
+        }
+    }
+
+    /// What it starts in the folder of `shell`, and the arguments.
+    fn action(self, shell: &Path) -> (PathBuf, String) {
+        match self {
+            Task::Shell => (shell.to_owned(), format!("{SHELL_BY_TASK_ARG} $(Arg0)")),
+            Task::Update => (
+                shell.with_file_name(SETUP_EXE),
+                UPDATE_BY_TASK_ARG.to_owned(),
+            ),
+        }
+    }
+}
 
 /// The account of this process, `S-1-5-21-...`.
 pub fn current_user() -> io::Result<String> {
@@ -89,26 +126,23 @@ fn root() -> windows::core::Result<ITaskFolder> {
     }
 }
 
-fn task_name(user: &str) -> BSTR {
-    BSTR::from(format!("{ADMIN_TASK_PREFIX}{user}"))
-}
-
 /// Elevated. `user` is who asked; an administrator who typed a password for
 /// someone else would get the task instead of them, so that is refused.
-pub fn enable(user: &str, shell: &Path) -> io::Result<()> {
+pub fn enable(task: Task, user: &str, shell: &Path) -> io::Result<()> {
     if current_user()? != user {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    register(user, shell)
+    register(task, user, shell)
 }
 
-fn register(user: &str, shell: &Path) -> io::Result<()> {
-    let shell = shell.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+fn register(task: Task, user: &str, shell: &Path) -> io::Result<()> {
+    let (program, arguments) = task.action(shell);
+    let program = program.to_str().ok_or(io::ErrorKind::InvalidInput)?;
     let empty = VARIANT::default();
     unsafe {
         root()?.RegisterTask(
-            &task_name(user),
-            &BSTR::from(task_xml(user, shell)),
+            &task.name(user),
+            &BSTR::from(task_xml(user, program, &arguments)),
             TASK_CREATE_OR_UPDATE.0,
             &empty,
             &empty,
@@ -120,8 +154,8 @@ fn register(user: &str, shell: &Path) -> io::Result<()> {
 }
 
 /// Elevated.
-pub fn disable(user: &str) -> io::Result<()> {
-    unsafe { root()?.DeleteTask(&task_name(user), 0) }.or_else(|error| {
+pub fn disable(task: Task, user: &str) -> io::Result<()> {
+    unsafe { root()?.DeleteTask(&task.name(user), 0) }.or_else(|error| {
         // ERROR_FILE_NOT_FOUND: it was not there.
         if error.code().0 as u32 == 0x8007_0002 {
             Ok(())
@@ -131,15 +165,16 @@ pub fn disable(user: &str) -> io::Result<()> {
     })
 }
 
-fn all() -> io::Result<Vec<(String, IRegisteredTask)>> {
+fn all() -> io::Result<Vec<(Task, String)>> {
     unsafe {
         let tasks = root()?.GetTasks(0)?;
         let mut ours = Vec::new();
         for index in 1..=tasks.Count()? {
-            let task = tasks.get_Item(&VARIANT::from(index))?;
-            let name = task.Name()?.to_string();
-            if let Some(user) = name.strip_prefix(ADMIN_TASK_PREFIX) {
-                ours.push((user.to_owned(), task));
+            let name = tasks.get_Item(&VARIANT::from(index))?.Name()?.to_string();
+            for task in [Task::Shell, Task::Update] {
+                if let Some(user) = name.strip_prefix(task.prefix()) {
+                    ours.push((task, user.to_owned()));
+                }
             }
         }
         Ok(ours)
@@ -148,40 +183,63 @@ fn all() -> io::Result<Vec<(String, IRegisteredTask)>> {
 
 /// Elevated, after an update: every user's task starts the new version.
 pub(super) fn point_to(shell: &Path) {
-    for (user, _) in all().unwrap_or_default() {
-        let _ = register(&user, shell);
+    for (task, user) in all().unwrap_or_default() {
+        let _ = register(task, &user, shell);
     }
 }
 
 /// Elevated, when EasyKey is removed.
 pub(super) fn remove_all() {
-    for (user, _) in all().unwrap_or_default() {
-        let _ = disable(&user);
+    for (task, user) in all().unwrap_or_default() {
+        let _ = disable(task, &user);
     }
+}
+
+/// This user's task, if it is there and starts what belongs to `shell`.
+fn ready(task: Task, shell: &Path) -> io::Result<IRegisteredTask> {
+    unsafe {
+        let found = root()?.GetTask(&task.name(&current_user()?))?;
+        let action = found.Definition()?.Actions()?.get_Item(1)?;
+        let mut path = BSTR::new();
+        action.cast::<IExecAction>()?.Path(&mut path)?;
+        let path = path.to_string();
+        let right = Path::new(path.trim_matches('"'))
+            .as_os_str()
+            .eq_ignore_ascii_case(task.action(shell).0);
+        if right && found.Enabled()? == VARIANT_BOOL::from(true) {
+            Ok(found)
+        } else {
+            Err(io::ErrorKind::NotFound.into())
+        }
+    }
+}
+
+pub fn is_ready(task: Task, shell: &Path) -> bool {
+    ready(task, shell).is_ok()
 }
 
 /// Start `shell` through this user's task. False when there is no task, it
 /// starts another file, or Windows refuses.
 pub fn start(shell: &Path, argument: &str) -> bool {
-    let run = || -> io::Result<bool> {
-        unsafe {
-            let task = root()?.GetTask(&task_name(&current_user()?))?;
-            let action = task.Definition()?.Actions()?.get_Item(1)?;
-            let mut path = BSTR::new();
-            action.cast::<IExecAction>()?.Path(&mut path)?;
-            let path = path.to_string();
-            if !Path::new(path.trim_matches('"'))
-                .as_os_str()
-                .eq_ignore_ascii_case(shell)
-                || task.Enabled()? != VARIANT_BOOL::from(true)
-            {
-                return Ok(false);
-            }
-            task.Run(&VARIANT::from(BSTR::from(argument)))?;
-            Ok(true)
-        }
+    let run = || -> io::Result<()> {
+        let task = ready(Task::Shell, shell)?;
+        unsafe { task.Run(&VARIANT::from(BSTR::from(argument)))? };
+        Ok(())
     };
-    run().unwrap_or(false)
+    run().is_ok()
+}
+
+/// Runs the update task and waits for it. True when `shell` is no longer the
+/// installed one: that is the last thing an installation writes. That it
+/// registers this task again on the way does not end the run.
+pub fn update(shell: &Path, limit: Duration) -> io::Result<bool> {
+    let running = unsafe { ready(Task::Update, shell)?.Run(&VARIANT::default())? };
+    let end = Instant::now() + limit;
+    // The task has ended when Windows no longer knows this run of it.
+    while Instant::now() < end && unsafe { running.Refresh() }.is_ok() {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Ok(super::machine::installed_shell().is_some_and(|now| now != shell))
 }
 
 /// Start `program` without this process's administrator rights: Explorer,
@@ -206,17 +264,27 @@ mod tests {
             return;
         }
         let shell = Path::new(r"C:\Windows\System32\whoami.exe");
-        assert!(enable("S-1-0-0", shell).is_err(), "someone else's task");
-        let had = all().unwrap().iter().any(|(owner, _)| *owner == user);
+        assert!(
+            enable(Task::Shell, "S-1-0-0", shell).is_err(),
+            "someone else's task"
+        );
+        let had = all().unwrap().contains(&(Task::Shell, user.clone()));
         if had {
             return;
         }
-        enable(&user, shell).unwrap();
-        assert!(all().unwrap().iter().any(|(owner, _)| *owner == user));
+        enable(Task::Shell, &user, shell).unwrap();
+        assert!(all().unwrap().contains(&(Task::Shell, user.clone())));
         assert!(!start(Path::new(r"C:\other.exe"), "--tray"));
         assert!(start(shell, "/user"));
-        disable(&user).unwrap();
-        disable(&user).unwrap();
+        disable(Task::Shell, &user).unwrap();
+        disable(Task::Shell, &user).unwrap();
         assert!(!start(shell, "/user"));
+
+        assert!(!is_ready(Task::Update, shell));
+        enable(Task::Update, &user, shell).unwrap();
+        assert!(is_ready(Task::Update, shell));
+        assert!(!is_ready(Task::Shell, shell), "each has its own");
+        disable(Task::Update, &user).unwrap();
+        assert!(!is_ready(Task::Update, shell));
     }
 }
