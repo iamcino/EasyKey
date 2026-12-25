@@ -1,0 +1,8 @@
+glass Red outside=Color [A=255, R=255, G=0, B=0] client=Color [A=255, R=252, G=218, B=220]
+glass Blue outside=Color [A=255, R=0, G=0, B=255] client=Color [A=255, R=217, G=218, B=255]
+glass-dark Red outside=Color [A=255, R=255, G=0, B=0] client=Color [A=255, R=57, G=25, B=31]
+glass-dark Blue outside=Color [A=255, R=0, G=0, B=255] client=Color [A=255, R=22, G=25, B=66]
+glass-opaque Red outside=Color [A=255, R=255, G=0, B=0] client=Color [A=255, R=250, G=252, B=255]
+glass-opaque Blue outside=Color [A=255, R=0, G=0, B=255] client=Color [A=255, R=250, G=252, B=255]
+glass-dark-opaque Red outside=Color [A=255, R=255, G=0, B=0] client=Color [A=255, R=10, G=18, B=53]
+glass-dark-opaque Blue outside=Color [A=255, R=0, G=0, B=255] client=Color [A=255, R=10, G=18, B=53]

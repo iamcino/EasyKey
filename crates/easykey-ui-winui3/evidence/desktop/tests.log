@@ -1,0 +1,11 @@
+running 5 tests
+test tests::selected_labels_use_the_material_foreground ... ok
+test tests::desktop_requires_glass_and_permission ... ok
+test tests::paper_stamp_is_immediate_and_ink_lingers ... ok
+test tests::cpu_clips_shadows_and_keeps_the_selected_state ... ok
+test tests::physical_size_matches_windows_scale ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.82s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -1,0 +1,19 @@
+Input method Telex, mode V. UIA checked PID, foreground HWND and HasKeyboardFocus on Expansion for each key. keybd_event virtual keys + MapVirtualKey, 140 ms between letters. Input "tieengs vieetj ". Read via ValuePattern, no SetValue.
+vk 9764A70EE108D62C0138CB67D649298AD1CD5D0808B5745C530309D1C4291101 78036992 bytes
+Telex result=tieengs vieetj
+Id               : 24388
+SessionId        : 1
+exit 0
+winui3-smoke: mounted=true raw-query=0 registered=0
+telex 9764A70EE108D62C0138CB67D649298AD1CD5D0808B5745C530309D1C4291101 78036992 bytes
+Telex result=tiếng việt
+Id               : 23080
+SessionId        : 1
+exit 0
+winui3-smoke: mounted=true raw-query=0 registered=0
+reltype 96D753BABF43D7AAFC3636C25AAAB8572A66FD2E4AFEEF90E262DC2B300618B9 25478656 bytes
+Telex result=tiếng việt
+Id               : 27900
+SessionId        : 1
+exit 0
+winui3-smoke: mounted=true raw-query=0 registered=0

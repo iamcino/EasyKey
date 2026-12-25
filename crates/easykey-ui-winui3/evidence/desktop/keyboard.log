@@ -1,0 +1,89 @@
+tray pid=12768
+{TAB} name=EV role=ControlType.Button focus=True
+{TAB} name=E role=ControlType.Button focus=True
+{TAB} name=Convert text role=ControlType.Button focus=True
+{TAB} name=Open EasyKey role=ControlType.Button focus=True
+{TAB} name=V role=ControlType.Button focus=True
++{TAB} name=Open EasyKey role=ControlType.Button focus=True
+shortcuts pid=4168
+scroll100 elapsed_ms=4466 percent=100
+last=ek1000    EasyKey · 1000 offscreen=False
+{TAB} name=ek1    EasyKey · 1 role=ControlType.Button focus=True
+{TAB} name=EasyKey role=ControlType.Button focus=True
+{TAB} name=Enabled role=ControlType.Button focus=True
+{TAB} name=Search role=ControlType.Edit focus=True
+{TAB} name=Trigger role=ControlType.Edit focus=True
+{TAB} name=Expansion role=ControlType.Edit focus=True
+{TAB} name= role=ControlType.Pane focus=True
++{TAB} name=Expansion role=ControlType.Edit focus=True
+still pid=19084
+{ENTER} name=EV role=ControlType.Button focus=True
+reduced motion frames=1
+home pid=16448
+{TAB} name=V role=ControlType.Button focus=True
+{TAB} name=EV role=ControlType.Button focus=True
+{TAB} name=E role=ControlType.Button focus=True
+{TAB} name=Switch keys, Ctrl + Shift role=ControlType.Button focus=True
+{TAB} name=Input method, Telex role=ControlType.Button focus=True
+{TAB} name=Encoding, Unicode role=ControlType.Button focus=True
+{TAB} name=Shortcuts, 1000 role=ControlType.Button focus=True
+{TAB} name=Convert text, Ctrl + Shift + F6 role=ControlType.Button focus=True
+{TAB} name=Appearance role=ControlType.Button focus=True
++{TAB} name=Convert text, Ctrl + Shift + F6 role=ControlType.Button focus=True
+appearance pid=21804
+{TAB} name=Porcelain role=ControlType.Button focus=True
+{TAB} name=Glass role=ControlType.Button focus=True
+{TAB} name=Paper role=ControlType.Button focus=True
+{TAB} name=Ink role=ControlType.Button focus=True
+{TAB} name=Auto role=ControlType.Button focus=True
+{TAB} name=Light role=ControlType.Button focus=True
+{TAB} name=Dark role=ControlType.Button focus=True
+{TAB} name=Tiếng Việt role=ControlType.Button focus=True
+{TAB} name=English role=ControlType.Button focus=True
+{TAB} name=EasyKey role=ControlType.Button focus=True
++{TAB} name=English role=ControlType.Button focus=True
+contrast pid=1704
+{TAB} name=V role=ControlType.Button focus=True
+{TAB} name=EV role=ControlType.Button focus=True
+{TAB} name=E role=ControlType.Button focus=True
+{TAB} name=Switch keys, Ctrl + Shift role=ControlType.Button focus=True
+{TAB} name=Input method, Telex role=ControlType.Button focus=True
+{TAB} name=Encoding, Unicode role=ControlType.Button focus=True
+{TAB} name=Shortcuts, 1000 role=ControlType.Button focus=True
+{TAB} name=Convert text, Ctrl + Shift + F6 role=ControlType.Button focus=True
+{TAB} name=Appearance role=ControlType.Button focus=True
++{TAB} name=Convert text, Ctrl + Shift + F6 role=ControlType.Button focus=True
+home pid=13164
+{TAB} name=V role=ControlType.Button focus=True
+{TAB} name=EV role=ControlType.Button focus=True
+{TAB} name=E role=ControlType.Button focus=True
+{TAB} name=Switch keys, Ctrl + Shift role=ControlType.Button focus=True
+{TAB} name=Input method, Telex role=ControlType.Button focus=True
+{TAB} name=Encoding, Unicode role=ControlType.Button focus=True
+{TAB} name=Shortcuts, 1000 role=ControlType.Button focus=True
+{TAB} name=Convert text, Ctrl + Shift + F6 role=ControlType.Button focus=True
+{TAB} name=Appearance role=ControlType.Button focus=True
++{TAB} name=Convert text, Ctrl + Shift + F6 role=ControlType.Button focus=True
+appearance pid=1956
+{TAB} name=Porcelain role=ControlType.Button focus=True
+{TAB} name=Glass role=ControlType.Button focus=True
+{TAB} name=Paper role=ControlType.Button focus=True
+{TAB} name=Ink role=ControlType.Button focus=True
+{TAB} name=Auto role=ControlType.Button focus=True
+{TAB} name=Light role=ControlType.Button focus=True
+{TAB} name=Dark role=ControlType.Button focus=True
+{TAB} name=Tiếng Việt role=ControlType.Button focus=True
+{TAB} name=English role=ControlType.Button focus=True
+{TAB} name=EasyKey role=ControlType.Button focus=True
++{TAB} name=English role=ControlType.Button focus=True
+contrast pid=13092
+{TAB} name=V role=ControlType.Button focus=True
+{TAB} name=EV role=ControlType.Button focus=True
+{TAB} name=E role=ControlType.Button focus=True
+{TAB} name=Switch keys, Ctrl + Shift role=ControlType.Button focus=True
+{TAB} name=Input method, Telex role=ControlType.Button focus=True
+{TAB} name=Encoding, Unicode role=ControlType.Button focus=True
+{TAB} name=Shortcuts, 1000 role=ControlType.Button focus=True
+{TAB} name=Convert text, Ctrl + Shift + F6 role=ControlType.Button focus=True
+{TAB} name=Appearance role=ControlType.Button focus=True
++{TAB} name=Convert text, Ctrl + Shift + F6 role=ControlType.Button focus=True
