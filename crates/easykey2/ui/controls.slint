@@ -2,7 +2,7 @@
 
 import {
     Theme, Lang, InputModality, FocusRing, ScrollBar, Icon, IconData, Fluent, Motion,
-    Material, MaterialPart, MaterialSurface, MaterialRule, MaterialRow, MaterialOption, MaterialSwitch, MaterialButton,
+    Material, MaterialPart, MaterialSurface, MaterialRule, MaterialRow, MaterialOption, MaterialSwitch, MaterialButton, MaterialField,
 } from "@cino-ui";
 import { Ground, Sheet } from "brand.slint";
 
@@ -297,10 +297,7 @@ export component EasyKeyTextField {
     accessible-label: root.placeholder;
 
     Rectangle {
-        background: Material.ink.with-alpha(0.05);
-        border-radius: Material.r-small;
-        border-width: 1px;
-        border-color: input.has-focus ? Material.words : Material.ink.with-alpha(0.22);
+        MaterialField { width: 100%; height: 100%; active: input.has-focus; }
         FocusRing { focused: input.has-focus; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
     }
     if root.text == "": Text {
@@ -387,7 +384,7 @@ component EasyKeyListItem {
     Rectangle {
         border-radius: Theme.r-control;
         background: root.highlighted ? Material.fill.with-alpha(0.18)
-            : fs.has-focus || ta.has-hover || x-ta.has-hover ? Material.ink.with-alpha(0.06) : transparent;
+            : fs.has-focus || ta.has-hover || x-ta.has-hover ? Material.hover : transparent;
         border-width: fs.has-focus ? 1px : 0px;
         border-color: Material.words;
         animate background { duration: Motion.fast; }
@@ -440,7 +437,7 @@ component EasyKeyListItem {
                 width: 30px;
                 height: 30px;
                 border-radius: Theme.r-control;
-                background: x-ta.has-hover ? Material.ink.with-alpha(0.08) : transparent;
+                background: x-ta.has-hover ? Material.hover : transparent;
                 accessible-role: button;
                 accessible-label: Lang.t("Xoá", "Remove");
                 accessible-action-default => { root.remove(); }

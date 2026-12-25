@@ -4,12 +4,14 @@
     "vi": [
       "Bàn phím trên taskbar hiện EV khi bạn chọn chế độ Anh-Việt, thay vì chỉ có V và E.",
       "Logo của bàn phím trên taskbar rõ nét và to bằng icon EasyKey ở khay, không còn nhoè.",
-      "Theme Giáng sinh có logo len của riêng nó trên taskbar, thay cho logo giấy."
+      "Theme Giáng sinh có logo len của riêng nó trên taskbar, thay cho logo giấy.",
+      "Công tắc và ô nhập làm từ đúng chất liệu của theme, theme Mực chia nhóm rõ hơn, tranh dưới cửa sổ Sứ không còn bị cắt."
     ],
     "en": [
       "The keyboard in the taskbar shows EV in Mixed mode, not only V and E.",
       "The logo of the keyboard in the taskbar is as sharp and as large as the EasyKey icon in the tray.",
-      "The Christmas theme has a knitted logo of its own in the taskbar, in place of the paper one."
+      "The Christmas theme has a knitted logo of its own in the taskbar, in place of the paper one.",
+      "Switches and text fields are made of the material of the theme, the Ink theme shows its groups, and the picture at the foot of the Porcelain window is no longer cut."
     ]
   }
 }

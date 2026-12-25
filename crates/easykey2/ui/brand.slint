@@ -45,13 +45,8 @@ export component Ground inherits MaterialGround {
     height: 100%;
 }
 
-// A solid colour of the material, for what lies over a window.
+// What lies over a window, and the notice.
 export global Sheet {
-    out property <color> fill: !Material.drawn ? Theme.group
-        : Material.kind == 0 ? (Theme.dark ? #19213b : #fbfcfe)
-        : Material.kind == 1 ? (Theme.dark ? #181d3c : #fafbff)
-        : Material.kind == 2 ? (Theme.dark ? #371e10 : #fbf4e8)
-        : Material.kind == 3 ? (Theme.dark ? #1b1b23 : #f8f8f6)
-        : (Theme.dark ? #19312b : #fcfaf5);
+    out property <color> fill: Material.sheet;
     out property <length> radius: Material.ink-kind ? 14px : Material.r-card;
 }

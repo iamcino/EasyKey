@@ -2,7 +2,7 @@
 
 import {
     Theme, Lang, InputModality,
-    Material, MaterialSurface, MaterialButton, MaterialSwitch, KeyPicker, ScrollBar, FocusRing,
+    Material, MaterialSurface, MaterialButton, MaterialSwitch, KeyPicker, ScrollBar, IconKey,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
 import { Ground } from "brand.slint";
@@ -115,40 +115,6 @@ component Side inherits MaterialSurface {
         }
         @children
     }
-}
-
-component SwapButton {
-    in property <string> label;
-    callback clicked();
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
-    width: 36px;
-    height: 36px;
-    Rectangle {
-        border-radius: self.height / 2;
-        background: Material.ink.with-alpha(ta.has-hover ? 0.12 : 0.06);
-        Image {
-            width: 20px;
-            height: 20px;
-            source: @image-url("../../../assets/swap.svg");
-            colorize: Material.ink;
-        }
-    }
-    fs := FocusScope {
-        key-pressed(event) => {
-            if (event.text == Key.Space || event.text == Key.Return) {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
-        focus-gained(reason) => {
-            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
-        }
-    }
-    FocusRing { focused: fs.has-focus; x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px; }
-    ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 component Label inherits Text {
@@ -286,9 +252,17 @@ export component ConvertWindow inherits Window {
                         }
                         VerticalLayout {
                             alignment: center;
-                            SwapButton {
-                                label: Lang.t("Đảo chiều", "Swap");
-                                clicked => { root.swap(); }
+                            Rectangle {
+                                width: 36px;
+                                height: 36px;
+                                border-radius: Material.r-small + 2px;
+                                background: Material.hover;
+                                IconKey {
+                                    glyph: { body: "M4 7h12M16 13H4M12.8 3.8 16 7l-3.2 3.2M7.2 9.8 4 13l3.2 3.2" };
+                                    color: Material.ink;
+                                    label: Lang.t("Đảo chiều", "Swap");
+                                    clicked => { root.swap(); }
+                                }
                             }
                         }
                         Side {
