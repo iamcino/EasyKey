@@ -426,7 +426,10 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 return Ok(());
             }
             let (text, commit) = match &self.action {
-                SessionAction::Update(t) => (t.clone(), false),
+                // Nothing is left of the word. The next Backspace is for the
+                // host, and Firefox drops it while a composition is open,
+                // even an empty one.
+                SessionAction::Update(t) => (t.clone(), t.is_empty()),
                 SessionAction::Commit(t) => (t.clone(), true),
                 SessionAction::CommitAndRevise(t, _) => (t.clone(), true),
                 SessionAction::Reopen { word, .. } => (word.clone(), false),

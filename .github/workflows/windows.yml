@@ -166,6 +166,14 @@ jobs:
         timeout-minutes: 4
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture address_bar_through_the_text_service
+      - name: Type into Firefox through the text service
+        timeout-minutes: 6
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact firefox_through_the_text_service
+      - name: Type into Firefox through the hook
+        timeout-minutes: 6
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact firefox_through_the_hook
       - name: Type into a 32-bit app
         timeout-minutes: 10
         if: ${{ !cancelled() }}
@@ -195,6 +203,23 @@ jobs:
         timeout-minutes: 4
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact chooses_itself
+      - name: Start EasyKey with the switch keys of Windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shell = Get-Process EasyKey
+          $path = $shell.Path
+          $shell | Stop-Process
+          $shell | Wait-Process
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{"switch_keys":"Alt+Shift"}'
+          Start-Process $path -ArgumentList "--tray"
+          Start-Sleep 5
+          Get-Process EasyKey | Format-List Path
+      - name: Switch with Alt+Shift
+        timeout-minutes: 4
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact alt_shift_as_switch_keys
       # To try by hand what was just typed with.
       - name: Keep the installer
         uses: actions/upload-artifact@v4

@@ -148,7 +148,12 @@ pub fn select_backend(in_tray: bool) {
     let mut backend = slint::BackendSelector::new()
         .with_winit_custom_application_handler(OnlyTheTray)
         .with_winit_window_attributes_hook(|window| {
-            window.with_corner_preference(CornerPreference::Round)
+            // Windows gives round corners a shadow, around the whole window.
+            window.with_corner_preference(if OWN_SHADOW.get() {
+                CornerPreference::DoNotRound
+            } else {
+                CornerPreference::Round
+            })
         });
     // Whoever names a renderer gets it.
     if std::env::var_os("SLINT_BACKEND").is_none() && is_built_in_amd_in_use() {
@@ -158,6 +163,25 @@ pub fn select_backend(in_tray: bool) {
         // Slint picks its own then, without the handler.
         tracing::warn!(%error, "backend");
     }
+}
+
+thread_local! {
+    static OWN_SHADOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Make a window that draws its own corners and shadow, inside a clear edge.
+/// With the shadow of Windows as well, that edge would show as a pale frame.
+pub fn with_own_shadow<C: ComponentHandle>(
+    make: impl FnOnce() -> Result<C, slint::PlatformError>,
+) -> Result<C, slint::PlatformError> {
+    OWN_SHADOW.set(true);
+    let made = make();
+    if let Ok(component) = &made {
+        // Slint asks for the attributes of the window here at the latest.
+        component.window();
+    }
+    OWN_SHADOW.set(false);
+    made
 }
 
 static MAKE_WINDOWS: AtomicBool = AtomicBool::new(true);

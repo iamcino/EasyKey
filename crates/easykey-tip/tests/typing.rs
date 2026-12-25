@@ -1026,6 +1026,40 @@ fn start_edge(folder: &std::path::Path, args: &[String]) -> Edge {
             .spawn();
         Edge(edge.unwrap())
     };
+    shows_the_page(open)
+}
+
+/// Starts Firefox, likewise.
+fn start_firefox(folder: &std::path::Path, url: &str) -> Edge {
+    shows_the_page(|profile| {
+        let profile = folder.join(profile);
+        std::fs::create_dir_all(&profile).unwrap();
+        // Nothing but the page: no welcome, no questions, no suggestions.
+        let settings = r#"
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.urlbar.suggest.searches", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("termsofuse.bypassNotification", true);
+"#;
+        std::fs::write(profile.join("user.js"), settings).unwrap();
+        // Without the wait, the process started here ends at once.
+        let firefox = std::process::Command::new(r"C:\Program Files\Mozilla Firefox\firefox.exe")
+            .args([
+                "-no-remote",
+                "-no-deelevate",
+                "-wait-for-browser",
+                "-profile",
+            ])
+            .arg(&profile)
+            .arg(url)
+            .spawn();
+        Edge(firefox.expect("Firefox"))
+    })
+}
+
+fn shows_the_page(open: impl Fn(&str) -> Edge) -> Edge {
     let mut edge = open("profile");
     let started = Instant::now();
     let mut again = false;
@@ -1056,13 +1090,23 @@ fn start_edge(folder: &std::path::Path, args: &[String]) -> Edge {
 }
 
 fn close_edge(edge: Edge) {
+    // The window may belong to a process that the one we started handed over to.
+    for window in visible_windows() {
+        if title_of(window).starts_with("form|") {
+            let mut process = 0;
+            unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &process.to_string()])
+                .output();
+        }
+    }
     drop(edge);
     let limit = Instant::now() + Duration::from_secs(20);
     while visible_windows()
         .iter()
         .any(|window| title_of(*window).starts_with("form|"))
     {
-        assert!(Instant::now() < limit, "Edge does not close");
+        assert!(Instant::now() < limit, "the browser does not close");
         pump(Duration::from_millis(200), &mut 0);
     }
 }
@@ -1206,6 +1250,76 @@ fn address_bar_through_the_text_service() {
 fn address_bar_through_the_hook() {
     select_us();
     run_in_the_address_bar("hook");
+}
+
+/// Firefox keeps the text and the word in progress in a way of its own.
+fn run_in_firefox(path: &str) {
+    let folder = std::env::temp_dir().join(format!("easykey-firefox-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let page = folder.join("form.html");
+    std::fs::write(&page, FORM).unwrap();
+    let url = format!("file:///{}", page.display().to_string().replace('\\', "/"));
+    let firefox = start_firefox(&folder, &url);
+    let front = unsafe { GetForegroundWindow() };
+    if path == "hook" {
+        choose_us_in(front);
+    }
+    // The first key wakes the text service of a new process.
+    type_keys("a");
+    pump(Duration::from_secs(3), &mut 0);
+    let mut score = Score::default();
+    for (keys, expected) in [
+        ("vieetj ", "việt "),
+        ("vieetj <", "việt"),
+        ("vieetj <<", "việ"),
+        ("vieetj <<<<<", ""),
+        ("gox xem <", "gõ xem"),
+        ("gox xem <<<", "gõ x"),
+        ("gox xem <<<<<a", "gõa"),
+        ("gox xem <<<<<<<", ""),
+        ("gox xem  <<<<", "gõ x"),
+        ("vieets<<<eets ", "vết "),
+        ("tieengs vieetj ", "tiếng việt "),
+    ] {
+        for field in ["address bar", "page"] {
+            score.judge(&format!("{path} Firefox {field} {keys:?}"), || {
+                back_to(front);
+                if field == "page" {
+                    click_into(front);
+                    pump(Duration::from_millis(300), &mut 0);
+                    press(VK_F8, false);
+                    press(VK_F8, true);
+                } else {
+                    press_with_ctrl(VK_L);
+                    press(VK_BACK, false);
+                    press(VK_BACK, true);
+                }
+                pump(Duration::from_millis(500), &mut 0);
+                type_keys(keys);
+                pump(Duration::from_millis(500), &mut 0);
+                // What was copied before would pass for an empty field.
+                type_keys("1");
+                let got = copied_text();
+                (got == format!("{expected}1"), got)
+            });
+        }
+    }
+    close_edge(firefox);
+    score.finish();
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed and Firefox"]
+fn firefox_through_the_text_service() {
+    select_easykey();
+    run_in_firefox("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed and Firefox"]
+fn firefox_through_the_hook() {
+    select_us();
+    run_in_firefox("hook");
 }
 
 #[test]
@@ -1401,6 +1515,57 @@ fn follows_the_mode() {
     assert_eq!(easykey_language(), Some(LANGID_VI_VN));
     close(window);
     println!("ok   ENG and VIE follow the mode, and lead it");
+    // Not our keys here, but the ones Windows has for it.
+    let (window, edit) = text_box(w!("RICHEDIT50W"), true);
+    wait(Duration::from_millis(1500));
+    press_alt_shift(true);
+    type_keys("vieetj ");
+    let english = easykey_language();
+    press_alt_shift(true);
+    type_keys("vieetj ");
+    let got = (english, easykey_language(), text_of(edit));
+    close(window);
+    let wanted = "vieetj việt ".to_string();
+    assert_eq!(got, (Some(LANGID_EN_US), Some(LANGID_VI_VN), wanted));
+    println!("ok   Alt+Shift of Windows leads the mode");
+}
+
+/// Windows goes from VIE to ENG and back with the same keys, by itself.
+fn press_alt_shift(shift_first: bool) {
+    press(VK_LMENU, false);
+    press(VK_LSHIFT, false);
+    wait(Duration::from_millis(50));
+    press(if shift_first { VK_LSHIFT } else { VK_LMENU }, true);
+    press(if shift_first { VK_LMENU } else { VK_LSHIFT }, true);
+    wait(Duration::from_millis(1500));
+}
+
+/// The person made Alt+Shift the switch keys of EasyKey. One press is one
+/// step, and Windows must not take one of its own as well.
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed with Alt+Shift as switch keys"]
+fn alt_shift_as_switch_keys() {
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
+    let (window, edit) = text_box(w!("RICHEDIT50W"), true);
+    wait(Duration::from_millis(1500));
+    let mut seen = Vec::new();
+    let mut wanted = Vec::new();
+    for shift_first in [true, false] {
+        for (language, typed) in [
+            (LANGID_VI_VN, "banh việt "),
+            (LANGID_VI_VN, "banh việt "),
+            (LANGID_EN_US, "banh vieetj "),
+        ] {
+            unsafe { SetWindowTextW(edit, w!("")) }.unwrap();
+            type_keys("banh vieetj ");
+            seen.push((easykey_language(), text_of(edit)));
+            wanted.push((Some(language), typed.to_string()));
+            press_alt_shift(shift_first);
+        }
+    }
+    close(window);
+    println!("{seen:?}");
+    assert_eq!(seen, wanted);
 }
 
 /// Nobody has to press Win+Space: EasyKey chooses itself, but not again once

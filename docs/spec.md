@@ -419,9 +419,13 @@ smart typing is on, outside E mode and password fields.
     that make each one Vietnamese all the same: `bánh tét`, `hai lít`. V mode
     does so only for pairs that are English there on their own.
   - An English word that would be a syllable only with a late mark key (§2.1)
-    stays as typed (`theme`, `manga`). After a Vietnamese word a reviewed
+    stays as typed (`manga`). After a Vietnamese word a reviewed
     list (`LATE_VIETNAMESE`) is read as Vietnamese: `có there → có thể`. It
-    shows its keys until the word break.
+    shows its keys until the word break. In V mode the most common of them are
+    Vietnamese with no word before them too, and at once: `theme → thêm`,
+    `these → thế`, `there → thể`, `did → đi`. With free mark placement on, V
+    mode does so for the whole list at the word break. After an English word
+    they stay English: `change theme`.
 - (d) A tone typed before the final (§2.2) is accepted for every
   syllable, including the clusters §2.2 leaves literal: `casc → các`,
   `phast → phát`, `nafy → này`.

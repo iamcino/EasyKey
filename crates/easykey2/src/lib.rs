@@ -1270,8 +1270,13 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     ui.on_open_spelling(|| {
         #[cfg(windows)]
         {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            // "Typing", where the red lines are switched. For an address
+            // Windows does not know it shows its first page.
             let _ = std::process::Command::new("cmd")
-                .args(["/c", "start", "", "ms-settings:spellchecking"])
+                .args(["/c", "start", "", "ms-settings:typing"])
+                .creation_flags(CREATE_NO_WINDOW)
                 .spawn();
         }
     });

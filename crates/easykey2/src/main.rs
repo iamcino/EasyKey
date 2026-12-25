@@ -635,7 +635,7 @@ impl TrayPanel {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
         use slint::winit_030::{EventResult, WinitWindowAccessor};
 
-        let Ok(window) = easykey2::TrayWindow::new() else {
+        let Ok(window) = easykey2::system_win::with_own_shadow(easykey2::TrayWindow::new) else {
             return;
         };
         easykey2::apply_windows_motion_preference(&window);

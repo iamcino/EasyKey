@@ -247,6 +247,12 @@ def main():
     ctypes.windll.user32.SetCursorPos(work.right - 200, work.bottom + 10)
     panel = windows_after_clicks(WM_LBUTTONUP)
     check("the panel opens on the screen", len(panel) == 1 and panel[0][4] - panel[0][2] > 200 and panel[0][4] - 24 <= work.bottom, (panel, work.bottom))
+    # It draws its own shadow. With the one Windows adds to round corners, its
+    # clear edge shows as a pale frame.
+    corners = wintypes.DWORD()
+    asked = ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(panel[0][0]), 33, ctypes.byref(corners), 4)
+    print(f"corners of the panel: {corners.value} (answer {asked & 0xFFFFFFFF:#x})")
+    check("the panel has no shadow of Windows", asked != 0 or corners.value == 1, corners.value)
     left = windows_after_clicks(WM_LBUTTONUP)
     check("a second click closes it", not left, left)
     # The panel of the first click must not stay, or cover the window.
