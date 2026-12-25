@@ -82,8 +82,10 @@ TRIPLE = {
 SUFFIX = {"x64": "", "arm64": "-arm64"}
 
 
-def cargo(arch, target, dev, env, *packages):
-    command = ["cargo", "build", "--locked", "--target", TRIPLE[arch]]
+def cargo(arch, target, dev, env, *packages, also=()):
+    command = ["cargo", "build", "--locked"]
+    for each in (arch, *also):
+        command += ["--target", TRIPLE[each]]
     command += ["--profile", "trial"] if dev else ["--release"]
     for package in packages:
         command += ["-p", package]
@@ -205,6 +207,9 @@ def main():
     env = {"EASYKEY_SIGNER_SHA256": ",".join([signer, *args.also_trust])}
 
     here = "arm64" if platform.machine() == "ARM64" else "x64"
+    if not args.dev:
+        # Both at once: the last step of each uses one processor core for minutes.
+        cargo("x64", target, False, env, "easykey2", "easykey-tip", also=["arm64"])
     installers, files = {}, []
     for arch in (args.arch or [here]) if args.dev else ["x64", "arm64"]:
         installers[arch], inside = build(arch, version, target, args, env)
