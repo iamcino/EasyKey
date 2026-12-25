@@ -3,17 +3,23 @@
   "notes": {
     "vi": [
       "VNI: gõ được số dấu ở cuối chữ. tieng61 ra tiếng, duong972 ra đường.",
-      "Xoá vài chữ rồi gõ tiếp thì dấu vẫn lên. Trước đây chữ toán xoá hai chữ rồi gõ lại chỉ ra toans.",
+      "Xoá vài chữ rồi gõ tiếp thì dấu vẫn lên.",
       "Lỡ gõ sai dấu thì gõ luôn dấu đúng: toansf ra toàn.",
       "Từ tiếng Anh như loss, less, pass, mass không còn mất một chữ s.",
-      "Chỉnh âm lượng giữa chừng không còn làm đứt chữ đang gõ."
+      "Mở máy lên vẫn đúng chế độ gõ lúc tắt máy.",
+      "Cửa sổ mượt hơn, kể cả trên màn hình tần số cao.",
+      "Mang được cài đặt từ EasyKey Legacy sang.",
+      "Thêm theme Cinder, và theme Tết khi Tết đến."
     ],
     "en": [
       "VNI: the digits for marks can be typed at the end of the word. tieng61 gives tiếng, duong972 gives đường.",
-      "Marks work when you delete a few letters and type on. Before, deleting two letters of toán and typing them again gave toans.",
+      "Marks work when you delete a few letters and type on.",
       "A wrong tone is corrected by typing the right one: toansf gives toàn.",
       "English words such as loss, less, pass and mass no longer lose an s.",
-      "Changing the volume in the middle of a word no longer breaks it."
+      "After a restart EasyKey is in the mode you left it in.",
+      "Smoother windows, also on fast screens.",
+      "Your settings from EasyKey Legacy can come along.",
+      "A new theme, Cinder, and one for Tết when Tết comes."
     ]
   }
 }

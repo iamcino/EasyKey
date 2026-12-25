@@ -151,7 +151,7 @@ resource use**, in that order. **No size budget.**
 | R-UI-1 | Settings, welcome and dialogs in Rust + Slint, with the Cino UI kit. The layout is EasyKey's own: one small window that shows what is in use, for people who set it once and forget it. A click on the tray icon opens a small panel; its native menu only opens the window and exits. |
 | R-UI-2 | Vietnamese and English for every string, short and in everyday words. |
 | R-UI-3 | The UX rules UX-IME-01, UX-DIALOG-01, UX-FOCUS-01, UX-ANNOUNCE-01 and UX-MOTION-01 are behavior tests. Screenshots do not close them. |
-| R-UI-4 | The windows follow one of four materials, light or dark, and a seasonal theme while its season lasts (`spec.md` §6.1). |
+| R-UI-4 | The windows follow one of five themes, light or dark, and a seasonal theme while its season lasts (`spec.md` §6.1). |
 
 ## 11. Privacy
 

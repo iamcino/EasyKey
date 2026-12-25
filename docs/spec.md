@@ -561,7 +561,7 @@ and can be undone. Legacy itself is never changed:
   on the System page with what is new, "Update" and "Later". It never opens
   a window by itself. A file that is not genuine is named there and cannot
   be installed.
-- **Installer:** one window with the four materials and one box: start with
+- **Installer:** one window with the five themes and one box: start with
   Windows, in place of EasyKey Legacy where that one does so now. The
   material is also the icon in the Start menu.
 
