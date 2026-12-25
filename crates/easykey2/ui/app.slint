@@ -299,6 +299,8 @@ export component SettingsWindow inherits Window {
         y: 0px;
         frame: root.frame;
         maximized: root.maximized;
+        // Glass shows the desktop, once Windows has agreed.
+        background: Material.clear ? transparent : Theme.window-bg;
         // The scene of the material, where a page leaves room for it.
         Ground {
             // All of the scene for V, half for EV, none for E.
@@ -333,11 +335,13 @@ export component SettingsWindow inherits Window {
                 padding-top: root.header - root.frame.caption-height;
                 Rectangle {
                     horizontal-stretch: 1;
+                    // A list over clear glass has no ground of its own.
+                    visible: !(root.sheet-open && Material.clear);
                     if root.page == 0: Page {
                         // There at once: most visits last a moment.
                         entrance: false;
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         TypingPage {
                             mode <=> root.mode;
@@ -357,7 +361,7 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 9: Page {
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         SettingsList {
                             app-version: root.app-version;
@@ -370,7 +374,7 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 1: Page {
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         ShortcutsPage {
                             shortcuts-enabled <=> root.shortcuts-enabled;
@@ -390,7 +394,7 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 2: Page {
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         AppsPage {
                             per-app-mode <=> root.per-app-mode;
@@ -413,7 +417,7 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 3: Page {
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         AppearancePage {
                             ui-language <=> root.ui-language;
@@ -425,7 +429,7 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 4: Page {
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         SystemPage {
                             start-with-windows <=> root.start-with-windows;
@@ -452,7 +456,7 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 5: Page {
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         AdvancedPage {
                             smart-typing <=> root.smart-typing;
@@ -469,7 +473,7 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 7: Page {
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         WordsPage {
                             correct-previous <=> root.correct-previous;
@@ -486,7 +490,7 @@ export component SettingsWindow inherits Window {
                     }
                     if root.page == 6: Page {
                         top-inset: 4px;
-                        fade-edges: true;
+                        fade-edges: !Material.clear;
                         fade-color: root.fade;
                         AboutPage {
                             app-version: root.app-version;

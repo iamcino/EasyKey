@@ -46,6 +46,58 @@ where
     theme.set_accent(material.get_fill());
 }
 
+#[cfg(windows)]
+thread_local! {
+    /// The window, whether the desktop shows through it, and whether it is dark.
+    static CLEAR: std::cell::RefCell<Vec<(isize, bool, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Glass lets the desktop show through the window. Solid without a graphics
+/// card, where Windows is asked for less transparency, and before Windows 11,
+/// which does not round the corners itself (`smooth`).
+///
+/// Called with every change of the look and of the frame: at first there is no
+/// window yet, and Slint may make a new one.
+#[cfg(windows)]
+pub fn show_desktop<C: ComponentHandle + 'static>(ui: &C, smooth: bool)
+where
+    for<'a> Theme<'a>: Global<'a, C>,
+    for<'a> Material<'a>: Global<'a, C>,
+{
+    use cino_ui::windows::{set_window_backdrop, should_reduce_transparency, BackdropMode};
+    let material = ui.global::<Material>();
+    let Some(window) = cino_ui::window::win32_handle(ui.window()) else {
+        material.set_see_through(false);
+        return;
+    };
+    let dark = ui.global::<Theme>().get_dark();
+    let clear = smooth
+        && material.get_drawn()
+        && material.get_glass()
+        && crate::system_win::has_card()
+        && !should_reduce_transparency();
+    let wanted = (window, clear, dark);
+    let known = CLEAR.with_borrow(|all| all.iter().find(|one| one.0 == window).copied());
+    // Nothing to take back from a window that was never clear.
+    if known == Some(wanted) || (known.is_none() && !clear) {
+        return;
+    }
+    let mode = if clear {
+        BackdropMode::ClearGlass
+    } else {
+        BackdropMode::None
+    };
+    let done = set_window_backdrop(ui.window(), mode, dark);
+    if let Err(error) = &done {
+        tracing::warn!(?error, "the desktop does not show through");
+    }
+    material.set_see_through(clear && done.is_ok());
+    CLEAR.with_borrow_mut(|all| {
+        all.retain(|one| one.0 != window);
+        all.push(wanted);
+    });
+}
+
 /// The seasons, and the material that the kit counts after them.
 pub const CHRISTMAS: i32 = 4;
 pub const TET: i32 = 5;

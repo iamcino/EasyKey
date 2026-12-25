@@ -61,6 +61,8 @@ export component OnboardingWindow inherits Window {
         y: 0px;
         frame: root.frame;
         maximized: false;
+        // Glass shows the desktop, once Windows has agreed.
+        background: Material.clear ? transparent : Theme.window-bg;
         Ground { foot: root.scene; }
         FocusScope {
             width: 100%;
@@ -164,7 +166,7 @@ export component OnboardingWindow inherits Window {
                     Text {
                         horizontal-stretch: 1;
                         text: Lang.t("Phiên bản ", "Version ") + root.app-version + " · © 2026 Cino";
-                        color: Material.ink2;
+                        color: Material.clear ? Material.ink : Material.ink2;
                         font-size: Theme.fs-sub;
                         vertical-alignment: center;
                         overflow: elide;

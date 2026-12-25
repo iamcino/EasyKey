@@ -224,7 +224,7 @@ pub fn select_backend(in_tray: bool) {
     // Whoever names a renderer gets it.
     let selected = if std::env::var_os("SLINT_BACKEND").is_some() {
         backend.select()
-    } else if std::env::var_os(DRAW_THROUGH).is_some() || has_card() {
+    } else if std::env::var_os(DRAW_THROUGH).is_some() || finds_card() {
         if std::env::var_os(DRAW_THROUGH).is_none() {
             std::env::set_var(DRAW_THROUGH, "dx12");
         }
@@ -242,13 +242,17 @@ pub fn select_backend(in_tray: bool) {
 /// The graphics card draws. False on the processor.
 static CARD: AtomicBool = AtomicBool::new(false);
 
+pub fn has_card() -> bool {
+    CARD.load(Ordering::Relaxed)
+}
+
 /// Slint reads both for each window. Set, the second one keeps it from
 /// starting every driver only to see whether there is a card.
 const DRAW_THROUGH: &str = "WGPU_BACKEND";
 const DO_NOT_LOOK: &str = "SLINT_WGPU_CPU";
 
 /// Is there a graphics card? This does not start its driver.
-fn has_card() -> bool {
+fn finds_card() -> bool {
     use windows::Win32::Graphics::Dxgi::{
         CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
     };
@@ -266,7 +270,7 @@ fn has_card() -> bool {
 
 /// Make a window that the graphics card draws, where there is one.
 pub fn by_card<T>(make: impl FnOnce() -> T) -> T {
-    if !CARD.load(Ordering::Relaxed) {
+    if !has_card() {
         return make();
     }
     // Not for longer: a program that EasyKey starts would get it as well.
@@ -281,7 +285,7 @@ pub fn by_card<T>(make: impl FnOnce() -> T) -> T {
 pub fn by_processor<C: ComponentHandle>(
     make: impl FnOnce() -> Result<C, slint::PlatformError>,
 ) -> Result<C, slint::PlatformError> {
-    if !CARD.load(Ordering::Relaxed) {
+    if !has_card() {
         return make();
     }
     let through = std::env::var_os(DRAW_THROUGH).unwrap_or_default();
@@ -299,7 +303,7 @@ pub fn by_processor<C: ComponentHandle>(
 /// The event loop has ended with an error. If the card did not start, EasyKey
 /// opens again on the processor.
 pub fn after_error() {
-    if CARD.load(Ordering::Relaxed) {
+    if has_card() {
         start_afterwards(Next::OnTheProcessor);
     }
 }
@@ -307,7 +311,7 @@ pub fn after_error() {
 /// The very end. A driver that is given back while the program ends can take
 /// it down, so then Windows cleans up.
 pub fn leave(failed: bool) {
-    if CARD.load(Ordering::Relaxed) {
+    if has_card() {
         std::process::exit(failed.into());
     }
 }
@@ -331,7 +335,7 @@ pub fn rest_when_left_alone(may: impl Fn() -> bool + 'static) {
 }
 
 fn wait_to_rest() {
-    if !CARD.load(Ordering::Relaxed) {
+    if !has_card() {
         return;
     }
     REST.with(|timer| {

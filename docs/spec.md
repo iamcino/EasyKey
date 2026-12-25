@@ -561,6 +561,10 @@ and can be undone. Legacy itself is never changed:
   on the System page with what is new, "Update" and "Later". It never opens
   a window by itself. A file that is not genuine is named there and cannot
   be installed.
+- **Glass:** the desktop shows, blurred, through Settings and the welcome
+  window on Windows 11. They are solid without a graphics card and where
+  transparency effects are off in Windows. The panel, "Convert text" and the
+  box for the keys are always solid.
 - **Drawing:** the graphics card draws Settings and the welcome window,
   through Direct3D 12. Its driver starts with the first window, not with
   EasyKey. The processor draws the panel by the tray, "Convert text" and the

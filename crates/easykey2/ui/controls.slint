@@ -39,7 +39,8 @@ export component Card inherits VerticalLayout {
         padding-left: 16px;
         Text {
             text: root.title;
-            color: Material.ink2;
+            // It lies on the ground, where the desktop may show through.
+            color: Material.clear ? Material.ink : Material.ink2;
             font-size: Theme.fs-sub;
             font-weight: 500;
         }
@@ -526,7 +527,8 @@ export component EasyKeyListSheet {
             y: -root.caption;
             width: root.width;
             height: root.height + root.caption;
-            Ground { }
+            // On clear glass the window hides the page instead.
+            if !Material.clear: Ground { }
         }
     }
 
@@ -550,7 +552,7 @@ export component EasyKeyListSheet {
                 if root.description != "": Text {
                     text: root.description;
                     font-size: Theme.fs-sub;
-                    color: Material.ink2;
+                    color: Material.clear ? Material.ink : Material.ink2;
                     wrap: word-wrap;
                 }
 
@@ -668,7 +670,7 @@ export component EasyKeyListSheet {
                     Text {
                         text: root.hint;
                         font-size: Theme.fs-sub;
-                        color: Material.ink2;
+                        color: Material.clear ? Material.ink : Material.ink2;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
@@ -676,7 +678,7 @@ export component EasyKeyListSheet {
                     Text {
                         text: root.count-text;
                         font-size: Theme.fs-sub;
-                        color: Material.ink2;
+                        color: Material.clear ? Material.ink : Material.ink2;
                         vertical-alignment: center;
                     }
                 }

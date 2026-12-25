@@ -862,6 +862,8 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
 
     ui.global::<Lang>().set_english(english);
     look::dress(ui, settings);
+    #[cfg(windows)]
+    look::show_desktop(ui, ui.get_frame().smooth);
 }
 
 pub fn mode_from_index(index: i32) -> Mode {
@@ -1422,6 +1424,8 @@ pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) 
     ui.set_tray_icon(settings.tray_icon);
     ui.global::<Lang>().set_english(settings.in_english());
     look::dress(ui, settings);
+    #[cfg(windows)]
+    look::show_desktop(ui, ui.get_frame().smooth);
 }
 
 #[cfg(windows)]
@@ -1500,6 +1504,7 @@ pub fn bind_native_frame(ui: &SettingsWindow) -> slint::Timer {
             pressed_hit: state.pressed_hit,
             smooth: state.smooth,
         });
+        look::show_desktop(ui, state.smooth);
     })
 }
 
@@ -1522,6 +1527,7 @@ pub fn bind_onboarding_native_frame(ui: &OnboardingWindow) -> slint::Timer {
             pressed_hit: state.pressed_hit,
             smooth: state.smooth,
         });
+        look::show_desktop(ui, state.smooth);
     })
 }
 

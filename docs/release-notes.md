@@ -14,6 +14,7 @@
 
 - **Cửa sổ mượt hơn,** kể cả trên màn hình tần số cao. EasyKey và bộ cài vẽ bằng Direct3D 12, máy không có card phù hợp thì vẽ bằng CPU.
 - **Mang cài đặt từ EasyKey Legacy sang:** kiểu gõ, phím chuyển, gõ tắt và cài đặt cho từng ứng dụng. Xem trước rồi mới nhận, đổi ý thì hoàn tác.
+- **Theme Kính trong suốt thật:** nhìn thấy desktop mờ phía sau, trên Windows 11.
 - **Theme Cinder,** than hồng và tro. Theme Tết có từ 23 tháng 1.
 - Cảnh ở chân cửa sổ đổi theo chế độ gõ, và mỗi theme có icon riêng.
 
@@ -51,6 +52,7 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 - **Smoother windows,** also on fast screens. EasyKey and its setup draw with Direct3D 12, or with the processor where no graphics card fits.
 - **Bring your settings from EasyKey Legacy:** typing method, switch keys, shortcuts and the settings for each app. You see them first, and can undo it.
+- **Glass you can see through:** the desktop shows behind the window, blurred, on Windows 11.
 - **Cinder,** a theme of embers and ash. The Tết theme comes on 23 January.
 - The scene at the foot of the window follows the mode, and each theme has icons of its own.
 
