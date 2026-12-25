@@ -341,6 +341,7 @@ mod tests {
         let script = format!(
             "Add-Type -AssemblyName PresentationFramework;\
              $w = New-Object System.Windows.Window;\
+             $w.WindowStartupLocation = 'Manual'; $w.Left = 0; $w.Top = 0;\
              $w.Topmost = $true; $w.Width = 300; $w.Height = 120;\
              $c = New-Object System.Windows.Controls.{control};\
              $w.Content = $c;\
@@ -358,15 +359,49 @@ mod tests {
             CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap()
         };
         let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(45) {
+        let mut in_front = 0;
+        for look in 1.. {
+            if start.elapsed() > Duration::from_secs(45) {
+                break;
+            }
             if let Ok(field) = focused_element(&automation) {
                 if field.app == app && field.is_edit {
                     return Some((field.is_password, field.is_edit));
                 }
+                in_front = field.app;
+            }
+            // Windows may refuse to bring it to the front, or another window
+            // comes after it. A click gets there, as it does for a person.
+            if look % 15 == 0 {
+                click_into(app);
             }
             std::thread::sleep(Duration::from_millis(200));
         }
+        println!("process {in_front} kept the focus, not {app}");
         None
+    }
+
+    /// Click the middle of the test window, if it is there.
+    fn click_into(app: i32) {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowThreadProcessId, SetCursorPos, WindowFromPoint,
+        };
+        // Below the title bar of a window of 300 x 120 in the corner.
+        let point = POINT { x: 150, y: 75 };
+        // SAFETY: plain calls with values and one local.
+        unsafe {
+            let mut owner = 0;
+            GetWindowThreadProcessId(WindowFromPoint(point), &mut owner);
+            if owner == app as u32 {
+                SetCursorPos(point.x, point.y);
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+            }
+        }
     }
 
     /// Needs an interactive desktop: CI runs it by name.
