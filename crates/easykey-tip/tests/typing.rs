@@ -59,6 +59,9 @@ const CASES: &[(&str, &str, usize)] = &[
     ("%tieengs% a", "TIẾNG a", 0),
 ];
 
+/// WM_SYSTIMER, which Windows names in no header.
+const CARET_BLINK: u32 = 0x118;
+
 /// Handles messages until none came for `quiet`. A box that never stops
 /// sending itself messages must not hold the test for ever.
 fn pump(quiet: Duration, escapes: &mut usize) {
@@ -100,6 +103,10 @@ fn pump_within(quiet: Duration, limit: Duration, escapes: &mut usize) {
             }
             if start.elapsed() > Duration::from_secs(1) {
                 println!("message {:#x} took {:?}", msg.message, start.elapsed());
+            }
+            // The caret blinks for as long as the box has the keyboard.
+            if msg.message == CARET_BLINK {
+                continue;
             }
             end = Instant::now() + quiet;
             assert!(
