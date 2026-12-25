@@ -15,6 +15,10 @@ EasyKey sits in the tray, next to the clock. Click its icon to change the mode, 
 > [!IMPORTANT]
 > A computer with **Smart App Control** on does not run self-signed software. Use [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy) there.
 
+### Coming from EasyKey Legacy
+
+Open EasyKey Legacy 1.6.8 or later once. Then choose to bring your old settings in the welcome window or in Settings › System. EasyKey first shows what it will bring: the input method, the shortcut list and the choices for each app. If you change your mind, press **Undo** in the same place.
+
 ## Three modes
 
 | Icon | Mode | For |

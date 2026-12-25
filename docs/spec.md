@@ -64,6 +64,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   `mass → mas` … `majj → maj`.
 - With free-mark OFF, unlike-tone chains stay literal: `masf`, `mafr`,
   `marx`, `maxj`, `majs`, `masfrxjsfrxj`.
+  With the dictionary (§4) the last tone key counts, when that gives a
+  Vietnamese syllable and the keys are no English word: `masf → mà`,
+  `toansf → toàn`; `cars` stays.
 - `z` after a toned vowel removes the tone and is consumed:
   `masz → ma`. After circumflex, d-stroke or breve it is literal:
   `meez → mêz`, `ddiz → điz`, `mawz → măz`. After an unaccented vowel
@@ -97,6 +100,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   `tieengs⌫ → tiến`, `⌫⌫ → tiế`. The word goes on from
   what is left: `tieegn⌫⌫ngs → tiếng`, `tieengs⌫⌫nf → tiền`. 1.3.8 typed
   the rest without marks. After Esc the rest stays without marks.
+  No keys would show `toá`, which is what `toán⌫` leaves, or `cof`: such a
+  rest stays as it is, and marks work again from the next letter (`n` makes
+  it `toán`) or the next Backspace (`coffee⌫⌫⌫⌫⌫heets → chết`).
 - Arrow-left ends composition, and the text becomes committed Unicode:
   `tiếnsg`, `tiếsng`, `tiếg`.
 - Esc during composition restores the raw keys:
@@ -173,6 +179,9 @@ Telex is **UNOBSERVED** beyond this set, so in 2.0 the two are the same.
   `vie65t`/`vie6t5 → việt`.
 - A modifier digit before the vowel stays literal: `m7u`, `m6o`. The
   exception is `d9u → đu`.
+- With the dictionary (§4), `6 7 8 9` may also come after the letters that
+  follow theirs, if that gives a Vietnamese syllable: `tieng61 → tiếng`,
+  `nguoi72 → người`, `duong972 → đường`. `win7` and `office365` stay.
 - A repeated digit cancels and leaves one literal digit: `ma66 → ma6`,
   `ma11 → ma1`, `d99i → d9i`.
 - Tone replacement works, last digit wins: `ma12 → mà`,
@@ -512,8 +521,9 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.
 
 ### 5.2 Settings from EasyKey Legacy
-Planned, not in 2.0.0: an import that runs only when asked for and never
-changes Legacy. Design:
+Settings › System and the welcome window offer it where a newer Legacy has
+left a copy of its settings. It shows what will change, changes it when asked,
+and can be undone. Legacy itself is never changed:
 [`design/settings-migration.md`](design/settings-migration.md).
 
 ---
@@ -524,8 +534,9 @@ changes Legacy. Design:
 - **Material:** the windows, the tray icon and the sounds are porcelain,
   glass, paper or ink, light or dark. The installer asks for it first, and
   Appearance changes it.
-- **Season:** from 1 December to 6 January a Christmas theme is a fifth
-  choice. Afterwards the material from before comes back. An update in the
+- **Season:** from 1 December to 6 January a Christmas theme is one more
+  choice, and a Tết theme from two weeks before the lunar new year to a week
+  after it. Afterwards the material from before comes back. An update in the
   season shows it while it installs and then asks which theme to keep.
 - **Window:** 440 wide, no sidebar. The first page shows and changes the
   mode, the switch keys, the input method and the encoding, and leads to
@@ -550,7 +561,19 @@ changes Legacy. Design:
   on the System page with what is new, "Update" and "Later". It never opens
   a window by itself. A file that is not genuine is named there and cannot
   be installed.
-- **Installer:** one window with the four materials and one box: start with
+- **Glass:** the desktop shows, blurred, through Settings and the welcome
+  window on Windows 11. They are solid without a graphics card and where
+  transparency effects are off in Windows. The panel, "Convert text" and the
+  box for the keys are always solid.
+- **Drawing:** the graphics card draws Settings and the welcome window,
+  through Direct3D 12. Its driver starts with the first window, not with
+  EasyKey. The processor draws the panel by the tray, "Convert text" and the
+  box for the keys, which have to open at once, and everything where there is
+  no card. If the card does not start, EasyKey opens again and the processor
+  draws. A driver may keep its memory until the program ends, so once the
+  windows are closed and nobody has touched the computer for two minutes,
+  EasyKey starts anew in the tray.
+- **Installer:** one window with the five themes and one box: start with
   Windows, in place of EasyKey Legacy where that one does so now. The
   material is also the icon in the Start menu.
 

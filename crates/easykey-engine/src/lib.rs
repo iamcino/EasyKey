@@ -1461,6 +1461,85 @@ fn reads_as_syllable(keys: &[char], ctx: &Context) -> bool {
     dict::is_vietnamese(&word)
 }
 
+/// One tone key right after another corrects it: `toansf` is `toàn`.
+///
+/// Returns the keys with the last one alone. Only the dictionary can tell it
+/// from a foreign word (`cars`), so nothing happens without it. With free mark
+/// placement on, the letter rules do this themselves.
+fn last_tone(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
+    if !ctx.dictionary || ctx.free_mark {
+        return None;
+    }
+    let lower: Vec<char> = raw.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let letters = lower.iter().rposition(|&c| tone_of(c).is_none())? + 1;
+    let tones = &lower[letters..];
+    // The same key twice takes the tone back instead.
+    if tones.len() < 2 || tones.windows(2).any(|pair| pair[0] == pair[1]) {
+        return None;
+    }
+    let word: String = lower.iter().collect();
+    let singular = word.strip_suffix('s').is_some_and(dict::is_english);
+    if singular || dict::is_english(&word) {
+        return None;
+    }
+    let mut keys = raw[..letters].to_vec();
+    keys.push(*raw.last()?);
+    let toned = compose_word(&keys, ctx)
+        .chars()
+        .any(|c| split_tone(c).is_some());
+    (toned && reads_as_syllable(&keys, ctx)).then_some(keys)
+}
+
+/// The digits of VNI for the shape of a letter, typed after the letters that
+/// follow it: `tieng61`, `nguoi72` and `duong972`.
+///
+/// Returns the keys with each digit where the letter rules expect it, or
+/// `None` to keep them (`win7`). Like [`late_marks`] it needs the dictionary.
+fn late_digits(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
+    if !ctx.dictionary || raw.len() < 3 || raw.len() > 10 {
+        return None;
+    }
+    let is_shape = |c: &char| matches!(c, '6'..='9');
+    let shapes: Vec<char> = raw.iter().copied().filter(is_shape).collect();
+    // One for a vowel and one for `đ`.
+    let strokes = shapes.iter().filter(|&&c| c == '9').count();
+    if shapes.is_empty() || strokes > 1 || shapes.len() - strokes > 1 {
+        return None;
+    }
+    let reads = |keys: &[char]| {
+        let word = compose_vni_word_marks(keys, false).to_lowercase();
+        // `việt` before its tone.
+        dict::is_vietnamese(&word)
+            || (!word.chars().any(|c| split_tone(c).is_some())
+                && dict::is_vietnamese(
+                    &compose_vni_word_marks(&[keys, &['1']].concat(), false).to_lowercase(),
+                ))
+    };
+    if reads(raw) {
+        return None;
+    }
+    let mut keys: Vec<char> = raw.iter().copied().filter(|c| !is_shape(c)).collect();
+    if strokes == 1 {
+        if !keys[0].eq_ignore_ascii_case(&'d') {
+            return None;
+        }
+        keys.insert(1, '9');
+    }
+    let Some(&shape) = shapes.iter().find(|&&c| c != '9') else {
+        return reads(&keys).then_some(keys);
+    };
+    (1..=keys.len()).rev().find_map(|at| {
+        let letter = keys[at - 1].to_ascii_lowercase();
+        let fits = matches!(
+            (shape, letter),
+            ('6', 'a' | 'e' | 'o') | ('7', 'o' | 'u') | ('8', 'a')
+        );
+        let mut keys = keys.clone();
+        keys.insert(at, shape);
+        (fits && reads(&keys)).then_some(keys)
+    })
+}
+
 /// Letters of a word without the digits or signs around them.
 fn letters_core(word: &str) -> &str {
     word.trim_matches(|c: char| !c.is_alphabetic())
@@ -1505,7 +1584,16 @@ fn compose_word_at(raw: &[char], ctx: &Context, at_break: bool) -> String {
 /// [`compose_word_at`] without the abbreviations.
 fn compose_keys(raw: &[char], ctx: &Context, at_break: bool) -> String {
     match ctx.method {
-        Method::Vni => compose_vni_word_marks(raw, ctx.modern_marks),
+        Method::Vni => {
+            if let [before @ .., last] = raw {
+                let again = matches!(last, '6'..='9') && before.last() == Some(last);
+                if again && late_digits(before, ctx).is_some() {
+                    return before.iter().collect();
+                }
+            }
+            let moved = late_digits(raw, ctx);
+            compose_vni_word_marks(moved.as_deref().unwrap_or(raw), ctx.modern_marks)
+        }
         // Simple Telex = Telex until a difference is observed (2.7).
         Method::Telex | Method::SimpleTelex => {
             let first_alpha = raw.iter().position(|c| c.is_ascii_alphabetic());
@@ -1528,6 +1616,8 @@ fn compose_keys(raw: &[char], ctx: &Context, at_break: bool) -> String {
                 dict::is_english(&keys)
                     && !(ctx.mode == Mode::V && dict::is_vietnamese_first(&keys))
             };
+            let corrected = last_tone(core, ctx);
+            let core = corrected.as_deref().unwrap_or(core);
             let moved = late_marks(core, ctx).filter(|_| !wait);
             let core = moved.as_deref().unwrap_or(core);
             let tone_last = tone_before_final(core, ctx, at_break);
@@ -1950,6 +2040,9 @@ pub struct Engine {
     word_start: usize,
     raw: Vec<char>,
     frozen: bool,
+    /// Backspace froze it, because no keys show just what is left. Unlike
+    /// after Esc, the word may compose again.
+    stuck: Option<Stuck>,
     /// Backspace took a letter out of a word with marks: `raw` holds keys for
     /// what is left, which stays as shown and takes marks at once.
     mended: bool,
@@ -1972,6 +2065,16 @@ pub struct Engine {
     auto_capital: bool,
     /// The user deleted that capital: do not write it again.
     capital_refused: bool,
+}
+
+/// What a word that Backspace left without keys of its own waits for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Stuck {
+    /// The next Backspace: `cof` of `coffee` is no word, `co` may start one.
+    Shorter,
+    /// The next letter, with these keys: only the place of the tone differs.
+    /// `toá` of `toán` would be `tóa`, and a final makes it right again.
+    Longer(Vec<char>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -2025,6 +2128,7 @@ impl Engine {
             word_start: 0,
             raw: Vec::new(),
             frozen: false,
+            stuck: None,
             mended: false,
             caps: false,
             last_commit: None,
@@ -2225,22 +2329,37 @@ impl Engine {
         }
     }
 
-    /// After Backspace the word goes on from what is left of it. `None` when
-    /// no keys would show just that, or the person took the keys back.
-    fn mend(&mut self, left: &[char]) -> Option<()> {
-        if self.frozen || self.ctx.password || self.ctx.mode == Mode::E {
-            return None;
+    /// After Backspace the word goes on from what is left of it. It freezes
+    /// when no keys would show just that, or the person took the keys back.
+    fn mend(&mut self, left: Vec<char>) {
+        let taken_back = self.frozen && self.stuck.is_none();
+        if taken_back || self.ctx.password || self.ctx.mode == Mode::E {
+            self.raw = left;
+            self.frozen = true;
+            return;
         }
-        let keys = keys_for(left, self.ctx.method);
+        let keys = keys_for(&left, self.ctx.method);
         let mended = keys != left;
         let context = if mended { self.mending() } else { self.ctx };
         let shown = compose_word(&keys, &context);
-        if !shown.chars().eq(left.iter().copied()) {
-            return None;
+        self.frozen = !shown.chars().eq(left.iter().copied());
+        if self.frozen {
+            let toneless = |c: char| split_tone(c).map_or(c, |(plain, _)| plain);
+            let same_letters = shown
+                .chars()
+                .map(toneless)
+                .eq(left.iter().copied().map(toneless));
+            self.stuck = Some(if same_letters {
+                Stuck::Longer(keys)
+            } else {
+                Stuck::Shorter
+            });
+            self.raw = left;
+        } else {
+            self.stuck = None;
+            self.raw = keys;
+            self.mended = mended;
         }
-        self.raw = keys;
-        self.mended = mended;
-        Some(())
     }
 
     /// Splice the current rendered word into the document.
@@ -2293,7 +2412,7 @@ impl Engine {
             // A doubled tone key cancels the tone (`iss` types `is`), but
             // it also spells English words (`off`, `less`). V mode keeps
             // the cancelled form when that is a word itself.
-            if self.ctx.mode == Mode::Ev || !dict::is_english(&word) {
+            if self.ctx.mode == Mode::Ev || !dict::is_english(&word) || dict::is_doubled(&keys) {
                 return (raw, Some(Lang::En));
             }
             return (composed, Some(Lang::En));
@@ -2452,6 +2571,7 @@ impl Engine {
     fn commit_word(&mut self) {
         self.raw.clear();
         self.frozen = false;
+        self.stuck = None;
         self.mended = false;
         self.auto_capital = false;
         self.capital_refused = false;
@@ -2687,6 +2807,7 @@ impl Engine {
                 }
             }
             Key::Esc => {
+                self.stuck = None;
                 // Esc restores the raw keys of a composed word;
                 // on raw/English text it is a no-op (2.4).
                 let raw_string: String = self.raw.iter().collect();
@@ -2738,10 +2859,7 @@ impl Engine {
                     let mut rendered: Vec<char> = rendered.chars().collect();
                     rendered.pop();
                     let refused = self.auto_capital;
-                    if self.mend(&rendered).is_none() {
-                        self.raw = rendered;
-                        self.frozen = true;
-                    }
+                    self.mend(rendered);
                     let (replace, insert) = self.sync_word();
                     if self.raw.is_empty() {
                         // Nothing is left of it: the next letter starts a
@@ -2918,6 +3036,11 @@ impl Engine {
                 && !self.capital_refused
                 && c.is_lowercase()
                 && self.at_sentence_start();
+        }
+        if let Some(Stuck::Longer(keys)) = self.stuck.take_if(|s| *s != Stuck::Shorter) {
+            self.raw = keys;
+            self.frozen = false;
+            self.mended = true;
         }
         self.raw.push(c);
         let (replace, insert) = self.sync_word();

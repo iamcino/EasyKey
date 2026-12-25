@@ -2,7 +2,7 @@
 
 #[cfg(windows)]
 use easykey2::settings::MaterialKind;
-use easykey2::settings::{InputMethod, UiLanguage};
+use easykey2::settings::{InputMethod, Season, UiLanguage};
 use easykey2::tray::TrayAction;
 use easykey2::{
     apply_front_to_window, apply_settings_to_onboarding, apply_settings_to_window,
@@ -35,8 +35,8 @@ fn take_setup_choices(shell: &Shell) {
     {
         let mut settings = shell.settings.borrow_mut();
         if let Some(material) = choices.material.as_deref() {
-            settings.christmas = material == easykey_install::names::CHRISTMAS;
-            if !settings.christmas {
+            settings.season = Season::parse_wire(material).unwrap_or_default();
+            if settings.season == Season::None {
                 settings.material = MaterialKind::parse_wire(material).unwrap_or_default();
             }
         }
@@ -113,6 +113,9 @@ fn main() -> Result<(), slint::PlatformError> {
     if !smoke {
         take_setup_choices(&shell);
     }
+    #[cfg(windows)]
+    let ui = easykey2::system_win::by_card(SettingsWindow::new)?;
+    #[cfg(not(windows))]
     let ui = SettingsWindow::new()?;
     apply_settings_to_window(&ui, &shell.settings.borrow());
     easykey2::apply_windows_motion_preference(&ui);
@@ -310,7 +313,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     apply_front_to_window(&ui, &shell);
                 }
                 let (moved, weak, tray_cell) = (shell.clone(), weak.clone(), tray_cell.clone());
-                easykey2::keyboard::win::text_service_moved(&shell.ipc, move |english| {
+                let watched = shell.clone();
+                let mode = move || mode_for_windows(&watched);
+                easykey2::keyboard::win::text_service_moved(&shell.ipc, mode, move |english| {
                     if let (true, Some(ui)) = (follows_mode(&moved), weak.upgrade()) {
                         moved.follow_windows(english);
                         show_state(&ui, &moved, &tray_cell);
@@ -383,6 +388,22 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             })
         };
+        if in_tray {
+            let watched = shell.clone();
+            easykey2::keyboard::win::started_with_windows(&shell.ipc, move || {
+                mode_for_windows(&watched)
+            });
+            // The taskbar may come after EasyKey, or be too busy to answer.
+            for seconds in [3, 10, 30] {
+                let (shell, tray_cell, weak) = (shell.clone(), tray_cell.clone(), ui.as_weak());
+                let time = std::time::Duration::from_secs(seconds);
+                slint::Timer::single_shot(time, move || {
+                    if let Some(ui) = weak.upgrade() {
+                        sync_tray(&tray_cell, &shell, &ui);
+                    }
+                });
+            }
+        }
         (runtime, focus_watch)
     };
 
@@ -412,7 +433,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut onboarding = if show_settings {
         None
     } else {
-        Some(OnboardingWindow::new()?)
+        #[cfg(windows)]
+        let made = easykey2::system_win::by_card(OnboardingWindow::new)?;
+        #[cfg(not(windows))]
+        let made = OnboardingWindow::new()?;
+        Some(made)
     };
 
     if in_tray {
@@ -436,6 +461,7 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         #[cfg(windows)]
         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
+        ui.set_legacy_found(easykey2::legacy_file().is_some());
         ui.show()?;
     }
 
@@ -473,12 +499,32 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    #[cfg(windows)]
+    if !smoke {
+        let (shell, weak) = (shell.clone(), ui.as_weak());
+        easykey2::system_win::rest_when_left_alone(move || {
+            // Both would be told a second time.
+            let nothing_new = weak
+                .upgrade()
+                .is_some_and(|ui| ui.get_new_version().version.is_empty());
+            nothing_new && !shell.legacy_running.get() && shell.other_keyboard.get().is_none()
+        });
+    }
+
     let result = slint::run_event_loop_until_quit();
     #[cfg(windows)]
     {
+        use easykey2::system_win;
+        if let Err(error) = &result {
+            tracing::error!(%error, "the windows ended");
+            system_win::after_error();
+        }
+        // The icon would stay in the taskbar otherwise.
+        tray_cell.take();
         // The next shell can only start once this one has given up its place.
         drop(_instance);
-        easykey2::system_win::start_next();
+        system_win::start_next();
+        system_win::leave(result.is_err());
     }
     result
 }
@@ -523,7 +569,7 @@ fn sync_tray(
             && shell.reach() == easykey2::apps::Reach::Everything
         {
             let changed = tray.draw_keyboard(&shell.settings.borrow());
-            easykey2::keyboard::win::show_logo_again(changed);
+            easykey2::keyboard::win::show_logo_again(&shell.ipc, changed);
         }
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
@@ -534,6 +580,12 @@ fn sync_tray(
 #[cfg(windows)]
 fn follows_mode(shell: &Shell) -> bool {
     shell.settings.borrow().choose_keyboard && shell.reach() == easykey2::apps::Reach::Everything
+}
+
+/// Is the mode English? Nothing where the two do not go together.
+#[cfg(windows)]
+fn mode_for_windows(shell: &Shell) -> Option<bool> {
+    follows_mode(shell).then(|| shell.settings.borrow().mode == easykey2::settings::Mode::English)
 }
 
 /// Show what is in use now, everywhere: Settings, the tray and the hook.
@@ -596,6 +648,7 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
                     panel.close();
                     if let Some(ui) = weak.upgrade() {
                         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
+                        ui.set_legacy_found(easykey2::legacy_file().is_some());
                         // The first page, unless the window is open already.
                         if !ui.window().is_visible() {
                             ui.invoke_go_home();
@@ -674,7 +727,9 @@ impl TrayPanel {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
         use slint::winit_030::{EventResult, WinitWindowAccessor};
 
-        let Ok(window) = easykey2::system_win::with_own_shadow(easykey2::TrayWindow::new) else {
+        let Ok(window) = easykey2::system_win::by_processor(|| {
+            easykey2::system_win::with_own_shadow(easykey2::TrayWindow::new)
+        }) else {
             return;
         };
         easykey2::apply_windows_motion_preference(&window);
@@ -875,7 +930,7 @@ fn open_convert(shell: &Shell, cell: &Rc<RefCell<Option<HeldConvertWindow>>>) {
         cino_ui::window::bring_to_front(held.window.window());
         return;
     }
-    let Ok(window) = easykey2::ConvertWindow::new() else {
+    let Ok(window) = easykey2::system_win::by_processor(easykey2::ConvertWindow::new) else {
         return;
     };
     apply_theme_to_component(&window, &shell.settings.borrow());
@@ -939,7 +994,7 @@ fn open_hotkey_capture(
         cino_ui::window::bring_to_front(held.window.window());
         return;
     }
-    let Ok(dialog) = HotkeyCaptureWindow::new() else {
+    let Ok(dialog) = easykey2::system_win::by_processor(HotkeyCaptureWindow::new) else {
         return;
     };
     apply_theme_to_component(&dialog, &shell.settings.borrow());
@@ -1157,6 +1212,7 @@ fn wire_onboarding(
 
     let weak_onboarding = onboarding.as_weak();
     let weak_settings = settings_window.as_weak();
+    let weak_legacy = weak_settings.clone();
     let finish = Rc::new(move |open_settings: bool| {
         let Some(ob) = weak_onboarding.upgrade() else {
             return;
@@ -1183,6 +1239,16 @@ fn wire_onboarding(
             // With no tray icon this window is the only way to EasyKey.
             if open_settings || tray_cell.borrow().is_none() {
                 cino_ui::window::bring_to_front(settings_ui.window());
+            }
+        }
+    });
+    onboarding.set_legacy_found(easykey2::legacy_file().is_some());
+    onboarding.on_open_legacy({
+        let (finish, settings_ui) = (finish.clone(), weak_legacy);
+        move || {
+            finish(true);
+            if let Some(ui) = settings_ui.upgrade() {
+                ui.invoke_show_legacy();
             }
         }
     });

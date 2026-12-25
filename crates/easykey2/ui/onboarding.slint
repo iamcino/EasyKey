@@ -22,6 +22,7 @@ export component OnboardingWindow inherits Window {
     // counts every text as wrapped to its narrowest.
     property <length> fitted: root.frame.caption-height
         + 400px * max(1, Theme.fs-body / 14px)
+        + (root.legacy-found ? 44px : 0px)
         + (Material.drawn ? root.scene - 16px : 0px);
     // The scene of the material, under the content.
     property <length> scene: 150px;
@@ -41,6 +42,9 @@ export component OnboardingWindow inherits Window {
     callback start-onboarding();
     // Same as start, then the Settings window.
     callback open-settings();
+    // The same, and there what EasyKey Legacy left.
+    in property <bool> legacy-found;
+    callback open-legacy();
 
     in-out property <int> ui-language: 0;
     in-out property <int> input-method: 0;
@@ -57,6 +61,8 @@ export component OnboardingWindow inherits Window {
         y: 0px;
         frame: root.frame;
         maximized: false;
+        // Glass shows the desktop, once Windows has agreed.
+        background: Material.clear ? transparent : Theme.window-bg;
         Ground { foot: root.scene; }
         FocusScope {
             width: 100%;
@@ -117,6 +123,10 @@ export component OnboardingWindow inherits Window {
                 }
 
                 Card {
+                    if root.legacy-found: MaterialRow {
+                        text: Lang.t("Mang cài đặt từ EasyKey Legacy", "Import from EasyKey Legacy");
+                        clicked => { root.open-legacy(); }
+                    }
                     ChoiceRow {
                         text: Lang.t("Kiểu gõ", "Input method");
                         options: ["Telex", "VNI", "Simple Telex"];
@@ -156,7 +166,7 @@ export component OnboardingWindow inherits Window {
                     Text {
                         horizontal-stretch: 1;
                         text: Lang.t("Phiên bản ", "Version ") + root.app-version + " · © 2026 Cino";
-                        color: Material.ink2;
+                        color: Material.clear ? Material.ink : Material.ink2;
                         font-size: Theme.fs-sub;
                         vertical-alignment: center;
                         overflow: elide;

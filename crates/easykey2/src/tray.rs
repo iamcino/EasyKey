@@ -308,7 +308,15 @@ pub mod native {
                     }
                 }
             }
-            let _ = tray.set_tooltip(Some(super::tooltip_text(settings, self.legacy_notice)));
+            let tooltip = super::tooltip_text(settings, self.legacy_notice);
+            if self.mark != mark || tray.set_tooltip(Some(tooltip)).is_err() {
+                // The taskbar does not have the icon: Windows is starting, or
+                // it was too busy to take it. A new one shows what holds now,
+                // also where the taskbar comes later.
+                self.tray = None;
+                self.mark = mark;
+                self.tray = self.icon_beside_the_clock(settings);
+            }
         }
     }
 
@@ -393,10 +401,10 @@ mod tests {
         let picture = include_bytes!("../../../assets/logo/tray.png");
         // The width and height in the head of a PNG.
         let number = |at: usize| u32::from_be_bytes(picture[at..at + 4].try_into().unwrap());
-        assert_eq!((number(16), number(20)), (6 * 92, 10 * 32));
+        assert_eq!((number(16), number(20)), (6 * 92, 14 * 32));
 
         // Each pixel says where it is.
-        let mut all = SharedPixelBuffer::<Rgba8Pixel>::new(6 * 92, 10 * 32);
+        let mut all = SharedPixelBuffer::<Rgba8Pixel>::new(6 * 92, 14 * 32);
         for (index, pixel) in all.make_mut_slice().iter_mut().enumerate() {
             let (x, y) = (index % (6 * 92), index / (6 * 92));
             *pixel = Rgba8Pixel::new((x / 4) as u8, (y / 2) as u8, 0, 255);
@@ -417,11 +425,11 @@ mod tests {
         assert_eq!(start(mark, 48), (32, 60, 0));
         let last = Mark {
             mode: Mode::English,
-            look: crate::look::CHRISTMAS,
+            look: crate::look::CINDER,
             dark: true,
             new_version: true,
         };
-        assert_eq!(start(last, 32), (32, 5 * 92 + 60, 9 * 32));
+        assert_eq!(start(last, 32), (32, 5 * 92 + 60, 13 * 32));
     }
 
     /// What the taskbar shows before the shell has run once.

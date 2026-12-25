@@ -4,7 +4,6 @@
 use super::{known_folder, link, machine, quoted, registry, Handle, Wide};
 use crate::legacy::{is_legacy_image, run_value_points_to_legacy, LEGACY_RUN_VALUES};
 use crate::names::*;
-use crate::season;
 use std::io;
 use std::path::{Path, PathBuf};
 use windows::core::{s, w, BOOL, GUID, PCWSTR};
@@ -40,6 +39,15 @@ pub fn user_data_dir() -> io::Result<PathBuf> {
     Ok(known_folder(&FOLDERID_LocalAppData)?.join(USER_DATA_DIR))
 }
 
+/// What EasyKey Legacy wrote for EasyKey to read, if it did.
+pub fn legacy_settings() -> Option<String> {
+    let folder = known_folder(&FOLDERID_LocalAppData).ok()?;
+    let file = folder.join(LEGACY_SETTINGS);
+    // 10,000 shortcuts of the longest kind do not fit; no real table is near.
+    let small = std::fs::metadata(&file).ok()?.len() <= 16 << 20;
+    small.then(|| std::fs::read_to_string(file).ok())?
+}
+
 /// Start with Windows, in the tray.
 pub fn set_autostart(shell: Option<&Path>) -> io::Result<()> {
     match shell {
@@ -62,7 +70,7 @@ pub fn set_autostart(shell: Option<&Path>) -> io::Result<()> {
 /// `None` leaves the setting as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choices {
-    /// A name from [`MATERIALS`], or [`CHRISTMAS`].
+    /// A name from [`MATERIALS`], or from [`SEASONS`].
     pub material: Option<String>,
     pub start_with_windows: Option<bool>,
 }
@@ -97,14 +105,19 @@ pub fn take_choices() -> Choices {
     }
 }
 
-/// The material that this user's settings name now.
-pub fn material_in_use() -> Option<String> {
+/// The material that this user's settings name now, or the season if they
+/// chose the one it is.
+pub fn material_in_use(season: Option<&str>) -> Option<String> {
     let settings = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, SETTINGS_VALUE)?;
     let settings: serde_json::Value = serde_json::from_str(&settings).ok()?;
-    if settings.get("christmas").and_then(|on| on.as_bool()) == Some(true) && season::is_now() {
-        return Some(CHRISTMAS.to_owned());
+    let text = |key| settings.get(key).and_then(|value| value.as_str());
+    // Up to 2.0.4 there was one season.
+    let christmas = settings.get("christmas").and_then(|on| on.as_bool()) == Some(true);
+    let chosen = text("season").or(christmas.then_some(SEASONS[0]));
+    if chosen.is_some() && chosen == season {
+        return chosen.map(str::to_owned);
     }
-    Some(settings.get("material")?.as_str()?.to_owned())
+    text("material").map(str::to_owned)
 }
 
 /// Writes the logo of the keyboard, V or E, that the taskbar shows. False if
@@ -258,7 +271,7 @@ pub fn select_keyboard(english: bool) -> io::Result<()> {
 
 /// Which EasyKey this user types with now: under English, under Vietnamese,
 /// or none. The calling thread needs COM.
-fn selected_keyboard() -> Option<bool> {
+pub fn selected_keyboard() -> Option<bool> {
     let mut active = TF_INPUTPROCESSORPROFILE::default();
     // SAFETY: plain COM calls, with a pointer to a value that outlives them.
     unsafe {
@@ -272,17 +285,11 @@ fn selected_keyboard() -> Option<bool> {
 }
 
 /// Lets the taskbar read the logo of the keyboard again. It only does when
-/// the keyboard changes: so to the EasyKey of the other language, if the
-/// user has it. Then call `select_keyboard` with the answer in a moment.
-/// Where EasyKey is not in use, or not the one under VIE or ENG whose logo
-/// `changed`, the next change shows the new logo.
-pub fn leave_keyboard_for_a_moment(changed: [bool; 2]) -> Option<bool> {
-    if changed == [false; 2] {
-        return None;
-    }
-    let english = selected_keyboard().filter(|english| changed[usize::from(*english)])?;
-    select_keyboard(!english).ok()?;
-    Some(english)
+/// the keyboard changes: so from the EasyKey in use, under `english` or not,
+/// to that of the other language, if the user has it. Then call
+/// `select_keyboard` for the first one in a moment.
+pub fn leave_keyboard_for_a_moment(english: bool) -> bool {
+    select_keyboard(!english).is_ok()
 }
 
 /// Windows keeps the removed keyboard in its list order. The entries are

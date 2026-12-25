@@ -18,12 +18,12 @@ path = "src/lib.rs"
 [dependencies]
 easykey-engine = { path = "../easykey-engine" }
 easykey-install = { path = "../easykey-install" }
-cino-ui = { version = "=0.19.0", features = ["windows", "materials"] }
+cino-ui = { version = "=0.20.0", features = ["windows", "materials", "gpu"] }
 slint = { version = "=1.19.1", default-features = false, features = [
     "std",
     "compat-1-18",
     "backend-winit",
-    "renderer-femtovg",
+    "renderer-femtovg-wgpu",
     "renderer-software",
     "unstable-winit-030",
     "accessibility",
@@ -61,9 +61,12 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_Graphics_Gdi",
 ] }
 
-# COM (UI Automation) only: the password check in browsers, WPF, Electron.
+# COM only: UI Automation for the password check in browsers, WPF, Electron,
+# and DXGI to look for a graphics card.
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_System_Com",
     "Win32_System_Threading",
     "Win32_UI_Accessibility",
@@ -71,11 +74,11 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
-cino-ui = { version = "=0.19.0", features = ["render"] }
+cino-ui = { version = "=0.20.0", features = ["render"] }
 i-slint-backend-testing = "=1.19.1"
 i-slint-core = "=1.19.1"
 
 [build-dependencies]
 winresource = "0.1.34"
 slint-build = { version = "=1.19.1" }
-cino-ui = { version = "=0.19.0", default-features = false }
+cino-ui = { version = "=0.20.0", default-features = false }

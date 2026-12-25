@@ -51,14 +51,14 @@ Not in 2.0.0. Design:
 | ID | Requirement |
 |---|---|
 | R-MIG-1 | 2.0 **offers** to import Legacy settings. The import runs only when the user asks for it, never automatically, silently or by default. |
-| R-MIG-2 | The importer is **read-only on Legacy**: it opens `HKCU\Software\EasyKey` for read only and never writes, renames or deletes Legacy state. Going back to Legacy always finds Legacy settings unchanged. |
-| R-MIG-3 | A **preview** lists what will be imported, what stays at the 2.0 value, and what is not imported with the reason, before anything changes. Cancel, Esc and X import nothing. |
-| R-MIG-4 | **Carries:** input method, code table, V/EV/E mode, free-mark, the shortcut list (merged, 2.0 wins on collision), per-app mode and code table, and typing toggles whose meaning is unchanged in 2.0. Each item is carried only once its Legacy encoding is known from observation. |
-| R-MIG-5 | **Never carries:** autostart, install location, update settings and channel, the answer to the move offer, run-as-administrator, hotkey bindings (shown as hints), window/UI state, and anything whose encoding is not known. |
-| R-MIG-6 | Apply is **two-phase and crash-safe**: backup, then `applying`, then apply, then `applied`. An interrupted apply rolls back on the next start and is never re-applied automatically. |
-| R-MIG-7 | **Rollback:** "Undo last import" restores the backed-up 2.0 values exactly and removes the shortcuts the import added. Legacy, untouched, is the rollback that always works. |
+| R-MIG-2 | The importer is **read-only on Legacy**: it reads the file that Legacy writes for it and never writes, renames or deletes Legacy state. Going back to Legacy always finds Legacy settings unchanged. |
+| R-MIG-3 | A **preview** lists what will change before anything changes. Cancel, Esc and X import nothing. |
+| R-MIG-4 | **Carries:** input method, code table, V/EV/E mode, free-mark, the shortcut list (merged, 2.0 wins on collision), per-app mode and code table, and typing toggles whose meaning is unchanged in 2.0. |
+| R-MIG-5 | **Never carries:** autostart, install location, update settings and channel, the answer to the move offer, run-as-administrator, hotkey bindings (shown as hints), window/UI state, and anything that EasyKey does not know. |
+| R-MIG-6 | Apply is **one write** of the settings file, together with what is needed to undo it. An interrupted import leaves the settings as they were. |
+| R-MIG-7 | **Undo** takes back what the import changed and the shortcuts it added. What the person changed since then stays. |
 | R-MIG-8 | Re-running the import is idempotent. Migration logs carry item names, actions and counts only, never shortcut text, app names or values. |
-| R-MIG-9 | Clean-room: the Legacy value map comes only from comparing the registry before and after a change. No guessed encoding is ever read (rule M0). |
+| R-MIG-9 | Clean-room: Legacy translates its settings itself, into a format agreed by both. EasyKey never reads how Legacy stores them. An unknown value is skipped. |
 
 ## 4. Packaging, signing, distribution
 
@@ -132,7 +132,7 @@ resource use**, in that order. **No size budget.**
 |---|---|
 | R-PERF-1 | Speed first. Per-keystroke engine work is bounded and allocation-free on the hot path. Composition latency is measured in CI (`spec.md` §7, C-PERF). Dictionary lookups are in-memory, with no disk I/O per keystroke. |
 | R-PERF-2 | Memory safety second. The engine and the shell logic are safe Rust. `unsafe` is confined to the thin Win32/COM FFI boundary, and each block carries a safety comment. A panic must never cross FFI into a host process: the TIP catches it and goes pass-through, and so do the keyboard and mouse hooks. The engine forbids `unsafe`, and `random_keys.rs` types nonsense at it in every setting. |
-| R-PERF-3 | Low resource third. No polling loops (event-driven only). The idle tray process wakes zero times per second while idle. The TIP holds no per-host memory beyond composition state and a shared read-only dictionary mapping. |
+| R-PERF-3 | Low resource third. No polling loops (event-driven only). The idle tray process wakes zero times per second while idle. The one exception is the wait to give back the memory of the graphics card, a look every 30 s after a window was open (`spec.md` §6.1). The TIP holds no per-host memory beyond composition state and a shared read-only dictionary mapping. |
 | R-PERF-4 | **No size budget.** Binary, installer and dictionary size are never traded against R-PERF-1..3. A size reduction that costs speed, safety or resource use is rejected. What costs none of them is taken: the Asian word lists of a text library are left out (`tools/trim_icu_data.py`), and the installer holds its files compressed with what Windows has built in. |
 
 ## 9. Behavior compatibility
@@ -151,7 +151,7 @@ resource use**, in that order. **No size budget.**
 | R-UI-1 | Settings, welcome and dialogs in Rust + Slint, with the Cino UI kit. The layout is EasyKey's own: one small window that shows what is in use, for people who set it once and forget it. A click on the tray icon opens a small panel; its native menu only opens the window and exits. |
 | R-UI-2 | Vietnamese and English for every string, short and in everyday words. |
 | R-UI-3 | The UX rules UX-IME-01, UX-DIALOG-01, UX-FOCUS-01, UX-ANNOUNCE-01 and UX-MOTION-01 are behavior tests. Screenshots do not close them. |
-| R-UI-4 | The windows follow one of four materials, light or dark, and a seasonal theme while its season lasts (`spec.md` §6.1). |
+| R-UI-4 | The windows follow one of five themes, light or dark, and a seasonal theme while its season lasts (`spec.md` §6.1). |
 
 ## 11. Privacy
 

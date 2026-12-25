@@ -3,7 +3,7 @@
 
 use cino_ui::render;
 use easykey2::settings::{Settings, ShortcutEntry};
-use easykey2::{look, NewVersion, SettingsWindow, TrayWindow};
+use easykey2::{look, Material, NewVersion, SettingsWindow, TrayWindow};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::path::Path;
 use std::time::Duration;
@@ -29,6 +29,8 @@ fn the_windows_as_pictures() {
         return;
     };
     let only = std::env::var("EASYKEY_PICTURES_ONLY").unwrap_or_default();
+    // Glass over a desktop: the pictures are clear where it shows.
+    let clear = std::env::var_os("EASYKEY_PICTURES_CLEAR").is_some();
     render::init().unwrap();
     std::fs::create_dir_all(&folder).unwrap();
     let save = |window: &slint::Window, name: String, width, height| {
@@ -66,6 +68,7 @@ fn the_windows_as_pictures() {
             look::choose(&mut settings, index);
             let ui = SettingsWindow::new().unwrap();
             easykey2::apply_settings_to_window(&ui, &settings);
+            ui.global::<Material>().set_see_through(clear);
             ui.set_app_known(true);
             ui.set_active_app_name("Google Chrome".into());
             ui.set_input_path("TSF".into());
@@ -118,6 +121,7 @@ fn the_windows_as_pictures() {
             keys.hide().unwrap();
             let welcome = easykey2::OnboardingWindow::new().unwrap();
             easykey2::apply_settings_to_onboarding(&welcome, &settings);
+            welcome.global::<Material>().set_see_through(clear);
             welcome.show().unwrap();
             save(welcome.window(), format!("{look}-welcome"), 640, 578);
             welcome.hide().unwrap();

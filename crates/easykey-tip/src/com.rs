@@ -27,8 +27,8 @@ use windows::Win32::System::Threading::{GetCurrentProcess, GetSystemTimes, OpenP
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, HKL, VIRTUAL_KEY, VK_BACK,
     VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
-    VK_MBUTTON, VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT,
-    VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB,
+    VK_MBUTTON, VK_MEDIA_PLAY_PAUSE, VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN,
+    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB, VK_VOLUME_MUTE,
 };
 use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
@@ -686,6 +686,11 @@ fn is_modifier_key(vk: usize) -> bool {
     .any(|key| key.0 as usize == vk)
 }
 
+/// Volume and playback, from "mute" to "play": the word goes on after them.
+fn is_media_key(vk: usize) -> bool {
+    (VK_VOLUME_MUTE.0 as usize..=VK_MEDIA_PLAY_PAUSE.0 as usize).contains(&vk)
+}
+
 /// Ctrl, Alt or Win held: a command, not text. Ctrl and Alt together are
 /// AltGr, which types characters on many layouts.
 fn is_chord() -> bool {
@@ -735,7 +740,7 @@ impl Tip_Impl {
     /// harmless, the second time there is no word.
     fn key_down(&self, pic: Ref<ITfContext>, vk: usize, probe: bool) -> bool {
         self.refresh_settings();
-        if is_modifier_key(vk) {
+        if is_modifier_key(vk) || is_media_key(vk) {
             return false;
         }
         if pic

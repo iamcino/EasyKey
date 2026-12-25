@@ -55,6 +55,18 @@ setting_enum!(Mode, Mode::Vietnamese,
     Mixed => "ev",
     English => "e",
 );
+setting_enum!(Season, Season::None,
+    None => "none",
+    Christmas => "christmas",
+    Tet => "tet",
+);
+
+impl Season {
+    fn is_none(&self) -> bool {
+        *self == Season::None
+    }
+}
+
 setting_enum!(InputMethod, InputMethod::Telex,
     Telex => "telex",
     Vni => "vni",
@@ -75,6 +87,7 @@ setting_enum!(MaterialKind, MaterialKind::Porcelain,
     Glass => "glass",
     Paper => "paper",
     Ink => "ink",
+    Cinder => "cinder",
 );
 setting_enum!(ColorMode, ColorMode::Windows,
     Windows => "windows",
@@ -119,9 +132,9 @@ pub struct Settings {
     pub color_mode: ColorMode,
     /// What the windows are made of.
     pub material: MaterialKind,
-    /// Christmas in place of the material, while the season lasts.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub christmas: bool,
+    /// This one in place of the material, in its days.
+    #[serde(skip_serializing_if = "Season::is_none")]
+    pub season: Season,
     pub start_with_windows: bool,
     pub run_as_admin: bool,
     pub warn_other_ime: bool,
@@ -142,6 +155,9 @@ pub struct Settings {
     /// Apps EasyKey leaves alone.
     pub off_apps: Vec<String>,
     pub onboarding_completed: bool,
+    /// The last import from EasyKey Legacy, while it can be undone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imported: Option<crate::legacy_import::Undo>,
 }
 
 impl Settings {
@@ -190,7 +206,7 @@ impl Default for Settings {
             ui_language: UiLanguage::Windows,
             color_mode: ColorMode::Windows,
             material: MaterialKind::Porcelain,
-            christmas: false,
+            season: Season::None,
             start_with_windows: true,
             run_as_admin: false,
             warn_other_ime: true,
@@ -215,6 +231,7 @@ impl Default for Settings {
             .map(String::from)
             .to_vec(),
             onboarding_completed: false,
+            imported: None,
         }
     }
 }
@@ -459,6 +476,12 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             None => repair("schema_version", "wrong-type", &mut repairs),
         }
     }
+    // Up to 2.0.4 there was one season.
+    let old_season = if obj_bool(obj, "christmas", false, &mut repairs) {
+        Season::Christmas
+    } else {
+        Season::None
+    };
     let mode = obj_enum(obj, "mode", defaults.mode, Mode::parse_wire, &mut repairs);
     let encoding = obj_enum(
         obj,
@@ -566,7 +589,7 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             MaterialKind::parse_wire,
             &mut repairs,
         ),
-        christmas: obj_bool(obj, "christmas", defaults.christmas, &mut repairs),
+        season: obj_enum(obj, "season", old_season, Season::parse_wire, &mut repairs),
         start_with_windows: obj_bool(
             obj,
             "start_with_windows",
@@ -606,6 +629,9 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             defaults.onboarding_completed,
             &mut repairs,
         ),
+        imported: obj
+            .get("imported")
+            .and_then(|undo| serde_json::from_value(undo.clone()).ok()),
     };
     LoadedSettings { settings, repairs }
 }
@@ -859,6 +885,14 @@ mod tests {
         assert!(!s.modern_marks);
         assert!(!s.only_two_modes);
         assert!(!s.shortcuts_in_english);
+    }
+
+    #[test]
+    fn christmas_of_an_older_version_stays_chosen() {
+        let season = |json: &str| parse_settings_json(json).settings.season;
+        assert_eq!(season(r#"{"christmas": true}"#), Season::Christmas);
+        assert_eq!(season(r#"{"christmas": false}"#), Season::None);
+        assert_eq!(season(r#"{"season": "tet"}"#), Season::Tet);
     }
 
     #[test]

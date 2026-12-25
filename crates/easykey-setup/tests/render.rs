@@ -10,10 +10,11 @@ use std::time::Duration;
 #[test]
 fn every_state_draws() {
     init().unwrap();
-    // The material of each: 4 is Christmas.
+    // The material of each: 4 is Christmas, 6 is Cinder.
     let states = [
         ("start", SetupState::Start, 0),
         ("start-christmas", SetupState::Start, 4),
+        ("start-cinder", SetupState::Start, 6),
         ("upgrade", SetupState::Upgrade, 1),
         ("working", SetupState::Working, 2),
         ("done", SetupState::Done, 3),

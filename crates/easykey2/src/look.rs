@@ -1,6 +1,6 @@
 //! How the windows look: the material, light or dark, and the marks.
 
-use crate::settings::{ColorMode, MaterialKind, Mode, Settings};
+use crate::settings::{ColorMode, MaterialKind, Mode, Season, Settings};
 use crate::{Logo, Material, Theme};
 use slint::{ComponentHandle, Global, Image, Model};
 
@@ -36,6 +36,9 @@ where
         ColorMode::Windows => crate::windows_dark_mode().unwrap_or(true),
     });
     material.set_kind(shown(settings));
+    if let Some(season) = season_now() {
+        material.set_season(season);
+    }
     material.set_notice_sounds(settings.sounds);
     material.set_touch_sounds(false);
     // The colour of what the kit draws without a material: the focus ring,
@@ -43,23 +46,94 @@ where
     theme.set_accent(material.get_fill());
 }
 
-/// Christmas, after the materials in the kit.
-pub const CHRISTMAS: i32 = 4;
-
-/// What the windows look like now: the material, or Christmas in its season.
-pub fn shown(settings: &Settings) -> i32 {
-    if settings.christmas && easykey_install::season::is_now() {
-        CHRISTMAS
-    } else {
-        index_of(settings.material)
-    }
+#[cfg(windows)]
+thread_local! {
+    /// The window, whether the desktop shows through it, and whether it is dark.
+    static CLEAR: std::cell::RefCell<Vec<(isize, bool, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The person chose this one. Christmas leaves the material as it was, for
+/// Glass lets the desktop show through the window. Solid without a graphics
+/// card, where Windows is asked for less transparency, and before Windows 11,
+/// which does not round the corners itself (`smooth`).
+///
+/// Called with every change of the look and of the frame: at first there is no
+/// window yet, and Slint may make a new one.
+#[cfg(windows)]
+pub fn show_desktop<C: ComponentHandle + 'static>(ui: &C, smooth: bool)
+where
+    for<'a> Theme<'a>: Global<'a, C>,
+    for<'a> Material<'a>: Global<'a, C>,
+{
+    use cino_ui::windows::{set_window_backdrop, should_reduce_transparency, BackdropMode};
+    let material = ui.global::<Material>();
+    let Some(window) = cino_ui::window::win32_handle(ui.window()) else {
+        material.set_see_through(false);
+        return;
+    };
+    let dark = ui.global::<Theme>().get_dark();
+    let clear = smooth
+        && material.get_drawn()
+        && material.get_glass()
+        && crate::system_win::has_card()
+        && !should_reduce_transparency();
+    let wanted = (window, clear, dark);
+    let known = CLEAR.with_borrow(|all| all.iter().find(|one| one.0 == window).copied());
+    // Nothing to take back from a window that was never clear.
+    if known == Some(wanted) || (known.is_none() && !clear) {
+        return;
+    }
+    let mode = if clear {
+        BackdropMode::ClearGlass
+    } else {
+        BackdropMode::None
+    };
+    let done = set_window_backdrop(ui.window(), mode, dark);
+    if let Err(error) = &done {
+        tracing::warn!(?error, "the desktop does not show through");
+    }
+    material.set_see_through(clear && done.is_ok());
+    CLEAR.with_borrow_mut(|all| {
+        all.retain(|one| one.0 != window);
+        all.push(wanted);
+    });
+}
+
+/// The seasons, and the material that the kit counts after them.
+pub const CHRISTMAS: i32 = 4;
+pub const TET: i32 = 5;
+pub const CINDER: i32 = 6;
+
+/// The season it is, one of the two, or none.
+pub fn season_now() -> Option<i32> {
+    let (year, month, day) = easykey_install::today::today();
+    cino_ui::season::on(year, month, day).map(|kind| match kind {
+        cino_ui::material::Kind::Tet => TET,
+        _ => CHRISTMAS,
+    })
+}
+
+/// What the windows look like now: the material, or the season that the
+/// person chose, in its days.
+pub fn shown(settings: &Settings) -> i32 {
+    let chosen = match settings.season {
+        Season::None => None,
+        Season::Christmas => Some(CHRISTMAS),
+        Season::Tet => Some(TET),
+    };
+    chosen
+        .filter(|_| chosen == season_now())
+        .unwrap_or_else(|| index_of(settings.material))
+}
+
+/// The person chose this one. A season leaves the material as it was, for
 /// the days after it.
 pub fn choose(settings: &mut Settings, index: i32) {
-    settings.christmas = index == CHRISTMAS;
-    if !settings.christmas {
+    settings.season = match index {
+        CHRISTMAS => Season::Christmas,
+        TET => Season::Tet,
+        _ => Season::None,
+    };
+    if settings.season == Season::None {
         settings.material = from_index(index);
     }
 }
@@ -70,6 +144,7 @@ pub fn index_of(material: MaterialKind) -> i32 {
         MaterialKind::Glass => 1,
         MaterialKind::Paper => 2,
         MaterialKind::Ink => 3,
+        MaterialKind::Cinder => CINDER,
     }
 }
 
@@ -78,6 +153,7 @@ pub fn from_index(index: i32) -> MaterialKind {
         1 => MaterialKind::Glass,
         2 => MaterialKind::Paper,
         3 => MaterialKind::Ink,
+        CINDER => MaterialKind::Cinder,
         _ => MaterialKind::Porcelain,
     }
 }
@@ -91,4 +167,22 @@ pub fn play_mode(settings: &Settings) {
         Mode::English => Cue::English,
     };
     play(cino_ui::material::Kind::from_index(shown(settings)), cue);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Off Windows the day is always Christmas.
+    #[test]
+    fn a_season_shows_in_its_days_only() {
+        let mut settings = Settings::default();
+        choose(&mut settings, 2);
+        choose(&mut settings, CHRISTMAS);
+        assert_eq!(shown(&settings), CHRISTMAS);
+        choose(&mut settings, TET);
+        assert_eq!(shown(&settings), 2);
+        choose(&mut settings, CINDER);
+        assert_eq!(shown(&settings), CINDER);
+    }
 }

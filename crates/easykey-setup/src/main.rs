@@ -25,10 +25,9 @@ fn main() {
 #[cfg(windows)]
 mod app {
     use easykey_install::names::{
-        ADMIN_START_ARG, CHRISTMAS, MACHINE_INSTALL_ARG as MACHINE_INSTALL, MATERIALS,
-        NORMAL_START_ARG, QUIET_UPDATE_ARG, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
+        ADMIN_START_ARG, MACHINE_INSTALL_ARG as MACHINE_INSTALL, MATERIALS, NORMAL_START_ARG,
+        QUIET_UPDATE_ARG, SEASONS, THEMES, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
     };
-    use easykey_install::season;
     use easykey_install::win::admin_start::{self, Task};
     use easykey_install::win::instance::quit_shell;
     use easykey_install::win::machine::{self, Failure, Package};
@@ -67,9 +66,18 @@ mod app {
         english: Option<bool>,
     }
 
-    /// The window counts Christmas after the materials.
     fn material_name(at: usize) -> &'static str {
-        MATERIALS.get(at).copied().unwrap_or(CHRISTMAS)
+        THEMES.get(at).copied().unwrap_or(THEMES[0])
+    }
+
+    /// The season it is, counted like that.
+    fn season_now() -> Option<usize> {
+        let (year, month, day) = easykey_install::today::today();
+        let name = match cino_ui::season::on(year, month, day)? {
+            cino_ui::material::Kind::Tet => SEASONS[1],
+            _ => SEASONS[0],
+        };
+        THEMES.iter().position(|theme| *theme == name)
     }
 
     pub fn run() -> u32 {
@@ -185,7 +193,8 @@ mod app {
         if machine::is_wrong_processor() {
             return Err(Failure::WrongProcessor as u32);
         }
-        let icon = options.material.filter(|at| *at < MATERIALS.len());
+        let icon = options.material.map(material_name);
+        let icon = icon.and_then(|name| MATERIALS.iter().position(|own| *own == name));
         elevated(MACHINE_INSTALL, icon)?;
         // From here EasyKey is installed. A per-user step that fails does
         // not undo that: the shell repeats them when it starts.
@@ -301,19 +310,25 @@ mod app {
         }
     }
 
-    /// The processor draws this window, never the graphics card. A driver that
-    /// draws nothing reports no error, and then there is a window without
-    /// anything in it and no way to install.
+    /// The graphics card draws, through Direct3D 12, or the processor where no
+    /// card starts. OpenGL never does: a driver was seen to draw nothing with
+    /// it and to report no error, and then there is no way to install.
     fn select_backend() {
         use slint::winit_030::winit::platform::windows::{
             CornerPreference, WindowAttributesExtWindows,
         };
-        let _ = slint::BackendSelector::new()
-            .renderer_name("software".into())
-            .with_winit_window_attributes_hook(|window| {
+        let backend = || {
+            slint::BackendSelector::new().with_winit_window_attributes_hook(|window| {
                 window.with_corner_preference(CornerPreference::Round)
             })
-            .select();
+        };
+        let named = std::env::var_os("SLINT_BACKEND").is_some();
+        let by_card = !named
+            && cino_ui::windows::graphics()
+                .is_some_and(|card| backend().require_wgpu_30(card).select().is_ok());
+        if !by_card {
+            let _ = backend().renderer_name("software".into()).select();
+        }
     }
 
     fn show(options: Options) -> Result<u32, slint::PlatformError> {
@@ -327,18 +342,18 @@ mod app {
         theme.set_dark(cino_ui::windows::windows_prefers_dark());
         theme.set_text_scale(cino_ui::windows::text_scale_factor());
         let upgrade = machine::installed_shell().is_some();
-        let material = user::material_in_use()
-            .and_then(|name| (0..=MATERIALS.len()).find(|at| material_name(*at) == name))
+        let season = season_now();
+        let material = user::material_in_use(season.map(material_name))
+            .and_then(|name| THEMES.iter().position(|theme| *theme == name))
             .unwrap_or(0);
-        let season = season::is_now() && !options.uninstall;
+        let season = season.filter(|_| !options.uninstall);
         // In the season an update is a present. What the person chooses after
         // it is the theme they get.
-        let shown = if season && options.update {
-            MATERIALS.len()
-        } else {
-            material
-        };
-        ui.set_season(season);
+        let shown = season.filter(|_| options.update).unwrap_or(material);
+        ui.set_season(season.is_some());
+        if let Some(season) = season {
+            ui.global::<Material>().set_season(season as i32);
+        }
         ui.set_material(shown as i32);
         ui.global::<Material>().set_kind(shown as i32);
         ui.set_upgrade(upgrade);

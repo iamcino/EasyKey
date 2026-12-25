@@ -10,6 +10,7 @@ pub mod hook_win;
 pub mod ipc;
 pub mod keyboard;
 pub mod legacy_guard;
+pub mod legacy_import;
 pub mod look;
 pub mod marks;
 pub mod notice;
@@ -828,7 +829,8 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
         ColorMode::Dark => 2,
     });
     ui.set_material(look::shown(settings));
-    ui.set_season(easykey_install::season::is_now());
+    ui.set_season(look::season_now().is_some());
+    ui.set_legacy_imported(settings.imported.is_some());
 
     let english = settings.in_english();
     let vi = !english;
@@ -860,6 +862,8 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
 
     ui.global::<Lang>().set_english(english);
     look::dress(ui, settings);
+    #[cfg(windows)]
+    look::show_desktop(ui, ui.get_frame().smooth);
 }
 
 pub fn mode_from_index(index: i32) -> Mode {
@@ -993,6 +997,18 @@ where
         },
     );
     timer
+}
+
+/// The file in which EasyKey Legacy keeps its settings for EasyKey.
+pub fn legacy_file() -> Option<String> {
+    #[cfg(windows)]
+    {
+        easykey_install::win::user::legacy_settings()
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::read_to_string(std::env::var_os("EASYKEY_LEGACY_FILE")?).ok()
+    }
 }
 
 /// Adds or takes away the link on the desktop. Says whether it is there.
@@ -1326,6 +1342,49 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
+        ui.on_preview_legacy(move || {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let settings = shell.settings.borrow();
+            let english = settings.in_english();
+            let plan = legacy_file().and_then(|file| legacy_import::plan(&file, &settings));
+            ui.set_legacy_same(plan.as_ref().is_some_and(|plan| plan.is_empty()));
+            ui.set_legacy_preview(
+                plan.map(|plan| plan.preview(english))
+                    .unwrap_or_default()
+                    .into(),
+            );
+        });
+    }
+    {
+        let shell = shell.clone();
+        let weak = ui.as_weak();
+        ui.on_import_legacy(move |undo| {
+            let next = {
+                let settings = shell.settings.borrow();
+                if undo {
+                    Some(legacy_import::undone(&settings))
+                } else {
+                    legacy_file()
+                        .and_then(|file| legacy_import::plan(&file, &settings))
+                        .map(|plan| plan.settings)
+                }
+            };
+            let Some(next) = next else {
+                return;
+            };
+            *shell.settings.borrow_mut() = next;
+            shell.save_and_publish();
+            if let Some(ui) = weak.upgrade() {
+                apply_settings_to_window(&ui, &shell.settings.borrow());
+                ui.invoke_settings_applied();
+            }
+        });
+    }
+    {
+        let shell = shell.clone();
+        let weak = ui.as_weak();
         ui.on_reset_settings(move || {
             {
                 let mut settings = shell.settings.borrow_mut();
@@ -1365,6 +1424,8 @@ pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) 
     ui.set_tray_icon(settings.tray_icon);
     ui.global::<Lang>().set_english(settings.in_english());
     look::dress(ui, settings);
+    #[cfg(windows)]
+    look::show_desktop(ui, ui.get_frame().smooth);
 }
 
 #[cfg(windows)]
@@ -1443,6 +1504,7 @@ pub fn bind_native_frame(ui: &SettingsWindow) -> slint::Timer {
             pressed_hit: state.pressed_hit,
             smooth: state.smooth,
         });
+        look::show_desktop(ui, state.smooth);
     })
 }
 
@@ -1465,6 +1527,7 @@ pub fn bind_onboarding_native_frame(ui: &OnboardingWindow) -> slint::Timer {
             pressed_hit: state.pressed_hit,
             smooth: state.smooth,
         });
+        look::show_desktop(ui, state.smooth);
     })
 }
 

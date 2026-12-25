@@ -1,7 +1,7 @@
 // EasyKey's own rows and sheets, on the materials of cino-ui.
 
 import {
-    Theme, Lang, InputModality, FocusRing, ScrollBar, Icon, IconData, Fluent, Motion,
+    Theme, Lang, InputModality, FocusRing, ScrollBar, Icon, Fluent, Glyph, Motion,
     Material, MaterialPart, MaterialSurface, MaterialRule, MaterialRow, MaterialOption, MaterialSwitch, MaterialButton, MaterialField,
 } from "@cino-ui";
 import { Ground, Sheet } from "brand.slint";
@@ -39,7 +39,8 @@ export component Card inherits VerticalLayout {
         padding-left: 16px;
         Text {
             text: root.title;
-            color: Material.ink2;
+            // It lies on the ground, where the desktop may show through.
+            color: Material.clear ? Material.ink : Material.ink2;
             font-size: Theme.fs-sub;
             font-weight: 500;
         }
@@ -146,7 +147,7 @@ export component ValueRow inherits MaterialRow {
 // A choice that opens in its place, and shuts once it is made.
 export component ChoiceRow inherits VerticalLayout {
     in property <string> text;
-    in property <IconData> icon;
+    in property <Glyph> glyph;
     in property <[string]> options;
     in-out property <int> current;
     in property <bool> rule: false;
@@ -154,7 +155,7 @@ export component ChoiceRow inherits VerticalLayout {
     public function shut() { row.open = false; }
     row := MaterialRow {
         text: root.text;
-        icon: root.icon;
+        glyph: root.glyph;
         rule: root.rule;
         value: root.options[root.current];
         expandable: true;
@@ -185,6 +186,8 @@ export component EasyKeyConfirmSheet inherits Rectangle {
     /// Esc, where the second button does something too.
     callback dismissed();
     in property <bool> asks: false;
+    /// The first button is the one to press: it can be taken back.
+    in property <bool> safe: false;
     out property <bool> confirm-has-focus: confirm-button.has-focus;
     out property <bool> cancel-has-focus: cancel-button.has-focus;
 
@@ -193,7 +196,7 @@ export component EasyKeyConfirmSheet inherits Rectangle {
     accessible-role: AccessibleRole.region;
     accessible-label: root.heading;
 
-    init => { cancel-button.take-focus(); }
+    init => { if (root.safe) { confirm-button.take-focus(); } else { cancel-button.take-focus(); } }
 
     Rectangle { background: Theme.scrim; }
     TouchArea { }
@@ -237,7 +240,7 @@ export component EasyKeyConfirmSheet inherits Rectangle {
                 Text {
                     text: root.heading;
                     font-size: Theme.fs-title;
-                    font-weight: 700;
+                    font-weight: 600;
                     color: Material.ink;
                     wrap: word-wrap;
                 }
@@ -254,12 +257,12 @@ export component EasyKeyConfirmSheet inherits Rectangle {
                     alignment: end;
                     confirm-button := MaterialButton {
                         text: root.confirm-text;
-                        primary: self.has-focus;
+                        primary: self.has-focus || (root.safe && !cancel-button.has-focus);
                         clicked => { root.confirmed(); }
                     }
                     cancel-button := MaterialButton {
                         text: root.cancel-text;
-                        primary: !confirm-button.has-focus;
+                        primary: self.has-focus || (!root.safe && !confirm-button.has-focus);
                         clicked => { root.cancelled(); }
                     }
                 }
@@ -524,7 +527,8 @@ export component EasyKeyListSheet {
             y: -root.caption;
             width: root.width;
             height: root.height + root.caption;
-            Ground { }
+            // On clear glass the window hides the page instead.
+            if !Material.clear: Ground { }
         }
     }
 
@@ -548,7 +552,7 @@ export component EasyKeyListSheet {
                 if root.description != "": Text {
                     text: root.description;
                     font-size: Theme.fs-sub;
-                    color: Material.ink2;
+                    color: Material.clear ? Material.ink : Material.ink2;
                     wrap: word-wrap;
                 }
 
@@ -666,7 +670,7 @@ export component EasyKeyListSheet {
                     Text {
                         text: root.hint;
                         font-size: Theme.fs-sub;
-                        color: Material.ink2;
+                        color: Material.clear ? Material.ink : Material.ink2;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
@@ -674,7 +678,7 @@ export component EasyKeyListSheet {
                     Text {
                         text: root.count-text;
                         font-size: Theme.fs-sub;
-                        color: Material.ink2;
+                        color: Material.clear ? Material.ink : Material.ink2;
                         vertical-alignment: center;
                     }
                 }
