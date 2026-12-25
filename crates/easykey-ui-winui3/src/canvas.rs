@@ -11,6 +11,8 @@ use std::{
 #[derive(Clone, PartialEq)]
 pub struct Canvas {
     pub scale: f32,
+    pub clear: bool,
+    pub contrast: Option<[[u8; 3]; 4]>,
     pub width: u32,
     pub height: u32,
     pub dark: bool,
@@ -126,7 +128,11 @@ impl Renderer {
                 width: canvas.width as f32,
                 height: canvas.height as f32,
                 scale: canvas.scale,
-                ground: Ground::Solid,
+                ground: if canvas.clear {
+                    Ground::Clear(0.5)
+                } else {
+                    Ground::Solid
+                },
                 items: &items,
             })
             .ok_or("Painter returned no texture")?;
@@ -143,6 +149,21 @@ impl Renderer {
             return Ok(None);
         }
         let chain = super::composition(&self.card, &texture)?;
+        // Painter emits physical pixels. The panel applies its composition
+        // scale after the chain, so present this texture in logical units.
+        if canvas.scale != 1. {
+            use windows::{core::Interface, Win32::Graphics::Dxgi::*};
+            let matrix = DXGI_MATRIX_3X2_F {
+                _11: canvas.scale.recip(),
+                _22: canvas.scale.recip(),
+                ..Default::default()
+            };
+            unsafe {
+                chain
+                    .cast::<IDXGISwapChain2>()?
+                    .SetMatrixTransform(&matrix)?
+            };
+        }
         present(&self.card, &texture, &chain)?;
         self.chain = Some((texture.size(), chain.clone()));
         Ok(Some(Frame {

@@ -19,6 +19,15 @@ struct Windows {
     pending: Option<Page>,
 }
 thread_local! {static WINDOWS:RefCell<Windows>=RefCell::default();}
+// Only accessed on the XAML STA, independently of the Slint event loop.
+thread_local! {static LISTENERS:RefCell<[Option<Handle>; 2]>=const {RefCell::new([None, None])};}
+
+fn palette() -> Option<[[u8; 3]; 4]> {
+    cino_ui::windows::contrast_palette().map(|p| {
+        [p.window, p.window_text, p.highlight, p.highlight_text]
+            .map(|c| [c.red(), c.green(), c.blue()])
+    })
+}
 
 fn snapshot(ui: &SettingsWindow, page: Page) -> State {
     State {
@@ -33,6 +42,8 @@ fn snapshot(ui: &SettingsWindow, page: Page) -> State {
         dark: ui.global::<easykey2::Theme>().get_dark(),
         season: ui.get_season(),
         reduced_motion: easykey2::windows_reduced_motion(),
+        opaque: cino_ui::windows::should_reduce_transparency(),
+        contrast: palette(),
         two_modes: ui.get_only_two_modes(),
         enabled: ui.get_shortcuts_enabled(),
         switch_keys: ui
@@ -115,6 +126,7 @@ pub fn show(ui: &SettingsWindow, tray: bool) {
                     },
                     move |handle, page, hwnd| {
                         let tray = page == Page::Tray;
+                        LISTENERS.with_borrow_mut(|l| l[tray as usize] = Some(handle.clone()));
                         // Called on the owning dispatcher, never from the hook or shell.
                         unsafe {
                             present(hwnd, tray);
@@ -155,6 +167,19 @@ unsafe extern "system" fn window_proc(
     _: usize,
     tray: usize,
 ) -> isize {
+    if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE) {
+        LISTENERS.with_borrow(|l| {
+            if let Some(h) = &l[tray] {
+                h.preferences(
+                    easykey2::windows_reduced_motion(),
+                    cino_ui::windows::should_reduce_transparency(),
+                    palette(),
+                );
+            }
+        });
+    } else if msg == WM_NCDESTROY {
+        LISTENERS.with_borrow_mut(|l| l[tray] = None);
+    }
     if msg == WM_CLOSE || (tray != 0 && msg == WM_ACTIVATE && w & 0xffff == 0) {
         ShowWindow(hwnd, SW_HIDE);
         if msg == WM_CLOSE {

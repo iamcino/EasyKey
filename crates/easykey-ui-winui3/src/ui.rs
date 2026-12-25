@@ -24,6 +24,8 @@ pub struct State {
     pub dark: bool,
     pub season: bool,
     pub reduced_motion: bool,
+    pub opaque: bool,
+    pub contrast: Option<[[u8; 3]; 4]>,
     pub two_modes: bool,
     pub enabled: bool,
     pub switch_keys: String,
@@ -57,10 +59,11 @@ enum Msg {
     Sync(State),
     Cpu(Vec<u8>),
     Mounted,
+    Window(usize),
+    Preferences(bool, bool, Option<[[u8; 3]; 4]>),
     Scale(f32),
     Pulse([i32; 4], Box<Msg>),
     Tick,
-    Idle,
     Another(State),
     Activate,
     Close,
@@ -68,6 +71,12 @@ enum Msg {
 #[derive(Clone)]
 pub struct Handle(ComponentCompletion<Msg>);
 impl Handle {
+    pub fn preferences(&self, reduced: bool, opaque: bool, contrast: Option<[[u8; 3]; 4]>) {
+        let _ = self
+            .0
+            .clone()
+            .complete(Msg::Preferences(reduced, opaque, contrast));
+    }
     pub fn sync(&self, state: State) -> bool {
         self.0.clone().complete(Msg::Sync(state))
     }
@@ -123,6 +132,8 @@ fn size(page: Page) -> (u32, u32) {
     }
 }
 struct Settings {
+    hwnd: *mut std::ffi::c_void,
+    clear: bool,
     state: State,
     panel: ElementRef<SwapChainPanel>,
     renderer: Rc<RefCell<Option<Renderer>>>,
@@ -140,6 +151,8 @@ impl Component for Settings {
     fn create(input: &Input, cx: &ComponentContext<Self>) -> Self {
         let _ = cx.sender().send(Msg::Mounted);
         Self {
+            hwnd: std::ptr::null_mut(),
+            clear: false,
             state: input.0.state.clone(),
             panel: ElementRef::new(),
             renderer: Default::default(),
@@ -160,14 +173,23 @@ impl Component for Settings {
                 let handle = Handle(cx.completion());
                 let _ = cx.run_window(move |hwnd| {
                     ready(handle, page, hwnd.as_raw());
-                    Msg::Idle
+                    Msg::Window(hwnd.as_raw() as usize)
                 });
             }
+            Msg::Window(hwnd) => self.hwnd = hwnd as _,
+            Msg::Preferences(reduced, opaque, contrast) => {
+                self.state.reduced_motion = reduced;
+                self.state.opaque = opaque;
+                self.state.contrast = contrast;
+                if reduced || contrast.is_some() {
+                    self.pulse = None;
+                    self.timer = None;
+                }
+            }
             Msg::Scale(v) => self.scale = v.clamp(0.5, 4.),
-            Msg::Idle => {}
             Msg::Pulse(rect, action) => {
                 self.update(*action, cx);
-                if !self.state.reduced_motion {
+                if !self.state.reduced_motion && self.state.contrast.is_none() {
                     self.pulse = Some((rect, std::time::Instant::now()));
                     self.update(Msg::Tick, cx);
                 }
@@ -210,6 +232,10 @@ impl Component for Settings {
             Msg::Page(p) => self.state.page = p,
             Msg::Sync(mut s) => {
                 s.page = self.state.page;
+                if s.reduced_motion || s.contrast.is_some() {
+                    self.pulse = None;
+                    self.timer = None;
+                }
                 self.state = s;
                 self.revision += 1;
             }
@@ -237,6 +263,10 @@ impl Component for Settings {
                 (cx.input().0.emit)(a);
             }
         }
+        let wanted = !cx.input().0.cpu && self.cpu.is_none() && self.state.wants_glass();
+        if !self.hwnd.is_null() && wanted != self.clear {
+            self.clear = crate::glass::set_clear(self.hwnd, wanted);
+        }
     }
     fn view(&self, input: &Input, cx: &mut ViewContext<Self>) -> View {
         let s = &self.state;
@@ -244,6 +274,8 @@ impl Component for Settings {
         let mut layout = Layout {
             canvas: Canvas {
                 scale: self.scale,
+                clear: self.clear,
+                contrast: s.contrast,
                 width,
                 height,
                 dark: s.dark,
@@ -331,6 +363,9 @@ impl Component for Settings {
             None => SwapChainPanel::new().element_ref(&self.panel).into(),
         };
         controls.insert(0, layer);
+        if let Some([bg, ..]) = s.contrast {
+            controls.insert(1, Grid::new().background(rgb(bg)).into());
+        }
         cx.window_visuals(WindowVisuals::new().theme(if s.dark {
             WindowTheme::Dark
         } else {
@@ -361,9 +396,20 @@ fn at(x: i32, y: i32) -> Thickness {
     Thickness::new(x as f64, y as f64, 0., 0.)
 }
 fn ink(canvas: &Canvas, selected: bool) -> Color {
+    if let Some([_, text, _, active]) = canvas.contrast {
+        return rgb(if selected { active } else { text });
+    }
     let t = crate::theme::theme(canvas.kind, canvas.dark);
     let [r, g, b] = if selected { t.on_fill } else { t.ink };
     Color::rgb(r, g, b)
+}
+fn rgb([r, g, b]: [u8; 3]) -> Color {
+    Color::rgb(r, g, b)
+}
+impl State {
+    pub(crate) fn wants_glass(&self) -> bool {
+        Kind::from_index(self.material) == Kind::Glass && !self.opaque && self.contrast.is_none()
+    }
 }
 impl Layout<'_> {
     fn label(&mut self, x: i32, y: i32, size: f64, text: &str) {
@@ -386,7 +432,12 @@ impl Layout<'_> {
         self.controls.push(
             Button::new()
                 .style(ButtonStyle::Subtle)
-                .background(Color::transparent())
+                .background(
+                    self.canvas
+                        .contrast
+                        .filter(|_| key == Some(true))
+                        .map_or(Color::transparent(), |p| rgb(p[2])),
+                )
                 .padding(0.)
                 .width(w as f64)
                 .height(h as f64)
@@ -420,7 +471,11 @@ impl Layout<'_> {
                 .automation_name(label)
                 .placeholder_text(label)
                 .background(Color::transparent())
-                .border_thickness(0.)
+                .border_thickness(if self.canvas.contrast.is_some() {
+                    1.
+                } else {
+                    0.
+                })
                 .text(value)
                 .on_text_changed(
                     self.cx
@@ -457,7 +512,7 @@ impl Settings {
             }
             l.label(
                 if tray { 40 } else { 24 },
-                if tray { 34 } else { 14 },
+                if tray { 26 } else { 6 },
                 21.,
                 "EasyKey",
             );
@@ -507,7 +562,7 @@ impl Settings {
                     None,
                 );
                 l.button(
-                    [184, 193, 144, 36],
+                    [184, 193, 152, 36],
                     t("Mở EasyKey", "Open EasyKey"),
                     Msg::Event(Action::Open),
                     Some(false),
@@ -553,7 +608,7 @@ impl Settings {
                 for (i, (label, value, event)) in rows.into_iter().enumerate() {
                     let y = 152 + i as i32 * 48;
                     l.label(36, y + 9, 15., label);
-                    l.label(265, y + 9, 14., &value);
+                    l.label(220, y + 9, 14., &value);
                     l.controls.push(
                         Button::new()
                             .style(ButtonStyle::Subtle)
@@ -622,16 +677,24 @@ impl Settings {
                     1,
                 ),
             ] {
-                l.label(32, y, 15., title);
+                l.label(32, y - 4, 15., title);
                 let w = 384 / values.len() as i32;
+                let mut x = 32;
                 for (i, name) in values.iter().enumerate() {
                     let index = i as i32 + first;
+                    // Keep the full English material name at 150% text size.
+                    let slot = if key == "material" && s.english {
+                        [120, 96, 92, 76][i]
+                    } else {
+                        w
+                    };
                     l.button(
-                        [32 + w * i as i32, y + 32, w - 8, 44],
+                        [x, y + 32, slot - 8, 44],
                         name,
                         int(key, index),
                         Some(index == current),
                     );
+                    x += slot;
                 }
             }
         } else {
@@ -714,6 +777,7 @@ impl Settings {
             );
             l.controls.push(
                 ScrollViewer::new()
+                    .automation_name(t("Danh sách gõ tắt", "Shortcut list"))
                     .height(250.)
                     .width(376.)
                     .margin(at(32, 246))

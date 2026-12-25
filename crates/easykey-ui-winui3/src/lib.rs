@@ -143,6 +143,7 @@ fn present(card: &Card, texture: &Texture, chain: &IDXGISwapChain1) -> Result<()
     Ok(())
 }
 mod canvas;
+mod glass;
 mod ui;
 pub use ui::{run, Action, Handle, Page, State};
 fn open_card() -> Result<Card, Box<dyn Error>> {

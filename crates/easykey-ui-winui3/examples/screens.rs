@@ -24,6 +24,9 @@ fn main() -> windows_core::Result<()> {
         language: if english { 2 } else { 1 },
         color_mode: if dark { 2 } else { 1 },
         enabled: true,
+        opaque: has("opaque"),
+        reduced_motion: has("still"),
+        contrast: has("contrast").then_some([[32; 3], [255; 3], [142, 227, 240], [38, 59, 80]]),
         switch_keys: "Ctrl + Shift".into(),
         convert_keys: "Ctrl + Shift + F6".into(),
         pairs: (1..=1000)

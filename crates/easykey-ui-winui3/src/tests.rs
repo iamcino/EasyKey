@@ -28,6 +28,44 @@ fn selected_labels_use_the_material_foreground() {
 }
 
 #[test]
+fn desktop_requires_glass_and_permission() {
+    for material in 0..4 {
+        let mut state = crate::State {
+            material,
+            ..Default::default()
+        };
+        assert_eq!(state.wants_glass(), material == 1);
+        state.opaque = true;
+        assert!(!state.wants_glass());
+        state.opaque = false;
+        state.contrast = Some([[0; 3]; 4]);
+        assert!(!state.wants_glass());
+    }
+}
+
+#[test]
+fn physical_size_matches_windows_scale() {
+    for scale in [1., 1.25, 1.5, 2.] {
+        let c = Canvas {
+            kind: Kind::Porcelain,
+            dark: false,
+            clear: false,
+            contrast: None,
+            scale,
+            width: 440,
+            height: 528,
+            layers: vec![],
+        };
+        let decoder = png::Decoder::new(std::io::Cursor::new(c.cpu().unwrap()));
+        let data = decoder.read_info().unwrap();
+        assert_eq!(
+            (data.info().width, data.info().height),
+            ((440. * scale) as u32, (528. * scale) as u32)
+        );
+    }
+}
+
+#[test]
 fn paper_stamp_is_immediate_and_ink_lingers() {
     assert_eq!(theme(Kind::Paper, false).times[1], 0);
     assert_eq!(theme(Kind::Ink, true).times[3], 1300);
@@ -39,6 +77,8 @@ fn cpu_clips_shadows_and_keeps_the_selected_state() {
         kind: Kind::Paper,
         dark: false,
         scale: 1.25,
+        clear: false,
+        contrast: None,
         width: 64,
         height: 40,
         layers: vec![],
