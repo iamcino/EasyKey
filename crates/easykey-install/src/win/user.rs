@@ -271,7 +271,7 @@ pub fn select_keyboard(english: bool) -> io::Result<()> {
 
 /// Which EasyKey this user types with now: under English, under Vietnamese,
 /// or none. The calling thread needs COM.
-fn selected_keyboard() -> Option<bool> {
+pub fn selected_keyboard() -> Option<bool> {
     let mut active = TF_INPUTPROCESSORPROFILE::default();
     // SAFETY: plain COM calls, with a pointer to a value that outlives them.
     unsafe {

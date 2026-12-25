@@ -65,9 +65,22 @@ pub struct Keeper {
     by_hand: bool,
     /// The thread of the window in front and what it used last.
     last: Option<(u32, Keyboard)>,
+    /// Windows is starting. It puts its own first keyboard in place then, in
+    /// one app after the other, and none of that is a choice of the person.
+    starting: bool,
+    /// An app came to the front, and not only the desktop.
+    app_seen: bool,
 }
 
 impl Keeper {
+    pub fn set_starting(&mut self, starting: bool) {
+        self.starting = starting;
+    }
+
+    pub fn has_seen_no_app(&self) -> bool {
+        !self.app_seen
+    }
+
     /// Another window came to the front, where the mode is English or not.
     /// `now_in` says what a thread uses now, and nothing for one that has
     /// ended. True: choose EasyKey for it.
@@ -77,6 +90,7 @@ impl Keeper {
         english: bool,
         now_in: impl Fn(u32) -> Option<Keyboard>,
     ) -> bool {
+        self.app_seen = true;
         if let Some((before, last)) = self.last {
             if let Some(keyboard) = now_in(before) {
                 // An app that is closing gives its text service up. That is
@@ -111,10 +125,19 @@ impl Keeper {
                 .last
                 .is_some_and(|(before, last)| before == thread && last.may_be_easykey())
         {
-            self.by_hand = true;
+            self.by_hand = !self.starting;
         }
         self.last = Some((thread, keyboard));
-        other_language
+        other_language && !self.starting
+    }
+
+    /// Windows, and not the person, put another keyboard in place of the one
+    /// for the mode.
+    pub fn lost_at_start(&self, english: bool) -> bool {
+        self.starting
+            && self
+                .last
+                .is_some_and(|(_, now)| self.wants_easykey(now, english))
     }
 
     /// The person switched the mode with the switch keys. Vietnamese needs
@@ -139,7 +162,8 @@ pub mod win {
     use std::time::{Duration, Instant};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, WM_INPUTLANGCHANGEREQUEST,
+        GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, PostMessageW,
+        SM_SHUTTINGDOWN, WM_INPUTLANGCHANGEREQUEST,
     };
 
     thread_local! {
@@ -155,6 +179,9 @@ pub mod win {
     const LOGO: Duration = Duration::from_millis(800);
     /// How long Windows may take to pass a choice on to the app.
     const SETTLE: Duration = Duration::from_millis(200);
+
+    /// Seconds. By then Windows has its keyboards in place.
+    const START: u64 = 30;
 
     fn ours_for(time: Duration) {
         OURS_UNTIL.set(OURS_UNTIL.get().max(Some(Instant::now() + time)));
@@ -177,6 +204,32 @@ pub mod win {
         })
     }
 
+    /// EasyKey started with Windows, which begins with the first keyboard of
+    /// its list. The desktop is no app, so nothing else would choose EasyKey
+    /// before the person opens one, and the taskbar would say ENG until then.
+    /// `mode` says if the mode is English, and nothing where EasyKey does not
+    /// choose itself.
+    pub fn started_with_windows(ipc: &Rc<ShellIpc>, mode: impl Fn() -> Option<bool> + 'static) {
+        use easykey_install::win::user::selected_keyboard;
+        KEEPER.with_borrow_mut(|keeper| keeper.set_starting(true));
+        let mode = Rc::new(mode);
+        // The text services of Windows may start after EasyKey.
+        for seconds in [0, 2, 5, 10, 20, START] {
+            let (ipc, mode) = (ipc.clone(), mode.clone());
+            slint::Timer::single_shot(Duration::from_secs(seconds), move || {
+                let no_app = KEEPER.with_borrow(Keeper::has_seen_no_app);
+                if let (true, Some(english)) = (no_app, mode()) {
+                    if selected_keyboard() != Some(english) {
+                        choose_easykey(&ipc, english);
+                    }
+                }
+                if seconds == START {
+                    KEEPER.with_borrow_mut(|keeper| keeper.set_starting(false));
+                }
+            });
+        }
+    }
+
     pub fn app_came_to_front(ipc: &Rc<ShellIpc>, english: bool) {
         let choose = KEEPER.with_borrow_mut(|keeper| {
             keeper.came_to_front(thread_in_front(), english, |thread| {
@@ -191,13 +244,28 @@ pub mod win {
     /// The text service began or stopped to type in the app in front. That
     /// may be the person choosing another keyboard, or a click. `went_to` is
     /// told when they went from VIE to ENG in Windows, or back.
-    pub fn text_service_moved(ipc: &Rc<ShellIpc>, went_to: impl Fn(/* english */ bool) + 'static) {
+    /// `mode` is that of [`started_with_windows`].
+    pub fn text_service_moved(
+        ipc: &Rc<ShellIpc>,
+        mode: impl Fn() -> Option<bool> + 'static,
+        went_to: impl Fn(/* english */ bool) + 'static,
+    ) {
         let ipc = ipc.clone();
         slint::Timer::single_shot(SETTLE, move || {
+            // Windows takes the keyboards down when it ends. The mode is kept
+            // for the next start.
+            if unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } != 0 {
+                return;
+            }
             let ours = OURS_UNTIL.get().is_some_and(|until| Instant::now() < until);
             match look(&ipc) {
                 Some(english) if !ours => went_to(english),
                 _ => {}
+            }
+            if let Some(english) = mode() {
+                if !ours && KEEPER.with_borrow(|keeper| keeper.lost_at_start(english)) {
+                    choose_easykey(&ipc, english);
+                }
             }
         });
     }
@@ -317,6 +385,33 @@ mod tests {
         // Back to EasyKey, by hand...
         keeper.uses(1, VI);
         assert!(keeper.came_to_front(4, false, |t| Some(if t == 1 { VI } else { EN })));
+    }
+
+    #[test]
+    fn what_windows_does_while_it_starts_is_no_choice() {
+        let mut keeper = Keeper::default();
+        keeper.set_starting(true);
+        assert!(keeper.has_seen_no_app());
+        // The desktop.
+        keeper.uses(9, VI);
+        assert!(keeper.has_seen_no_app());
+        assert!(!keeper.came_to_front(1, false, |_| Some(VI)));
+        assert!(!keeper.has_seen_no_app());
+        keeper.uses(1, EN);
+        assert!(keeper.came_to_front(2, false, |_| Some(EN)));
+        // EasyKey under ENG, where the mode is Vietnamese: the mode stays, and
+        // the keyboard follows it.
+        const ENG: Keyboard = keyboard(0x0409, Some(true));
+        keeper.uses(2, VI);
+        assert!(!keeper.lost_at_start(false));
+        assert!(!keeper.uses(2, ENG));
+        assert!(keeper.lost_at_start(false));
+        assert!(!keeper.lost_at_start(true));
+        keeper.set_starting(false);
+        assert!(!keeper.lost_at_start(false));
+        keeper.uses(2, VI);
+        keeper.uses(2, EN);
+        assert!(!keeper.came_to_front(3, false, |_| Some(EN)));
     }
 
     #[test]

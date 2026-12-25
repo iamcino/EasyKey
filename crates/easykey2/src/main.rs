@@ -310,7 +310,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     apply_front_to_window(&ui, &shell);
                 }
                 let (moved, weak, tray_cell) = (shell.clone(), weak.clone(), tray_cell.clone());
-                easykey2::keyboard::win::text_service_moved(&shell.ipc, move |english| {
+                let watched = shell.clone();
+                let mode = move || mode_for_windows(&watched);
+                easykey2::keyboard::win::text_service_moved(&shell.ipc, mode, move |english| {
                     if let (true, Some(ui)) = (follows_mode(&moved), weak.upgrade()) {
                         moved.follow_windows(english);
                         show_state(&ui, &moved, &tray_cell);
@@ -383,6 +385,12 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             })
         };
+        if in_tray {
+            let watched = shell.clone();
+            easykey2::keyboard::win::started_with_windows(&shell.ipc, move || {
+                mode_for_windows(&watched)
+            });
+        }
         (runtime, focus_watch)
     };
 
@@ -535,6 +543,12 @@ fn sync_tray(
 #[cfg(windows)]
 fn follows_mode(shell: &Shell) -> bool {
     shell.settings.borrow().choose_keyboard && shell.reach() == easykey2::apps::Reach::Everything
+}
+
+/// Is the mode English? Nothing where the two do not go together.
+#[cfg(windows)]
+fn mode_for_windows(shell: &Shell) -> Option<bool> {
+    follows_mode(shell).then(|| shell.settings.borrow().mode == easykey2::settings::Mode::English)
 }
 
 /// Show what is in use now, everywhere: Settings, the tray and the hook.
