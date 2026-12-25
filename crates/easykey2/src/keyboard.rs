@@ -170,6 +170,8 @@ pub mod win {
         static KEEPER: RefCell<Keeper> = RefCell::default();
         /// A change before this is ours, seen late, and not one of the person.
         static OURS_UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
+        /// The logos under VIE and ENG that the taskbar has not read yet.
+        static OLD_LOGO: Cell<[bool; 2]> = const { Cell::new([false; 2]) };
     }
 
     /// An app that was open already may take this long to follow our choice.
@@ -239,6 +241,11 @@ pub mod win {
         if choose {
             choose_easykey(ipc, english);
         }
+        if OLD_LOGO.get() != [false; 2] {
+            // By then the text service has said if it types here.
+            let ipc = ipc.clone();
+            slint::Timer::single_shot(CHOICE, move || show_logo_again(&ipc, [false; 2]));
+        }
     }
 
     /// The text service began or stopped to type in the app in front. That
@@ -283,17 +290,42 @@ pub mod win {
     /// The logo of the keyboard under VIE, under ENG or both is another one.
     /// The taskbar reads it again when the keyboard changes, so the one in use
     /// goes to the other language and back. The other one needs nothing.
-    pub fn show_logo_again(changed: [bool; 2]) {
+    /// Where it cannot be told which one is in use, as while Windows starts,
+    /// this waits for the next app.
+    pub fn show_logo_again(ipc: &ShellIpc, changed: [bool; 2]) {
         use easykey_install::win::user::{leave_keyboard_for_a_moment, select_keyboard};
-        let Some(english) = leave_keyboard_for_a_moment(changed) else {
+        let mut old = OLD_LOGO.get();
+        old[0] |= changed[0];
+        old[1] |= changed[1];
+        OLD_LOGO.set(old);
+        if old == [false; 2] {
+            return;
+        }
+        let Some(english) = easykey_in_use(ipc) else {
             return;
         };
+        if !old[usize::from(english)] || !leave_keyboard_for_a_moment(english) {
+            return;
+        }
+        // Both change now, so both are read.
+        OLD_LOGO.set([false; 2]);
         ours_for(LOGO);
         slint::Timer::single_shot(Duration::from_millis(50), move || {
             if let Err(error) = select_keyboard(english) {
                 tracing::warn!(%error, "the keyboard did not come back");
             }
         });
+    }
+
+    /// The EasyKey in use: under English, under Vietnamese, or none. The app
+    /// in front knows best. What Windows says holds for the thread that asks,
+    /// and after a start this one may still have the first keyboard.
+    fn easykey_in_use(ipc: &ShellIpc) -> Option<bool> {
+        match keyboard_of(thread_in_front(), ipc) {
+            Some(keyboard) if keyboard.is_easykey() => Some(keyboard.language.is_english()),
+            Some(keyboard) if keyboard.chosen == Some(false) => None,
+            _ => easykey_install::win::user::selected_keyboard(),
+        }
     }
 
     pub fn switched(ipc: &Rc<ShellIpc>, english: bool) {

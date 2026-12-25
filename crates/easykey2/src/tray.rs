@@ -308,7 +308,15 @@ pub mod native {
                     }
                 }
             }
-            let _ = tray.set_tooltip(Some(super::tooltip_text(settings, self.legacy_notice)));
+            let tooltip = super::tooltip_text(settings, self.legacy_notice);
+            if self.mark != mark || tray.set_tooltip(Some(tooltip)).is_err() {
+                // The taskbar does not have the icon: Windows is starting, or
+                // it was too busy to take it. A new one shows what holds now,
+                // also where the taskbar comes later.
+                self.tray = None;
+                self.mark = mark;
+                self.tray = self.icon_beside_the_clock(settings);
+            }
         }
     }
 

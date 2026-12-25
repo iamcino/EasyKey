@@ -390,6 +390,16 @@ fn main() -> Result<(), slint::PlatformError> {
             easykey2::keyboard::win::started_with_windows(&shell.ipc, move || {
                 mode_for_windows(&watched)
             });
+            // The taskbar may come after EasyKey, or be too busy to answer.
+            for seconds in [3, 10, 30] {
+                let (shell, tray_cell, weak) = (shell.clone(), tray_cell.clone(), ui.as_weak());
+                let time = std::time::Duration::from_secs(seconds);
+                slint::Timer::single_shot(time, move || {
+                    if let Some(ui) = weak.upgrade() {
+                        sync_tray(&tray_cell, &shell, &ui);
+                    }
+                });
+            }
         }
         (runtime, focus_watch)
     };
@@ -532,7 +542,7 @@ fn sync_tray(
             && shell.reach() == easykey2::apps::Reach::Everything
         {
             let changed = tray.draw_keyboard(&shell.settings.borrow());
-            easykey2::keyboard::win::show_logo_again(changed);
+            easykey2::keyboard::win::show_logo_again(&shell.ipc, changed);
         }
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
