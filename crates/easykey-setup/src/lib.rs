@@ -37,5 +37,6 @@ fn mark() -> Mark {
         paint: None,
         hat: Some([0.0, 0.0, 1.0]),
         snow: Some([0.0, 0.0, 1.0]),
+        adapt: None,
     }
 }
