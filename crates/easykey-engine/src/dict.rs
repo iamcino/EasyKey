@@ -144,6 +144,15 @@ pub fn is_vietnamese_before_vietnamese(keys: &str) -> bool {
     VIETNAMESE_BEFORE_VIETNAMESE.binary_search(&keys).is_ok()
 }
 
+/// English words with a doubled tone key that are far more common than the
+/// word with one: `loss` is not meant as `los`.
+pub fn is_doubled(keys: &str) -> bool {
+    matches!(
+        keys,
+        "hajj" | "less" | "loss" | "mass" | "mess" | "pass" | "piss" | "puss"
+    )
+}
+
 /// A word, and the words before it that make it the other reading.
 type Exceptions = &'static [(&'static str, &'static [&'static str])];
 

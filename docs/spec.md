@@ -64,6 +64,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   `mass → mas` … `majj → maj`.
 - With free-mark OFF, unlike-tone chains stay literal: `masf`, `mafr`,
   `marx`, `maxj`, `majs`, `masfrxjsfrxj`.
+  With the dictionary (§4) the last tone key counts, when that gives a
+  Vietnamese syllable and the keys are no English word: `masf → mà`,
+  `toansf → toàn`; `cars` stays.
 - `z` after a toned vowel removes the tone and is consumed:
   `masz → ma`. After circumflex, d-stroke or breve it is literal:
   `meez → mêz`, `ddiz → điz`, `mawz → măz`. After an unaccented vowel
@@ -97,6 +100,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   `tieengs⌫ → tiến`, `⌫⌫ → tiế`. The word goes on from
   what is left: `tieegn⌫⌫ngs → tiếng`, `tieengs⌫⌫nf → tiền`. 1.3.8 typed
   the rest without marks. After Esc the rest stays without marks.
+  No keys would show `toá`, which is what `toán⌫` leaves, or `cof`: such a
+  rest stays as it is, and marks work again from the next letter (`n` makes
+  it `toán`) or the next Backspace (`coffee⌫⌫⌫⌫⌫heets → chết`).
 - Arrow-left ends composition, and the text becomes committed Unicode:
   `tiếnsg`, `tiếsng`, `tiếg`.
 - Esc during composition restores the raw keys:
@@ -173,6 +179,9 @@ Telex is **UNOBSERVED** beyond this set, so in 2.0 the two are the same.
   `vie65t`/`vie6t5 → việt`.
 - A modifier digit before the vowel stays literal: `m7u`, `m6o`. The
   exception is `d9u → đu`.
+- With the dictionary (§4), `6 7 8 9` may also come after the letters that
+  follow theirs, if that gives a Vietnamese syllable: `tieng61 → tiếng`,
+  `nguoi72 → người`, `duong972 → đường`. `win7` and `office365` stay.
 - A repeated digit cancels and leaves one literal digit: `ma66 → ma6`,
   `ma11 → ma1`, `d99i → d9i`.
 - Tone replacement works, last digit wins: `ma12 → mà`,

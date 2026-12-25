@@ -38,9 +38,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, HKL,
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC_EX, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN,
-    VK_END, VK_ESCAPE, VK_HOME, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
-    VK_NEXT, VK_NUMLOCK, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN,
-    VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP,
+    VK_END, VK_ESCAPE, VK_HOME, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MEDIA_PLAY_PAUSE, VK_MENU, VK_NEXT, VK_NUMLOCK, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT,
+    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP, VK_VOLUME_MUTE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
@@ -61,7 +61,7 @@ pub fn translate_hook_key(vk: u32, scan: u32, down: bool) -> HookKey {
     if !down {
         return HookKey::Other;
     }
-    if is_modifier_key(vk) {
+    if is_modifier_key(vk) || is_media_key(vk) {
         return HookKey::Other;
     }
     // Ctrl/Win chords are shortcuts, not text: the host handles them,
@@ -109,6 +109,11 @@ fn is_modifier_key(vk: u32) -> bool {
     ]
     .iter()
     .any(|key| u32::from(*key) == vk)
+}
+
+/// Volume and playback, from "mute" to "play": the word goes on after them.
+fn is_media_key(vk: u32) -> bool {
+    (u32::from(VK_VOLUME_MUTE)..=u32::from(VK_MEDIA_PLAY_PAUSE)).contains(&vk)
 }
 
 fn modifier_down(vk: u16) -> bool {
