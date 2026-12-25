@@ -504,8 +504,9 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
   front, and when the switch keys lead to Vietnamese or Mixed. Not in games
   nor where EasyKey is off. Where the user has English (United States), ENG
   goes with the English mode and VIE with the other two, both ways: choosing
-  one in Windows changes the mode. In the list of Windows EasyKey carries
-  an E under ENG and a V under VIE. After the person leaves EasyKey for
+  one in Windows changes the mode. In the taskbar and the list of
+  Windows EasyKey carries an E under ENG and a V under VIE, in the theme in
+  use; choosing another theme redraws them at once. After the person leaves EasyKey for
   another keyboard, only they, or the switch keys, bring it back.
 - Changes apply immediately over IPC. No restart is needed.
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.

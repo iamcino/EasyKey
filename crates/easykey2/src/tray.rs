@@ -122,6 +122,27 @@ pub fn cut_mark(all: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark, size: usize) ->
     (side, pixels)
 }
 
+/// The logo of the keyboard in the taskbar, V or E, as an icon file.
+pub fn keyboard_icon(
+    all: &SharedPixelBuffer<Rgba8Pixel>,
+    material: MaterialKind,
+    dark: bool,
+    english: bool,
+) -> Vec<u8> {
+    let mode = if english {
+        Mode::English
+    } else {
+        Mode::Vietnamese
+    };
+    let mark = Mark {
+        mode,
+        material,
+        dark,
+        new_version: false,
+    };
+    easykey_install::icon::ico(&SIZES.map(|size| cut_mark(all, mark, size)))
+}
+
 /// Tray tooltip text. While the Legacy guard holds, the notice wins
 /// over the mode label (every settings sync used to
 /// overwrite the notice with "EasyKey · V").
@@ -184,6 +205,8 @@ pub mod native {
         marks: SharedPixelBuffer<Rgba8Pixel>,
         dark: bool,
         mark: Mark,
+        /// The material the keyboard was drawn in, for a dark taskbar or not.
+        keyboard: Option<(MaterialKind, bool)>,
         legacy_notice: Option<&'static str>,
     }
 
@@ -204,12 +227,35 @@ pub mod native {
                 marks,
                 dark,
                 mark,
+                keyboard: None,
                 legacy_notice: None,
             };
             if settings.tray_icon {
                 controller.tray = Some(controller.icon_beside_the_clock(settings)?);
             }
             Some(controller)
+        }
+
+        /// Draws the logo of the keyboard in the theme in use. True: it
+        /// changed, and the taskbar still shows the old one.
+        pub fn draw_keyboard(&mut self, settings: &Settings) -> bool {
+            let mark = mark_for(settings, false);
+            let look = (mark.material, mark.dark);
+            if self.keyboard == Some(look) {
+                return false;
+            }
+            let mut changed = false;
+            for english in [false, true] {
+                let icon = keyboard_icon(&self.marks, mark.material, mark.dark, english);
+                match easykey_install::win::user::write_keyboard_icon(english, &icon) {
+                    Ok(new) => changed |= new,
+                    Err(error) => {
+                        tracing::warn!(%error, "the logo of the keyboard was not written");
+                    }
+                }
+            }
+            self.keyboard = Some(look);
+            changed
         }
 
         fn icon_beside_the_clock(&self, settings: &Settings) -> Option<TrayIcon> {
@@ -374,5 +420,20 @@ mod tests {
             new_version: true,
         };
         assert_eq!(start(last, 32), (32, 5 * 92 + 60, 7 * 32));
+    }
+
+    /// What the taskbar shows before the shell has run once.
+    #[test]
+    fn the_first_logo_of_the_keyboard_is_the_porcelain_one() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/logo/tray.png");
+        let all = slint::Image::load_from_path(path.as_ref()).unwrap();
+        let all = all.to_rgba8().unwrap();
+        let first: [&[u8]; 2] = [
+            include_bytes!("../../../assets/keyboard-v.ico"),
+            include_bytes!("../../../assets/keyboard-e.ico"),
+        ];
+        for (english, icon) in [false, true].into_iter().zip(first) {
+            assert!(keyboard_icon(&all, MaterialKind::Porcelain, false, english) == icon);
+        }
     }
 }

@@ -80,6 +80,13 @@ EasyKey-Setup.exe (install, update, uninstall)
 - An in-proc COM server.
 - Registered under the TSF keyboard category, with a profile for vi-VN and
   one for en-US.
+- The logo of each profile is a file in the user's `%LOCALAPPDATA%\EasyKey`,
+  drawn by the shell. Windows keeps the path until the person signs out, so
+  it never changes. It reads the file again when the keyboard changes: after
+  a new theme the shell goes to the other profile and back.
+- The profiles up to 2.0.2 had their logo in the folder of the version, which
+  the next update removed. They stay registered so that each user's list can
+  be moved to the new ones; nothing adds them any more.
 - Composition through `ITfComposition`. Boundaries come from the text
   store.
 - The panic boundary goes to pass-through (R-PERF-2).

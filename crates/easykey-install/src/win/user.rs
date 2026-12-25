@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use windows::core::{s, w, BOOL, GUID, PCWSTR};
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE, HINSTANCE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+};
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
@@ -25,8 +27,9 @@ use windows::Win32::UI::Shell::{
     SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::TextServices::{
-    CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr,
-    TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_FORSESSION, TF_PROFILETYPE_INPUTPROCESSOR,
+    CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr, GUID_TFCAT_TIP_KEYBOARD,
+    TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_FORSESSION,
+    TF_PROFILETYPE_INPUTPROCESSOR,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -104,11 +107,77 @@ pub fn material_in_use() -> Option<String> {
     Some(settings.get("material")?.as_str()?.to_owned())
 }
 
+/// Writes the logo of the keyboard, V or E, that the taskbar shows. False if
+/// it was the same. The file is never missing on the way: Windows would show
+/// VIE or ENG in its place, and not look again before the next sign-in.
+pub fn write_keyboard_icon(english: bool, icon: &[u8]) -> io::Result<bool> {
+    let folder = user_data_dir()?;
+    let file = folder.join(KEYBOARD_ICONS[usize::from(english)]);
+    if std::fs::read(&file).is_ok_and(|now| now == icon) {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(&folder)?;
+    let new = file.with_extension("new");
+    std::fs::write(&new, icon)?;
+    std::fs::rename(new, file)?;
+    Ok(true)
+}
+
+/// Before the shell has drawn them once.
+fn first_keyboard_icons() -> io::Result<()> {
+    const FIRST: [&[u8]; 2] = [
+        include_bytes!("../../../../assets/keyboard-v.ico"),
+        include_bytes!("../../../../assets/keyboard-e.ico"),
+    ];
+    for (english, icon) in [false, true].into_iter().zip(FIRST) {
+        if !user_data_dir()?
+            .join(KEYBOARD_ICONS[usize::from(english)])
+            .exists()
+        {
+            write_keyboard_icon(english, icon)?;
+        }
+    }
+    Ok(())
+}
+
+/// Is the keyboard in this user's list?
+fn has_keyboard(language: u16, profile: u128) -> bool {
+    let name = format!("{language:04X}:{}{}", guid(CLSID_TIP), guid(profile));
+    ["vi", "vi-VN", "en-US"].iter().any(|tag| {
+        let list = format!(r"Control Panel\International\User Profile\{tag}");
+        registry::has_value(HKEY_CURRENT_USER, &list, &name)
+    })
+}
+
+/// Puts the keyboards of now where the ones up to 2.0.2 were, and selects
+/// EasyKey again. Nothing happens where they are not.
+pub fn replace_old_keyboards() -> io::Result<()> {
+    let mut found = false;
+    for (language, old, new) in [
+        (LANGID_VI, OLD_PROFILE_VI, PROFILE_VI),
+        (LANGID_EN, OLD_PROFILE_EN, PROFILE_EN),
+    ] {
+        if has_keyboard(language, old) {
+            first_keyboard_icons()?;
+            install_profile(language, new, true)?;
+            install_profile(language, old, false)?;
+            found = true;
+        }
+    }
+    if found {
+        // SAFETY: a second time in one thread changes nothing.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        select_keyboard(false)?;
+    }
+    Ok(())
+}
+
 /// Adds EasyKey to this user's keyboards, or removes it. It comes under
 /// Vietnamese, and under English for who has that in Windows: without it
 /// there, only the hook could type while Windows says ENG.
 pub fn set_keyboard(enabled: bool) -> io::Result<()> {
     if enabled {
+        first_keyboard_icons()?;
         install_profile(LANGID_VI, PROFILE_VI, true)?;
         let added = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, ENGLISH_ADDED).is_some();
         if !added && has_language(LANGID_EN) {
@@ -121,7 +190,9 @@ pub fn set_keyboard(enabled: bool) -> io::Result<()> {
         }
         return Ok(());
     }
-    // It may not be there, and then there is nothing to do.
+    // They may not be there, and then there is nothing to do.
+    let _ = install_profile(LANGID_EN, OLD_PROFILE_EN, false);
+    let _ = install_profile(LANGID_VI, OLD_PROFILE_VI, false);
     let _ = install_profile(LANGID_EN, PROFILE_EN, false);
     let _ = registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, ENGLISH_ADDED);
     install_profile(LANGID_VI, PROFILE_VI, false)?;
@@ -185,6 +256,31 @@ pub fn select_keyboard(english: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Which EasyKey this user types with now: under English, under Vietnamese,
+/// or none. The calling thread needs COM.
+fn selected_keyboard() -> Option<bool> {
+    let mut active = TF_INPUTPROCESSORPROFILE::default();
+    // SAFETY: plain COM calls, with a pointer to a value that outlives them.
+    unsafe {
+        let profiles: ITfInputProcessorProfileMgr =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER).ok()?;
+        profiles
+            .GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active)
+            .ok()?;
+    }
+    (active.clsid == GUID::from_u128(CLSID_TIP)).then_some(active.langid == LANGID_EN)
+}
+
+/// Lets the taskbar read the logo of the keyboard again. It only does when
+/// the keyboard changes: so to the EasyKey of the other language, if the
+/// user has it. Then call `select_keyboard` with the answer in a moment.
+/// Where EasyKey is not in use, the next change shows the new logo.
+pub fn leave_keyboard_for_a_moment() -> Option<bool> {
+    let english = selected_keyboard()?;
+    select_keyboard(!english).ok()?;
+    Some(english)
+}
+
 /// Windows keeps the removed keyboard in its list order. The entries are
 /// numbered from 0 and read until the first gap, so only the last one can
 /// go without hiding others. One in the middle is left.
@@ -204,6 +300,16 @@ fn forget_keyboard_order(language: u16) -> io::Result<()> {
             registry::delete_key(HKEY_CURRENT_USER, &last)
         }
         _ => Ok(()),
+    }
+}
+
+/// After the keyboard is removed. The folder stays where it holds more.
+pub fn delete_keyboard_icons() {
+    if let Ok(folder) = user_data_dir() {
+        for icon in KEYBOARD_ICONS {
+            let _ = std::fs::remove_file(folder.join(icon));
+        }
+        let _ = std::fs::remove_dir(folder);
     }
 }
 

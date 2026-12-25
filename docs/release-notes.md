@@ -1,7 +1,10 @@
 **Giáng sinh an lành và chúc mừng năm mới!** · [English](#merry-christmas-and-a-happy-new-year)
 
-### Sửa lỗi
+### Mới và sửa lỗi
 
+- Logo V/E của bàn phím trên thanh taskbar theo theme bạn chọn, đổi ngay lúc đó, và to hơn.
+- Sau khi cập nhật, logo đó không còn bị thay bằng chữ VIE hay ENG.
+- Có thể ẩn icon EasyKey cạnh đồng hồ: Cài đặt, trang Hệ thống.
 - Trong Firefox, Backspace xoá tiếp được sau khi xoá hết chữ vừa gõ, cả ở thanh địa chỉ và trong trang.
 - Ở chế độ Tiếng Việt, `theme` ra **thêm**, `these` ra **thế**, `there` ra **thể**, kể cả khi đứng đầu câu.
 - Bảng chọn ở khay hệ thống không còn khung nhạt bao quanh.
@@ -27,8 +30,11 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ## Merry Christmas and a Happy New Year
 
-### Fixed
+### New and fixed
 
+- The V/E logo of the keyboard in the taskbar follows your theme, at once, and is larger.
+- After an update that logo no longer turns into the letters VIE or ENG.
+- The EasyKey icon by the clock can be hidden: Settings, System.
 - In Firefox, Backspace goes on after the word just typed is gone, in the address bar and in pages.
 - In Vietnamese mode `theme` gives **thêm**, `these` **thế** and `there` **thể**, also at the start of a sentence.
 - The small panel by the clock no longer has a pale frame around it.

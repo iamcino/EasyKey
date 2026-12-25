@@ -180,6 +180,7 @@ mod app {
         elevated(MACHINE_INSTALL, icon)?;
         // From here EasyKey is installed. A per-user step that fails does
         // not undo that: the shell repeats them when it starts.
+        let _ = user::replace_old_keyboards();
         let _ = user::set_keyboard(true);
         if options.stop_legacy {
             let _ = user::stop_legacy_autostart();
@@ -229,6 +230,7 @@ mod app {
         }
         quit_shell(Duration::from_secs(5));
         let _ = user::set_autostart(None);
+        user::delete_keyboard_icons();
         if options.delete_user_data {
             user::delete_user_data().map_err(|_| Failure::Files as u32)?;
         }

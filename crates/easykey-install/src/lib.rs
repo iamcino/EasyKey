@@ -2,6 +2,7 @@
 //! §5). The installer and the shell share this crate, so both agree on
 //! names, paths and what counts as a genuine package.
 
+pub mod icon;
 pub mod legacy;
 pub mod manifest;
 pub mod names;

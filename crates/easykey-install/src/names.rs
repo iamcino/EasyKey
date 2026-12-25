@@ -35,6 +35,9 @@ pub const PASS_THROUGH_FOR: &str = "PassThroughFor";
 pub const ENGLISH_ADDED: &str = "EnglishKeyboardAdded";
 /// `%LOCALAPPDATA%\EasyKey`.
 pub const USER_DATA_DIR: &str = "EasyKey";
+/// The V and the E that the taskbar shows for the keyboard, in that folder.
+/// `easykey-tip` registers these paths. The shell draws them in the theme.
+pub const KEYBOARD_ICONS: [&str; 2] = ["keyboard-v.ico", "keyboard-e.ico"];
 
 /// Without a version (R-NAME-2); 1.x is EasyKey Legacy.
 pub const DISPLAY_NAME: &str = "EasyKey";
@@ -42,8 +45,12 @@ pub const PUBLISHER: &str = "Cino";
 
 /// The text service, as `easykey-tip` registers it.
 pub const CLSID_TIP: u128 = 0xc79104b3_3d92_47d9_b892_b3e538ccf141;
-pub const PROFILE_VI: u128 = 0x957a37a2_9335_4772_9085_22becb33efeb;
-pub const PROFILE_EN: u128 = 0xdea7702d_4fba_49c7_91df_ddfda257656b;
+pub const PROFILE_VI: u128 = 0xc05e734b_711d_4c23_acd3_ea4a3789f197;
+pub const PROFILE_EN: u128 = 0x77e45599_c4e1_4d16_8b6b_12dd2006551f;
+/// Up to 2.0.2. Windows remembers the icon of a profile until the person
+/// signs out, and theirs was in the folder of the version, gone with it.
+pub const OLD_PROFILE_VI: u128 = 0x957a37a2_9335_4772_9085_22becb33efeb;
+pub const OLD_PROFILE_EN: u128 = 0xdea7702d_4fba_49c7_91df_ddfda257656b;
 pub const LANGID_VI: u16 = 0x042A;
 pub const LANGID_EN: u16 = 0x0409;
 

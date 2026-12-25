@@ -388,6 +388,10 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(windows)]
     if easykey2::update_win::is_installed() {
         easykey2::update_win::sync_autostart(&shell.settings.borrow());
+        // The installer did this for who ran it. Others on this PC come here.
+        if let Err(error) = easykey_install::win::user::replace_old_keyboards() {
+            tracing::warn!(%error, "the keyboards of an older version stay");
+        }
         if !onboarding_complete {
             // Once per user: later the list in Windows settings is theirs.
             if let Err(error) = easykey_install::win::user::set_keyboard(true) {
@@ -503,6 +507,9 @@ fn sync_tray(
         let new_version = !ui.get_new_version().version.is_empty();
         let dark = ui.global::<easykey2::Theme>().get_dark();
         tray.sync(&shell.settings.borrow(), dark, new_version);
+        if easykey2::update_win::is_installed() && tray.draw_keyboard(&shell.settings.borrow()) {
+            easykey2::keyboard::win::show_logo_again();
+        }
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
 }

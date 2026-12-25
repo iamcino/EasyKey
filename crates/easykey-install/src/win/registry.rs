@@ -8,7 +8,7 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegOpenKeyExW,
     RegSetValueExW, HKEY, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE,
-    REG_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+    REG_SZ, RRF_RT_ANY, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
 };
 
 pub enum Value<'a> {
@@ -88,6 +88,13 @@ pub fn text(root: HKEY, key: &str, name: &str) -> Option<String> {
     read(Some(buffer.as_mut_ptr().cast()), &mut size).ok()?;
     let units = (size as usize / 2).saturating_sub(1);
     Some(String::from_utf16_lossy(&buffer[..units]))
+}
+
+/// Is there a value of this name, of any kind?
+pub fn has_value(root: HKEY, key: &str, name: &str) -> bool {
+    let (key, name) = (Wide::new(key), Wide::new(name));
+    let flags = RRF_RT_ANY | RRF_SUBKEY_WOW6464KEY;
+    unsafe { RegGetValueW(root, key.ptr(), name.ptr(), flags, None, None, None) }.is_ok()
 }
 
 pub fn exists(root: HKEY, key: &str) -> bool {
