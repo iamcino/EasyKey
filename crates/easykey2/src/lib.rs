@@ -994,6 +994,38 @@ where
     timer
 }
 
+/// Adds or takes away the link on the desktop. Says whether it is there.
+pub fn put_on_desktop(wanted: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use easykey_install::win::user;
+        let shell = std::env::current_exe().ok().filter(|_| wanted);
+        if let Err(error) = user::set_on_desktop(shell.as_deref()) {
+            tracing::warn!(%error, "the link on the desktop was not changed");
+        }
+        user::is_on_desktop()
+    }
+    #[cfg(not(windows))]
+    {
+        wanted
+    }
+}
+
+/// Opens an address in the browser, or a page of Windows Settings.
+fn open_address(address: &'static str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("cmd")
+            .args(["/c", "start", "", address])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    let _ = address;
+}
+
 fn app_list(settings: &mut Settings, off: bool) -> &mut Vec<String> {
     if off {
         &mut settings.off_apps
@@ -1036,6 +1068,13 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
             if key == "run_as_admin" {
                 if let Some(ui) = weak.upgrade() {
                     ui.invoke_admin_start_changed(value);
+                }
+                return;
+            }
+            // The link itself is the setting.
+            if key == "on_desktop" {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_on_desktop(put_on_desktop(value));
                 }
                 return;
             }
@@ -1269,19 +1308,12 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
             }
         });
     }
-    ui.on_open_spelling(|| {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            // "Typing", where the red lines are switched. For an address
-            // Windows does not know it shows its first page.
-            let _ = std::process::Command::new("cmd")
-                .args(["/c", "start", "", "ms-settings:typing"])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn();
-        }
-    });
+    // "Typing", where the red lines are switched. For an address Windows does
+    // not know it shows its first page.
+    ui.on_open_spelling(|| open_address("ms-settings:typing"));
+    ui.on_open_portal(|| open_address("https://app.cino.work/easykey"));
+    ui.on_open_github(|| open_address("https://github.com/iamcino/EasyKey"));
+    ui.on_open_gitlab(|| open_address("https://gitlab.com/cino-group/easykey"));
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     {
         let shell = shell.clone();
@@ -1322,6 +1354,7 @@ pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) 
         InputMethod::SimpleTelex => 2,
     });
     ui.set_ui_language(settings.in_english().into());
+    ui.set_tray_icon(settings.tray_icon);
     ui.global::<Lang>().set_english(settings.in_english());
     look::dress(ui, settings);
 }

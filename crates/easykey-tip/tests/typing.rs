@@ -1346,6 +1346,44 @@ fn firefox_through_the_hook() {
     run_in_firefox("hook");
 }
 
+/// The field to try EasyKey in is one of its own windows, where Windows may
+/// keep the keys from its hook.
+#[test]
+#[ignore = "types on the desktop; needs the welcome window of EasyKey 2.0"]
+fn into_the_welcome_window() {
+    let limit = Instant::now() + Duration::from_secs(30);
+    let window = loop {
+        let open = visible_windows()
+            .into_iter()
+            .find(|window| title_of(*window) == "EasyKey");
+        if let Some(window) = open {
+            break window;
+        }
+        assert!(Instant::now() < limit, "no welcome window");
+        pump(Duration::from_millis(500), &mut 0);
+    };
+    pump(Duration::from_secs(2), &mut 0);
+    let mut score = Score::default();
+    for (keys, expected) in [
+        ("tooi teen laf ", "tôi tên là "),
+        ("xin chaof tieengs Vieetj ", "xin chào tiếng Việt "),
+        ("vieets<<<eets ", "vết "),
+    ] {
+        score.judge(&format!("welcome {keys:?}"), || {
+            back_to(window);
+            press_with_ctrl(VK_A);
+            press(VK_BACK, false);
+            press(VK_BACK, true);
+            pump(Duration::from_millis(500), &mut 0);
+            type_keys(keys);
+            pump(Duration::from_millis(500), &mut 0);
+            let got = copied_text();
+            (got == expected, got)
+        });
+    }
+    score.finish();
+}
+
 #[test]
 #[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
 fn edge_through_the_text_service() {

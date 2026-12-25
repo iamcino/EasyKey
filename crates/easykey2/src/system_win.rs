@@ -6,7 +6,7 @@ use crate::update_win::is_installed;
 use crate::{apply_settings_to_window, SettingsWindow, ShellState};
 use easykey_install::names::{ADMIN_START_ARG, NORMAL_START_ARG, SETUP_EXE, SHELL_BY_TASK_ARG};
 use easykey_install::win::{admin_start, user};
-use slint::winit_030::winit::event_loop::{ActiveEventLoop, ControlFlow};
+use slint::winit_030::winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents};
 use slint::winit_030::{CustomApplicationHandler, EventResult};
 use slint::ComponentHandle;
 use std::path::PathBuf;
@@ -197,7 +197,11 @@ pub fn make_windows() {
 struct OnlyTheTray;
 
 impl CustomApplicationHandler for OnlyTheTray {
-    fn resumed(&mut self, _: &ActiveEventLoop) -> EventResult {
+    fn resumed(&mut self, events: &ActiveEventLoop) -> EventResult {
+        // winit asks Windows for raw input, and in the windows of a program
+        // that has asked, Windows does not call that program's own keyboard
+        // hook: nothing typed there would become Vietnamese.
+        events.listen_device_events(DeviceEvents::Never);
         if MAKE_WINDOWS.load(Ordering::Relaxed) {
             EventResult::Propagate
         } else {
@@ -216,6 +220,38 @@ impl CustomApplicationHandler for OnlyTheTray {
         }
         EventResult::PreventDefault
     }
+}
+
+/// Runs `changed` on a thread of its own each time Windows or its taskbar turns
+/// light or dark.
+pub fn watch_light_and_dark(changed: impl Fn() + Send + 'static) {
+    use windows_sys::Win32::System::Registry::{
+        RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY_CURRENT_USER, KEY_NOTIFY,
+        REG_NOTIFY_CHANGE_LAST_SET,
+    };
+    const COLOURS: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    /// Windows writes several values, one after the other.
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
+
+    let path: Vec<u16> = COLOURS.encode_utf16().chain([0]).collect();
+    let watch = move || {
+        let mut key = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated path, and a key that stays open as long as
+        // the thread uses it.
+        unsafe {
+            if RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_NOTIFY, &mut key) != 0 {
+                return;
+            }
+            let events = REG_NOTIFY_CHANGE_LAST_SET;
+            while RegNotifyChangeKeyValue(key, 0, events, std::ptr::null_mut(), 0) == 0 {
+                std::thread::sleep(SETTLE);
+                changed();
+            }
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("easykey2-colours".into())
+        .spawn(watch);
 }
 
 /// Is a screen connected to graphics that AMD built into the processor?

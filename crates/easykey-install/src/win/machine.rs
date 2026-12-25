@@ -413,6 +413,6 @@ fn write_uninstall_entry(version: &str, folder: &Path, size_kb: u32) -> io::Resu
     )
 }
 
-fn start_menu_entry() -> io::Result<PathBuf> {
+pub(super) fn start_menu_entry() -> io::Result<PathBuf> {
     Ok(known_folder(&FOLDERID_CommonPrograms)?.join(format!("{DISPLAY_NAME}.lnk")))
 }

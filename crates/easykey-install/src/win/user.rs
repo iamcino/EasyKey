@@ -1,7 +1,7 @@
 //! Per-user steps. They run as the person who started the installer, not
 //! as the administrator who approved it: the two can be different accounts.
 
-use super::{known_folder, quoted, registry, Handle, Wide};
+use super::{known_folder, link, machine, quoted, registry, Handle, Wide};
 use crate::legacy::{is_legacy_image, run_value_points_to_legacy, LEGACY_RUN_VALUES};
 use crate::names::*;
 use crate::season;
@@ -23,8 +23,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
 use windows::Win32::UI::Shell::{
-    FOLDERID_LocalAppData, ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
-    SHELLEXECUTEINFOW,
+    FOLDERID_Desktop, FOLDERID_LocalAppData, ShellExecuteExW, SEE_MASK_NOASYNC,
+    SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr, GUID_TFCAT_TIP_KEYBOARD,
@@ -311,6 +311,40 @@ pub fn delete_keyboard_icons() {
         }
         let _ = std::fs::remove_dir(folder);
     }
+}
+
+fn desktop_link() -> io::Result<PathBuf> {
+    Ok(known_folder(&FOLDERID_Desktop)?.join(format!("{DISPLAY_NAME}.lnk")))
+}
+
+/// Is EasyKey on this user's desktop? The file is the setting: who deletes it
+/// has switched it off.
+pub fn is_on_desktop() -> bool {
+    desktop_link().is_ok_and(|at| at.exists())
+}
+
+/// Puts EasyKey on the desktop with the icon it has in the Start menu, or
+/// takes it away.
+pub fn set_on_desktop(shell: Option<&Path>) -> io::Result<()> {
+    let at = desktop_link()?;
+    let Some(shell) = shell else {
+        return match std::fs::remove_file(at) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+    };
+    let icon = machine::start_menu_entry().and_then(|entry| link::icon(&entry));
+    link::write(&at, shell, icon.unwrap_or(0))
+}
+
+/// Every version has its own folder, so the link moves after an update.
+pub fn renew_desktop_link(shell: &Path) -> io::Result<()> {
+    let at = desktop_link()?;
+    let is_right = |target: PathBuf| target.as_os_str().eq_ignore_ascii_case(shell.as_os_str());
+    if !at.exists() || link::target(&at).is_ok_and(is_right) {
+        return Ok(());
+    }
+    set_on_desktop(Some(shell))
 }
 
 /// Settings, shortcuts, the private dictionary and backups. Only when the

@@ -95,16 +95,14 @@ export component EasyKeyToggleRow inherits Rectangle {
     callback toggled(bool);
     out property <bool> has-focus: switch.has-focus;
 
-    ta := TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
-        }
-        clicked => {
-            switch.take-focus();
-            root.checked = !root.checked;
-            Material.touched(root.checked ? 2 : 3);
-            root.toggled(root.checked);
-        }
+    Rectangle {
+        x: 5px;
+        y: 3px;
+        width: parent.width - 10px;
+        height: parent.height - 6px;
+        border-radius: Material.paper ? 3px : 11px;
+        background: Material.ink.with-alpha(ta.pressed ? 0.09 : ta.has-hover ? 0.05 : 0.0);
+        animate background { duration: Motion.fast; }
     }
     HorizontalLayout {
         padding-left: 16px;
@@ -122,6 +120,18 @@ export component EasyKeyToggleRow inherits Rectangle {
                 checked <=> root.checked;
                 toggled(on) => { root.toggled(on); }
             }
+        }
+    }
+    // On top, so that the hover does not end over the switch.
+    ta := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
+        }
+        clicked => {
+            switch.take-focus();
+            root.checked = !root.checked;
+            Material.touched(root.checked ? 2 : 3);
+            root.toggled(root.checked);
         }
     }
 }

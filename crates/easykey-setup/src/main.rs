@@ -231,6 +231,7 @@ mod app {
         quit_shell(Duration::from_secs(5));
         let _ = user::set_autostart(None);
         user::delete_keyboard_icons();
+        let _ = user::set_on_desktop(None);
         if options.delete_user_data {
             user::delete_user_data().map_err(|_| Failure::Files as u32)?;
         }

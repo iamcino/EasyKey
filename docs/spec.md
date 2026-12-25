@@ -538,8 +538,9 @@ changes Legacy. Design:
   for Vietnamese, E and V for Mixed and an E for English; the tooltip names
   the mode, the input method and the encoding. System hides the icon for who
   wants only the logo of the keyboard in the taskbar; EasyKey then opens from
-  the Start menu.
-- **Onboarding:** input method, switch keys, and a "Gõ thử" try field,
+  the Start menu, or from the desktop, where System can put a shortcut.
+- **Onboarding:** input method, switch keys, the icon in the tray, a
+  shortcut on the desktop, and a "Gõ thử" try field,
   with the version and copyright at the bottom. It opens when EasyKey is
   started by hand and has not been set up yet; never on a start with
   Windows, a silent install or an update. "Start typing" leaves EasyKey

@@ -1,7 +1,7 @@
 // The pages of the window.
 
 import {
-    Theme, Lang, Fluent,
+    Theme, Lang, Fluent, InputModality, Motion,
     Material, MaterialRow, MaterialSurface, MaterialButton, MaterialPicker, MaterialChoice, KeyCaps, KeyChoice, ModeCard,
 } from "@cino-ui";
 import { Card, RowLine, ValueRow, ChoiceRow, EasyKeyToggleRow, EasyKeyRow } from "controls.slint";
@@ -427,23 +427,52 @@ export component AppearancePage inherits VerticalLayout {
             alignment: center;
             padding-top: 14px;
             padding-bottom: 10px;
-            MaterialPicker {
-                art-size: root.art-size;
-                cell: root.season ? 68px : 82px;
-                choices: root.season ? [
-                    { name: Material.names[0], art: Logo.at(0, Theme.dark, true, root.art) },
-                    { name: Material.names[1], art: Logo.at(1, Theme.dark, true, root.art) },
-                    { name: Material.names[2], art: Logo.at(2, Theme.dark, true, root.art) },
-                    { name: Material.names[3], art: Logo.at(3, Theme.dark, true, root.art) },
-                    { name: Lang.t("Noel", "Xmas"), art: Logo.at(4, Theme.dark, true, root.art) },
-                ] : [
-                    { name: Material.names[0], art: Logo.at(0, Theme.dark, true, root.art) },
-                    { name: Material.names[1], art: Logo.at(1, Theme.dark, true, root.art) },
-                    { name: Material.names[2], art: Logo.at(2, Theme.dark, true, root.art) },
-                    { name: Material.names[3], art: Logo.at(3, Theme.dark, true, root.art) },
-                ];
-                current <=> root.material;
-                selected(i) => { root.int-setting-changed("material", i); }
+            Rectangle {
+                property <length> cell: root.season ? 68px : 82px;
+                property <int> hovered: pointer.has-hover ? floor(pointer.mouse-x / (self.cell + 8px)) : -1;
+                property <bool> lit: self.hovered >= 0 && self.hovered != picker.current;
+                width: picker.width;
+                height: picker.height;
+                Rectangle {
+                    x: max(parent.hovered, 0) * (parent.cell + 8px);
+                    width: parent.cell;
+                    border-radius: Material.r-well;
+                    background: Material.ink.with-alpha(pointer.pressed ? 0.12 : 0.07);
+                    opacity: parent.lit ? 1 : 0;
+                    animate opacity { duration: Motion.fast; }
+                }
+                picker := MaterialPicker {
+                    art-size: root.art-size;
+                    cell: parent.cell;
+                    choices: root.season ? [
+                        { name: Material.names[0], art: Logo.at(0, Theme.dark, true, root.art) },
+                        { name: Material.names[1], art: Logo.at(1, Theme.dark, true, root.art) },
+                        { name: Material.names[2], art: Logo.at(2, Theme.dark, true, root.art) },
+                        { name: Material.names[3], art: Logo.at(3, Theme.dark, true, root.art) },
+                        { name: Lang.t("Noel", "Xmas"), art: Logo.at(4, Theme.dark, true, root.art) },
+                    ] : [
+                        { name: Material.names[0], art: Logo.at(0, Theme.dark, true, root.art) },
+                        { name: Material.names[1], art: Logo.at(1, Theme.dark, true, root.art) },
+                        { name: Material.names[2], art: Logo.at(2, Theme.dark, true, root.art) },
+                        { name: Material.names[3], art: Logo.at(3, Theme.dark, true, root.art) },
+                    ];
+                    current <=> root.material;
+                    selected(i) => { root.int-setting-changed("material", i); }
+                }
+                // The kit's picker does not show what the pointer is over.
+                pointer := TouchArea {
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
+                    }
+                    clicked => {
+                        picker.take-focus();
+                        if (parent.lit && parent.hovered < picker.choices.length) {
+                            picker.current = parent.hovered;
+                            root.int-setting-changed("material", parent.hovered);
+                            Material.touched(4);
+                        }
+                    }
+                }
             }
         }
     }
@@ -471,6 +500,7 @@ export component SystemPage inherits VerticalLayout {
     in-out property <bool> warn-other-ime;
     in-out property <bool> choose-keyboard;
     in-out property <bool> tray-icon;
+    in-out property <bool> on-desktop;
     in-out property <bool> auto-update;
     in property <string> app-version;
     in property <string> update-status;
@@ -509,9 +539,15 @@ export component SystemPage inherits VerticalLayout {
         RowLine { }
         EasyKeyToggleRow {
             title: Lang.t("Hiện icon EasyKey ở khay", "Show the EasyKey icon in the tray");
-            subtitle: Lang.t("Khi tắt, mở EasyKey từ Start menu", "When off, open EasyKey from the Start menu");
+            subtitle: Lang.t("Khi tắt, mở EasyKey từ Start menu hoặc desktop", "When off, open EasyKey from the Start menu or the desktop");
             checked <=> root.tray-icon;
             toggled(v) => { root.bool-setting-changed("tray_icon", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Shortcut trên desktop", "Shortcut on the desktop");
+            checked <=> root.on-desktop;
+            toggled(v) => { root.bool-setting-changed("on_desktop", v); }
         }
         RowLine { }
         EasyKeyToggleRow {
@@ -654,6 +690,9 @@ export component AdvancedPage inherits VerticalLayout {
 
 export component AboutPage inherits VerticalLayout {
     in property <string> app-version;
+    callback open-portal();
+    callback open-github();
+    callback open-gitlab();
     spacing: 14px;
     alignment: start;
     Card {
@@ -671,6 +710,28 @@ export component AboutPage inherits VerticalLayout {
         RowLine { }
         EasyKeyRow {
             title: "© 2026 Cino";
+        }
+    }
+    Card {
+        title: Lang.t("Liên kết", "Links");
+        MaterialRow {
+            text: "App portal";
+            icon: { asset: Theme.dark ? @image-url("../../../assets/links/portal-dark.png") : @image-url("../../../assets/links/portal-light.png"), uses-asset: true };
+            value: "app.cino.work";
+            clicked => { root.open-portal(); }
+        }
+        MaterialRow {
+            text: "GitHub";
+            icon: { asset: Theme.dark ? @image-url("../../../assets/links/github-dark.png") : @image-url("../../../assets/links/github-light.png"), uses-asset: true };
+            value: "iamcino/EasyKey";
+            clicked => { root.open-github(); }
+        }
+        MaterialRow {
+            text: "GitLab";
+            icon: { asset: @image-url("../../../assets/links/gitlab.png"), uses-asset: true };
+            value: "cino-group/easykey";
+            rule: false;
+            clicked => { root.open-gitlab(); }
         }
     }
 }

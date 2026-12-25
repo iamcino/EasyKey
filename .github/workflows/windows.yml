@@ -220,6 +220,22 @@ jobs:
         timeout-minutes: 4
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact alt_shift_as_switch_keys
+      - name: Open the welcome window
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shell = Get-Process EasyKey
+          $path = $shell.Path
+          $shell | Stop-Process
+          $shell | Wait-Process
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{}'
+          Start-Process $path
+          Start-Sleep 5
+      - name: Type into the welcome window
+        timeout-minutes: 4
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact into_the_welcome_window
       # To try by hand what was just typed with.
       - name: Keep the installer
         uses: actions/upload-artifact@v4

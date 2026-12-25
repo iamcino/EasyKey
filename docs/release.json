@@ -4,7 +4,10 @@
     "vi": [
       "Logo V/E của bàn phím trên thanh taskbar theo theme bạn chọn, đổi ngay lúc đó, và to hơn.",
       "Sau khi cập nhật, logo đó không còn bị thay bằng chữ VIE hay ENG.",
-      "Có thể ẩn icon EasyKey cạnh đồng hồ: Cài đặt, trang Hệ thống.",
+      "Gõ được tiếng Việt trong chính cửa sổ EasyKey, như ô gõ thử lúc mới cài.",
+      "Chọn được icon EasyKey ở khay và shortcut trên desktop: ngay trong cửa sổ Chào mừng, hoặc ở Cài đặt, trang Hệ thống.",
+      "Logo đổi theo khi Windows chuyển sáng hay tối. Theme và các công tắc sáng lên khi rê chuột tới.",
+      "Trang Giới thiệu có liên kết tới app portal, GitHub và GitLab.",
       "Trong Firefox, Backspace xoá tiếp được sau khi xoá hết chữ vừa gõ, cả ở thanh địa chỉ và trong trang.",
       "Ở chế độ Tiếng Việt, theme ra thêm, these ra thế, there ra thể, kể cả khi đứng đầu câu.",
       "Bảng chọn ở khay hệ thống không còn khung nhạt bao quanh.",
@@ -13,7 +16,10 @@
     "en": [
       "The V/E logo of the keyboard in the taskbar follows your theme, at once, and is larger.",
       "After an update that logo no longer turns into the letters VIE or ENG.",
-      "The EasyKey icon by the clock can be hidden: Settings, System.",
+      "Vietnamese can be typed in the windows of EasyKey too, such as the field to try it in.",
+      "The EasyKey icon in the tray and a shortcut on the desktop are yours to choose: in the welcome window, or in Settings, System.",
+      "The logo follows when Windows turns light or dark. Themes and switches light up under the pointer.",
+      "The About page links to the app portal, GitHub and GitLab.",
       "In Firefox, Backspace goes on after the word just typed is gone, in the address bar and in pages.",
       "In Vietnamese mode theme gives thêm, these thế and there thể, also at the start of a sentence.",
       "The small panel by the clock no longer has a pale frame around it.",
