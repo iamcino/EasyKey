@@ -1,11 +1,12 @@
 **Giáng sinh an lành và chúc mừng năm mới!** · [English](#merry-christmas-and-a-happy-new-year)
 
-### Mới và sửa lỗi
+### Sửa lỗi gõ
 
-- Bàn phím trên taskbar hiện EV khi bạn chọn chế độ Anh-Việt, thay vì chỉ có V và E.
-- Logo của bàn phím trên taskbar rõ nét và to bằng icon EasyKey ở khay, không còn nhoè.
-- Theme Giáng sinh có logo len của riêng nó trên taskbar, thay cho logo giấy.
-- Công tắc và ô nhập làm từ đúng chất liệu của theme, theme Mực chia nhóm rõ hơn, tranh dưới cửa sổ Sứ không còn bị cắt.
+- VNI: gõ được số dấu ở cuối chữ. `tieng61` ra tiếng, `duong972` ra đường.
+- Xoá vài chữ rồi gõ tiếp thì dấu vẫn lên. Trước đây chữ `toán` xoá hai chữ rồi gõ lại chỉ ra toans.
+- Lỡ gõ sai dấu thì gõ luôn dấu đúng: `toansf` ra toàn.
+- Từ tiếng Anh như loss, less, pass, mass không còn mất một chữ s.
+- Chỉnh âm lượng giữa chừng không còn làm đứt chữ đang gõ.
 
 ### Về EasyKey
 
@@ -27,12 +28,13 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ## Merry Christmas and a Happy New Year
 
-### New and fixed
+### Typing fixes
 
-- The keyboard in the taskbar shows EV in Mixed mode, not only V and E.
-- The logo of the keyboard in the taskbar is as sharp and as large as the EasyKey icon in the tray.
-- The Christmas theme has a knitted logo of its own in the taskbar, in place of the paper one.
-- Switches and text fields are made of the material of the theme, the Ink theme shows its groups, and the picture at the foot of the Porcelain window is no longer cut.
+- VNI: the digits for marks can be typed at the end of the word. `tieng61` gives tiếng, `duong972` gives đường.
+- Marks work when you delete a few letters and type on. Before, deleting two letters of `toán` and typing them again gave toans.
+- A wrong tone is corrected by typing the right one: `toansf` gives toàn.
+- English words such as loss, less, pass and mass no longer lose an s.
+- Changing the volume in the middle of a word no longer breaks it.
 
 ### About EasyKey
 
