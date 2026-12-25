@@ -1,4 +1,6 @@
 fn main() {
+    #[cfg(feature = "winui3-bundled")]
+    windows_reactor_setup::as_self_contained();
     // Slint builds components on the stack; a settings window with many
     // pages can pass the 1 MB Windows main-thread default (cino-ui
     // UPGRADING.md, 0.13).

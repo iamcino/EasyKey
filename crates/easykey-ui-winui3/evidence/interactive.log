@@ -1,0 +1,5 @@
+DX12 AdapterInfo { name: "Microsoft Basic Render Driver", vendor: 5140, device: 140, device_type: Cpu, device_pci_bus_id: "", driver: "10.0.26100.10248", driver_info: "", backend: Dx12, subgroup_min_size: 4, subgroup_max_size: 4, transient_saves_memory: Some(false), limit_bucket: None }
+Painter (440, 290, 1)
+Present OK
+queued true
+SetSwapChain Ok(())

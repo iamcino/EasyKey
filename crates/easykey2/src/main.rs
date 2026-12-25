@@ -2,6 +2,8 @@
 
 #[cfg(windows)]
 use easykey2::settings::MaterialKind;
+#[cfg(all(windows, feature = "winui3"))]
+mod winui;
 use easykey2::settings::{InputMethod, Season, UiLanguage};
 use easykey2::tray::TrayAction;
 use easykey2::{
@@ -462,6 +464,9 @@ fn main() -> Result<(), slint::PlatformError> {
         #[cfg(windows)]
         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
         ui.set_legacy_found(easykey2::legacy_file().is_some());
+        #[cfg(all(windows, feature = "winui3"))]
+        winui::show(&ui, false);
+        #[cfg(not(all(windows, feature = "winui3")))]
         ui.show()?;
     }
 
@@ -485,6 +490,12 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(not(windows))]
     let _onboarding_timers = onboarding_motion_timer;
 
+    #[cfg(all(windows, feature = "winui3"))]
+    if smoke {
+        // The old 350 ms probe queries an invisible Slint window in this build.
+        winui::smoke();
+    }
+    #[cfg(not(all(windows, feature = "winui3")))]
     if smoke {
         let weak = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(350), move || {
@@ -573,6 +584,8 @@ fn sync_tray(
         }
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
+    #[cfg(feature = "winui3")]
+    winui::sync(ui);
 }
 
 /// Do the mode here and ENG or VIE in Windows go together? Not in a game,
@@ -638,6 +651,16 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
         let panel = Rc::new(TrayPanel::default());
         ui.on_tray_action(move |raw| {
             let action = TrayAction::from_i32(raw);
+            #[cfg(feature = "winui3")]
+            if matches!(
+                action,
+                TrayAction::ShowSettings | TrayAction::ShowByTray | TrayAction::TogglePanel
+            ) {
+                if let Some(ui) = weak.upgrade() {
+                    winui::show(&ui, action == TrayAction::TogglePanel);
+                }
+                return;
+            }
             // Every window of a shell in the tray opens from here.
             if action != TrayAction::None {
                 easykey2::system_win::make_windows();

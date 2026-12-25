@@ -1,0 +1,4 @@
+test tests::selected_labels_use_the_material_foreground ... ok
+test tests::paper_stamp_is_immediate_and_ink_lingers ... ok
+test tests::cpu_clips_shadows_and_keeps_the_selected_state ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s

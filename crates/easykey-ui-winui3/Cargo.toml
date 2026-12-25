@@ -1,0 +1,32 @@
+[workspace]
+
+[package]
+name = "easykey-ui-winui3"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+reference = ["winui3"]
+winui3 = ["dep:png", "dep:cino-ui", "dep:wgpu", "dep:windows", "dep:windows-core", "dep:windows-reactor", "dep:pollster"]
+
+[[example]]
+name = "panel"
+required-features = ["winui3"]
+
+[dependencies]
+png = { version = "0.18", optional = true }
+cino-ui = { git = "https://github.com/iamcino/Cino-UI.git", rev = "34a6b39572a709a0e503c43a8433ad2f16590fdd", default-features = false, features = ["draw-gpu"], optional = true }
+windows-reactor = { version = "=0.101.0", optional = true }
+windows-core = { version = "=0.101.0", optional = true }
+windows = { version = "0.62", features = ["Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"], optional = true }
+wgpu = { version = "30", optional = true }
+pollster = { version = "0.4", optional = true }
+
+[profile.dev]
+debug = 0
+
+
+[[example]]
+name = "screens"
+required-features = ["winui3"]

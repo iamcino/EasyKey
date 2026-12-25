@@ -1,0 +1,4 @@
+2026-12-25T18:49:17.802037Z  WARN easykey2::settings: settings value repaired to default field="shortcuts" reason="invalid-entry"
+2026-12-25T18:49:18.264656Z  INFO easykey2::keyboard::win: EasyKey is not among the keyboards of Windows error=Unspecified error (os error -2147467259)
+DX12 AdapterInfo { name: "Microsoft Basic Render Driver", vendor: 5140, device: 140, device_type: Cpu, device_pci_bus_id: "", driver: "10.0.26100.10248", driver_info: "", backend: Dx12, subgroup_min_size: 4, subgroup_max_size: 4, transient_saves_memory: Some(false), limit_bucket: None }
+Present OK

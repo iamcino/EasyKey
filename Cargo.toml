@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/easykey-engine", "crates/easykey-install", "crates/easykey-setup", "crates/easykey-tip", "crates/easykey2"]
-exclude = ["crates/icu-segmenter-data"]
+exclude = ["crates/easykey-ui-winui3", "crates/icu-segmenter-data"]
 
 # Asian word lists; see tools/trim_icu_data.py.
 [patch.crates-io]
