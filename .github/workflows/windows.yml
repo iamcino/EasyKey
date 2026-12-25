@@ -253,9 +253,6 @@ jobs:
         run: Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter tip-ipc.log -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-Content $_ }
   # Windows 11, for its Notepad: Windows Server has the old one.
   notepad:
-    # Other windows of this runner take the keyboard now and then, so the
-    # result is not steady enough for a check. Start it by hand.
-    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-11-arm
     timeout-minutes: 75
     env:

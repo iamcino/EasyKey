@@ -788,6 +788,11 @@ fn run_in_notepad(path: &str, langid: u16) {
                 let got = loop {
                     pump(Duration::from_millis(200), &mut 0);
                     let text = focused_box().map(text_of);
+                    // The keys went to the toolbar or a tip of Notepad.
+                    if text.is_none() && typed.elapsed().as_secs() >= 2 {
+                        DISTURBED.store(true, Ordering::Relaxed);
+                        break text;
+                    }
                     if text.as_deref() == Some(expected) || typed.elapsed().as_secs() >= 10 {
                         break text;
                     }
