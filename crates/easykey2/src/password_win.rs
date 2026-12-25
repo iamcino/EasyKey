@@ -141,7 +141,7 @@ fn run() {
 struct Memory {
     known_apps: HashSet<i32>,
     /// The field that had the focus, or `None` when the app did not say in
-    /// time: then any answer may be about that one.
+    /// time, or named the whole page: then any answer may be about that one.
     last: Option<IUIAutomationElement>,
     /// When an app last took long to answer, or the computer was busy.
     slow_at: Option<Instant>,
@@ -181,7 +181,7 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
         if crate::hook_win::password_question().map(|q| q.generation) != Some(question.generation) {
             // What it said after telling of a move counts all the same.
             memory.last = field
-                .filter(|_| MOVED_AT.load(Ordering::SeqCst) >= since)
+                .filter(|field| field.is_edit && MOVED_AT.load(Ordering::SeqCst) >= since)
                 .map(|field| field.element);
             return;
         }
@@ -212,11 +212,27 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
                 || moved_at.saturating_sub(since) > SLOW_MOVE_MS,
         };
         if let Some(answer) = judge(reply, asked) {
+            // Which field it is stays out of this.
+            if asked.waiting {
+                tracing::info!(
+                    ?answer,
+                    ms = asked.for_ms,
+                    asked = attempt + 1,
+                    steady = asked.steady_ms,
+                    tab = asked.tab,
+                    slow = asked.slow,
+                    known = asked.known,
+                    ?reply,
+                    "is it a password field"
+                );
+            }
             let kind = field.as_ref().map_or(Kind::Text, |field| field.kind);
             if let Some(field) = &field {
                 memory.known_apps.insert(field.app);
             }
-            memory.last = field.map(|field| field.element);
+            memory.last = field
+                .filter(|field| field.is_edit)
+                .map(|field| field.element);
             crate::hook_win::password_answer(question.generation, question.window, answer, kind);
             return;
         }

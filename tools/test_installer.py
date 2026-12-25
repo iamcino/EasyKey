@@ -131,23 +131,28 @@ def wait_for(condition, seconds=30):
     return False
 
 
-def panel_by_the_tray():
-    """Click the tray icon as Windows tells it, and find the panel: its place
-    on the screen, or None."""
+WM_CLOSE, WM_LBUTTONUP, WM_LBUTTONDBLCLK = 0x0010, 0x0202, 0x0203
+
+
+def windows_after_clicks(*clicks):
+    """Click the tray icon as Windows tells it, and find the windows of
+    EasyKey on the screen: each one with its place."""
     user32 = ctypes.WinDLL("user32")
     user32.FindWindowW.restype = user32.FindWindowExW.restype = wintypes.HWND
     user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-    WM_LBUTTONUP, WM_OF_THE_TRAY_ICON = 0x0202, 6002
-    user32.PostMessageW(user32.FindWindowW("tray_icon_app", None), WM_OF_THE_TRAY_ICON, 1, WM_LBUTTONUP)
+    WM_OF_THE_TRAY_ICON = 6002
+    icon = user32.FindWindowW("tray_icon_app", None)
+    for click in clicks:
+        user32.PostMessageW(icon, WM_OF_THE_TRAY_ICON, 1, click)
     time.sleep(3)
-    window = None
+    window, found = None, []
     while window := user32.FindWindowExW(None, window, None, "EasyKey"):
         place = wintypes.RECT()
         if user32.IsWindowVisible(wintypes.HWND(window)):
             user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(place))
-            return place.left, place.top, place.right, place.bottom
-    return None
+            found.append((window, place.left, place.top, place.right, place.bottom))
+    return found
 
 
 def user_sid():
@@ -182,12 +187,16 @@ def expect_installed(version):
     for language, profile in PROFILES.items():
         listed = [value(HKLM, rf"{CTF}\LanguageProfile\{profile}", name) for name in ("Description", "IconFile")]
         check(f"{version}: Windows lists the {language} keyboard by its name", listed == ["EasyKey", str(folder / "easykey-tip.dll")], ascii(listed))
+        # V, then E: under ENG the keyboard types English.
+        index = value(HKLM, rf"{CTF}\LanguageProfile\{profile}", "IconIndex")
+        check(f"{version}: the {language} keyboard has its own letter", index == list(PROFILES).index(language), index)
     names = sorted(path.name for path in folder.iterdir())
     check(f"{version}: its files", names == ["EasyKey-Setup.exe", "EasyKey.exe", "easykey-tip.dll", "easykey-tip32.dll"], names)
     shell = folder / "EasyKey.exe"
     check(f"{version}: Windows shows the name", description(shell) == "EasyKey", description(shell))
     for file in (shell, folder / "easykey-tip.dll"):
         check(f"{version}: {file.name} has an icon", icons(file) > 0)
+    check(f"{version}: easykey-tip.dll has the V and the E", icons(folder / "easykey-tip.dll") == 2, icons(folder / "easykey-tip.dll"))
     run_value = value(HKCU, RUN, "EasyKey2") or ""
     check(f"{version}: starts with Windows from here", str(folder) in run_value, run_value)
 
@@ -233,8 +242,15 @@ def main():
     work = wintypes.RECT()
     ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(work), 0)
     ctypes.windll.user32.SetCursorPos(work.right - 200, work.bottom + 10)
-    panel = panel_by_the_tray()
-    check("the panel opens on the screen", panel and panel[3] - panel[1] > 200 and panel[3] - 24 <= work.bottom, (panel, work.bottom))
+    panel = windows_after_clicks(WM_LBUTTONUP)
+    check("the panel opens on the screen", len(panel) == 1 and panel[0][4] - panel[0][2] > 200 and panel[0][4] - 24 <= work.bottom, (panel, work.bottom))
+    left = windows_after_clicks(WM_LBUTTONUP)
+    check("a second click closes it", not left, left)
+    # The panel of the first click must not stay, or cover the window.
+    main = windows_after_clicks(WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP)
+    check("a double click opens the main window alone", len(main) == 1 and main[0][4] - main[0][2] > 450 and main[0][4] <= work.bottom, (main, work.bottom))
+    for window, *_ in main:
+        ctypes.windll.user32.PostMessageW(wintypes.HWND(window), WM_CLOSE, 0, 0)
     # A second start hands over to the first one and ends.
     check("second start ends by itself", run(ROOT / "2.0.0" / "EasyKey.exe", "--tray") == 0)
 

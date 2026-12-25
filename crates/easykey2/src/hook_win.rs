@@ -376,6 +376,37 @@ pub struct HookRuntime {
     convert_chord: Mutex<Option<SwitchChord>>,
     modifier_tap: Mutex<ModifierTap>,
     chat: Mutex<ChatWatch>,
+    on_its_way: KeyOnItsWay,
+}
+
+/// Windows hands a key to the app only after the hook has let it go. What
+/// EasyKey sends right then would overtake it, and the Backspaces would take
+/// one letter too many. Once the hook hears of the next event, such as the
+/// key coming up, the app has the key.
+#[derive(Default)]
+struct KeyOnItsWay {
+    key: AtomicBool,
+    /// Something waits for the key to arrive.
+    awaited: AtomicBool,
+}
+
+impl KeyOnItsWay {
+    fn let_go(&self) {
+        self.key.store(true, Ordering::SeqCst);
+    }
+
+    /// The next event is here. True when what waited can go on.
+    fn arrived(&self) -> bool {
+        self.key.store(false, Ordering::SeqCst);
+        self.awaited.swap(false, Ordering::SeqCst)
+    }
+
+    /// Must the caller wait for [`Self::arrived`]?
+    fn must_wait(&self) -> bool {
+        let wait = self.key.load(Ordering::SeqCst);
+        self.awaited.store(wait, Ordering::SeqCst);
+        wait
+    }
 }
 
 impl HookRuntime {
@@ -396,6 +427,7 @@ impl HookRuntime {
             convert_chord: Mutex::new(None),
             modifier_tap: Mutex::default(),
             chat: Mutex::default(),
+            on_its_way: KeyOnItsWay::default(),
         }
     }
 
@@ -535,7 +567,11 @@ impl HookRuntime {
         }
         self.moved_by_tab.store(tab, Ordering::SeqCst);
         self.kind.store(Kind::Text as u8, Ordering::SeqCst);
+        let window = focused_control();
         if let Ok(mut gate) = self.password_gate.lock() {
+            if is_browser(window) {
+                gate.will_answer(window as usize);
+            }
             gate.invalidate(now_ms());
         }
         crate::password_win::request();
@@ -548,6 +584,17 @@ impl HookRuntime {
         if is_injected_echo(extra_info, flags) {
             return false;
         }
+        if self.on_its_way.arrived() {
+            tell_hook_thread(WM_SETTLE);
+        }
+        let swallowed = self.on_key(vk, scan, down);
+        if down && !swallowed {
+            self.on_its_way.let_go();
+        }
+        swallowed
+    }
+
+    fn on_key(&self, vk: u32, scan: u32, down: bool) -> bool {
         let legacy = self.legacy_hold.load(Ordering::SeqCst);
         if self.reach() == Reach::Nothing {
             return false;
@@ -624,7 +671,7 @@ impl HookRuntime {
         let command = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
             .into_iter()
             .any(modifier_down);
-        if elsewhere || !types || command {
+        if elsewhere || !types || command || self.on_its_way.must_wait() {
             return;
         }
         let plan = self
@@ -663,6 +710,9 @@ impl HookRuntime {
                 )
             })
         };
+        if waiting && !raw {
+            tracing::info!("typing without an answer about the field");
+        }
         if vk == VK_TAB as u32 {
             self.focus_may_move(true);
         }
@@ -889,6 +939,12 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&class[..len.max(0) as usize])
 }
 
+/// Chrome, Edge, Firefox and the apps made from them.
+fn is_browser(hwnd: HWND) -> bool {
+    let class = class_name(hwnd);
+    class.starts_with("Chrome_") || class.starts_with("Mozilla")
+}
+
 /// `None` when the control cannot tell: not a text box of Windows, or its
 /// app is busy.
 fn control_is_password(hwnd: HWND) -> Option<bool> {
@@ -1015,6 +1071,8 @@ pub fn install_for_shared(runtime: &Arc<HookRuntime>) -> bool {
     thread.is_ok() && answer.recv().unwrap_or(false)
 }
 
+/// Windows gives a key to the app without its marks after about a second.
+const SLOW_KEY_MS: u32 = 200;
 const WM_RENEW: u32 = WM_APP + 1;
 /// A field turned out to hold no password.
 const WM_SETTLE: u32 = WM_APP + 2;
@@ -1052,7 +1110,8 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
         let down = wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN;
         let ptr = SHARED_RUNTIME.load(Ordering::SeqCst) as *const HookRuntime;
         if !ptr.is_null() {
-            guarded(|| {
+            let start = now_ms();
+            let swallow = guarded(|| {
                 (*ptr).on_hook_event(
                     event.vkCode,
                     event.scanCode,
@@ -1060,7 +1119,15 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
                     event.dwExtraInfo,
                     event.flags,
                 )
-            })
+            });
+            // `time` is the low half of the same clock. Never which key.
+            let (before, inside) = ((start as u32).wrapping_sub(event.time), now_ms() - start);
+            if event.time != 0 && before < u32::MAX / 2 && before > SLOW_KEY_MS
+                || inside > u64::from(SLOW_KEY_MS)
+            {
+                tracing::warn!(before, inside, "a key waited, in ms");
+            }
+            swallow
         } else {
             false
         }
@@ -1147,6 +1214,18 @@ mod tests {
             times.last()
         );
         assert!(middle < std::time::Duration::from_millis(5), "{middle:?}");
+    }
+
+    #[test]
+    fn what_easykey_sends_does_not_overtake_a_key() {
+        let key = KeyOnItsWay::default();
+        assert!(!key.must_wait());
+        key.let_go();
+        assert!(key.must_wait());
+        assert!(key.arrived(), "it goes on with the next event");
+        assert!(!key.must_wait());
+        key.let_go();
+        assert!(!key.arrived(), "nothing waited");
     }
 
     #[test]

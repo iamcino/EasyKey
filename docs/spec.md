@@ -333,12 +333,17 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
 - 2.0 rule:
   - The TSF path uses the input scope (`IS_PASSWORD`) and the text
     store's password attribute.
+    A browser moves the focus in another process and still speaks for the
+    field from before right after Tab. Until it names another kind of
+    field, or for 100 ms, keys stay raw there, 600 ms on a computer with
+    less than a quarter of its time idle. The next key puts the marks right.
   - The hook path checks the native control class plus the style. For
     fields without a window of their own (browsers, WPF, Electron) a
     worker thread asks UI Automation for the focused element's
     `IsPassword`. It reads no name, value or text.
   - While that answer is on its way, keys stay raw. A busy app is
-    asked again for 1 s, or 10 s when its window has answered before. One
+    asked again for 1 s, or 10 s when its window has answered before
+    or belongs to a browser. One
     that still names the field from before the Tab or click, or has not
     told of a move, is asked again for 200 ms, or 1 s when it was slow.
     After Tab it is asked for 800 ms, or 3 s when it was slow, and another
@@ -495,7 +500,8 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
   front, and when the switch keys lead to Vietnamese or Mixed. Not in games
   nor where EasyKey is off. Where the user has English (United States), ENG
   goes with the English mode and VIE with the other two, both ways: choosing
-  one in Windows changes the mode. After the person leaves EasyKey for
+  one in Windows changes the mode. In the list of Windows EasyKey carries
+  an E under ENG and a V under VIE. After the person leaves EasyKey for
   another keyboard, only they, or the switch keys, bring it back.
 - Changes apply immediately over IPC. No restart is needed.
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.

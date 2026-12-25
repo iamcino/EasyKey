@@ -549,6 +549,8 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
             let action = TrayAction::from_i32(raw);
             match action {
                 TrayAction::ShowSettings | TrayAction::ShowByTray => {
+                    // The first click of a double click has opened it.
+                    panel.close();
                     if let Some(ui) = weak.upgrade() {
                         // The first page, unless the window is open already.
                         if !ui.window().is_visible() {
@@ -713,7 +715,8 @@ fn show_by_tray<C: ComponentHandle + 'static>(
     let weak = ui.as_weak();
     let _ = slint::spawn_local(async move {
         let Some(ui) = weak.upgrade() else { return };
-        if ui.window().winit_window().await.is_ok() {
+        // It may be closed again by then, as the panel is by a double click.
+        if ui.window().winit_window().await.is_ok() && ui.window().is_visible() {
             place(&ui);
             cino_ui::window::bring_to_front(ui.window());
         }

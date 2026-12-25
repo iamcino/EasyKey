@@ -136,14 +136,28 @@ jobs:
         timeout-minutes: 8
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact through_the_text_service
-      - name: Type into a page in Edge through the hook
-        timeout-minutes: 10
+      - name: Write down what EasyKey says
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture edge_through_the_hook
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shell = Get-Process EasyKey
+          $path = $shell.Path
+          $shell | Stop-Process
+          $shell | Wait-Process
+          # Not -RedirectStandardError: that ends with this step.
+          python -c "import os, subprocess, sys; subprocess.Popen([sys.argv[1], '--tray'], stderr=open(os.path.join(os.environ['RUNNER_TEMP'], 'easykey.log'), 'wb'), creationflags=subprocess.DETACHED_PROCESS)" $path
+          Start-Sleep 5
+          Get-Process EasyKey | Format-List Path
+      # The text service first: Edge is slowest the first time it opens.
       - name: Type into a page in Edge through the text service
         timeout-minutes: 10
         if: ${{ !cancelled() }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture edge_through_the_text_service
+      - name: Type into a page in Edge through the hook
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture edge_through_the_hook
       - name: Type into the address bar of Edge through the hook
         timeout-minutes: 4
         if: ${{ !cancelled() }}
@@ -188,6 +202,10 @@ jobs:
           name: EasyKey-Setup-test
           path: dist/EasyKey-Setup-*.exe
           retention-days: 14
+      - name: What EasyKey said
+        if: ${{ always() }}
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP\easykey.log" -ErrorAction SilentlyContinue
       - name: What the text service said
         if: ${{ always() }}
         shell: pwsh
