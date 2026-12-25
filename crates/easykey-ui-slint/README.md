@@ -105,7 +105,7 @@ session: `OSError: screen grab failed`).
 | Private memory, trial shell open | 11.3, 11.1, 10.0, 10.1, 11.4 MB - median 11.1 MB (5 runs) |
 | Private memory, feature build | tray-only 7.8-8.1 MB (3 runs); window open 13.1 MB; +60 s after 5th close 12.7 MB; +240 s 12.6 MB (the 2-minute self-restart of 2.1.0 is not in the trial path, so memory stays) |
 | CPU at rest, feature build | 0 ms in 20 s with window open, and 0 ms in 20 s hidden (GetProcessTimes) |
-| Exe size | trial 13,224,960 B; EasyKey.exe with feature 22,781,952 B; EasyKey.exe shipped (no feature) 22,988,288 B; installer not built, not measured |
+| Exe / installer size | trial 13,224,960 B; EasyKey.exe with feature 22,781,952 B; EasyKey.exe shipped (no feature) 22,988,288 B; unsigned installer (`easykey2-setup.exe`, payload = shipped EasyKey.exe + x64 TIP, compressed) 21,646,848 B. The release installer could not be built here: `tools/package.py` needs a signing certificate and this machine has none in `CurrentUser\My` (`Cannot find path 'Cert:\CurrentUser\My\...'`), and the i686 target for `easykey-tip32.dll` is not installed, so the unsigned size understates the real one |
 | UI code size | 1,574 lines (`easykey-ui-slint` lib+bin+Slint, `trial_shell.rs`, `trial_host.rs`) |
 
 Frame pacing over 7 s of page/mode switching, and anything needing a
@@ -154,4 +154,14 @@ display reports 64 Hz.
   and UI Automation sees only ~10 realised rows (virtualised), but
   wheel input cannot reach the window in this session and Slint
   exposes no ScrollPattern, so smoothness is unverified.
-- The installer size: only the single exes are measured.
+- The signed release installer: blocked on a signing certificate
+  (none on this machine) and the i686 TIP target; only the unsigned
+  installer above was measured.
+- Side-by-side composites for all four materials are in `renders/`
+  (`side-m0..m3-*.png`): the window side is the Appearance page as
+  captured in this session, so for Glass/Paper/Ink it documents the
+  stale first-frame core picture (mean abs diff 10.9 / 26.4 / 18.9
+  against the core renders; dark Ink 203 because the window never
+  repainted dark), not a material match. Only the main-page
+  Porcelain pair (`side-porcelain-light.png`, 1.96/255) is a
+  like-for-like match.
