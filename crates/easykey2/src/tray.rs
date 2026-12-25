@@ -178,8 +178,9 @@ pub mod native {
     }
 
     pub struct TrayController {
-        pub tray: TrayIcon,
-        pub native_menu: NativeTrayMenu,
+        /// None where the person wants no icon.
+        tray: Option<TrayIcon>,
+        native_menu: NativeTrayMenu,
         marks: SharedPixelBuffer<Rgba8Pixel>,
         dark: bool,
         mark: Mark,
@@ -197,29 +198,36 @@ pub mod native {
             cino_ui::windows::set_menu_theme(dark);
             let native_menu = NativeTrayMenu::build(settings).ok()?;
             let mark = mark_for(settings, false);
-            let tray = TrayIconBuilder::new()
-                .with_menu(Box::new(native_menu.menu.clone()))
-                .with_menu_on_left_click(false)
-                .with_tooltip("EasyKey")
-                .with_icon(icon(&marks, mark)?)
-                .build()
-                .ok()?;
-            Some(Self {
-                tray,
+            let mut controller = Self {
+                tray: None,
                 native_menu,
                 marks,
                 dark,
                 mark,
                 legacy_notice: None,
-            })
+            };
+            if settings.tray_icon {
+                controller.tray = Some(controller.icon_beside_the_clock(settings)?);
+            }
+            Some(controller)
+        }
+
+        fn icon_beside_the_clock(&self, settings: &Settings) -> Option<TrayIcon> {
+            TrayIconBuilder::new()
+                .with_menu(Box::new(self.native_menu.menu.clone()))
+                .with_menu_on_left_click(false)
+                .with_tooltip(super::tooltip_text(settings, self.legacy_notice))
+                .with_icon(icon(&self.marks, self.mark)?)
+                .build()
+                .ok()
         }
 
         /// Legacy guard verdict for the tooltip; applied immediately.
         pub fn set_legacy_notice(&mut self, notice: Option<&'static str>, settings: &Settings) {
             self.legacy_notice = notice;
-            let _ = self
-                .tray
-                .set_tooltip(Some(super::tooltip_text(settings, notice)));
+            if let Some(tray) = &self.tray {
+                let _ = tray.set_tooltip(Some(super::tooltip_text(settings, notice)));
+            }
         }
 
         pub fn sync(&mut self, settings: &Settings, dark: bool, new_version: bool) {
@@ -230,15 +238,24 @@ pub mod native {
             self.native_menu.sync(settings);
 
             let mark = mark_for(settings, new_version);
+            if !settings.tray_icon {
+                self.tray = None;
+                self.mark = mark;
+                return;
+            }
+            let Some(tray) = &self.tray else {
+                self.mark = mark;
+                self.tray = self.icon_beside_the_clock(settings);
+                return;
+            };
             if self.mark != mark {
                 if let Some(icon) = icon(&self.marks, mark) {
-                    if self.tray.set_icon(Some(icon)).is_ok() {
+                    if tray.set_icon(Some(icon)).is_ok() {
                         self.mark = mark;
                     }
                 }
             }
-            let tip = super::tooltip_text(settings, self.legacy_notice);
-            let _ = self.tray.set_tooltip(Some(tip));
+            let _ = tray.set_tooltip(Some(super::tooltip_text(settings, self.legacy_notice)));
         }
     }
 

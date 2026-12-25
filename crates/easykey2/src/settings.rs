@@ -127,6 +127,8 @@ pub struct Settings {
     pub warn_other_ime: bool,
     /// Choose EasyKey among the keyboards of Windows (`keyboard.rs`).
     pub choose_keyboard: bool,
+    /// The icon beside the clock. Without it EasyKey opens from the Start menu.
+    pub tray_icon: bool,
     pub auto_update: bool,
     pub modern_marks: bool,
     pub only_two_modes: bool,
@@ -191,6 +193,7 @@ impl Default for Settings {
             run_as_admin: false,
             warn_other_ime: true,
             choose_keyboard: true,
+            tray_icon: true,
             auto_update: true,
             modern_marks: false,
             only_two_modes: false,
@@ -575,6 +578,7 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             defaults.choose_keyboard,
             &mut repairs,
         ),
+        tray_icon: obj_bool(obj, "tray_icon", defaults.tray_icon, &mut repairs),
         auto_update: obj_bool(obj, "auto_update", defaults.auto_update, &mut repairs),
         modern_marks: obj_bool(obj, "modern_marks", defaults.modern_marks, &mut repairs),
         only_two_modes: obj_bool(obj, "only_two_modes", defaults.only_two_modes, &mut repairs),
@@ -841,6 +845,7 @@ mod tests {
         assert!(s.start_with_windows);
         assert!(s.warn_other_ime);
         assert!(s.choose_keyboard);
+        assert!(s.tray_icon);
         assert!(!s.modern_marks);
         assert!(!s.only_two_modes);
         assert!(!s.shortcuts_in_english);

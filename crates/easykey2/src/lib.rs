@@ -809,6 +809,7 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     ui.set_run_as_admin(settings.run_as_admin);
     ui.set_warn_other_ime(settings.warn_other_ime);
     ui.set_choose_keyboard(settings.choose_keyboard);
+    ui.set_tray_icon(settings.tray_icon);
     ui.set_auto_update(settings.auto_update);
     ui.set_modern_marks(settings.modern_marks);
     ui.set_free_mark(settings.free_mark);
@@ -1065,6 +1066,7 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                     "start_with_windows" => settings.start_with_windows = value,
                     "warn_other_ime" => settings.warn_other_ime = value,
                     "choose_keyboard" => settings.choose_keyboard = value,
+                    "tray_icon" => settings.tray_icon = value,
                     "auto_update" => settings.auto_update = value,
                     "modern_marks" => settings.modern_marks = value,
                     "free_mark" => settings.free_mark = value,

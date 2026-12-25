@@ -470,6 +470,7 @@ export component SystemPage inherits VerticalLayout {
     in-out property <bool> run-as-admin;
     in-out property <bool> warn-other-ime;
     in-out property <bool> choose-keyboard;
+    in-out property <bool> tray-icon;
     in-out property <bool> auto-update;
     in property <string> app-version;
     in property <string> update-status;
@@ -504,6 +505,13 @@ export component SystemPage inherits VerticalLayout {
             subtitle: Lang.t("ENG và VIE của Windows đi theo chế độ gõ", "ENG and VIE of Windows follow the mode");
             checked <=> root.choose-keyboard;
             toggled(v) => { root.bool-setting-changed("choose_keyboard", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Hiện icon EasyKey ở khay", "Show the EasyKey icon in the tray");
+            subtitle: Lang.t("Khi tắt, mở EasyKey từ Start menu", "When off, open EasyKey from the Start menu");
+            checked <=> root.tray-icon;
+            toggled(v) => { root.bool-setting-changed("tray_icon", v); }
         }
         RowLine { }
         EasyKeyToggleRow {
