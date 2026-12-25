@@ -4,7 +4,6 @@
 use super::{known_folder, link, machine, quoted, registry, Handle, Wide};
 use crate::legacy::{is_legacy_image, run_value_points_to_legacy, LEGACY_RUN_VALUES};
 use crate::names::*;
-use crate::season;
 use std::io;
 use std::path::{Path, PathBuf};
 use windows::core::{s, w, BOOL, GUID, PCWSTR};
@@ -62,7 +61,7 @@ pub fn set_autostart(shell: Option<&Path>) -> io::Result<()> {
 /// `None` leaves the setting as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choices {
-    /// A name from [`MATERIALS`], or [`CHRISTMAS`].
+    /// A name from [`MATERIALS`], or from [`SEASONS`].
     pub material: Option<String>,
     pub start_with_windows: Option<bool>,
 }
@@ -97,14 +96,19 @@ pub fn take_choices() -> Choices {
     }
 }
 
-/// The material that this user's settings name now.
-pub fn material_in_use() -> Option<String> {
+/// The material that this user's settings name now, or the season if they
+/// chose the one it is.
+pub fn material_in_use(season: Option<&str>) -> Option<String> {
     let settings = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, SETTINGS_VALUE)?;
     let settings: serde_json::Value = serde_json::from_str(&settings).ok()?;
-    if settings.get("christmas").and_then(|on| on.as_bool()) == Some(true) && season::is_now() {
-        return Some(CHRISTMAS.to_owned());
+    let text = |key| settings.get(key).and_then(|value| value.as_str());
+    // Up to 2.0.4 there was one season.
+    let christmas = settings.get("christmas").and_then(|on| on.as_bool()) == Some(true);
+    let chosen = text("season").or(christmas.then_some(SEASONS[0]));
+    if chosen.is_some() && chosen == season {
+        return chosen.map(str::to_owned);
     }
-    Some(settings.get("material")?.as_str()?.to_owned())
+    text("material").map(str::to_owned)
 }
 
 /// Writes the logo of the keyboard, V or E, that the taskbar shows. False if

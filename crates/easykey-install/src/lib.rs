@@ -7,7 +7,7 @@ pub mod legacy;
 pub mod manifest;
 pub mod names;
 pub mod package;
-pub mod season;
+pub mod today;
 mod task;
 
 pub use task::task_xml;

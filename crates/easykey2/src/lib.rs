@@ -828,7 +828,7 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
         ColorMode::Dark => 2,
     });
     ui.set_material(look::shown(settings));
-    ui.set_season(easykey_install::season::is_now());
+    ui.set_season(look::season_now().is_some());
 
     let english = settings.in_english();
     let vi = !english;

@@ -1,6 +1,6 @@
 //! How the windows look: the material, light or dark, and the marks.
 
-use crate::settings::{ColorMode, MaterialKind, Mode, Settings};
+use crate::settings::{ColorMode, MaterialKind, Mode, Season, Settings};
 use crate::{Logo, Material, Theme};
 use slint::{ComponentHandle, Global, Image, Model};
 
@@ -36,6 +36,9 @@ where
         ColorMode::Windows => crate::windows_dark_mode().unwrap_or(true),
     });
     material.set_kind(shown(settings));
+    if let Some(season) = season_now() {
+        material.set_season(season);
+    }
     material.set_notice_sounds(settings.sounds);
     material.set_touch_sounds(false);
     // The colour of what the kit draws without a material: the focus ring,
@@ -43,23 +46,41 @@ where
     theme.set_accent(material.get_fill());
 }
 
-/// Christmas, after the materials in the kit.
+/// The seasons, after the materials in the kit.
 pub const CHRISTMAS: i32 = 4;
+pub const TET: i32 = 5;
 
-/// What the windows look like now: the material, or Christmas in its season.
-pub fn shown(settings: &Settings) -> i32 {
-    if settings.christmas && easykey_install::season::is_now() {
-        CHRISTMAS
-    } else {
-        index_of(settings.material)
-    }
+/// The season it is, one of these two, or none.
+pub fn season_now() -> Option<i32> {
+    let (year, month, day) = easykey_install::today::today();
+    cino_ui::season::on(year, month, day).map(|kind| match kind {
+        cino_ui::material::Kind::Tet => TET,
+        _ => CHRISTMAS,
+    })
 }
 
-/// The person chose this one. Christmas leaves the material as it was, for
+/// What the windows look like now: the material, or the season that the
+/// person chose, in its days.
+pub fn shown(settings: &Settings) -> i32 {
+    let chosen = match settings.season {
+        Season::None => None,
+        Season::Christmas => Some(CHRISTMAS),
+        Season::Tet => Some(TET),
+    };
+    chosen
+        .filter(|_| chosen == season_now())
+        .unwrap_or_else(|| index_of(settings.material))
+}
+
+/// The person chose this one. A season leaves the material as it was, for
 /// the days after it.
 pub fn choose(settings: &mut Settings, index: i32) {
-    settings.christmas = index == CHRISTMAS;
-    if !settings.christmas {
+    settings.season = match index {
+        CHRISTMAS => Season::Christmas,
+        TET => Season::Tet,
+        _ => Season::None,
+    };
+    if settings.season == Season::None {
         settings.material = from_index(index);
     }
 }
@@ -91,4 +112,20 @@ pub fn play_mode(settings: &Settings) {
         Mode::English => Cue::English,
     };
     play(cino_ui::material::Kind::from_index(shown(settings)), cue);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Off Windows the day is always Christmas.
+    #[test]
+    fn a_season_shows_in_its_days_only() {
+        let mut settings = Settings::default();
+        choose(&mut settings, 2);
+        choose(&mut settings, CHRISTMAS);
+        assert_eq!(shown(&settings), CHRISTMAS);
+        choose(&mut settings, TET);
+        assert_eq!(shown(&settings), 2);
+    }
 }

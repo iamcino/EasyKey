@@ -26,8 +26,9 @@ pub const CHOSEN_START: &str = "SetupStartWithWindows";
 /// The materials as the settings name them. The icons of the shell have the
 /// same order.
 pub const MATERIALS: [&str; 4] = ["porcelain", "glass", "paper", "ink"];
-/// The seasonal theme, a choice beside the materials. It has no icon.
-pub const CHRISTMAS: &str = "christmas";
+/// The seasonal themes, each a choice beside the materials in its days. They
+/// have no icon.
+pub const SEASONS: [&str; 2] = ["christmas", "tet"];
 /// The kill switch the TIP reads, and the version it was set for.
 pub const PASS_THROUGH: &str = "PassThrough";
 pub const PASS_THROUGH_FOR: &str = "PassThroughFor";
