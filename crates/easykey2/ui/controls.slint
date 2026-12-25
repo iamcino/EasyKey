@@ -185,6 +185,8 @@ export component EasyKeyConfirmSheet inherits Rectangle {
     /// Esc, where the second button does something too.
     callback dismissed();
     in property <bool> asks: false;
+    /// The first button is the one to press: it can be taken back.
+    in property <bool> safe: false;
     out property <bool> confirm-has-focus: confirm-button.has-focus;
     out property <bool> cancel-has-focus: cancel-button.has-focus;
 
@@ -193,7 +195,7 @@ export component EasyKeyConfirmSheet inherits Rectangle {
     accessible-role: AccessibleRole.region;
     accessible-label: root.heading;
 
-    init => { cancel-button.take-focus(); }
+    init => { if (root.safe) { confirm-button.take-focus(); } else { cancel-button.take-focus(); } }
 
     Rectangle { background: Theme.scrim; }
     TouchArea { }
@@ -254,12 +256,12 @@ export component EasyKeyConfirmSheet inherits Rectangle {
                     alignment: end;
                     confirm-button := MaterialButton {
                         text: root.confirm-text;
-                        primary: self.has-focus;
+                        primary: self.has-focus || (root.safe && !cancel-button.has-focus);
                         clicked => { root.confirmed(); }
                     }
                     cancel-button := MaterialButton {
                         text: root.cancel-text;
-                        primary: !confirm-button.has-focus;
+                        primary: self.has-focus || (!root.safe && !confirm-button.has-focus);
                         clicked => { root.cancelled(); }
                     }
                 }

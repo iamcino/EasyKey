@@ -26,7 +26,7 @@ fn main() {
 mod app {
     use easykey_install::names::{
         ADMIN_START_ARG, MACHINE_INSTALL_ARG as MACHINE_INSTALL, MATERIALS, NORMAL_START_ARG,
-        QUIET_UPDATE_ARG, SEASONS, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
+        QUIET_UPDATE_ARG, SEASONS, THEMES, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
     };
     use easykey_install::win::admin_start::{self, Task};
     use easykey_install::win::instance::quit_shell;
@@ -66,19 +66,18 @@ mod app {
         english: Option<bool>,
     }
 
-    /// The window counts the seasons after the materials.
     fn material_name(at: usize) -> &'static str {
-        let mut names = MATERIALS.iter().chain(&SEASONS);
-        names.nth(at).copied().unwrap_or(MATERIALS[0])
+        THEMES.get(at).copied().unwrap_or(THEMES[0])
     }
 
     /// The season it is, counted like that.
     fn season_now() -> Option<usize> {
         let (year, month, day) = easykey_install::today::today();
-        cino_ui::season::on(year, month, day).map(|kind| match kind {
-            cino_ui::material::Kind::Tet => MATERIALS.len() + 1,
-            _ => MATERIALS.len(),
-        })
+        let name = match cino_ui::season::on(year, month, day)? {
+            cino_ui::material::Kind::Tet => SEASONS[1],
+            _ => SEASONS[0],
+        };
+        THEMES.iter().position(|theme| *theme == name)
     }
 
     pub fn run() -> u32 {
@@ -194,7 +193,8 @@ mod app {
         if machine::is_wrong_processor() {
             return Err(Failure::WrongProcessor as u32);
         }
-        let icon = options.material.filter(|at| *at < MATERIALS.len());
+        let icon = options.material.map(material_name);
+        let icon = icon.and_then(|name| MATERIALS.iter().position(|own| *own == name));
         elevated(MACHINE_INSTALL, icon)?;
         // From here EasyKey is installed. A per-user step that fails does
         // not undo that: the shell repeats them when it starts.
@@ -338,9 +338,7 @@ mod app {
         let upgrade = machine::installed_shell().is_some();
         let season = season_now();
         let material = user::material_in_use(season.map(material_name))
-            .and_then(|name| {
-                (0..MATERIALS.len() + SEASONS.len()).find(|at| material_name(*at) == name)
-            })
+            .and_then(|name| THEMES.iter().position(|theme| *theme == name))
             .unwrap_or(0);
         let season = season.filter(|_| !options.uninstall);
         // In the season an update is a present. What the person chooses after

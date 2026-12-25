@@ -24,11 +24,12 @@ fn main() {
 fn describe_file() {
     // The first is the icon of the program. A shortcut can show any of them,
     // counted from 0 in the order of the materials.
-    const ICONS: [&str; 4] = [
+    const ICONS: [&str; 5] = [
         "../../assets/easykey.ico",
         "../../assets/easykey-glass.ico",
         "../../assets/easykey-paper.ico",
         "../../assets/easykey-ink.ico",
+        "../../assets/easykey-cinder.ico",
     ];
     for icon in ICONS {
         println!("cargo:rerun-if-changed={icon}");
@@ -41,6 +42,7 @@ fn describe_file() {
         .set_icon_with_id(ICONS[1], "2")
         .set_icon_with_id(ICONS[2], "3")
         .set_icon_with_id(ICONS[3], "4")
+        .set_icon_with_id(ICONS[4], "5")
         .set("FileDescription", "EasyKey")
         .set("ProductName", "EasyKey")
         .set("LegalCopyright", "© Cino")

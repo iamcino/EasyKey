@@ -25,10 +25,20 @@ pub const CHOSEN_MATERIAL: &str = "SetupMaterial";
 pub const CHOSEN_START: &str = "SetupStartWithWindows";
 /// The materials as the settings name them. The icons of the shell have the
 /// same order.
-pub const MATERIALS: [&str; 4] = ["porcelain", "glass", "paper", "ink"];
+pub const MATERIALS: [&str; 5] = ["porcelain", "glass", "paper", "ink", "cinder"];
 /// The seasonal themes, each a choice beside the materials in its days. They
 /// have no icon.
 pub const SEASONS: [&str; 2] = ["christmas", "tet"];
+/// All of them, each where the windows count it.
+pub const THEMES: [&str; 7] = [
+    MATERIALS[0],
+    MATERIALS[1],
+    MATERIALS[2],
+    MATERIALS[3],
+    SEASONS[0],
+    SEASONS[1],
+    MATERIALS[4],
+];
 /// The kill switch the TIP reads, and the version it was set for.
 pub const PASS_THROUGH: &str = "PassThrough";
 pub const PASS_THROUGH_FOR: &str = "PassThroughFor";
@@ -39,6 +49,9 @@ pub const USER_DATA_DIR: &str = "EasyKey";
 /// The V and the E that the taskbar shows for the keyboard, in that folder.
 /// `easykey-tip` registers these paths. The shell draws them in the theme.
 pub const KEYBOARD_ICONS: [&str; 2] = ["keyboard-v.ico", "keyboard-e.ico"];
+
+/// EasyKey Legacy keeps its settings there for us, in `%LOCALAPPDATA%`.
+pub const LEGACY_SETTINGS: &str = r"EasyKey Legacy\settings-export.json";
 
 /// Without a version (R-NAME-2); 1.x is EasyKey Legacy.
 pub const DISPLAY_NAME: &str = "EasyKey";

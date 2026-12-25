@@ -125,7 +125,7 @@ export component SettingsList inherits VerticalLayout {
         MaterialRow {
             text: Lang.t("Giao diện", "Appearance");
             icon: Fluent.sun;
-            value: Material.kind < 4 ? Material.names[Material.kind] : Material.season-name;
+            value: Material.kind < 4 ? Material.names[Material.kind] : Material.kind == 6 ? Material.cinder-name : Material.season-name;
             clicked => { root.open(3); }
         }
         MaterialRow {
@@ -418,9 +418,10 @@ export component AppearancePage inherits VerticalLayout {
     spacing: 14px;
     alignment: start;
 
-    changed material => { picker.current = min(root.material, 4); }
-    // The fifth place is the season's.
-    function pick(at: int) { root.int-setting-changed("material", at == 4 ? Material.season : at); }
+    changed material => { picker.current = root.place(); }
+    // The fifth place is Cinder's and the sixth the season's.
+    pure function place() -> int { return root.material < 4 ? root.material : root.material == 6 ? 4 : 5; }
+    function pick(at: int) { root.int-setting-changed("material", at == 4 ? 6 : at == 5 ? Material.season : at); }
 
     // All of them in the width of the window.
     property <length> art-size: 42px;
@@ -432,7 +433,7 @@ export component AppearancePage inherits VerticalLayout {
             padding-top: 14px;
             padding-bottom: 10px;
             Rectangle {
-                property <length> cell: root.season ? 68px : 82px;
+                property <length> cell: root.season ? 56px : 68px;
                 property <int> hovered: pointer.has-hover ? floor(pointer.mouse-x / (self.cell + 8px)) : -1;
                 property <bool> lit: self.hovered >= 0 && self.hovered != picker.current;
                 width: picker.width;
@@ -448,19 +449,22 @@ export component AppearancePage inherits VerticalLayout {
                 picker := MaterialPicker {
                     art-size: root.art-size;
                     cell: parent.cell;
+                    // Six have less room each: the long English name is a shorter one.
                     choices: root.season ? [
-                        { name: Material.names[0], art: Logo.at(0, Theme.dark, true, root.art) },
+                        { name: Lang.t(Material.names[0], "Ceramic"), art: Logo.at(0, Theme.dark, true, root.art) },
                         { name: Material.names[1], art: Logo.at(1, Theme.dark, true, root.art) },
                         { name: Material.names[2], art: Logo.at(2, Theme.dark, true, root.art) },
                         { name: Material.names[3], art: Logo.at(3, Theme.dark, true, root.art) },
+                        { name: Material.cinder-name, art: Logo.at(6, Theme.dark, true, root.art) },
                         { name: Material.season == 5 ? "Tết" : Lang.t("Noel", "Xmas"), art: Logo.at(Material.season, Theme.dark, true, root.art) },
                     ] : [
                         { name: Material.names[0], art: Logo.at(0, Theme.dark, true, root.art) },
                         { name: Material.names[1], art: Logo.at(1, Theme.dark, true, root.art) },
                         { name: Material.names[2], art: Logo.at(2, Theme.dark, true, root.art) },
                         { name: Material.names[3], art: Logo.at(3, Theme.dark, true, root.art) },
+                        { name: Material.cinder-name, art: Logo.at(6, Theme.dark, true, root.art) },
                     ];
-                    current: min(root.material, 4);
+                    current: root.place();
                     selected(i) => { root.pick(i); }
                 }
                 // The kit's picker does not show what the pointer is over.
@@ -516,6 +520,10 @@ export component SystemPage inherits VerticalLayout {
     callback update-now();
     callback update-later();
     callback request-reset-settings();
+    // EasyKey Legacy left its settings, or they were imported.
+    in property <bool> legacy-found;
+    in property <bool> legacy-imported;
+    callback legacy-clicked();
 
     spacing: 14px;
     alignment: start;
@@ -592,6 +600,19 @@ export component SystemPage inherits VerticalLayout {
             subtitle: Lang.t("Khi bạn không dùng máy", "While you are not using the PC");
             checked <=> root.install-updates;
             toggled(v) => { root.bool-setting-changed("install_updates", v); }
+        }
+    }
+
+    if root.legacy-found || root.legacy-imported: Card {
+        title: "EasyKey Legacy";
+        EasyKeyRow {
+            title: Lang.t("Mang cài đặt cũ sang", "Bring your old settings");
+            subtitle: root.legacy-imported ? Lang.t("Đã mang sang", "Done")
+                : Lang.t("Kiểu gõ, bảng gõ tắt, lựa chọn theo ứng dụng", "Input method, shortcuts, choices for each app");
+            MaterialButton {
+                text: root.legacy-imported ? Lang.t("Hoàn tác", "Undo") : Lang.t("Xem trước", "Preview");
+                clicked => { root.legacy-clicked(); }
+            }
         }
     }
 

@@ -436,6 +436,7 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         #[cfg(windows)]
         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
+        ui.set_legacy_found(easykey2::legacy_file().is_some());
         ui.show()?;
     }
 
@@ -596,6 +597,7 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
                     panel.close();
                     if let Some(ui) = weak.upgrade() {
                         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
+                        ui.set_legacy_found(easykey2::legacy_file().is_some());
                         // The first page, unless the window is open already.
                         if !ui.window().is_visible() {
                             ui.invoke_go_home();
@@ -1157,6 +1159,7 @@ fn wire_onboarding(
 
     let weak_onboarding = onboarding.as_weak();
     let weak_settings = settings_window.as_weak();
+    let weak_legacy = weak_settings.clone();
     let finish = Rc::new(move |open_settings: bool| {
         let Some(ob) = weak_onboarding.upgrade() else {
             return;
@@ -1183,6 +1186,16 @@ fn wire_onboarding(
             // With no tray icon this window is the only way to EasyKey.
             if open_settings || tray_cell.borrow().is_none() {
                 cino_ui::window::bring_to_front(settings_ui.window());
+            }
+        }
+    });
+    onboarding.set_legacy_found(easykey2::legacy_file().is_some());
+    onboarding.on_open_legacy({
+        let (finish, settings_ui) = (finish.clone(), weak_legacy);
+        move || {
+            finish(true);
+            if let Some(ui) = settings_ui.upgrade() {
+                ui.invoke_show_legacy();
             }
         }
     });

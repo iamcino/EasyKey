@@ -521,8 +521,9 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.
 
 ### 5.2 Settings from EasyKey Legacy
-Planned, not in 2.0.0: an import that runs only when asked for and never
-changes Legacy. Design:
+Settings › System and the welcome window offer it where a newer Legacy has
+left a copy of its settings. It shows what will change, changes it when asked,
+and can be undone. Legacy itself is never changed:
 [`design/settings-migration.md`](design/settings-migration.md).
 
 ---
@@ -533,8 +534,9 @@ changes Legacy. Design:
 - **Material:** the windows, the tray icon and the sounds are porcelain,
   glass, paper or ink, light or dark. The installer asks for it first, and
   Appearance changes it.
-- **Season:** from 1 December to 6 January a Christmas theme is a fifth
-  choice. Afterwards the material from before comes back. An update in the
+- **Season:** from 1 December to 6 January a Christmas theme is one more
+  choice, and a Tết theme from two weeks before the lunar new year to a week
+  after it. Afterwards the material from before comes back. An update in the
   season shows it while it installs and then asks which theme to keep.
 - **Window:** 440 wide, no sidebar. The first page shows and changes the
   mode, the switch keys, the input method and the encoding, and leads to

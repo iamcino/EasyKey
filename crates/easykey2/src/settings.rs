@@ -87,6 +87,7 @@ setting_enum!(MaterialKind, MaterialKind::Porcelain,
     Glass => "glass",
     Paper => "paper",
     Ink => "ink",
+    Cinder => "cinder",
 );
 setting_enum!(ColorMode, ColorMode::Windows,
     Windows => "windows",
@@ -154,6 +155,9 @@ pub struct Settings {
     /// Apps EasyKey leaves alone.
     pub off_apps: Vec<String>,
     pub onboarding_completed: bool,
+    /// The last import from EasyKey Legacy, while it can be undone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imported: Option<crate::legacy_import::Undo>,
 }
 
 impl Settings {
@@ -227,6 +231,7 @@ impl Default for Settings {
             .map(String::from)
             .to_vec(),
             onboarding_completed: false,
+            imported: None,
         }
     }
 }
@@ -624,6 +629,9 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             defaults.onboarding_completed,
             &mut repairs,
         ),
+        imported: obj
+            .get("imported")
+            .and_then(|undo| serde_json::from_value(undo.clone()).ok()),
     };
     LoadedSettings { settings, repairs }
 }

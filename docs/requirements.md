@@ -51,14 +51,14 @@ Not in 2.0.0. Design:
 | ID | Requirement |
 |---|---|
 | R-MIG-1 | 2.0 **offers** to import Legacy settings. The import runs only when the user asks for it, never automatically, silently or by default. |
-| R-MIG-2 | The importer is **read-only on Legacy**: it opens `HKCU\Software\EasyKey` for read only and never writes, renames or deletes Legacy state. Going back to Legacy always finds Legacy settings unchanged. |
-| R-MIG-3 | A **preview** lists what will be imported, what stays at the 2.0 value, and what is not imported with the reason, before anything changes. Cancel, Esc and X import nothing. |
-| R-MIG-4 | **Carries:** input method, code table, V/EV/E mode, free-mark, the shortcut list (merged, 2.0 wins on collision), per-app mode and code table, and typing toggles whose meaning is unchanged in 2.0. Each item is carried only once its Legacy encoding is known from observation. |
-| R-MIG-5 | **Never carries:** autostart, install location, update settings and channel, the answer to the move offer, run-as-administrator, hotkey bindings (shown as hints), window/UI state, and anything whose encoding is not known. |
-| R-MIG-6 | Apply is **two-phase and crash-safe**: backup, then `applying`, then apply, then `applied`. An interrupted apply rolls back on the next start and is never re-applied automatically. |
-| R-MIG-7 | **Rollback:** "Undo last import" restores the backed-up 2.0 values exactly and removes the shortcuts the import added. Legacy, untouched, is the rollback that always works. |
+| R-MIG-2 | The importer is **read-only on Legacy**: it reads the file that Legacy writes for it and never writes, renames or deletes Legacy state. Going back to Legacy always finds Legacy settings unchanged. |
+| R-MIG-3 | A **preview** lists what will change before anything changes. Cancel, Esc and X import nothing. |
+| R-MIG-4 | **Carries:** input method, code table, V/EV/E mode, free-mark, the shortcut list (merged, 2.0 wins on collision), per-app mode and code table, and typing toggles whose meaning is unchanged in 2.0. |
+| R-MIG-5 | **Never carries:** autostart, install location, update settings and channel, the answer to the move offer, run-as-administrator, hotkey bindings (shown as hints), window/UI state, and anything that EasyKey does not know. |
+| R-MIG-6 | Apply is **one write** of the settings file, together with what is needed to undo it. An interrupted import leaves the settings as they were. |
+| R-MIG-7 | **Undo** takes back what the import changed and the shortcuts it added. What the person changed since then stays. |
 | R-MIG-8 | Re-running the import is idempotent. Migration logs carry item names, actions and counts only, never shortcut text, app names or values. |
-| R-MIG-9 | Clean-room: the Legacy value map comes only from comparing the registry before and after a change. No guessed encoding is ever read (rule M0). |
+| R-MIG-9 | Clean-room: Legacy translates its settings itself, into a format agreed by both. EasyKey never reads how Legacy stores them. An unknown value is skipped. |
 
 ## 4. Packaging, signing, distribution
 

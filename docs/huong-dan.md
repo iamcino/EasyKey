@@ -15,6 +15,10 @@ EasyKey nằm ở khay hệ thống, cạnh đồng hồ. Bấm vào biểu tư�
 > [!IMPORTANT]
 > Máy đang bật **Smart App Control** không cho phần mềm tự ký chạy. Trên máy đó hãy dùng [EasyKey Legacy](https://github.com/iamcino/EasyKey-Legacy).
 
+### Đang dùng EasyKey Legacy
+
+Mở EasyKey Legacy bản 1.6.8 trở lên một lần. Sau đó, ở cửa sổ chào mừng hoặc Cài đặt › Hệ thống, chọn mang cài đặt từ EasyKey Legacy. EasyKey cho xem trước kiểu gõ, bảng gõ tắt và lựa chọn từng ứng dụng sẽ mang sang. Không ưng thì bấm **Hoàn tác** ở cùng chỗ đó.
+
 ## Ba chế độ
 
 | Biểu tượng | Chế độ | Dùng khi |

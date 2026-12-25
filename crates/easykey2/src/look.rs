@@ -46,11 +46,12 @@ where
     theme.set_accent(material.get_fill());
 }
 
-/// The seasons, after the materials in the kit.
+/// The seasons, and the material that the kit counts after them.
 pub const CHRISTMAS: i32 = 4;
 pub const TET: i32 = 5;
+pub const CINDER: i32 = 6;
 
-/// The season it is, one of these two, or none.
+/// The season it is, one of the two, or none.
 pub fn season_now() -> Option<i32> {
     let (year, month, day) = easykey_install::today::today();
     cino_ui::season::on(year, month, day).map(|kind| match kind {
@@ -91,6 +92,7 @@ pub fn index_of(material: MaterialKind) -> i32 {
         MaterialKind::Glass => 1,
         MaterialKind::Paper => 2,
         MaterialKind::Ink => 3,
+        MaterialKind::Cinder => CINDER,
     }
 }
 
@@ -99,6 +101,7 @@ pub fn from_index(index: i32) -> MaterialKind {
         1 => MaterialKind::Glass,
         2 => MaterialKind::Paper,
         3 => MaterialKind::Ink,
+        CINDER => MaterialKind::Cinder,
         _ => MaterialKind::Porcelain,
     }
 }
@@ -127,5 +130,7 @@ mod tests {
         assert_eq!(shown(&settings), CHRISTMAS);
         choose(&mut settings, TET);
         assert_eq!(shown(&settings), 2);
+        choose(&mut settings, CINDER);
+        assert_eq!(shown(&settings), CINDER);
     }
 }

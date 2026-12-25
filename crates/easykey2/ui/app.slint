@@ -145,6 +145,19 @@ export component SettingsWindow inherits Window {
     callback update-now();
     callback update-later();
     callback reset-settings();
+    in property <bool> legacy-found;
+    in property <bool> legacy-imported;
+    // What would change, one line each; empty where the file is unreadable.
+    in property <string> legacy-preview;
+    in property <bool> legacy-same;
+    callback preview-legacy();
+    callback import-legacy(/* undo */ bool);
+    in-out property <bool> legacy-confirm-open: false;
+    public function show-legacy() {
+        root.page = 4;
+        if (!root.legacy-imported) { root.preview-legacy(); }
+        root.legacy-confirm-open = true;
+    }
 
     in-out property <int> page: 0;
     in-out property <int> mode: 0;
@@ -231,6 +244,8 @@ export component SettingsWindow inherits Window {
         : Material.kind == 1 ? (Theme.dark ? #0c0f33 : #f7f7fe)
         : Material.kind == 2 ? (Theme.dark ? #221008 : #f7e2c8)
         : Material.kind == 3 ? (Theme.dark ? #14141a : #f7f7f5)
+        : Material.kind == 5 ? (Theme.dark ? #0f0806 : #ede8df)
+        : Material.kind == 6 ? (Theme.dark ? #242120 : #ece8e3)
         : (Theme.dark ? #101d1a : #e2eae6);
 
     // Back to the first page, with nothing over it.
@@ -242,6 +257,7 @@ export component SettingsWindow inherits Window {
         root.game-sheet-open = false;
         root.off-sheet-open = false;
         root.reset-confirm-open = false;
+        root.legacy-confirm-open = false;
     }
     property <bool> sheet-open: root.shortcut-sheet-open || root.word-sheet-open || root.learned-sheet-open
         || root.game-sheet-open || root.off-sheet-open;
@@ -425,6 +441,9 @@ export component SettingsWindow inherits Window {
                             update-now => { root.update-now(); }
                             update-later => { root.update-later(); }
                             request-reset-settings => { root.reset-confirm-open = true; }
+                            legacy-found: root.legacy-found;
+                            legacy-imported: root.legacy-imported;
+                            legacy-clicked => { root.show-legacy(); }
                         }
                     }
                     if root.page == 5: Page {
@@ -609,6 +628,25 @@ export component SettingsWindow inherits Window {
         confirmed => { root.shortcut-file-question = ""; root.shortcut-file-answered(true); }
         cancelled => { root.shortcut-file-question = ""; root.shortcut-file-answered(false); }
         dismissed => { root.shortcut-file-question = ""; }
+    }
+    if root.legacy-confirm-open: EasyKeyConfirmSheet {
+        safe: !root.legacy-imported;
+        property <bool> nothing: !root.legacy-imported && root.legacy-preview == "";
+        heading: root.legacy-imported ? Lang.t("Bỏ phần đã mang sang?", "Undo the import?")
+            : root.legacy-same ? Lang.t("Hai bên đã giống nhau", "Both are already the same")
+            : self.nothing ? Lang.t("Không đọc được cài đặt cũ", "Your old settings cannot be read")
+            : Lang.t("Mang cài đặt từ EasyKey Legacy?", "Import from EasyKey Legacy?");
+        body: root.legacy-imported ? Lang.t("Cài đặt về như trước. Những gì bạn sửa sau đó vẫn giữ.", "Your settings go back. What you changed since then stays.")
+            : root.legacy-same ? Lang.t("Không có gì để mang sang.", "There is nothing to import.")
+            : self.nothing ? Lang.t("Mở EasyKey Legacy bản mới nhất một lần rồi thử lại.", "Open the latest EasyKey Legacy once, then try again.")
+            : root.legacy-preview;
+        confirm-text: root.legacy-imported ? Lang.t("Hoàn tác", "Undo")
+            : root.legacy-same || self.nothing ? "OK" : Lang.t("Mang sang", "Import");
+        confirmed => {
+            root.legacy-confirm-open = false;
+            if (root.legacy-imported || root.legacy-preview != "") { root.import-legacy(root.legacy-imported); }
+        }
+        cancelled => { root.legacy-confirm-open = false; }
     }
     if root.reset-confirm-open: EasyKeyConfirmSheet {
         heading: Lang.t("Đặt lại mọi cài đặt?", "Reset all settings?");

@@ -16,7 +16,7 @@
 | [`spec.md`](spec.md) | **How it behaves**: typing, dictionaries, settings, windows, checks (`C-*`) |
 | [`architecture.md`](architecture.md) | **How it is built**: parts, who types where, messages, storage, installer, updater |
 | [`design/private-dictionary.md`](design/private-dictionary.md) | The user's own word list |
-| [`design/settings-migration.md`](design/settings-migration.md) | Planned: settings from EasyKey Legacy |
+| [`design/settings-migration.md`](design/settings-migration.md) | Settings from EasyKey Legacy |
 | [`ipc-schema.json`](ipc-schema.json) | Messages between the text service and the app |
 | [`../corpus/README.md`](../corpus/README.md) | Typing cases and their checker |
 

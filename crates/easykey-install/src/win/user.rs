@@ -39,6 +39,15 @@ pub fn user_data_dir() -> io::Result<PathBuf> {
     Ok(known_folder(&FOLDERID_LocalAppData)?.join(USER_DATA_DIR))
 }
 
+/// What EasyKey Legacy wrote for EasyKey to read, if it did.
+pub fn legacy_settings() -> Option<String> {
+    let folder = known_folder(&FOLDERID_LocalAppData).ok()?;
+    let file = folder.join(LEGACY_SETTINGS);
+    // 10,000 shortcuts of the longest kind do not fit; no real table is near.
+    let small = std::fs::metadata(&file).ok()?.len() <= 16 << 20;
+    small.then(|| std::fs::read_to_string(file).ok())?
+}
+
 /// Start with Windows, in the tray.
 pub fn set_autostart(shell: Option<&Path>) -> io::Result<()> {
     match shell {
