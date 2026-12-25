@@ -184,9 +184,8 @@ fn ask_windows(switch: &str) -> std::io::Result<()> {
     }
 }
 
-/// The graphics card draws the windows, but not what AMD builds into its
-/// processors: there a window was seen to stay empty (Radeon 780M), and no
-/// error said so. The processor itself draws then.
+/// The graphics card draws the windows, through Direct3D 12. It has started
+/// before the first window opens, so where it cannot, the processor draws.
 ///
 /// `in_tray` when no window opens by itself: see [`make_windows`].
 pub fn select_backend(in_tray: bool) {
@@ -195,21 +194,30 @@ pub fn select_backend(in_tray: bool) {
     };
 
     MAKE_WINDOWS.store(!in_tray, Ordering::Relaxed);
-    let mut backend = slint::BackendSelector::new()
-        .with_winit_custom_application_handler(OnlyTheTray)
-        .with_winit_window_attributes_hook(|window| {
-            // Windows gives round corners a shadow, around the whole window.
-            window.with_corner_preference(if OWN_SHADOW.get() {
-                CornerPreference::DoNotRound
-            } else {
-                CornerPreference::Round
+    let backend = || {
+        slint::BackendSelector::new()
+            .with_winit_custom_application_handler(OnlyTheTray)
+            .with_winit_window_attributes_hook(|window| {
+                // Windows gives round corners a shadow, around the whole window.
+                window.with_corner_preference(if OWN_SHADOW.get() {
+                    CornerPreference::DoNotRound
+                } else {
+                    CornerPreference::Round
+                })
             })
-        });
+    };
     // Whoever names a renderer gets it.
-    if std::env::var_os("SLINT_BACKEND").is_none() && is_built_in_amd_in_use() {
-        backend = backend.renderer_name("software".into());
-    }
-    if let Err(error) = backend.select() {
+    let selected = if std::env::var_os("SLINT_BACKEND").is_some() {
+        backend().select()
+    } else {
+        let by_card = cino_ui::windows::graphics()
+            .is_some_and(|card| backend().require_wgpu_30(card).select().is_ok());
+        if by_card {
+            return;
+        }
+        backend().renderer_name("software".into()).select()
+    };
+    if let Err(error) = selected {
         // Slint picks its own then, without the handler.
         tracing::warn!(%error, "backend");
     }
@@ -302,58 +310,4 @@ pub fn watch_light_and_dark(changed: impl Fn() + Send + 'static) {
     let _ = std::thread::Builder::new()
         .name("easykey2-colours".into())
         .spawn(watch);
-}
-
-/// Is a screen connected to graphics that AMD built into the processor?
-fn is_built_in_amd_in_use() -> bool {
-    use windows_sys::Win32::Graphics::Gdi::{
-        EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP,
-    };
-    (0..)
-        .map_while(|index| {
-            let mut device = DISPLAY_DEVICEW {
-                cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
-                ..Default::default()
-            };
-            // SAFETY: the pointer is to a local whose size is set.
-            let found = unsafe { EnumDisplayDevicesW(std::ptr::null(), index, &mut device, 0) };
-            (found != 0).then_some(device)
-        })
-        .filter(|device| device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP != 0)
-        .any(|device| {
-            is_built_in_amd(
-                &String::from_utf16_lossy(&device.DeviceID),
-                &String::from_utf16_lossy(&device.DeviceString),
-            )
-        })
-}
-
-/// Windows tells the maker but not whether it is a card. The names do: "AMD
-/// Radeon 780M Graphics", "AMD Radeon RX 7800 XT", "AMD Radeon Pro W7600".
-fn is_built_in_amd(id: &str, name: &str) -> bool {
-    id.contains("VEN_1002")
-        && (name.contains("Graphics") || !["RX", "Pro"].iter().any(|card| name.contains(card)))
-}
-
-#[cfg(test)]
-mod card_tests {
-    use super::is_built_in_amd;
-
-    #[test]
-    fn a_card_is_told_from_what_is_in_the_processor() {
-        let amd = r"PCI\VEN_1002&DEV_15BF&SUBSYS_00000000&REV_C1";
-        for (name, built_in) in [
-            ("AMD Radeon 780M Graphics", true),
-            ("AMD Radeon(TM) Graphics", true),
-            ("AMD Radeon(TM) RX Vega 11 Graphics", true),
-            ("AMD Radeon(TM) 890M", true),
-            ("AMD Radeon RX 7800 XT", false),
-            ("AMD Radeon RX 6600M", false),
-            ("AMD Radeon Pro W7600", false),
-        ] {
-            assert_eq!(is_built_in_amd(amd, name), built_in, "{name}");
-        }
-        let nvidia = r"PCI\VEN_10DE&DEV_2684&SUBSYS_00000000&REV_A1";
-        assert!(!is_built_in_amd(nvidia, "NVIDIA GeForce RTX 4090"));
-    }
 }

@@ -300,7 +300,11 @@ export component SettingsWindow inherits Window {
         frame: root.frame;
         maximized: root.maximized;
         // The scene of the material, where a page leaves room for it.
-        Ground { foot: !root.sheet-open && (root.page == 0 || root.page == 3 || root.page == 6 || root.page == 9) ? 104px : 0px; }
+        Ground {
+            // All of the scene for V, half for EV, none for E.
+            foot-stage: 2 - root.mode;
+            foot: !root.sheet-open && (root.page == 0 || root.page == 3 || root.page == 6 || root.page == 9) ? 104px : 0px;
+        }
         FocusScope {
             width: 100%;
             height: 100%;

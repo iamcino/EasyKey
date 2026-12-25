@@ -1,7 +1,7 @@
 // EasyKey's own rows and sheets, on the materials of cino-ui.
 
 import {
-    Theme, Lang, InputModality, FocusRing, ScrollBar, Icon, IconData, Fluent, Motion,
+    Theme, Lang, InputModality, FocusRing, ScrollBar, Icon, Fluent, Glyph, Motion,
     Material, MaterialPart, MaterialSurface, MaterialRule, MaterialRow, MaterialOption, MaterialSwitch, MaterialButton, MaterialField,
 } from "@cino-ui";
 import { Ground, Sheet } from "brand.slint";
@@ -146,7 +146,7 @@ export component ValueRow inherits MaterialRow {
 // A choice that opens in its place, and shuts once it is made.
 export component ChoiceRow inherits VerticalLayout {
     in property <string> text;
-    in property <IconData> icon;
+    in property <Glyph> glyph;
     in property <[string]> options;
     in-out property <int> current;
     in property <bool> rule: false;
@@ -154,7 +154,7 @@ export component ChoiceRow inherits VerticalLayout {
     public function shut() { row.open = false; }
     row := MaterialRow {
         text: root.text;
-        icon: root.icon;
+        glyph: root.glyph;
         rule: root.rule;
         value: root.options[root.current];
         expandable: true;

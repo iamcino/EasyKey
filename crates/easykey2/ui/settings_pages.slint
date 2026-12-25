@@ -1,7 +1,7 @@
 // The pages of the window.
 
 import {
-    Theme, Lang, Fluent, InputModality, Motion,
+    Theme, Lang, Glyphs, InputModality, Motion,
     Material, MaterialRow, MaterialSurface, MaterialButton, MaterialPicker, MaterialChoice, KeyCaps, KeyChoice, ModeCard,
 } from "@cino-ui";
 import { Card, RowLine, ValueRow, ChoiceRow, EasyKeyToggleRow, EasyKeyRow } from "controls.slint";
@@ -56,13 +56,13 @@ export component TypingPage inherits VerticalLayout {
     Card {
         MaterialRow {
             text: Lang.t("Chuyển bằng phím", "Switch keys");
-            icon: Fluent.keyboard;
+            glyph: Glyphs.keyboard;
             keys: root.switch-keys;
             clicked => { root.change-switch-keys(); }
         }
         ChoiceRow {
             text: Lang.t("Kiểu gõ", "Input method");
-            icon: Fluent.edit;
+            glyph: Glyphs.edit;
             options: ["Telex", "VNI", "Simple Telex"];
             current <=> root.input-method;
             rule: true;
@@ -70,7 +70,7 @@ export component TypingPage inherits VerticalLayout {
         }
         ChoiceRow {
             text: Lang.t("Bảng mã", "Encoding");
-            icon: Fluent.language;
+            glyph: Glyphs.letters;
             options: ["Unicode", "TCVN3", "VNI Windows"];
             current <=> root.encoding;
             rule: true;
@@ -78,18 +78,18 @@ export component TypingPage inherits VerticalLayout {
         }
         MaterialRow {
             text: Lang.t("Gõ tắt", "Shortcuts");
-            icon: Fluent.flash;
+            glyph: Glyphs.bolt;
             value: root.shortcut-count;
             clicked => { root.open(1); }
         }
         MaterialRow {
             text: Lang.t("Chuyển mã", "Convert text");
-            icon: Fluent.sync;
+            glyph: Glyphs.convert;
             clicked => { root.open(8); }
         }
         MaterialRow {
             text: Lang.t("Cài đặt", "Settings");
-            icon: Fluent.settings;
+            glyph: Glyphs.settings;
             rule: false;
             clicked => { root.open(9); }
         }
@@ -106,38 +106,38 @@ export component SettingsList inherits VerticalLayout {
     Card {
         MaterialRow {
             text: Lang.t("Cách gõ", "Typing");
-            icon: Fluent.edit;
+            glyph: Glyphs.edit;
             value: Lang.t("Dấu, Esc, số chế độ", "Marks, Esc, modes");
             clicked => { root.open(5); }
         }
         MaterialRow {
             text: Lang.t("Từ riêng", "Words");
-            icon: Fluent.document;
+            glyph: Glyphs.words;
             value: Lang.t("Tên riêng, thuật ngữ", "Names, jargon");
             clicked => { root.open(7); }
         }
         MaterialRow {
             text: Lang.t("Ứng dụng", "Apps");
-            icon: Fluent.apps;
+            glyph: Glyphs.apps;
             value: Lang.t("Game, nơi không gõ", "Games, where to stay off");
             clicked => { root.open(2); }
         }
         MaterialRow {
             text: Lang.t("Giao diện", "Appearance");
-            icon: Fluent.sun;
+            glyph: Glyphs.appearance;
             value: Material.kind < 4 ? Material.names[Material.kind] : Material.kind == 6 ? Material.cinder-name : Material.season-name;
             clicked => { root.open(3); }
         }
         MaterialRow {
             text: Lang.t("Hệ thống", "System");
-            icon: Fluent.power;
+            glyph: Glyphs.power;
             value: root.new-version != "" ? Lang.t("Có bản ", "New version ") + root.new-version
                 : Lang.t("Khởi động, cập nhật", "Startup, updates");
             clicked => { root.open(4); }
         }
         MaterialRow {
             text: Lang.t("Giới thiệu", "About");
-            icon: Fluent.info;
+            glyph: Glyphs.info;
             value: root.app-version;
             rule: false;
             clicked => { root.open(6); }

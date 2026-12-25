@@ -310,19 +310,25 @@ mod app {
         }
     }
 
-    /// The processor draws this window, never the graphics card. A driver that
-    /// draws nothing reports no error, and then there is a window without
-    /// anything in it and no way to install.
+    /// The graphics card draws, through Direct3D 12, or the processor where no
+    /// card starts. OpenGL never does: a driver was seen to draw nothing with
+    /// it and to report no error, and then there is no way to install.
     fn select_backend() {
         use slint::winit_030::winit::platform::windows::{
             CornerPreference, WindowAttributesExtWindows,
         };
-        let _ = slint::BackendSelector::new()
-            .renderer_name("software".into())
-            .with_winit_window_attributes_hook(|window| {
+        let backend = || {
+            slint::BackendSelector::new().with_winit_window_attributes_hook(|window| {
                 window.with_corner_preference(CornerPreference::Round)
             })
-            .select();
+        };
+        let named = std::env::var_os("SLINT_BACKEND").is_some();
+        let by_card = !named
+            && cino_ui::windows::graphics()
+                .is_some_and(|card| backend().require_wgpu_30(card).select().is_ok());
+        if !by_card {
+            let _ = backend().renderer_name("software".into()).select();
+        }
     }
 
     fn show(options: Options) -> Result<u32, slint::PlatformError> {
