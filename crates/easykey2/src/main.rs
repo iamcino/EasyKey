@@ -168,11 +168,13 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let notice_window = notice_window.clone();
         let weak = ui.as_weak();
-        easykey2::system_win::wire_admin_switch(&ui, shell.clone(), move |text| {
+        let tell = move |text: &str| {
             if let Some(ui) = weak.upgrade() {
                 notice_window.tell(text, notice_look(&ui));
             }
-        });
+        };
+        easykey2::system_win::wire_admin_switch(&ui, shell.clone(), tell.clone());
+        easykey2::system_win::wire_update_switch(&ui, shell.clone(), tell);
     }
 
     let hotkey_dialog = Rc::new(RefCell::new(None::<HeldHotkeyDialog>));
@@ -388,9 +390,18 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(windows)]
     if easykey2::update_win::is_installed() {
         easykey2::update_win::sync_autostart(&shell.settings.borrow());
+        // The installer did this for who ran it. Others on this PC come here.
+        use easykey_install::win::user;
+        if let Err(error) = user::replace_old_keyboards() {
+            tracing::warn!(%error, "the keyboards of an older version stay");
+        }
+        let shell_path = std::env::current_exe();
+        if let Err(error) = shell_path.and_then(|path| user::renew_desktop_link(&path)) {
+            tracing::warn!(%error, "the link on the desktop starts an older version");
+        }
         if !onboarding_complete {
             // Once per user: later the list in Windows settings is theirs.
-            if let Err(error) = easykey_install::win::user::set_keyboard(true) {
+            if let Err(error) = user::set_keyboard(true) {
                 tracing::warn!(%error, "keyboard was not added to this user's list");
             }
         }
@@ -408,6 +419,8 @@ fn main() -> Result<(), slint::PlatformError> {
         onboarding = None;
     } else if let Some(ob) = onboarding.as_mut() {
         apply_settings_to_onboarding(ob, &shell.settings.borrow());
+        #[cfg(windows)]
+        ob.set_on_desktop(easykey_install::win::user::is_on_desktop());
         easykey2::apply_windows_motion_preference(ob);
         #[cfg(windows)]
         wire_onboarding(
@@ -421,6 +434,8 @@ fn main() -> Result<(), slint::PlatformError> {
         wire_onboarding(ob, shell.clone(), &ui);
         ob.show()?;
     } else {
+        #[cfg(windows)]
+        ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
         ui.show()?;
     }
 
@@ -503,6 +518,9 @@ fn sync_tray(
         let new_version = !ui.get_new_version().version.is_empty();
         let dark = ui.global::<easykey2::Theme>().get_dark();
         tray.sync(&shell.settings.borrow(), dark, new_version);
+        if easykey2::update_win::is_installed() && tray.draw_keyboard(&shell.settings.borrow()) {
+            easykey2::keyboard::win::show_logo_again();
+        }
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
 }
@@ -524,6 +542,22 @@ fn show_state(ui: &SettingsWindow, shell: &Shell, tray_cell: &TrayCell) {
 
 #[cfg(windows)]
 fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
+    {
+        let shell = shell.clone();
+        let tray_cell = tray_cell.clone();
+        let weak = ui.as_weak();
+        ui.on_colours_changed(move || {
+            if let Some(ui) = weak.upgrade() {
+                show_state(&ui, &shell, &tray_cell);
+            }
+        });
+        let weak = std::sync::Mutex::new(ui.as_weak());
+        easykey2::system_win::watch_light_and_dark(move || {
+            if let Ok(weak) = weak.lock() {
+                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_colours_changed());
+            }
+        });
+    }
     // Keep the native menu in step after Settings writes. No polling timer is
     // involved: this is a direct callback from the write path.
     {
@@ -557,6 +591,7 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
                     // The first click of a double click has opened it.
                     panel.close();
                     if let Some(ui) = weak.upgrade() {
+                        ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
                         // The first page, unless the window is open already.
                         if !ui.window().is_visible() {
                             ui.invoke_go_home();
@@ -635,7 +670,7 @@ impl TrayPanel {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
         use slint::winit_030::{EventResult, WinitWindowAccessor};
 
-        let Ok(window) = easykey2::TrayWindow::new() else {
+        let Ok(window) = easykey2::system_win::with_own_shadow(easykey2::TrayWindow::new) else {
             return;
         };
         easykey2::apply_windows_motion_preference(&window);
@@ -1095,6 +1130,26 @@ fn wire_onboarding(
             );
         });
     }
+
+    {
+        let shell = shell.clone();
+        let weak = settings_window.as_weak();
+        onboarding.on_tray_icon_changed(move |wanted| {
+            shell.settings.borrow_mut().tray_icon = wanted;
+            shell.save_and_publish();
+            if let Some(ui) = weak.upgrade() {
+                apply_settings_to_window(&ui, &shell.settings.borrow());
+                ui.invoke_settings_applied();
+            }
+        });
+    }
+    let weak = onboarding.as_weak();
+    onboarding.on_on_desktop_changed(move |wanted| {
+        let there = easykey2::put_on_desktop(wanted);
+        if let Some(ui) = weak.upgrade() {
+            ui.set_on_desktop(there);
+        }
+    });
 
     let weak_onboarding = onboarding.as_weak();
     let weak_settings = settings_window.as_weak();

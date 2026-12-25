@@ -1522,10 +1522,11 @@ fn compose_keys(raw: &[char], ctx: &Context, at_break: bool) -> String {
                 out.extend(&raw[f..l]);
                 return out;
             }
-            // An English word (`theme`) shows its keys until the word break.
+            // An English word (`manga`) shows its keys until the word break.
             let wait = !at_break && ctx.dictionary && {
-                let keys: String = core.iter().collect();
-                dict::is_english(&keys.to_ascii_lowercase())
+                let keys = core.iter().collect::<String>().to_ascii_lowercase();
+                dict::is_english(&keys)
+                    && !(ctx.mode == Mode::V && dict::is_vietnamese_first(&keys))
             };
             let moved = late_marks(core, ctx).filter(|_| !wait);
             let core = moved.as_deref().unwrap_or(core);
@@ -2397,7 +2398,13 @@ impl Engine {
         match self.previous {
             Some(Lang::Vi) => !name && dict::is_late_vietnamese(keys, &self.word_before()),
             Some(Lang::En) => false,
-            None => self.ctx.mode == Mode::V && matches!(keys, "did" | "dad" | "dads"),
+            // Nothing tells the language yet. Who chose V means Vietnamese,
+            // the more so when marks may stand anywhere.
+            None => {
+                self.ctx.mode == Mode::V
+                    && (dict::is_vietnamese_first(keys)
+                        || (self.ctx.free_mark && !name && dict::is_late_vietnamese(keys, "")))
+            }
         }
     }
 

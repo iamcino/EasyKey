@@ -1,6 +1,6 @@
-/// The scheduled task behind "Run as administrator": `shell` with the
-/// highest rights `user` has, when asked and for as long as it likes.
-pub fn task_xml(user: &str, shell: &str) -> String {
+/// A scheduled task that runs `program` with the highest rights `user` has,
+/// when asked and for as long as it likes.
+pub fn task_xml(user: &str, program: &str, arguments: &str) -> String {
     let escaped = |text: &str| {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -24,13 +24,13 @@ pub fn task_xml(user: &str, shell: &str) -> String {
     <Priority>5</Priority>
   </Settings>
   <Actions Context="Author"><Exec>
-    <Command>{shell}</Command>
-    <Arguments>{by_task} $(Arg0)</Arguments>
+    <Command>{program}</Command>
+    <Arguments>{arguments}</Arguments>
   </Exec></Actions>
 </Task>"#,
         user = escaped(user),
-        shell = escaped(shell),
-        by_task = crate::names::SHELL_BY_TASK_ARG,
+        program = escaped(program),
+        arguments = escaped(arguments),
     )
 }
 
@@ -38,7 +38,7 @@ pub fn task_xml(user: &str, shell: &str) -> String {
 mod tests {
     #[test]
     fn a_path_cannot_add_to_the_task() {
-        let xml = super::task_xml("S-1-5-21-1", r"C:\R&D <x>\EasyKey.exe");
+        let xml = super::task_xml("S-1-5-21-1", r"C:\R&D <x>\EasyKey.exe", "--by-task $(Arg0)");
         assert!(xml.contains(r"<Command>C:\R&amp;D &lt;x&gt;\EasyKey.exe</Command>"));
         assert!(xml.contains("<Arguments>--by-task $(Arg0)</Arguments>"));
     }

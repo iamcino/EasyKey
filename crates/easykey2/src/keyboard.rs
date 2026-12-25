@@ -205,6 +205,21 @@ pub mod win {
             .then(|| keyboard.language.is_english())
     }
 
+    /// The logo of the keyboard is another one. The taskbar reads it again
+    /// when the keyboard changes, so that goes to the other language and back.
+    pub fn show_logo_again() {
+        use easykey_install::win::user::{leave_keyboard_for_a_moment, select_keyboard};
+        let Some(english) = leave_keyboard_for_a_moment() else {
+            return;
+        };
+        CHOSEN.set(Some(Instant::now()));
+        slint::Timer::single_shot(Duration::from_millis(50), move || {
+            if let Err(error) = select_keyboard(english) {
+                tracing::warn!(%error, "the keyboard did not come back");
+            }
+        });
+    }
+
     pub fn switched(ipc: &Rc<ShellIpc>, english: bool) {
         let choose = keyboard_of(thread_in_front(), ipc).is_some_and(|keyboard| {
             KEEPER.with_borrow_mut(|keeper| keeper.switched(keyboard, english))

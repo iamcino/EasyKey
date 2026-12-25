@@ -278,6 +278,12 @@ static LATE_VIETNAMESE: Exceptions = &[
     ("these", &[]),
 ];
 
+/// Those of them that are Vietnamese in V mode with no word before them too:
+/// `thêm`, `thế` and `thể` are among the most common words there are.
+pub fn is_vietnamese_first(keys: &str) -> bool {
+    matches!(keys, "dad" | "dads" | "did" | "theme" | "there" | "these")
+}
+
 pub fn is_late_vietnamese(keys: &str, before: &str) -> bool {
     is_listed(LATE_VIETNAMESE, keys, before)
 }

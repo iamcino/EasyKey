@@ -809,7 +809,9 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
     ui.set_run_as_admin(settings.run_as_admin);
     ui.set_warn_other_ime(settings.warn_other_ime);
     ui.set_choose_keyboard(settings.choose_keyboard);
+    ui.set_tray_icon(settings.tray_icon);
     ui.set_auto_update(settings.auto_update);
+    ui.set_install_updates(settings.install_updates);
     ui.set_modern_marks(settings.modern_marks);
     ui.set_free_mark(settings.free_mark);
     ui.set_combining_marks(settings.combining_marks);
@@ -993,6 +995,38 @@ where
     timer
 }
 
+/// Adds or takes away the link on the desktop. Says whether it is there.
+pub fn put_on_desktop(wanted: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use easykey_install::win::user;
+        let shell = std::env::current_exe().ok().filter(|_| wanted);
+        if let Err(error) = user::set_on_desktop(shell.as_deref()) {
+            tracing::warn!(%error, "the link on the desktop was not changed");
+        }
+        user::is_on_desktop()
+    }
+    #[cfg(not(windows))]
+    {
+        wanted
+    }
+}
+
+/// Opens an address in the browser, or a page of Windows Settings.
+fn open_address(address: &'static str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("cmd")
+            .args(["/c", "start", "", address])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    let _ = address;
+}
+
 fn app_list(settings: &mut Settings, off: bool) -> &mut Vec<String> {
     if off {
         &mut settings.off_apps
@@ -1038,6 +1072,19 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                 }
                 return;
             }
+            if key == "install_updates" && value {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_install_updates_wanted();
+                }
+                return;
+            }
+            // The link itself is the setting.
+            if key == "on_desktop" {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_on_desktop(put_on_desktop(value));
+                }
+                return;
+            }
             {
                 let mut settings = shell.settings.borrow_mut();
                 match key.as_str() {
@@ -1065,7 +1112,9 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                     "start_with_windows" => settings.start_with_windows = value,
                     "warn_other_ime" => settings.warn_other_ime = value,
                     "choose_keyboard" => settings.choose_keyboard = value,
+                    "tray_icon" => settings.tray_icon = value,
                     "auto_update" => settings.auto_update = value,
+                    "install_updates" => settings.install_updates = value,
                     "modern_marks" => settings.modern_marks = value,
                     "free_mark" => settings.free_mark = value,
                     "combining_marks" => settings.combining_marks = value,
@@ -1267,14 +1316,12 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
             }
         });
     }
-    ui.on_open_spelling(|| {
-        #[cfg(windows)]
-        {
-            let _ = std::process::Command::new("cmd")
-                .args(["/c", "start", "", "ms-settings:spellchecking"])
-                .spawn();
-        }
-    });
+    // "Typing", where the red lines are switched. For an address Windows does
+    // not know it shows its first page.
+    ui.on_open_spelling(|| open_address("ms-settings:typing"));
+    ui.on_open_portal(|| open_address("https://app.cino.work/easykey"));
+    ui.on_open_github(|| open_address("https://github.com/iamcino/EasyKey"));
+    ui.on_open_gitlab(|| open_address("https://gitlab.com/cino-group/easykey"));
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     {
         let shell = shell.clone();
@@ -1315,6 +1362,7 @@ pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) 
         InputMethod::SimpleTelex => 2,
     });
     ui.set_ui_language(settings.in_english().into());
+    ui.set_tray_icon(settings.tray_icon);
     ui.global::<Lang>().set_english(settings.in_english());
     look::dress(ui, settings);
 }

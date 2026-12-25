@@ -24,13 +24,17 @@ fn main() {
 
 #[cfg(windows)]
 mod app {
-    use easykey_install::names::{ADMIN_START_ARG, CHRISTMAS, MATERIALS, NORMAL_START_ARG};
+    use easykey_install::names::{
+        ADMIN_START_ARG, CHRISTMAS, MACHINE_INSTALL_ARG as MACHINE_INSTALL, MATERIALS,
+        NORMAL_START_ARG, QUIET_UPDATE_ARG, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
+    };
     use easykey_install::season;
+    use easykey_install::win::admin_start::{self, Task};
     use easykey_install::win::instance::quit_shell;
     use easykey_install::win::machine::{self, Failure, Package};
     #[allow(unused_imports)] // Without a package there is nothing to unpack.
     use easykey_install::win::packed::Packed;
-    use easykey_install::win::{admin_start, user};
+    use easykey_install::win::user;
     use easykey_setup::{Lang, Material, SetupState, SetupWindow, Theme};
     use slint::ComponentHandle;
     use std::cell::Cell;
@@ -46,7 +50,6 @@ mod app {
 
     const WRONG_USE: u32 = 2;
     const CANCELLED: u32 = 1223;
-    const MACHINE_INSTALL: &str = "--machine-install";
     const MACHINE_UNINSTALL: &str = "--machine-uninstall";
 
     #[derive(Clone, Copy, Default)]
@@ -83,15 +86,21 @@ mod app {
                     return code(machine_install(icon));
                 }
                 Some(MACHINE_UNINSTALL) => return code(machine::uninstall()),
-                Some(switch @ (ADMIN_START_ARG | NORMAL_START_ARG)) => {
+                Some(QUIET_UPDATE_ARG) => return code_of(quiet_update()),
+                Some(UPDATE_BY_TASK_ARG) => {
+                    return machine::update(PACKAGE.map_or("", |package| package.version))
+                        .is_err()
+                        .into();
+                }
+                Some(switch @ (ADMIN_START_ARG | NORMAL_START_ARG | UPDATES_ON_ARG)) => {
                     let who = arguments.next().and_then(|who| who.into_string().ok());
                     let (Some(who), Some(shell)) = (who, machine::installed_shell()) else {
                         return WRONG_USE;
                     };
-                    let result = if switch == ADMIN_START_ARG {
-                        admin_start::enable(&who, &shell)
-                    } else {
-                        admin_start::disable(&who)
+                    let result = match switch {
+                        ADMIN_START_ARG => admin_start::enable(Task::Shell, &who, &shell),
+                        UPDATES_ON_ARG => admin_start::enable(Task::Update, &who, &shell),
+                        _ => admin_start::disable(Task::Shell, &who),
                     };
                     return result.is_err().into();
                 }
@@ -180,6 +189,7 @@ mod app {
         elevated(MACHINE_INSTALL, icon)?;
         // From here EasyKey is installed. A per-user step that fails does
         // not undo that: the shell repeats them when it starts.
+        let _ = user::replace_old_keyboards();
         let _ = user::set_keyboard(true);
         if options.stop_legacy {
             let _ = user::stop_legacy_autostart();
@@ -199,6 +209,18 @@ mod app {
         if options.silent || options.update {
             start_shell(options, true);
         }
+        Ok(())
+    }
+
+    /// The installed setup program, started by the shell when the person lets
+    /// EasyKey update itself. The new shell does the per-user steps.
+    fn quiet_update() -> Result<(), u32> {
+        let shell = machine::installed_shell().ok_or(Failure::UninstallEntry as u32)?;
+        if !admin_start::update(&shell, Duration::from_secs(20 * 60)).unwrap_or(false) {
+            return Err(Failure::Files as u32);
+        }
+        quit_shell(Duration::from_secs(5));
+        start_shell(Options::default(), true);
         Ok(())
     }
 
@@ -229,6 +251,8 @@ mod app {
         }
         quit_shell(Duration::from_secs(5));
         let _ = user::set_autostart(None);
+        user::delete_keyboard_icons();
+        let _ = user::set_on_desktop(None);
         if options.delete_user_data {
             user::delete_user_data().map_err(|_| Failure::Files as u32)?;
         }

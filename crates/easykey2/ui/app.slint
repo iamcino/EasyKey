@@ -110,10 +110,15 @@ export component SettingsWindow inherits Window {
     // From the hook and the TIPs, handled on the event loop.
     callback switched-by-keys();
     callback tip-focus-changed();
+    // Windows or its taskbar turned light or dark.
+    callback colours-changed();
     // "Run as administrator" asks Windows, then answers with the wish and
     // whether it came true.
     callback admin-start-changed(bool);
     callback admin-start-done(bool, bool);
+    // The same for updates that install themselves. Off needs no answer.
+    callback install-updates-wanted();
+    callback install-updates-allowed(bool);
     callback open-shortcut-list();
     callback open-convert();
     callback shortcut-edit(string, string, string);
@@ -132,6 +137,9 @@ export component SettingsWindow inherits Window {
     callback word-restored(string);
     callback open-word-folder();
     callback open-spelling();
+    callback open-portal();
+    callback open-github();
+    callback open-gitlab();
     callback check-updates();
     in property <NewVersion> new-version;
     callback update-now();
@@ -175,7 +183,10 @@ export component SettingsWindow inherits Window {
     in-out property <bool> run-as-admin: false;
     in-out property <bool> warn-other-ime: true;
     in-out property <bool> choose-keyboard: true;
+    in-out property <bool> tray-icon: true;
+    in-out property <bool> on-desktop: false;
     in-out property <bool> auto-update: true;
+    in-out property <bool> install-updates: false;
     in property <string> app-version: "2.0.0";
     in property <string> update-status: Lang.t("Chưa kiểm tra", "Not checked yet");
     in property <bool> update-busy;
@@ -401,7 +412,10 @@ export component SettingsWindow inherits Window {
                             run-as-admin <=> root.run-as-admin;
                             warn-other-ime <=> root.warn-other-ime;
                             choose-keyboard <=> root.choose-keyboard;
+                            tray-icon <=> root.tray-icon;
+                            on-desktop <=> root.on-desktop;
                             auto-update <=> root.auto-update;
+                            install-updates <=> root.install-updates;
                             app-version: root.app-version;
                             update-status: root.update-status;
                             update-busy: root.update-busy;
@@ -451,7 +465,12 @@ export component SettingsWindow inherits Window {
                         top-inset: 4px;
                         fade-edges: true;
                         fade-color: root.fade;
-                        AboutPage { app-version: root.app-version; }
+                        AboutPage {
+                            app-version: root.app-version;
+                            open-portal => { root.open-portal(); }
+                            open-github => { root.open-github(); }
+                            open-gitlab => { root.open-gitlab(); }
+                        }
                     }
                 }
             }

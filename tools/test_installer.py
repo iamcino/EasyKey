@@ -22,8 +22,8 @@ RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 SERVER = rf"Software\Classes\CLSID\{CLSID}\InprocServer32"
 SERVER32 = rf"Software\Classes\WOW6432Node\CLSID\{CLSID}\InprocServer32"
 PROFILES = {
-    "Vietnamese": r"0x0000042a\{957A37A2-9335-4772-9085-22BECB33EFEB}",
-    "English": r"0x00000409\{DEA7702D-4FBA-49C7-91DF-DDFDA257656B}",
+    "Vietnamese": r"0x0000042a\{C05E734B-711D-4C23-ACD3-EA4A3789F197}",
+    "English": r"0x00000409\{77E45599-C4E1-4D16-8B6B-12DD2006551F}",
 }
 CTF = rf"Software\Microsoft\CTF\TIP\{CLSID}"
 HKLM, HKCU = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
@@ -185,18 +185,19 @@ def expect_installed(version):
     check(f"{version}: only this version's folder", sorted(p.name for p in ROOT.iterdir()) == [version], os.listdir(ROOT))
     check(f"{version}: 32-bit apps get theirs", value(HKLM, SERVER32) == str(folder / "easykey-tip32.dll"), value(HKLM, SERVER32))
     for language, profile in PROFILES.items():
-        listed = [value(HKLM, rf"{CTF}\LanguageProfile\{profile}", name) for name in ("Description", "IconFile")]
-        check(f"{version}: Windows lists the {language} keyboard by its name", listed == ["EasyKey", str(folder / "easykey-tip.dll")], ascii(listed))
-        # V, then E: under ENG the keyboard types English.
-        index = value(HKLM, rf"{CTF}\LanguageProfile\{profile}", "IconIndex")
-        check(f"{version}: the {language} keyboard has its own letter", index == list(PROFILES).index(language), index)
+        name, icon = (value(HKLM, rf"{CTF}\LanguageProfile\{profile}", name) for name in ("Description", "IconFile"))
+        check(f"{version}: Windows lists the {language} keyboard by its name", name == "EasyKey", ascii(name))
+        # V, then E: under ENG the keyboard types English. Windows remembers
+        # the path until the person signs out, so no version may change it.
+        letter = "ve"[list(PROFILES).index(language)]
+        check(f"{version}: the {language} keyboard has its own letter", icon == rf"%LOCALAPPDATA%\EasyKey\keyboard-{letter}.ico", ascii(icon))
+        check(f"{version}: and Windows can read it", icons(os.path.expandvars(icon)) == 1, icon)
     names = sorted(path.name for path in folder.iterdir())
     check(f"{version}: its files", names == ["EasyKey-Setup.exe", "EasyKey.exe", "easykey-tip.dll", "easykey-tip32.dll"], names)
     shell = folder / "EasyKey.exe"
     check(f"{version}: Windows shows the name", description(shell) == "EasyKey", description(shell))
     for file in (shell, folder / "easykey-tip.dll"):
         check(f"{version}: {file.name} has an icon", icons(file) > 0)
-    check(f"{version}: easykey-tip.dll has the V and the E", icons(folder / "easykey-tip.dll") == 2, icons(folder / "easykey-tip.dll"))
     run_value = value(HKCU, RUN, "EasyKey2") or ""
     check(f"{version}: starts with Windows from here", str(folder) in run_value, run_value)
 
@@ -229,7 +230,7 @@ def main():
     listed = mentions(HKCU, r"Control Panel\International\User Profile", CLSID) + mentions(HKCU, r"Software\Microsoft\CTF", CLSID)
     check("keyboard is in this user's list", bool(listed))
     # The machine has English (United States), so it is there too.
-    check("and under English", any("DEA7702D" in entry.upper() for entry in listed), listed)
+    check("and under English", any("77E45599" in entry.upper() for entry in listed), listed)
     old_shell = shell_paths()
     check("the installed shell runs", old_shell == [str(ROOT / "2.0.0" / "EasyKey.exe")], old_shell)
     time.sleep(10)
@@ -247,6 +248,12 @@ def main():
     ctypes.windll.user32.SetCursorPos(work.right - 200, work.bottom + 10)
     panel = windows_after_clicks(WM_LBUTTONUP)
     check("the panel opens on the screen", len(panel) == 1 and panel[0][4] - panel[0][2] > 200 and panel[0][4] - 24 <= work.bottom, (panel, work.bottom))
+    # It draws its own shadow. With the one Windows adds to round corners, its
+    # clear edge shows as a pale frame.
+    corners = wintypes.DWORD()
+    asked = ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(panel[0][0]), 33, ctypes.byref(corners), 4)
+    print(f"corners of the panel: {corners.value} (answer {asked & 0xFFFFFFFF:#x})")
+    check("the panel has no shadow of Windows", asked != 0 or corners.value == 1, corners.value)
     left = windows_after_clicks(WM_LBUTTONUP)
     check("a second click closes it", not left, left)
     # The panel of the first click must not stay, or cover the window.
@@ -296,6 +303,7 @@ def main():
     check("administrator task gone", not admin_task())
     check("does not start with Windows", value(HKCU, RUN, "EasyKey2") is None)
     check("the person's data stays", (DATA / "private-dictionary.tsv").exists())
+    check("the logos of the keyboard do not", not list(DATA.glob("keyboard-*")), os.listdir(DATA))
     left = [m for key in (r"Control Panel\International", r"Software\Microsoft\CTF", r"Keyboard Layout") for m in mentions(HKCU, key, CLSID)]
     left += mentions(HKLM, r"Software\Microsoft\CTF", CLSID)
     check("nothing names the keyboard any more", not left, left)

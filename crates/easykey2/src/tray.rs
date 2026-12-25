@@ -122,6 +122,27 @@ pub fn cut_mark(all: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark, size: usize) ->
     (side, pixels)
 }
 
+/// The logo of the keyboard in the taskbar, V or E, as an icon file.
+pub fn keyboard_icon(
+    all: &SharedPixelBuffer<Rgba8Pixel>,
+    material: MaterialKind,
+    dark: bool,
+    english: bool,
+) -> Vec<u8> {
+    let mode = if english {
+        Mode::English
+    } else {
+        Mode::Vietnamese
+    };
+    let mark = Mark {
+        mode,
+        material,
+        dark,
+        new_version: false,
+    };
+    easykey_install::icon::ico(&SIZES.map(|size| cut_mark(all, mark, size)))
+}
+
 /// Tray tooltip text. While the Legacy guard holds, the notice wins
 /// over the mode label (every settings sync used to
 /// overwrite the notice with "EasyKey · V").
@@ -178,11 +199,14 @@ pub mod native {
     }
 
     pub struct TrayController {
-        pub tray: TrayIcon,
-        pub native_menu: NativeTrayMenu,
+        /// None where the person wants no icon.
+        tray: Option<TrayIcon>,
+        native_menu: NativeTrayMenu,
         marks: SharedPixelBuffer<Rgba8Pixel>,
         dark: bool,
         mark: Mark,
+        /// The material the keyboard was drawn in, for a dark taskbar or not.
+        keyboard: Option<(MaterialKind, bool)>,
         legacy_notice: Option<&'static str>,
     }
 
@@ -197,29 +221,59 @@ pub mod native {
             cino_ui::windows::set_menu_theme(dark);
             let native_menu = NativeTrayMenu::build(settings).ok()?;
             let mark = mark_for(settings, false);
-            let tray = TrayIconBuilder::new()
-                .with_menu(Box::new(native_menu.menu.clone()))
-                .with_menu_on_left_click(false)
-                .with_tooltip("EasyKey")
-                .with_icon(icon(&marks, mark)?)
-                .build()
-                .ok()?;
-            Some(Self {
-                tray,
+            let mut controller = Self {
+                tray: None,
                 native_menu,
                 marks,
                 dark,
                 mark,
+                keyboard: None,
                 legacy_notice: None,
-            })
+            };
+            if settings.tray_icon {
+                controller.tray = Some(controller.icon_beside_the_clock(settings)?);
+            }
+            Some(controller)
+        }
+
+        /// Draws the logo of the keyboard in the theme in use. True: it
+        /// changed, and the taskbar still shows the old one.
+        pub fn draw_keyboard(&mut self, settings: &Settings) -> bool {
+            let mark = mark_for(settings, false);
+            let look = (mark.material, mark.dark);
+            if self.keyboard == Some(look) {
+                return false;
+            }
+            let mut changed = false;
+            for english in [false, true] {
+                let icon = keyboard_icon(&self.marks, mark.material, mark.dark, english);
+                match easykey_install::win::user::write_keyboard_icon(english, &icon) {
+                    Ok(new) => changed |= new,
+                    Err(error) => {
+                        tracing::warn!(%error, "the logo of the keyboard was not written");
+                    }
+                }
+            }
+            self.keyboard = Some(look);
+            changed
+        }
+
+        fn icon_beside_the_clock(&self, settings: &Settings) -> Option<TrayIcon> {
+            TrayIconBuilder::new()
+                .with_menu(Box::new(self.native_menu.menu.clone()))
+                .with_menu_on_left_click(false)
+                .with_tooltip(super::tooltip_text(settings, self.legacy_notice))
+                .with_icon(icon(&self.marks, self.mark)?)
+                .build()
+                .ok()
         }
 
         /// Legacy guard verdict for the tooltip; applied immediately.
         pub fn set_legacy_notice(&mut self, notice: Option<&'static str>, settings: &Settings) {
             self.legacy_notice = notice;
-            let _ = self
-                .tray
-                .set_tooltip(Some(super::tooltip_text(settings, notice)));
+            if let Some(tray) = &self.tray {
+                let _ = tray.set_tooltip(Some(super::tooltip_text(settings, notice)));
+            }
         }
 
         pub fn sync(&mut self, settings: &Settings, dark: bool, new_version: bool) {
@@ -230,15 +284,24 @@ pub mod native {
             self.native_menu.sync(settings);
 
             let mark = mark_for(settings, new_version);
+            if !settings.tray_icon {
+                self.tray = None;
+                self.mark = mark;
+                return;
+            }
+            let Some(tray) = &self.tray else {
+                self.mark = mark;
+                self.tray = self.icon_beside_the_clock(settings);
+                return;
+            };
             if self.mark != mark {
                 if let Some(icon) = icon(&self.marks, mark) {
-                    if self.tray.set_icon(Some(icon)).is_ok() {
+                    if tray.set_icon(Some(icon)).is_ok() {
                         self.mark = mark;
                     }
                 }
             }
-            let tip = super::tooltip_text(settings, self.legacy_notice);
-            let _ = self.tray.set_tooltip(Some(tip));
+            let _ = tray.set_tooltip(Some(super::tooltip_text(settings, self.legacy_notice)));
         }
     }
 
@@ -357,5 +420,20 @@ mod tests {
             new_version: true,
         };
         assert_eq!(start(last, 32), (32, 5 * 92 + 60, 7 * 32));
+    }
+
+    /// What the taskbar shows before the shell has run once.
+    #[test]
+    fn the_first_logo_of_the_keyboard_is_the_porcelain_one() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/logo/tray.png");
+        let all = slint::Image::load_from_path(path.as_ref()).unwrap();
+        let all = all.to_rgba8().unwrap();
+        let first: [&[u8]; 2] = [
+            include_bytes!("../../../assets/keyboard-v.ico"),
+            include_bytes!("../../../assets/keyboard-e.ico"),
+        ];
+        for (english, icon) in [false, true].into_iter().zip(first) {
+            assert!(keyboard_icon(&all, MaterialKind::Porcelain, false, english) == icon);
+        }
     }
 }

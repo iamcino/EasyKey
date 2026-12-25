@@ -61,14 +61,11 @@ fn english_words_stay() {
             &[
                 ("data ", "data "),
                 ("banana ", "banana "),
-                ("theme ", "theme "),
-                ("these ", "these "),
                 ("baats reset ", "bất reset "),
                 ("ddooir theme ", "đổi theme "),
                 ("xem manga ", "xem manga "),
                 ("thanhf Maya ", "thành Maya "),
                 ("what did ", "what did "),
-                ("theme", "theme"),
             ],
         );
     }
@@ -87,8 +84,32 @@ fn some_of_them_are_vietnamese_in_a_vietnamese_sentence() {
             ],
         );
     }
-    check(Mode::V, &[("did ", "đi ")]);
-    check(Mode::Ev, &[("did ", "did ")]);
+    // With nothing before it the mode decides.
+    check(
+        Mode::V,
+        &[
+            ("did ", "đi "),
+            ("theme ", "thêm "),
+            ("Theme ", "Thêm "),
+            ("these ", "thế "),
+            ("there ", "thể "),
+            ("change theme ", "change theme "),
+            // At once as well.
+            ("theme", "thêm"),
+            ("themes ", "themes "),
+            ("therefore ", "therefore "),
+        ],
+    );
+    check(
+        Mode::Ev,
+        &[
+            ("did ", "did "),
+            ("theme ", "theme "),
+            ("theme", "theme"),
+            ("these ", "these "),
+            ("there ", "there "),
+        ],
+    );
 }
 
 #[test]

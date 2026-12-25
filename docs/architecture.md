@@ -80,6 +80,13 @@ EasyKey-Setup.exe (install, update, uninstall)
 - An in-proc COM server.
 - Registered under the TSF keyboard category, with a profile for vi-VN and
   one for en-US.
+- The logo of each profile is a file in the user's `%LOCALAPPDATA%\EasyKey`,
+  drawn by the shell. Windows keeps the path until the person signs out, so
+  it never changes. It reads the file again when the keyboard changes: after
+  a new theme the shell goes to the other profile and back.
+- The profiles up to 2.0.2 had their logo in the folder of the version, which
+  the next update removed. They stay registered so that each user's list can
+  be moved to the new ones; nothing adds them any more.
 - Composition through `ITfComposition`. Boundaries come from the text
   store.
 - The panic boundary goes to pass-through (R-PERF-2).
@@ -277,8 +284,19 @@ command line), `tools/package.py` (build and sign).
 - Polls the manifest 20 s after startup and every 6 h, GitHub first and
   then GitLab.
 - Downloads a newer package, verifies it, then shows the notice. Installs
-  only on click, after verifying again with the file locked against
+  on click, after verifying again with the file locked against
   changes until the installer ends.
+- "Install updates automatically" (off by default) needs administrator
+  rights once: the setup program registers a scheduled task
+  `EasyKey update <user SID>` that starts the installed setup program with
+  the user's highest rights. The task takes no arguments. It reads the
+  manifest itself, accepts only a newer version, and verifies the package in
+  a folder under Program Files before running it, so a program without
+  rights can use the task only to bring the newest EasyKey. The shell
+  starts it after two minutes without a key or the mouse, with no window
+  of its own open and no full-screen app. A version that did not install is
+  offered as usual. Switching off leaves the task, so switching on again
+  asks nothing; uninstalling deletes it.
 - Verifies sha256 and the signer. `WinVerifyTrust` answers "untrusted
   root" for an intact file with the house certificate; the signer's
   SHA-256 thumbprint must then be one compiled into the shell. On

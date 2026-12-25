@@ -39,8 +39,8 @@ use crate::{
 };
 
 pub const CLSID_TIP: GUID = GUID::from_u128(0xc79104b3_3d92_47d9_b892_b3e538ccf141);
-pub const PROFILE_VI: GUID = GUID::from_u128(0x957a37a2_9335_4772_9085_22becb33efeb);
-pub const PROFILE_EN: GUID = GUID::from_u128(0xdea7702d_4fba_49c7_91df_ddfda257656b);
+pub const PROFILE_VI: GUID = GUID::from_u128(0xc05e734b_711d_4c23_acd3_ea4a3789f197);
+pub const PROFILE_EN: GUID = GUID::from_u128(0x77e45599_c4e1_4d16_8b6b_12dd2006551f);
 
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
 static mut MODULE: HMODULE = HMODULE(std::ptr::null_mut());
@@ -426,7 +426,10 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 return Ok(());
             }
             let (text, commit) = match &self.action {
-                SessionAction::Update(t) => (t.clone(), false),
+                // Nothing is left of the word. The next Backspace is for the
+                // host, and Firefox drops it while a composition is open,
+                // even an empty one.
+                SessionAction::Update(t) => (t.clone(), t.is_empty()),
                 SessionAction::Commit(t) => (t.clone(), true),
                 SessionAction::CommitAndRevise(t, _) => (t.clone(), true),
                 SessionAction::Reopen { word, .. } => (word.clone(), false),
@@ -1139,22 +1142,27 @@ unsafe fn add_profile(
     profiles: &ITfInputProcessorProfiles,
     langid: u16,
     profile: &GUID,
-    dll: &str,
 ) -> Result<()> {
-    let (name, icon) = (wide(DISPLAY_NAME), wide(dll));
+    let (name, icon) = (wide(DISPLAY_NAME), wide(icon_of(langid)));
     let (name, icon) = (&name[..name.len() - 1], &icon[..icon.len() - 1]);
-    profiles.AddLanguageProfile(&CLSID_TIP, langid, profile, name, icon, icon_of(langid))
+    profiles.AddLanguageProfile(&CLSID_TIP, langid, profile, name, icon, 0)
 }
 
-/// Which icon of this DLL stands beside the keyboard: V, or E under ENG
-/// (`build.rs` puts them in this order).
-fn icon_of(langid: u16) -> u32 {
-    u32::from(langid == LANGID_EN_US)
+/// What the taskbar shows for the keyboard: V, or E under ENG. Each user has
+/// their own, which the shell draws in their theme. Windows fills in the
+/// folder of the user, and keeps the path until they sign out: it must stay
+/// the same in every version.
+fn icon_of(langid: u16) -> &'static str {
+    if langid == LANGID_EN_US {
+        r"%LOCALAPPDATA%\EasyKey\keyboard-e.ico"
+    } else {
+        r"%LOCALAPPDATA%\EasyKey\keyboard-v.ico"
+    }
 }
 
-fn register_profile(profiles: &ITfInputProcessorProfiles, langid: u16, profile: &GUID, dll: &str) {
+fn register_profile(profiles: &ITfInputProcessorProfiles, langid: u16, profile: &GUID) {
     unsafe {
-        let _ = add_profile(profiles, langid, profile, dll);
+        let _ = add_profile(profiles, langid, profile);
         let _ = profiles.EnableLanguageProfile(&CLSID_TIP, langid, profile, true);
     }
     // Per-user CTF mirror (tests without elevation).
@@ -1165,8 +1173,8 @@ fn register_profile(profiles: &ITfInputProcessorProfiles, langid: u16, profile: 
     );
     let _ = reg_set_dword(&prof_key, "Enable", 1);
     let _ = reg_set_sz(&prof_key, Some("Description"), DISPLAY_NAME);
-    let _ = reg_set_sz(&prof_key, Some("IconFile"), dll);
-    let _ = reg_set_dword(&prof_key, "IconIndex", icon_of(langid));
+    let _ = reg_set_sz(&prof_key, Some("IconFile"), icon_of(langid));
+    let _ = reg_set_dword(&prof_key, "IconIndex", 0);
 }
 
 /// Registers for every user, or reports why not. Unlike the test path below
@@ -1191,7 +1199,7 @@ fn register_machine() -> Result<()> {
         // Each user picks the keyboard up through the installer or Windows
         // settings, so neither profile turns itself on for everyone.
         for (langid, profile) in [(LANGID_VI_VN, &PROFILE_VI), (LANGID_EN_US, &PROFILE_EN)] {
-            add_profile(&profiles, langid, profile, &dll)?;
+            add_profile(&profiles, langid, profile)?;
             profiles.EnableLanguageProfileByDefault(&CLSID_TIP, langid, profile, false)?;
         }
         let categories: ITfCategoryMgr =
@@ -1261,9 +1269,9 @@ fn register_for_tests() -> Result<()> {
             CLSCTX_INPROC_SERVER,
         ) {
             let _ = profiles.Register(&CLSID_TIP);
-            register_profile(&profiles, LANGID_VI_VN, &PROFILE_VI, &dll);
+            register_profile(&profiles, LANGID_VI_VN, &PROFILE_VI);
             // en-US pairing for EV mode (architecture §3).
-            register_profile(&profiles, LANGID_EN_US, &PROFILE_EN, &dll);
+            register_profile(&profiles, LANGID_EN_US, &PROFILE_EN);
         }
         if let Ok(mgr) =
             CoCreateInstance::<_, ITfCategoryMgr>(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)

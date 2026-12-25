@@ -4,7 +4,7 @@ import {
     Theme, Lang, Material, MaterialButton, MaterialRow, KeyPicker,
     WindowFrame, AppLayout, WindowShell,
 } from "@cino-ui";
-import { Card, RowLine, ChoiceRow, EasyKeyTextField } from "controls.slint";
+import { Card, RowLine, ChoiceRow, EasyKeyToggleRow, EasyKeyTextField } from "controls.slint";
 import { EasyKeyMark, Ground } from "brand.slint";
 
 export component OnboardingWindow inherits Window {
@@ -21,7 +21,7 @@ export component OnboardingWindow inherits Window {
     // As tall as the content. Written out, because the layout's own minimum
     // counts every text as wrapped to its narrowest.
     property <length> fitted: root.frame.caption-height
-        + 307px * max(1, Theme.fs-body / 14px)
+        + 400px * max(1, Theme.fs-body / 14px)
         + (Material.drawn ? root.scene - 16px : 0px);
     // The scene of the material, under the content.
     property <length> scene: 150px;
@@ -36,6 +36,8 @@ export component OnboardingWindow inherits Window {
     callback ui-language-changed(int);
     callback input-method-changed(int);
     callback change-switch-keys();
+    callback on-desktop-changed(bool);
+    callback tray-icon-changed(bool);
     callback start-onboarding();
     // Same as start, then the Settings window.
     callback open-settings();
@@ -44,6 +46,8 @@ export component OnboardingWindow inherits Window {
     in-out property <int> input-method: 0;
     in-out property <string> try-text;
     in property <[string]> switch-keys: ["Alt", "Z"];
+    in-out property <bool> on-desktop;
+    in-out property <bool> tray-icon: true;
     in property <string> app-version: "2.0.0";
     out property <bool> try-composition-active: try-field.composition-active;
     out property <bool> start-has-focus: start-button.has-focus;
@@ -123,8 +127,18 @@ export component OnboardingWindow inherits Window {
                     MaterialRow {
                         text: Lang.t("Chuyển bằng phím", "Switch keys");
                         keys: root.switch-keys;
-                        rule: false;
                         clicked => { root.change-switch-keys(); }
+                    }
+                    EasyKeyToggleRow {
+                        title: Lang.t("Icon EasyKey ở khay", "EasyKey icon in the tray");
+                        checked <=> root.tray-icon;
+                        toggled(v) => { root.tray-icon-changed(v); }
+                    }
+                    RowLine { }
+                    EasyKeyToggleRow {
+                        title: Lang.t("Shortcut trên desktop", "Shortcut on the desktop");
+                        checked <=> root.on-desktop;
+                        toggled(v) => { root.on-desktop-changed(v); }
                     }
                 }
 

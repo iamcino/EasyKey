@@ -90,6 +90,8 @@ Mở **Chuyển mã** từ khay hoặc cửa sổ chính, dán văn bản cũ v�
 
 EasyKey kiểm tra bản mới lúc mở và mỗi 6 giờ. Có bản mới thì biểu tượng ở khay hiện mũi tên. Bạn chưa bấm **Cập nhật** thì chưa có gì được cài. Muốn tắt việc này, vào Cài đặt › Hệ thống.
 
+Muốn EasyKey tự lo hết, bật **Tự cài bản mới** ở cùng chỗ đó. Windows hỏi quyền một lần. Từ đó bản mới được cài lúc bạn không dùng máy.
+
 Gỡ EasyKey trong phần ứng dụng của Windows. Cài đặt và bảng gõ tắt được giữ lại, trừ khi bạn chọn xoá.
 
 ## Khi có trục trặc

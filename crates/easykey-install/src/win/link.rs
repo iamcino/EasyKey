@@ -1,8 +1,10 @@
 //! Shortcuts (`.lnk`) to the shell.
 
 use super::Wide;
+use std::ffi::OsString;
 use std::io;
-use std::path::Path;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 use windows::core::{Interface, BSTR};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{
@@ -36,6 +38,18 @@ pub(super) fn icon(at: &Path) -> io::Result<u32> {
     Ok(index.try_into().unwrap_or(0))
 }
 
+/// The program that the link starts.
+pub(super) fn target(at: &Path) -> io::Result<PathBuf> {
+    let (link, file) = new_link()?;
+    let mut path = [0; 1024];
+    unsafe {
+        file.Load(Wide::new(at).ptr(), STGM_READ)?;
+        link.GetPath(&mut path, std::ptr::null_mut(), 0)?;
+    }
+    let end = path.iter().position(|unit| *unit == 0).unwrap_or(0);
+    Ok(OsString::from_wide(&path[..end]).into())
+}
+
 /// `icon` counts the icons in the target from 0.
 pub(super) fn write(at: &Path, target: &Path, icon: u32) -> io::Result<()> {
     let (link, file) = new_link()?;
@@ -53,13 +67,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_link_keeps_its_icon() {
+    fn a_link_keeps_its_icon_and_its_program() {
         let folder = std::env::temp_dir().join(format!("easykey-link-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let at = folder.join("EasyKey.lnk");
         assert!(icon(&at).is_err());
-        write(&at, &std::env::current_exe().unwrap(), 3).unwrap();
+        let program = std::env::current_exe().unwrap();
+        write(&at, &program, 3).unwrap();
         assert_eq!(icon(&at).unwrap(), 3);
+        assert!(target(&at)
+            .unwrap()
+            .as_os_str()
+            .eq_ignore_ascii_case(program.as_os_str()));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

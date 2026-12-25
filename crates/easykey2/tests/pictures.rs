@@ -119,7 +119,7 @@ fn the_windows_as_pictures() {
             let welcome = easykey2::OnboardingWindow::new().unwrap();
             easykey2::apply_settings_to_onboarding(&welcome, &settings);
             welcome.show().unwrap();
-            save(welcome.window(), format!("{look}-welcome"), 640, 485);
+            save(welcome.window(), format!("{look}-welcome"), 640, 578);
             welcome.hide().unwrap();
         }
     }

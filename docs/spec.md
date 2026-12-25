@@ -419,9 +419,13 @@ smart typing is on, outside E mode and password fields.
     that make each one Vietnamese all the same: `bánh tét`, `hai lít`. V mode
     does so only for pairs that are English there on their own.
   - An English word that would be a syllable only with a late mark key (§2.1)
-    stays as typed (`theme`, `manga`). After a Vietnamese word a reviewed
+    stays as typed (`manga`). After a Vietnamese word a reviewed
     list (`LATE_VIETNAMESE`) is read as Vietnamese: `có there → có thể`. It
-    shows its keys until the word break.
+    shows its keys until the word break. In V mode the most common of them are
+    Vietnamese with no word before them too, and at once: `theme → thêm`,
+    `these → thế`, `there → thể`, `did → đi`. With free mark placement on, V
+    mode does so for the whole list at the word break. After an English word
+    they stay English: `change theme`.
 - (d) A tone typed before the final (§2.2) is accepted for every
   syllable, including the clusters §2.2 leaves literal: `casc → các`,
   `phast → phát`, `nafy → này`.
@@ -493,15 +497,16 @@ Full design: [`design/private-dictionary.md`](design/private-dictionary.md).
   - Off: free mark placement, modern marks, only 2 modes, Unicode combining,
     shortcuts in English mode, match capitalization, abbreviated consonants,
     capital at the start of a sentence, own words, words taken back with
-    Esc, sounds, run as administrator.
+    Esc, sounds, run as administrator, install updates automatically.
   - Language, light or dark follow Windows ("Auto"). The material is
     porcelain unless the installer was told otherwise.
 - "Choose EasyKey as the keyboard" (R-ARCH-6): when an app comes to the
   front, and when the switch keys lead to Vietnamese or Mixed. Not in games
   nor where EasyKey is off. Where the user has English (United States), ENG
   goes with the English mode and VIE with the other two, both ways: choosing
-  one in Windows changes the mode. In the list of Windows EasyKey carries
-  an E under ENG and a V under VIE. After the person leaves EasyKey for
+  one in Windows changes the mode. In the taskbar and the list of
+  Windows EasyKey carries an E under ENG and a V under VIE, in the theme in
+  use; choosing another theme redraws them at once. After the person leaves EasyKey for
   another keyboard, only they, or the switch keys, bring it back.
 - Changes apply immediately over IPC. No restart is needed.
 - Storage locations and identifiers: [`architecture.md`](architecture.md) §7.
@@ -531,8 +536,11 @@ changes Legacy. Design:
   modes, Convert text and the way to the window. It closes with Esc and when
   it loses the focus. The menu has two rows, open and exit. The icon is a V
   for Vietnamese, E and V for Mixed and an E for English; the tooltip names
-  the mode, the input method and the encoding.
-- **Onboarding:** input method, switch keys, and a "Gõ thử" try field,
+  the mode, the input method and the encoding. System hides the icon for who
+  wants only the logo of the keyboard in the taskbar; EasyKey then opens from
+  the Start menu, or from the desktop, where System can put a shortcut.
+- **Onboarding:** input method, switch keys, the icon in the tray, a
+  shortcut on the desktop, and a "Gõ thử" try field,
   with the version and copyright at the bottom. It opens when EasyKey is
   started by hand and has not been set up yet; never on a start with
   Windows, a silent install or an update. "Start typing" leaves EasyKey
