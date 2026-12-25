@@ -75,47 +75,83 @@ its setting changes are printed, not stored.
    used here as `Part::Scene`; a documented stage mapping (mode to
    `on`/`press`) would keep shells from re-deriving `Surface::stage`.
 
-## Measured on this machine (26 Dec 2026)
+## Measured on this machine (26 Dec 2026, second pass)
 
-One machine only, display on a VirtIO GPU (the Radeon 780M numbers are
-not claimed), Windows 11 build 26300, release builds, window at 125%
-DPI (456x567 physical for the 440x528 window):
+One machine: Ryzen 7 7840HS host CPU, display is a Red Hat VirtIO GPU
+DOD controller on a disconnected RDP session (1920x1080 at 64 Hz,
+96 DPI = 100%, one monitor). This is not the Ryzen AI HX 370 machine
+and not a real Radeon 780M/890M display path; no number below is
+claimed for those. Windows 11 build 26300, release builds. The machine
+was not freshly rebooted.
+
+First-frame clock, fixed: the old internal line counted from
+`run_trial_shell` (after host startup) and fired at `BeforeRendering`
+with a CPU-fallback image, while the external measure counted from
+process launch to a visible window - two different spans, which is
+where the ~626 ms disagreement came from. `TrialPaint` now receives
+the process-start instant from `main()` and labels its lines as
+`BeforeRendering` (not presented), CPU vs GPU separately. External
+numbers below poll the real window handle and require a PrintWindow
+bitmap with real content (screen capture itself fails in this
+session: `OSError: screen grab failed`).
 
 | Measure | Result |
 | --- | --- |
-| First frame, trial shell | 3110, 3125, 3136 ms (3 runs, median 3125) — slow; wgpu start on VirtIO |
-| Window visible, trial shell | median 2926 ms (5 runs) |
-| Private memory, trial shell open | about 11 MB (3 runs) |
-| Private memory, EasyKey.exe feature build, window open 8 s | about 14.4 MB (1 run) |
-| CPU at rest, window open | 0 ms in 5 s (1 run); dirty flag plus a stopped animation timer |
-| Exe size | trial 13,007,872 B; EasyKey.exe with feature 22,567,424 B |
+| First full frame, trial shell, wgpu backend default | visible median 2912 ms, full-frame median 3206 ms (5 runs: 3194-3213) |
+| First full frame, trial shell, `WGPU_BACKEND=vulkan` | visible median 194 ms, full-frame median 461 ms (5 runs) |
+| First full frame, EasyKey.exe feature build `--settings` | visible median 283 ms, full-frame median 547 ms (5 runs; first-ever launch 2074 ms) |
+| Where the slow 3.1 s goes (trial shell, default backend) | backend selected 107 ms, window created 2828 ms, first core image (CPU fallback) ~3117 ms: wgpu adapter probing inside the first window creation on the VirtIO stack; naming a working backend drops window creation to ~110-120 ms. The shipped `select_backend` already names dx12 when a card is found, which is why the feature build is fast |
+| First GPU core image | never observed in this session; every logged frame was `cpu-fallback` (Painter not ready at first paint, and no presented frames afterwards to retry on) |
+| Private memory, trial shell open | 11.3, 11.1, 10.0, 10.1, 11.4 MB - median 11.1 MB (5 runs) |
+| Private memory, feature build | tray-only 7.8-8.1 MB (3 runs); window open 13.1 MB; +60 s after 5th close 12.7 MB; +240 s 12.6 MB (the 2-minute self-restart of 2.1.0 is not in the trial path, so memory stays) |
+| CPU at rest, feature build | 0 ms in 20 s with window open, and 0 ms in 20 s hidden (GetProcessTimes) |
+| Exe size | trial 13,224,960 B; EasyKey.exe with feature 22,781,952 B; EasyKey.exe shipped (no feature) 22,988,288 B; installer not built, not measured |
+| UI code size | 1,574 lines (`easykey-ui-slint` lib+bin+Slint, `trial_shell.rs`, `trial_host.rs`) |
 
-Not the spec table yet: no freshly rebooted machine, no 5-run medians
-for memory, no 7 s frame pacing, no tray/after-close memory for the
-feature build, no installer size.
+Frame pacing over 7 s of page/mode switching, and anything needing a
+presented frame after the first (material/mode switching visuals,
+real glass over a desktop, video), could not be measured in this
+session: after the first frame the window receives no presented
+frames here (PrintWindow still renders the Slint scene, but the core
+image stays at its first CPU frame, e.g. the Appearance page keeps
+the main-page core picture under its text). The bench driver
+(`EK_TRIAL_BENCH_SWITCH=1` + `EK_TRIAL_FRAMES=1`) is in the trial
+binary for a real desktop. 120 Hz is also unavailable: the only
+display reports 64 Hz.
 
 ## Not tried yet
 
-- The two measurement machines of the spec as a pair (this run used one
-  Ryzen 7 7840HS machine whose display is a VirtIO GPU, so the Radeon
-  780M numbers are not claimed), and the Ryzen AI HX 370 machine at all.
-- Frame pacing over 7 s of page/mode switching at 60 and 120 Hz.
-- Memory in the tray, and 1 and 4 minutes after the fifth close
-  (the 2-minute restart of EasyKey 2.1.0 is not in the trial path).
-- Narrator, high contrast, 150% text scale, 100%, 150%, 200% DPI and
-  moving the window between monitors with different scaling. Only
-  125% was seen, from the window size above.
-- Glass bending the desktop itself: Windows does not give an app that
-  picture, so the desktop shows through straight (`Ground::Clear`),
-  while cards and keys bend what is below them inside the window.
-  Glass on a real window over a real desktop was not captured here;
-  only the CPU renders and the porcelain window were.
-- Typing Vietnamese into the shortcut fields with EasyKey itself
-  (UX-IME-01), and the raw-input/hook check with the real hook. The
-  backend keeps `listen_device_events(Never)` (the shipped shell's
-  `OnlyTheTray` handler), and the feature build installs the real
-  hook, but scripted input in this sandbox never reached the window
-  (it would not take the foreground), so this stays unverified.
-- A second start showing the existing window in the trial path: the
-  single-instance signal in `main.rs` still holds the shipped window.
+- The Ryzen AI HX 370 (Radeon 890M) machine, and the 7840HS machine
+  with its real 780M display: this session ran on VirtIO. No spec
+  machine pair, no released-EasyKey baseline on the same bench.
+- Frame pacing (median, 1% low, >34 ms count) at 60 and 120 Hz.
+- Live keyboard-only use, Narrator, and Vietnamese typing with
+  EasyKey itself (UX-IME-01, UX-FOCUS-01): this session has no
+  interactive input desktop - `SetForegroundWindow` returned 0,
+  `GetForegroundWindow` 0, `SendInput` sent 0 events. UI Automation
+  does see the tree (buttons with Vietnamese names, keyboard-focusable)
+  and Invoke works (page/material switching responds), which is static
+  evidence only. The raw-input/hook check stays unverified for the
+  same reason; `listen_device_events(Never)` is kept in code.
+- High contrast and the Windows transparency/animation settings: the
+  trial shell does not read them (only the `EK_NO_TRANSPARENCY` /
+  `EK_REDUCED_MOTION` bench overrides exist). 150% text scale and
+  125/150/200% DPI: single fixed 100% display here. Contrast computed
+  from the copied theme colours: ink/sheet >= 13:1 and ink2/sheet
+  >= 6.8:1 in all 8 material/theme pairs, but selected-key white text
+  on the dark Glass/Paper/Ink accents computes to 2.4/2.2/1.2:1
+  (below 4.5:1, UX-CONTRAST-01) - from code colours, not sampled from
+  a GPU surface.
+- Glass over a real desktop and bending it: not capturable here
+  (no screen capture, PrintWindow cannot composite the desktop).
+  `Ground::Clear` shows the desktop straight, as the spec allows;
+  cards and keys bend what is below them inside the window.
+- Reopening from the tray after closing: a second launch showed the
+  window once; later cycles did not reliably re-show (the
+  single-instance signal in `main.rs` holds the shipped window type,
+  not the trial one). Fifth-open timing is therefore not claimed.
+- 1,000-row scrolling with the wheel: the list loads (1,002 pairs)
+  and UI Automation sees only ~10 realised rows (virtualised), but
+  wheel input cannot reach the window in this session and Slint
+  exposes no ScrollPattern, so smoothness is unverified.
 - The installer size: only the single exes are measured.

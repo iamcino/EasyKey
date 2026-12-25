@@ -301,12 +301,14 @@ pub fn wire_trial_settings<S: SettingsStore + 'static>(
 
 /// Run the trial shell in this process. The host (main.rs) has already
 /// selected the Slint backend (which keeps `listen_device_events(Never)`),
-/// claimed the single instance and loaded ShellState.
+/// claimed the single instance and loaded ShellState. `started` is the
+/// process-start instant from main(): first-frame timing must include the
+/// host startup above, not start counting here.
 pub fn run_trial_shell<S: SettingsStore + 'static>(
     shell: Rc<ShellState<S>>,
     show_at_start: bool,
+    started: Instant,
 ) -> Result<(), slint::PlatformError> {
-    let started = Instant::now();
     let ui = TrialSettingsWindow::new()?;
     let draw = Rc::new(RefCell::new(DrawState::default()));
     let paint = TrialPaint::new(started);

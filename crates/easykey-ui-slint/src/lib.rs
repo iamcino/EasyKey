@@ -204,17 +204,34 @@ pub fn pixels_to_image(pixels: &Pixels) -> slint::Image {
 }
 
 /// GPU painter for one SettingsWindow, with CPU fallback and rest state.
+///
+/// Timing honesty: `started` must be the process-start instant held by the
+/// caller. The first-frame line below fires in `BeforeRendering`, before
+/// Slint composites and presents, and the first core image may be the CPU
+/// fallback while the GPU painter is not ready yet; the first GPU image is
+/// reported separately. Neither line is a presented-frame timestamp - an
+/// external window/screenshot check is the presented-frame measure.
+/// With `EK_TRIAL_FRAMES=1` every core-image paint is logged with its path.
 #[derive(Clone)]
 pub struct TrialPaint {
     painter: Rc<RefCell<Option<Painter>>>,
     pub dirty: Rc<Cell<bool>>,
     first: Rc<Cell<bool>>,
+    first_gpu: Rc<Cell<bool>>,
+    frames: Rc<Cell<u64>>,
     started: Instant,
 }
 
 impl TrialPaint {
     pub fn new(started: Instant) -> Self {
-        Self { painter: Rc::new(RefCell::new(None)), dirty: Rc::new(Cell::new(true)), first: Rc::new(Cell::new(true)), started }
+        Self {
+            painter: Rc::new(RefCell::new(None)),
+            dirty: Rc::new(Cell::new(true)),
+            first: Rc::new(Cell::new(true)),
+            first_gpu: Rc::new(Cell::new(true)),
+            frames: Rc::new(Cell::new(0)),
+            started,
+        }
     }
     pub fn mark_dirty(&self) {
         self.dirty.set(true);
@@ -240,12 +257,25 @@ impl TrialPaint {
                 None
             }
         };
+        let via_gpu = image.is_some();
         let image = image.unwrap_or_else(|| pixels_to_image(&render_cpu(&snapshot, scale)));
         ui.set_core_image(image);
         self.dirty.set(false);
         ui.window().request_redraw();
+        let at_ms = self.started.elapsed().as_millis();
+        let n = self.frames.get() + 1;
+        self.frames.set(n);
+        if std::env::var_os("EK_TRIAL_FRAMES").is_some() {
+            println!("easykey-ui-slint: frame {n} at {at_ms} ms via {}", if via_gpu { "gpu" } else { "cpu-fallback" });
+        }
+        if via_gpu && self.first_gpu.replace(false) {
+            println!("easykey-ui-slint: first GPU core image at BeforeRendering after {at_ms} ms (not presented)");
+        }
         if self.first.replace(false) {
-            println!("easykey-ui-slint: first frame after {} ms", self.started.elapsed().as_millis());
+            println!(
+                "easykey-ui-slint: first core image ({}) at BeforeRendering after {at_ms} ms (not presented)",
+                if via_gpu { "gpu" } else { "cpu-fallback" }
+            );
         }
     }
     pub fn attach(&self, ui: &SettingsWindow, state: &Rc<RefCell<ShellState>>) {

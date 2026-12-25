@@ -49,6 +49,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = slint::BackendSelector::new()
         .with_winit_custom_application_handler(NeverRawInput)
         .select();
+    if std::env::var_os("EK_TRIAL_FRAMES").is_some() {
+        println!("easykey-ui-slint: backend selected after {} ms", started.elapsed().as_millis());
+    }
 
     let state = Rc::new(RefCell::new(ShellState { tray: tray_mode, ..ShellState::default() }));
     let paint = TrialPaint::new(started);
@@ -246,7 +249,13 @@ fn run_settings(
         });
     }
 
+    if std::env::var_os("EK_TRIAL_FRAMES").is_some() {
+        println!("easykey-ui-slint: window created after {} ms", started.elapsed().as_millis());
+    }
     ui.show()?;
+    if std::env::var_os("EK_TRIAL_FRAMES").is_some() {
+        println!("easykey-ui-slint: show() returned after {} ms", started.elapsed().as_millis());
+    }
     {
         let (st, pa) = (state.clone(), paint.clone());
         let ui_w = ui.as_weak();
@@ -256,7 +265,28 @@ fn run_settings(
             }
         });
     }
-    let _ = (timer, started);
+    // Bench driver: cycle mode (and page every other step) so the reaction
+    // animation runs continuously; with EK_TRIAL_FRAMES=1 the frame lines
+    // give core-paint intervals over the run. Stops after 7 s by itself.
+    if std::env::var_os("EK_TRIAL_BENCH_SWITCH").is_some() {
+        let ui_w = ui.as_weak();
+        let step = Rc::new(RefCell::new(0i32));
+        let bench = slint::Timer::default();
+        bench.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(600), move || {
+            let Some(ui) = ui_w.upgrade() else { return };
+            let mut n = step.borrow_mut();
+            *n += 1;
+            if *n > 12 {
+                return; // ~7.2 s of switching, then let it settle.
+            }
+            ui.invoke_int_setting_changed("mode".into(), (*n % 3).into());
+            if *n % 2 == 0 {
+                ui.set_page(if ui.get_page() == 0 { 3 } else { 0 });
+            }
+        });
+        std::mem::forget(bench);
+    }
+    let _ = timer;
     slint::run_event_loop_until_quit()?;
     Ok(())
 }

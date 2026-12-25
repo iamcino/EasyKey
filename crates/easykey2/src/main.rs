@@ -66,6 +66,12 @@ fn notice_look(ui: &SettingsWindow) -> easykey2::notice::Look {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Process-start instant, before any host startup, so trial first-frame
+    // timing counts the same span an outside observer sees. Only the trial
+    // feature reads it; the shipped shell ignores it.
+    let process_started = std::time::Instant::now();
+    #[cfg(not(feature = "ui-slint-trial"))]
+    let _ = process_started;
     init_tracing();
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let force_settings = smoke || std::env::args().any(|arg| arg == "--settings");
@@ -118,7 +124,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // the keyboard hook is not bypassed in these windows.
     #[cfg(feature = "ui-slint-trial")]
     {
-        return easykey2::trial_shell::run_trial_shell(shell, !in_tray);
+        return easykey2::trial_shell::run_trial_shell(shell, !in_tray, process_started);
     }
     #[cfg(windows)]
     let ui = easykey2::system_win::by_card(SettingsWindow::new)?;
