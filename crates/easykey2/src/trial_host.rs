@@ -7,7 +7,7 @@ use crate::settings::SettingsStore;
 use crate::tray::TrayAction;
 use crate::trial_shell::{apply_trial_panel, DrawState, TrialPaint, TrialSettingsWindow, TrialTrayWindow};
 use crate::ShellState;
-use easykey_ui_slint::{pixels_to_image, render_cpu};
+use easykey_ui_slint::{pixels_to_image, press_key, render_cpu, snap_on, step_animation};
 use slint::winit_030::WinitWindowAccessor;
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -83,7 +83,7 @@ pub fn start<S: SettingsStore + 'static>(
     }
     let panel: Rc<RefCell<Option<TrialTrayWindow>>> = Rc::new(RefCell::new(None));
     {
-        let (shell, weak, tray, panel) = (shell.clone(), ui.as_weak(), tray.clone(), panel.clone());
+        let (shell, weak, tray, panel, draw, paint) = (shell.clone(), ui.as_weak(), tray.clone(), panel.clone(), draw.clone(), paint.clone());
         ui.on_tray_action(move |raw| {
             match TrayAction::from_i32(raw) {
                 TrayAction::ShowSettings | TrayAction::ShowByTray => {
@@ -94,7 +94,7 @@ pub fn start<S: SettingsStore + 'static>(
                 }
                 TrayAction::TogglePanel => {
                     if let Some(ui) = weak.upgrade() {
-                        toggle_panel(&panel, &ui, &shell);
+                        toggle_panel(&panel, &ui, &shell, &draw, &paint);
                     }
                 }
                 TrayAction::ConvertText => {} // Convert window is out of scope.
@@ -124,6 +124,8 @@ fn toggle_panel<S: SettingsStore + 'static>(
     panel: &Rc<RefCell<Option<TrialTrayWindow>>>,
     ui: &TrialSettingsWindow,
     shell: &Rc<ShellState<S>>,
+    main_draw: &Rc<RefCell<DrawState>>,
+    main_paint: &TrialPaint,
 ) {
     if panel.borrow().is_some() {
         close_panel(panel);
@@ -131,16 +133,57 @@ fn toggle_panel<S: SettingsStore + 'static>(
     }
     let Ok(window) = TrialTrayWindow::new() else { return };
     apply_trial_panel(&window, shell, "");
-    let mut draw = DrawState { tray: true, ..DrawState::default() };
-    crate::trial_shell::sync_draw(&mut draw, &shell.settings.borrow());
-    window.set_core_image(pixels_to_image(&render_cpu(&draw, 1.0)));
-    let (shell2, main, panel2) = (shell.clone(), ui.as_weak(), panel.clone());
+    let mut initial = DrawState { tray: true, ..DrawState::default() };
+    crate::trial_shell::sync_draw(&mut initial, &shell.settings.borrow());
+    snap_on(&mut initial);
+    window.set_core_image(pixels_to_image(&render_cpu(&initial, 1.0)));
+    let panel_draw = Rc::new(RefCell::new(initial));
+    let panel_timer: Rc<slint::Timer> = Rc::new(slint::Timer::default());
+    let (shell2, main, panel2, panel_draw2, panel_timer2, main_draw2, main_paint2) =
+        (shell.clone(), ui.as_weak(), panel.clone(), panel_draw.clone(), panel_timer.clone(), main_draw.clone(), main_paint.clone());
+    let panel_weak = window.as_weak();
     window.on_mode_chosen(move |value| {
         let mode = crate::mode_from_index(value);
         shell2.change_for_front(|settings, front| settings.choose_mode(front, mode));
+        // The tray keys react like the main window's: press the chosen
+        // key, then step `on` with the material's theme times, repainting
+        // the CPU picture each tick until it settles.
+        {
+            let settings = shell2.settings.borrow();
+            let mut draw = panel_draw2.borrow_mut();
+            crate::trial_shell::sync_draw(&mut draw, &settings);
+            if (0..3).contains(&value) {
+                press_key(&mut draw, value as usize);
+            }
+            let mut main = main_draw2.borrow_mut();
+            crate::trial_shell::sync_draw(&mut main, &settings);
+            snap_on(&mut main);
+        }
+        if let Some(panel) = panel_weak.upgrade() {
+            apply_trial_panel(&panel, &shell2, "");
+        }
+        main_paint2.mark_dirty();
         if let Some(ui) = main.upgrade() {
             crate::trial_shell::apply_trial_settings(&ui, &shell2.settings.borrow());
+            ui.window().request_redraw();
         }
+        let (weak, draw, timer) = (panel_weak.clone(), panel_draw2.clone(), panel_timer2.clone());
+        let tick_timer = timer.clone();
+        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
+            let Some(panel) = weak.upgrade() else {
+                tick_timer.stop();
+                return;
+            };
+            let reduced = std::env::var_os("EK_REDUCED_MOTION").is_some();
+            let (settled, snapshot) = {
+                let mut draw = draw.borrow_mut();
+                (step_animation(&mut draw, 16.0, reduced), *draw)
+            };
+            panel.set_core_image(pixels_to_image(&render_cpu(&snapshot, 1.0)));
+            if settled {
+                tick_timer.stop();
+            }
+        });
         crate::hook_win::refresh_shared(&shell2.engine_settings(), shell2.reach());
         let _ = &panel2;
     });

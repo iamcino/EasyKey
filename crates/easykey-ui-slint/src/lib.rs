@@ -7,7 +7,7 @@
 slint::include_modules!();
 
 use cino_ui::draw::gpu::Card;
-use cino_ui::draw::material::{surface, Kind, Part, Surface, PAD};
+use cino_ui::draw::material::{ground, surface, Kind, Part, Surface, PAD};
 use cino_ui::draw::window::{Ground, Item, Painter, What, Window};
 use cino_ui::draw::Pixels;
 use slint::{ComponentHandle, RenderingState};
@@ -144,12 +144,14 @@ impl ShellState {
 }
 
 /// The same window drawn on the CPU: `draw::material::surface` per item,
-/// blended in order over the theme sheet colour. Straight-alpha blending.
+/// blended in order over the material ground, exactly the ground the GPU
+/// painter lays first, so a CPU frame and a GPU frame share a background.
+/// Straight-alpha blending.
 pub fn render_cpu(state: &ShellState, scale: f32) -> Pixels {
     let (w, h) = if state.tray { (368.0, 300.0) } else { (440.0, 528.0) };
     let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
-    let (_, _, _, sheet) = theme_colours(state.kind(), state.dark);
-    let mut out = Pixels { width: pw, height: ph, data: vec![[sheet[0], sheet[1], sheet[2], 255]; (pw * ph) as usize] };
+    let mut out: Pixels = ground(state.kind(), w, h, state.dark, scale);
+    debug_assert_eq!((out.width, out.height), (pw, ph));
     for (at, surf) in state.items() {
         let pic: Pixels = surface(&surf, scale);
         let ox = ((at[0] - PAD) * scale) as i32;
@@ -174,6 +176,61 @@ pub fn render_cpu(state: &ShellState, scale: f32) -> Pixels {
         }
     }
     out
+}
+
+/// Lit-key targets for a mode: V is 0, EV is 1, E is 2.
+pub fn mode_on(mode: i32) -> [f32; 3] {
+    let mut on = [0.0; 3];
+    if (0..3).contains(&mode) {
+        on[mode as usize] = 1.0;
+    }
+    on
+}
+
+/// Snap the lit key to the current mode, with no reaction left running.
+/// Used at startup and for the static tray picture.
+pub fn snap_on(state: &mut ShellState) {
+    state.on = mode_on(state.mode);
+    state.press = [0.0; 3];
+    state.glow = [0.0; 3];
+}
+
+/// Start the touch reaction on one mode key.
+pub fn press_key(state: &mut ShellState, index: usize) {
+    if index < 3 {
+        state.press[index] = 1.0;
+        state.glow[index] = 1.0;
+    }
+}
+
+/// Advance `on`/`press`/`glow` by one tick, using the current material's
+/// theme times. Returns true when the lit key has settled on the mode.
+/// This is the one animation rule shared by the standalone shell and by
+/// EasyKey.exe, so both react with the same times for the same material.
+pub fn step_animation(state: &mut ShellState, tick_ms: f32, reduced: bool) -> bool {
+    let times = times_ms(state.kind());
+    let mut settled = true;
+    for i in 0..3 {
+        let target = if state.mode == i as i32 { 1.0 } else { 0.0 };
+        if reduced {
+            state.on[i] = target;
+        } else {
+            let dur = if target > state.on[i] { times[1] } else { times[2] };
+            let step = if dur == 0 { 1.0 } else { tick_ms / dur as f32 };
+            state.on[i] += (target - state.on[i]).clamp(-step, step);
+            if (state.on[i] - target).abs() > 0.001 {
+                settled = false;
+            }
+        }
+        let decay = tick_ms / 16.0;
+        state.press[i] = (state.press[i] - 0.1 * decay).max(0.0);
+        state.glow[i] = (state.glow[i] - 0.02 * decay).max(0.0);
+    }
+    if reduced {
+        state.press = [0.0; 3];
+        state.glow = [0.0; 3];
+    }
+    settled
 }
 
 /// Rows matching a search text, case-insensitive, on key or value.
@@ -220,6 +277,10 @@ pub struct TrialPaint {
     first_gpu: Rc<Cell<bool>>,
     frames: Rc<Cell<u64>>,
     started: Instant,
+    has_image: Rc<Cell<bool>>,
+    gpu_waiting: Rc<Cell<bool>>,
+    gpu_failed: Rc<Cell<bool>>,
+    fallback_timer: Rc<RefCell<Option<slint::Timer>>>,
 }
 
 impl TrialPaint {
@@ -231,10 +292,18 @@ impl TrialPaint {
             first_gpu: Rc::new(Cell::new(true)),
             frames: Rc::new(Cell::new(0)),
             started,
+            has_image: Rc::new(Cell::new(false)),
+            gpu_waiting: Rc::new(Cell::new(false)),
+            gpu_failed: Rc::new(Cell::new(false)),
+            fallback_timer: Rc::new(RefCell::new(None)),
         }
     }
     pub fn mark_dirty(&self) {
         self.dirty.set(true);
+    }
+    /// True while a GPU painter exists but its programs are not ready yet.
+    pub fn waiting_for_gpu(&self) -> bool {
+        self.gpu_waiting.get()
     }
     pub fn paint_now(&self, ui: &SettingsWindow, state: &Rc<RefCell<ShellState>>) {
         if !self.dirty.get() {
@@ -242,25 +311,67 @@ impl TrialPaint {
         }
         let snapshot = *state.borrow();
         let scale = ui.window().scale_factor();
-        let image = {
+        // Three paths, kept apart: no painter at all is a plain CPU frame;
+        // a painter whose programs failed is a permanent CPU frame; a
+        // painter that is still compiling must not lose `dirty`, or the
+        // first frame stays a CPU picture until the next user input.
+        enum Path {
+            Cpu,
+            Gpu(slint::Image),
+            Waiting,
+        }
+        let path = {
             let mut guard = self.painter.borrow_mut();
-            if let Some(p) = guard.as_mut() {
-                let items: Vec<Item> = snapshot.items().iter().map(|(at, s)| Item { at: *at, alpha: 1.0, what: What::Surface(*s) }).collect();
-                let ground = if snapshot.kind() == Kind::Glass && std::env::var_os("EK_NO_TRANSPARENCY").is_none() {
-                    Ground::Clear(0.5)
-                } else {
-                    Ground::Solid
-                };
-                let win = Window { kind: snapshot.kind(), dark: snapshot.dark, width: if snapshot.tray { 368.0 } else { 440.0 }, height: if snapshot.tray { 300.0 } else { 528.0 }, scale, ground, items: &items };
-                p.draw(&win).and_then(|t| slint::Image::try_from(t).ok())
-            } else {
-                None
+            match guard.as_mut() {
+                None => Path::Cpu,
+                Some(_) if self.gpu_failed.get() => Path::Cpu,
+                Some(p) => match p.ready(snapshot.kind()) {
+                    None => Path::Waiting,
+                    Some(false) => {
+                        self.gpu_failed.set(true);
+                        Path::Cpu
+                    }
+                    Some(true) => {
+                        let items: Vec<Item> = snapshot.items().iter().map(|(at, s)| Item { at: *at, alpha: 1.0, what: What::Surface(*s) }).collect();
+                        let ground = if snapshot.kind() == Kind::Glass && std::env::var_os("EK_NO_TRANSPARENCY").is_none() {
+                            Ground::Clear(0.5)
+                        } else {
+                            Ground::Solid
+                        };
+                        let win = Window { kind: snapshot.kind(), dark: snapshot.dark, width: if snapshot.tray { 368.0 } else { 440.0 }, height: if snapshot.tray { 300.0 } else { 528.0 }, scale, ground, items: &items };
+                        match p.draw(&win).and_then(|t| slint::Image::try_from(t).ok()) {
+                            Some(image) => Path::Gpu(image),
+                            None => Path::Cpu,
+                        }
+                    }
+                },
             }
         };
-        let via_gpu = image.is_some();
-        let image = image.unwrap_or_else(|| pixels_to_image(&render_cpu(&snapshot, scale)));
+        if matches!(path, Path::Waiting) {
+            self.gpu_waiting.set(true);
+            if self.has_image.get() {
+                // A CPU frame is already on screen with the same ground;
+                // ask for the next frame so `ready` is polled again, but
+                // do not repaint or count frames while waiting.
+                ui.window().request_redraw();
+                return;
+            }
+            // First frame: fall through and show the CPU picture once,
+            // keeping `dirty` set so the GPU frame follows on its own.
+        } else {
+            self.gpu_waiting.set(false);
+        }
+        let via_gpu = matches!(path, Path::Gpu(_));
+        let waiting = matches!(path, Path::Waiting);
+        let image = match path {
+            Path::Gpu(image) => image,
+            _ => pixels_to_image(&render_cpu(&snapshot, scale)),
+        };
         ui.set_core_image(image);
-        self.dirty.set(false);
+        self.has_image.set(true);
+        if !waiting {
+            self.dirty.set(false);
+        }
         ui.window().request_redraw();
         let at_ms = self.started.elapsed().as_millis();
         let n = self.frames.get() + 1;
@@ -281,11 +392,13 @@ impl TrialPaint {
     pub fn attach(&self, ui: &SettingsWindow, state: &Rc<RefCell<ShellState>>) {
         let weak = ui.as_weak();
         let (me, st) = (self.clone(), state.clone());
-        let _ = ui.window().set_rendering_notifier(move |rendering_state, api| {
+        let result = ui.window().set_rendering_notifier(move |rendering_state, api| {
             let Some(ui) = weak.upgrade() else { return };
             match rendering_state {
                 RenderingState::RenderingSetup => {
                     if let slint::GraphicsAPI::WGPU30 { device, queue, .. } = api {
+                        me.gpu_failed.set(false);
+                        me.gpu_waiting.set(false);
                         *me.painter.borrow_mut() = Some(Painter::on(Card { device: device.clone(), queue: queue.clone() }));
                     }
                 }
@@ -294,6 +407,24 @@ impl TrialPaint {
                 _ => {}
             }
         });
+        if result.is_err() {
+            // The software renderer has no rendering notifier: it reports
+            // `Unsupported` and nothing would ever call `paint_now` again
+            // after the first frame. Poll `dirty` instead; `paint_now`
+            // returns at once when nothing changed, so at rest this timer
+            // paints nothing and counts no frames.
+            let weak = ui.as_weak();
+            let (me, st) = (self.clone(), state.clone());
+            let timer = slint::Timer::default();
+            timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
+                let Some(ui) = weak.upgrade() else { return };
+                me.paint_now(&ui, &st);
+            });
+            *self.fallback_timer.borrow_mut() = Some(timer);
+            if std::env::var_os("EK_TRIAL_FRAMES").is_some() {
+                println!("easykey-ui-slint: rendering notifier unsupported, CPU repaint timer started");
+            }
+        }
     }
 }
 
@@ -339,6 +470,67 @@ mod tests {
         assert_eq!(filter_pairs(&all, "easy").len(), 1);
         assert_eq!(filter_pairs(&all, "").len(), 2);
         assert_eq!(filter_pairs(&all, "zzz").len(), 0);
+    }
+
+    #[test]
+    fn animation_uses_each_materials_theme_times() {
+        // Ink turns a key on over 430 ms, Porcelain over 190 ms: one 16 ms
+        // tick must move Ink less, and both must settle on the mode.
+        let mut ink = ShellState { material: 3, mode: 2, ..ShellState::default() };
+        assert!(!step_animation(&mut ink, 16.0, false));
+        let ink_step = ink.on[2];
+        let mut porcelain = ShellState { material: 0, mode: 2, ..ShellState::default() };
+        assert!(!step_animation(&mut porcelain, 16.0, false));
+        assert!(ink_step < porcelain.on[2], "{ink_step} vs {}", porcelain.on[2]);
+        for _ in 0..60 {
+            if step_animation(&mut ink, 16.0, false) {
+                break;
+            }
+        }
+        assert_eq!(ink.on, [0.0, 0.0, 1.0]);
+        // Paper has a zero on-time: it snaps in one tick.
+        let mut paper = ShellState { material: 2, mode: 1, ..ShellState::default() };
+        step_animation(&mut paper, 16.0, false);
+        assert_eq!(paper.on[1], 1.0);
+        // Reduced motion snaps and clears the reaction.
+        let mut glass = ShellState { material: 1, mode: 1, ..ShellState::default() };
+        press_key(&mut glass, 1);
+        assert!(step_animation(&mut glass, 16.0, true));
+        assert_eq!(glass.on, [0.0, 1.0, 0.0]);
+        assert_eq!(glass.press, [0.0; 3]);
+    }
+
+    #[test]
+    fn snap_on_lights_the_key_of_the_mode() {
+        let mut s = ShellState { mode: 2, ..ShellState::default() };
+        snap_on(&mut s);
+        assert_eq!(s.on, [0.0, 0.0, 1.0]);
+        s.mode = 7;
+        snap_on(&mut s);
+        assert_eq!(s.on, [0.0; 3]);
+    }
+
+    #[test]
+    fn cpu_render_changes_with_mode_material_dark_and_page() {
+        let base = render_cpu(&ShellState::default(), 1.0);
+        let changed = |s: ShellState| render_cpu(&s, 1.0).data != base.data;
+        assert!(changed(ShellState { mode: 2, on: [0.0, 0.0, 1.0], ..ShellState::default() }));
+        assert!(changed(ShellState { material: 3, ..ShellState::default() }));
+        assert!(changed(ShellState { dark: true, ..ShellState::default() }));
+        assert!(changed(ShellState { page: 3, ..ShellState::default() }));
+    }
+
+    #[test]
+    fn cpu_ground_is_the_material_ground_the_gpu_lays_first() {
+        for material in 0..4 {
+            for dark in [false, true] {
+                let s = ShellState { material, dark, ..ShellState::default() };
+                let cpu = render_cpu(&s, 1.0);
+                let base: Pixels = ground(s.kind(), 440.0, 528.0, dark, 1.0);
+                // The window corner carries no item, so it is pure ground.
+                assert_eq!(cpu.data[0], base.data[0], "material {material} dark {dark}");
+            }
+        }
     }
 
     #[test]

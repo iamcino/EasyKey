@@ -3,8 +3,8 @@
 //! changes are only printed, so the shell can be measured on its own.
 
 use easykey_ui_slint::{
-    filter_pairs, pixels_to_image, render_cpu, set_colours, theme_colours, times_ms, write_png,
-    SettingsWindow, ShellState, ShortcutPair, TrayWindow, TrialPaint,
+    filter_pairs, pixels_to_image, press_key, render_cpu, set_colours, step_animation,
+    theme_colours, write_png, SettingsWindow, ShellState, ShortcutPair, TrayWindow, TrialPaint,
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -99,25 +99,13 @@ fn run_settings(
             let tm2 = tm.clone();
             tm.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
                 let Some(ui) = ui_w2.upgrade() else { return };
-                let snapshot = *st2.borrow();
-                let times = times_ms(snapshot.kind());
                 let reduced = std::env::var_os("EK_REDUCED_MOTION").is_some();
-                let mut settled = true;
-                {
+                let settled = {
                     let mut s = st2.borrow_mut();
-                    for i in 0..3 {
-                        let target = if snapshot.mode == i as i32 { 1.0 } else { 0.0 };
-                        let dur = if target > s.on[i] { times[1] } else { times[2] };
-                        let step = if reduced || dur == 0 { 1.0 } else { 16.0 / dur as f32 };
-                        s.on[i] += (target - s.on[i]).clamp(-step, step);
-                        if (s.on[i] - target).abs() > 0.001 {
-                            settled = false;
-                        }
-                        s.press[i] = (s.press[i] - 0.1).max(0.0);
-                        s.glow[i] = (s.glow[i] - 0.02).max(0.0);
-                    }
+                    let settled = step_animation(&mut s, 16.0, reduced);
                     an2.borrow_mut().copy_from_slice(&s.on);
-                }
+                    settled
+                };
                 di2.set(true);
                 ui.window().request_redraw();
                 if settled {
@@ -140,8 +128,7 @@ fn run_settings(
                     "mode" => {
                         s.mode = value;
                         if (0..3).contains(&value) {
-                            s.press[value as usize] = 1.0;
-                            s.glow[value as usize] = 1.0;
+                            press_key(&mut s, value as usize);
                         }
                     }
                     "material" => s.material = value,
@@ -317,7 +304,10 @@ fn run_tray(
         let redraw = redraw.clone();
         panel.on_mode_chosen(move |mode| {
             println!("mode-chosen {mode}");
-            st.borrow_mut().mode = mode;
+            let mut s = st.borrow_mut();
+            s.mode = mode;
+            easykey_ui_slint::snap_on(&mut s);
+            drop(s);
             redraw();
         });
     }

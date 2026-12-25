@@ -9,7 +9,7 @@
 
 use crate::settings::{ColorMode, Encoding, InputMethod, Mode, Settings, SettingsStore, UiLanguage};
 use crate::{look, ShellState};
-use easykey_ui_slint::{filter_pairs, set_colours, ShortcutPair as TrialPair};
+use easykey_ui_slint::{filter_pairs, press_key, set_colours, snap_on, step_animation, ShortcutPair as TrialPair};
 use slint::{ComponentHandle, ModelRc, VecModel};
 pub use easykey_ui_slint::TrialPaint;
 use std::cell::RefCell;
@@ -68,6 +68,12 @@ pub fn dark_for_trial(settings: &Settings) -> bool {
     }
 }
 
+/// Sync the stored mode/material/dark into the draw state. The animated
+/// `on`/`press`/`glow` numbers are deliberately left alone: the animation
+/// timer moves `on` toward `mode` with the material's theme times, so a
+/// sync in the middle of a reaction must not snap it. Callers that need
+/// the finished picture at once (startup, the tray picture) use `snap_on`
+/// after this.
 pub fn sync_draw(draw: &mut DrawState, settings: &Settings) {
     draw.material = trial_material(settings);
     draw.dark = dark_for_trial(settings);
@@ -76,6 +82,32 @@ pub fn sync_draw(draw: &mut DrawState, settings: &Settings) {
         Mode::Mixed => 1,
         Mode::English => 2,
     };
+}
+
+/// Start (or restart) the mode-key reaction on a settings window: ticks
+/// the shared `step_animation` rule with the material's theme times,
+/// repaints each tick, and stops at rest. Same shape as the standalone
+/// shell's animation timer in `easykey-ui-slint/src/main.rs`.
+pub fn kick_animation(
+    timer: &Rc<slint::Timer>,
+    weak: slint::Weak<TrialSettingsWindow>,
+    draw: Rc<RefCell<DrawState>>,
+    paint: TrialPaint,
+) {
+    let tick_timer = timer.clone();
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
+        let Some(ui) = weak.upgrade() else {
+            tick_timer.stop();
+            return;
+        };
+        let reduced = std::env::var_os("EK_REDUCED_MOTION").is_some();
+        let settled = step_animation(&mut draw.borrow_mut(), 16.0, reduced);
+        paint.mark_dirty();
+        ui.window().request_redraw();
+        if settled {
+            tick_timer.stop();
+        }
+    });
 }
 
 fn trial_pairs(settings: &Settings) -> Vec<TrialPair> {
@@ -149,8 +181,9 @@ pub fn wire_trial_settings<S: SettingsStore + 'static>(
     paint: TrialPaint,
     on_applied: Rc<dyn Fn()>,
 ) {
+    let anim: Rc<slint::Timer> = Rc::new(slint::Timer::default());
     {
-        let (shell, weak, draw, paint, applied) = (shell.clone(), ui.as_weak(), draw.clone(), paint.clone(), on_applied.clone());
+        let (shell, weak, draw, paint, applied, anim) = (shell.clone(), ui.as_weak(), draw.clone(), paint.clone(), on_applied.clone(), anim.clone());
         ui.on_int_setting_changed(move |key, value| {
             {
                 let mut settings = shell.settings.borrow_mut();
@@ -179,9 +212,15 @@ pub fn wire_trial_settings<S: SettingsStore + 'static>(
                     _ => return,
                 }
             }
+            if key.as_str() == "mode" && (0..3).contains(&value) {
+                press_key(&mut draw.borrow_mut(), value as usize);
+            }
             shell.save_and_publish();
             if let Some(ui) = weak.upgrade() {
                 refresh(&ui, &shell, &draw, &paint);
+                if matches!(key.as_str(), "mode" | "material") {
+                    kick_animation(&anim, weak.clone(), draw.clone(), paint.clone());
+                }
             }
             applied();
         });
@@ -316,8 +355,10 @@ pub fn run_trial_shell<S: SettingsStore + 'static>(
     {
         let settings = shell.settings.borrow();
         apply_trial_settings(&ui, &settings);
-        sync_draw(&mut draw.borrow_mut(), &settings);
-        set_colours(&ui, &draw.borrow());
+        let mut draw = draw.borrow_mut();
+        sync_draw(&mut draw, &settings);
+        snap_on(&mut draw);
+        set_colours(&ui, &draw);
     }
     let applied: Rc<dyn Fn()> = Rc::new(|| {});
     wire_trial_settings(&ui, shell.clone(), draw.clone(), paint.clone(), applied);
@@ -332,10 +373,17 @@ pub fn run_trial_shell<S: SettingsStore + 'static>(
     }
     {
         let (shell, weak, draw, paint) = (shell.clone(), ui.as_weak(), draw.clone(), paint.clone());
+        let switch_anim: Rc<slint::Timer> = Rc::new(slint::Timer::default());
         ui.on_switched_by_keys(move || {
             shell.switch_keys();
             if let Some(ui) = weak.upgrade() {
                 refresh(&ui, &shell, &draw, &paint);
+                // A mode change from the keyboard reacts like a click.
+                let mode = draw.borrow().mode;
+                if (0..3).contains(&mode) {
+                    press_key(&mut draw.borrow_mut(), mode as usize);
+                }
+                kick_animation(&switch_anim, weak.clone(), draw.clone(), paint.clone());
             }
         });
     }
@@ -380,6 +428,39 @@ mod tests {
         settings.ui_language = UiLanguage::English;
         assert_eq!(trial_ui_language(&settings), 1);
         assert_eq!(ui_language_from_trial(0), UiLanguage::Vietnamese);
+    }
+
+    #[test]
+    fn sync_draw_follows_mode_and_material_without_snapping_the_reaction() {
+        let mut settings = Settings::default();
+        settings.mode = Mode::English;
+        settings.material = crate::settings::MaterialKind::Glass;
+        settings.season = crate::settings::Season::None;
+        let mut draw = DrawState { on: [0.5, 0.0, 0.0], press: [0.25, 0.0, 0.0], ..DrawState::default() };
+        sync_draw(&mut draw, &settings);
+        assert_eq!(draw.mode, 2);
+        assert_eq!(draw.material, 1);
+        // Mid-reaction numbers survive the sync; the timer finishes them.
+        assert_eq!(draw.on, [0.5, 0.0, 0.0]);
+        assert_eq!(draw.press, [0.25, 0.0, 0.0]);
+        for _ in 0..80 {
+            if step_animation(&mut draw, 16.0, false) {
+                break;
+            }
+        }
+        assert_eq!(draw.on, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn tray_style_snap_lights_each_mode() {
+        for (mode, want) in [(Mode::Vietnamese, [1.0, 0.0, 0.0]), (Mode::Mixed, [0.0, 1.0, 0.0]), (Mode::English, [0.0, 0.0, 1.0])] {
+            let mut settings = Settings::default();
+            settings.mode = mode;
+            let mut draw = DrawState { tray: true, ..DrawState::default() };
+            sync_draw(&mut draw, &settings);
+            snap_on(&mut draw);
+            assert_eq!(draw.on, want, "{mode:?}");
+        }
     }
 
     #[test]
