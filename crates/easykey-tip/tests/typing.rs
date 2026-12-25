@@ -1550,7 +1550,14 @@ fn into_a_store_app() {
         assert!(Instant::now() < limit, "the store app shows no window");
         pump(Duration::from_millis(200), &mut 0);
     };
-    let edit = unsafe { FindWindowExW(Some(window), None, w!("RICHEDIT50W"), None) }.unwrap();
+    // The window can be found a moment before the box in it is made.
+    let edit = loop {
+        if let Ok(edit) = unsafe { FindWindowExW(Some(window), None, w!("RICHEDIT50W"), None) } {
+            break edit;
+        }
+        assert!(Instant::now() < limit, "the store app has no text box");
+        pump(Duration::from_millis(100), &mut 0);
+    };
     while unsafe { GetForegroundWindow() } != window {
         assert!(Instant::now() < limit, "the store app is not in front");
         click_into(window);
