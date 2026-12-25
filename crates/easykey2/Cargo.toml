@@ -15,7 +15,13 @@ path = "src/main.rs"
 name = "easykey2"
 path = "src/lib.rs"
 
+[features]
+# Trial Slint shell on the Cino UI drawing core. Off by default, so the
+# shipped shell builds exactly as before.
+ui-slint-trial = ["dep:easykey-ui-slint"]
+
 [dependencies]
+easykey-ui-slint = { path = "../easykey-ui-slint", optional = true }
 easykey-engine = { path = "../easykey-engine" }
 easykey-install = { path = "../easykey-install" }
 cino-ui = { version = "=0.20.0", features = ["windows", "materials", "gpu"] }

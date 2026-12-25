@@ -1,0 +1,329 @@
+// Trial Slint shell: Slint owns window, layout, text, input, focus and
+// accessible roles only. Every visible surface behind the text is one image
+// from draw::window::Painter (GPU) or draw::material::surface (CPU fallback),
+// supplied by Rust as `core-image`. Components here are transparent.
+import { ListView } from "std-widgets.slint";
+
+component Input inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <color> ink;
+    in property <color> ink2;
+    height: 32px;
+    accessible-role: text-input;
+    accessible-label: root.placeholder;
+    Text {
+        visible: root.text == "";
+        text: root.placeholder;
+        color: root.ink2;
+        font-size: 13px;
+        vertical-alignment: center;
+        x: 8px;
+    }
+    TextInput {
+        accessible-role: none;
+        x: 8px;
+        width: parent.width - 16px;
+        height: 100%;
+        text <=> root.text;
+        color: root.ink;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
+export struct ShortcutPair {
+    key: string,
+    value: string,
+}
+
+component KeyBtn inherits Rectangle {
+    in property <string> label;
+    in property <string> sub;
+    in property <bool> selected;
+    in property <color> ink;
+    in property <color> ink2;
+    callback picked();
+    height: 56px;
+    accessible-role: button;
+    accessible-label: root.label + " " + root.sub;
+    accessible-action-default => { root.picked(); }
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.picked(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        visible: fs.has-focus;
+        border-width: 2px;
+        border-color: #0067c0;
+        border-radius: 14px;
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.label; color: root.selected ? #ffffff : root.ink; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
+        Text { text: root.sub; color: root.selected ? #ffffff : root.ink2; font-size: 12px; horizontal-alignment: center; }
+    }
+    TouchArea { clicked => { root.picked(); } }
+}
+
+component RowBtn inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <color> ink;
+    in property <color> ink2;
+    callback picked();
+    height: 44px;
+    accessible-role: button;
+    accessible-label: root.label + " " + root.value;
+    accessible-action-default => { root.picked(); }
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.picked(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        visible: fs.has-focus;
+        border-width: 2px;
+        border-color: #0067c0;
+        border-radius: 12px;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text { text: root.label; color: root.ink; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: root.value; color: root.ink2; font-size: 13px; vertical-alignment: center; }
+        Text { text: ">"; color: root.ink2; font-size: 14px; vertical-alignment: center; }
+    }
+    TouchArea { clicked => { root.picked(); } }
+}
+
+component ChoiceBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <color> ink;
+    callback picked();
+    height: 36px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.picked(); }
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.picked(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        visible: fs.has-focus;
+        border-width: 2px;
+        border-color: #0067c0;
+        border-radius: 10px;
+    }
+    Text { text: (root.selected ? "* " : "") + root.label; color: root.ink; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    TouchArea { clicked => { root.picked(); } }
+}
+
+export component SettingsWindow inherits Window {
+    title: "EasyKey";
+    background: transparent;
+    preferred-width: 440px;
+    preferred-height: 528px;
+    min-width: 440px;
+    min-height: 528px;
+
+    // State the app owns (spec: "Trang thai cua so"). One-way: the window
+    // reports changes, ShellState stores and plays them back.
+    in-out property <int> mode: 0;
+    in-out property <int> input-method: 0;
+    in-out property <int> encoding: 0;
+    in-out property <int> material: 0;
+    in-out property <int> color-mode: 0;
+    in-out property <int> ui-language: 0;
+    in property <bool> season: false;
+    in property <[string]> switch-keys: ["Alt", "Z"];
+    in property <[string]> convert-keys: [];
+    in property <[ShortcutPair]> shortcut-pairs: [];
+    in-out property <int> page: 0;
+
+    callback bool-setting-changed(string, bool);
+    callback int-setting-changed(string, int);
+    callback shortcut-add(string, string);
+    callback shortcut-edit(string, string, string);
+    callback shortcut-remove(string);
+    callback open-convert();
+    callback close-window();
+
+    // Supplied by the shell: one core-drawn picture under all text, plus the
+    // theme text colours sampled from themes/<id>/theme.json by Rust.
+    in property <image> core-image;
+    in property <color> ink: #101a2b;
+    in property <color> ink2: #4c5a70;
+    in property <bool> dark: false;
+
+    in-out property <string> shortcut-search: "";
+    in-out property <string> new-key: "";
+    in-out property <string> new-value: "";
+    property <bool> en: root.ui-language == 1;
+    property <[string]> methods: ["Telex", "VNI", "Simple Telex"];
+    property <[string]> encodings: ["Unicode", "TCVN3", "VNI Windows"];
+    property <[string]> material-names: root.en ? ["Porcelain", "Glass", "Paper", "Ink"] : ["Sứ", "Kính", "Giấy", "Mực"];
+
+    Image { x: 0px; y: 0px; width: 440px; height: 528px; source: root.core-image; }
+
+    // Header (text only; the card under it is core-drawn).
+    Text { x: 20px; y: 14px; text: "EasyKey"; color: root.ink; font-size: 18px; font-weight: 700; }
+    Text {
+        x: 20px; y: 38px; color: root.ink2; font-size: 12px;
+        text: root.page == 1 ? (root.en ? "Shortcuts" : "Gõ tắt")
+            : root.page == 3 ? (root.en ? "Appearance" : "Giao diện")
+            : (root.en ? "Typing" : "Gõ tiếng Việt");
+    }
+    Rectangle {
+        x: 388px; y: 10px; width: 36px; height: 32px;
+        accessible-role: button;
+        accessible-label: root.en ? "Close" : "Đóng";
+        accessible-action-default => { root.close-window(); }
+        Text { text: "X"; color: root.ink; horizontal-alignment: center; vertical-alignment: center; }
+        TouchArea { clicked => { root.close-window(); } }
+    }
+    Rectangle {
+        x: 20px; y: 10px; width: 64px; height: 32px;
+        visible: root.page != 0;
+        accessible-role: button;
+        accessible-label: root.en ? "Back" : "Quay lại";
+        accessible-action-default => { root.page = 0; }
+        Text { text: "< " + (root.en ? "Back" : "Quay lại"); color: root.ink; font-size: 12px; vertical-alignment: center; }
+        TouchArea { clicked => { root.page = 0; } }
+    }
+
+    if root.page == 0: VerticalLayout {
+        x: 20px; y: 64px; width: 400px; spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            KeyBtn { width: 128px; label: "V"; sub: root.en ? "Vietnamese" : "Tiếng Việt"; selected: root.mode == 0; ink: root.ink; ink2: root.ink2; picked => { root.mode = 0; root.int-setting-changed("mode", 0); } }
+            KeyBtn { width: 128px; label: "EV"; sub: root.en ? "Mixed" : "Anh-Việt"; selected: root.mode == 1; ink: root.ink; ink2: root.ink2; picked => { root.mode = 1; root.int-setting-changed("mode", 1); } }
+            KeyBtn { width: 128px; label: "E"; sub: root.en ? "English" : "Tiếng Anh"; selected: root.mode == 2; ink: root.ink; ink2: root.ink2; picked => { root.mode = 2; root.int-setting-changed("mode", 2); } }
+        }
+        RowBtn { label: root.en ? "Input method" : "Kiểu gõ"; value: root.methods[root.input-method]; ink: root.ink; ink2: root.ink2; picked => { root.input-method = mod(root.input-method + 1, 3); root.int-setting-changed("input-method", root.input-method); } }
+        RowBtn { label: root.en ? "Encoding" : "Bảng mã"; value: root.encodings[root.encoding]; ink: root.ink; ink2: root.ink2; picked => { root.encoding = mod(root.encoding + 1, 3); root.int-setting-changed("encoding", root.encoding); } }
+        RowBtn { label: root.en ? "Shortcuts" : "Gõ tắt"; value: "" + root.shortcut-pairs.length; ink: root.ink; ink2: root.ink2; picked => { root.page = 1; } }
+        RowBtn { label: root.en ? "Convert text" : "Chuyển mã"; value: ""; ink: root.ink; ink2: root.ink2; picked => { root.open-convert(); } }
+        RowBtn { label: root.en ? "Appearance" : "Giao diện"; value: root.material-names[root.material]; ink: root.ink; ink2: root.ink2; picked => { root.page = 3; } }
+    }
+
+    if root.page == 1: VerticalLayout {
+        x: 20px; y: 64px; width: 400px; spacing: 8px;
+        Input { placeholder: root.en ? "Search shortcuts" : "Tìm gõ tắt"; text <=> root.shortcut-search; ink: root.ink; ink2: root.ink2; }
+        HorizontalLayout {
+            spacing: 8px;
+            Input { placeholder: root.en ? "Shortcut" : "Gõ tắt"; text <=> root.new-key; ink: root.ink; ink2: root.ink2; horizontal-stretch: 1; }
+            Input { placeholder: root.en ? "Replacement" : "Thay bằng"; text <=> root.new-value; ink: root.ink; ink2: root.ink2; horizontal-stretch: 1; }
+            Rectangle {
+                width: 64px; height: 32px;
+                accessible-role: button; accessible-label: root.en ? "Add" : "Thêm";
+                accessible-action-default => { root.shortcut-add(root.new-key, root.new-value); }
+                Text { text: root.en ? "Add" : "Thêm"; color: root.ink; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.shortcut-add(root.new-key, root.new-value); } }
+            }
+        }
+        ListView {
+            height: 300px;
+            for pair in root.shortcut-pairs: Rectangle {
+                height: 36px;
+                accessible-role: button;
+                accessible-label: pair.key + " " + pair.value;
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 6px; spacing: 8px;
+                    Text { text: pair.key; color: root.ink; font-size: 13px; vertical-alignment: center; width: 110px; }
+                    Text { text: pair.value; color: root.ink; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 52px;
+                        accessible-role: button; accessible-label: (root.en ? "Delete " : "Xoá ") + pair.key;
+                        accessible-action-default => { root.shortcut-remove(pair.key); }
+                        Text { text: root.en ? "Delete" : "Xoá"; color: root.ink2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.shortcut-remove(pair.key); } }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.page == 3: VerticalLayout {
+        x: 20px; y: 64px; width: 400px; spacing: 8px;
+        Text { text: root.en ? "Material" : "Chất liệu"; color: root.ink; font-size: 14px; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 8px;
+            ChoiceBtn { width: 94px; label: root.material-names[0]; selected: root.material == 0; ink: root.ink; picked => { root.material = 0; root.int-setting-changed("material", 0); } }
+            ChoiceBtn { width: 94px; label: root.material-names[1]; selected: root.material == 1; ink: root.ink; picked => { root.material = 1; root.int-setting-changed("material", 1); } }
+            ChoiceBtn { width: 94px; label: root.material-names[2]; selected: root.material == 2; ink: root.ink; picked => { root.material = 2; root.int-setting-changed("material", 2); } }
+            ChoiceBtn { width: 94px; label: root.material-names[3]; selected: root.material == 3; ink: root.ink; picked => { root.material = 3; root.int-setting-changed("material", 3); } }
+        }
+        Text { text: root.en ? "Colour" : "Sáng tối"; color: root.ink; font-size: 14px; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 8px;
+            ChoiceBtn { width: 128px; label: root.en ? "Light" : "Sáng"; selected: root.color-mode == 0; ink: root.ink; picked => { root.color-mode = 0; root.int-setting-changed("color-mode", 0); } }
+            ChoiceBtn { width: 128px; label: root.en ? "Dark" : "Tối"; selected: root.color-mode == 1; ink: root.ink; picked => { root.color-mode = 1; root.int-setting-changed("color-mode", 1); } }
+            ChoiceBtn { width: 128px; label: root.en ? "Automatic" : "Tự động"; selected: root.color-mode == 2; ink: root.ink; picked => { root.color-mode = 2; root.int-setting-changed("color-mode", 2); } }
+        }
+        Text { text: root.en ? "Language" : "Ngôn ngữ"; color: root.ink; font-size: 14px; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 8px;
+            ChoiceBtn { width: 194px; label: "Tiếng Việt"; selected: root.ui-language == 0; ink: root.ink; picked => { root.ui-language = 0; root.int-setting-changed("ui-language", 0); } }
+            ChoiceBtn { width: 194px; label: "English"; selected: root.ui-language == 1; ink: root.ink; picked => { root.ui-language = 1; root.int-setting-changed("ui-language", 1); } }
+        }
+    }
+}
+
+export component TrayWindow inherits Window {
+    title: "EasyKey";
+    background: transparent;
+    always-on-top: true;
+    // 320 wide plus 24 each side for the shadow (spec).
+    preferred-width: 368px;
+    preferred-height: 300px;
+
+    in property <int> mode: 0;
+    in property <bool> only-two-modes: false;
+    in property <string> note: "";
+    in property <string> method: "";
+    in property <[string]> switch-keys: ["Alt", "Z"];
+    in property <string> new-version: "";
+    callback mode-chosen(int);
+    callback open-window();
+    callback open-convert();
+    callback dismissed();
+    callback update-now();
+    callback update-later();
+
+    in property <image> core-image;
+    in property <color> ink: #101a2b;
+    in property <color> ink2: #4c5a70;
+    property <bool> en: false;
+
+    Image { x: 0px; y: 0px; width: 368px; height: 300px; source: root.core-image; }
+    VerticalLayout {
+        x: 40px; y: 40px; width: 288px; spacing: 8px;
+        Text { text: root.en ? "Typing mode" : "Chế độ gõ"; color: root.ink; font-size: 14px; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 8px;
+            KeyBtn { width: 88px; label: "V"; sub: ""; selected: root.mode == 0; ink: root.ink; ink2: root.ink2; picked => { root.mode-chosen(0); } }
+            KeyBtn { width: 88px; label: "EV"; sub: ""; selected: root.mode == 1; ink: root.ink; ink2: root.ink2; visible: !root.only-two-modes; picked => { root.mode-chosen(1); } }
+            KeyBtn { width: 88px; label: "E"; sub: ""; selected: root.mode == 2; ink: root.ink; ink2: root.ink2; picked => { root.mode-chosen(2); } }
+        }
+        if root.note != "": Text { text: root.note; color: root.ink2; font-size: 12px; wrap: word-wrap; }
+        if root.new-version != "": RowBtn { label: root.en ? "Update now" : "Cập nhật ngay"; value: root.new-version; ink: root.ink; ink2: root.ink2; picked => { root.update-now(); } }
+        RowBtn { label: root.en ? "Convert text" : "Chuyển mã"; value: ""; ink: root.ink; ink2: root.ink2; picked => { root.open-convert(); } }
+        RowBtn { label: root.en ? "Open EasyKey" : "Mở EasyKey"; value: root.method; ink: root.ink; ink2: root.ink2; picked => { root.open-window(); } }
+    }
+}
+
+

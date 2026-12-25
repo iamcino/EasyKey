@@ -1,0 +1,35 @@
+[package]
+name = "easykey-ui-slint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+description = "Trial Slint shell for EasyKey on the Cino UI drawing core (draw::window::Painter). Not the shipped shell."
+
+[[bin]]
+name = "easykey-ui-slint"
+path = "src/main.rs"
+
+[lib]
+name = "easykey_ui_slint"
+path = "src/lib.rs"
+
+# Trial only: the spec pins the drawing core by git commit while trialling.
+# A release must not use a git dependency (spec, section "Nguon").
+[dependencies]
+cino-ui = { git = "https://github.com/iamcino/Cino-UI", rev = "34a6b39572a709a0e503c43a8433ad2f16590fdd", default-features = false, features = ["draw-gpu"] }
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-18",
+    "backend-winit",
+    "renderer-femtovg-wgpu",
+    "renderer-software",
+    "unstable-winit-030",
+    "unstable-wgpu-30",
+    "accessibility",
+] }
+png = "0.18"
+
+[build-dependencies]
+slint-build = { version = "=1.19.1" }
