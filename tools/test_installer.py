@@ -238,6 +238,9 @@ def main():
     after, memory = shell_cost()
     print(f"at rest: {after - before:.2f} s of CPU in 20 s, {memory:.0f} MB")
     check("takes no CPU at rest", after - before < 0.2, after - before)
+    # Windows keeps what a window needs in memory, even hidden: there is none.
+    hidden = ctypes.windll.user32.FindWindowW(None, "EasyKey")
+    check("no window waits in the tray, not even a hidden one", not hidden, hidden)
     # Its clear edge, 24 points, may lie over the taskbar. The rest may not.
     work = wintypes.RECT()
     ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(work), 0)

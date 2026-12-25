@@ -6,9 +6,12 @@ use crate::update_win::is_installed;
 use crate::{apply_settings_to_window, SettingsWindow, ShellState};
 use easykey_install::names::{ADMIN_START_ARG, NORMAL_START_ARG, SETUP_EXE, SHELL_BY_TASK_ARG};
 use easykey_install::win::{admin_start, user};
+use slint::winit_030::winit::event_loop::{ActiveEventLoop, ControlFlow};
+use slint::winit_030::{CustomApplicationHandler, EventResult};
 use slint::ComponentHandle;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 type Shell = ShellState<RegistrySettingsStore>;
@@ -134,22 +137,61 @@ fn ask_windows(wanted: bool) -> std::io::Result<()> {
 /// The graphics card draws the windows, but not what AMD builds into its
 /// processors: there a window was seen to stay empty (Radeon 780M), and no
 /// error said so. The processor itself draws then.
-pub fn select_backend() {
+///
+/// `in_tray` when no window opens by itself: see [`make_windows`].
+pub fn select_backend(in_tray: bool) {
     use slint::winit_030::winit::platform::windows::{
         CornerPreference, WindowAttributesExtWindows,
     };
 
-    // Whoever names a renderer gets it.
-    if std::env::var_os("SLINT_BACKEND").is_some() || !is_built_in_amd_in_use() {
-        cino_ui::windows::select_backend();
-        return;
-    }
-    let _ = slint::BackendSelector::new()
-        .renderer_name("software".into())
+    MAKE_WINDOWS.store(!in_tray, Ordering::Relaxed);
+    let mut backend = slint::BackendSelector::new()
+        .with_winit_custom_application_handler(OnlyTheTray)
         .with_winit_window_attributes_hook(|window| {
             window.with_corner_preference(CornerPreference::Round)
-        })
-        .select();
+        });
+    // Whoever names a renderer gets it.
+    if std::env::var_os("SLINT_BACKEND").is_none() && is_built_in_amd_in_use() {
+        backend = backend.renderer_name("software".into());
+    }
+    if let Err(error) = backend.select() {
+        // Slint picks its own then, without the handler.
+        tracing::warn!(%error, "backend");
+    }
+}
+
+static MAKE_WINDOWS: AtomicBool = AtomicBool::new(true);
+
+/// A window is about to open. Slint makes the main window, hidden, as soon as
+/// the program runs, and with it loads the driver of the graphics card: many
+/// megabytes, all day, for a window that most days nobody opens. So after a
+/// start in the tray it has to wait for this.
+pub fn make_windows() {
+    MAKE_WINDOWS.store(true, Ordering::Relaxed);
+}
+
+struct OnlyTheTray;
+
+impl CustomApplicationHandler for OnlyTheTray {
+    fn resumed(&mut self, _: &ActiveEventLoop) -> EventResult {
+        if MAKE_WINDOWS.load(Ordering::Relaxed) {
+            EventResult::Propagate
+        } else {
+            EventResult::PreventDefault
+        }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) -> EventResult {
+        if MAKE_WINDOWS.load(Ordering::Relaxed) {
+            return EventResult::Propagate;
+        }
+        // Slint makes the windows here, and sets the time of the next timer.
+        // Without windows only the second is left to do.
+        if let Some(next) = slint::platform::duration_until_next_timer_update() {
+            events.set_control_flow(ControlFlow::wait_duration(next));
+        }
+        EventResult::PreventDefault
+    }
 }
 
 /// Is a screen connected to graphics that AMD built into the processor?

@@ -6,8 +6,9 @@
 
 use easykey_engine::private::{PrivateWords, WordRule};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 pub const IPC_SCHEMA_VERSION: &str = "1.7.0";
 pub const IPC_PIPE_PREFIX: &str = r"\\.\pipe\EasyKey2.";
@@ -270,6 +271,76 @@ impl SettingsFeed {
     }
 }
 
+/// When to look for the shell again. Twice a second for as long as someone
+/// uses the app and a little longer. The apps left open behind it, dozens of
+/// them, look rarely: without the shell each would wake the processor twice a
+/// second for nothing.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Retry {
+    connected: AtomicBool,
+    /// Has the app been used since the last look?
+    used: Mutex<bool>,
+    told: Condvar,
+    /// Looks since then.
+    looks: AtomicU32,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Retry {
+    const SOON: Duration = Duration::from_millis(500);
+    const RARELY: Duration = Duration::from_secs(15);
+    /// How often in a row at the quick pace: ten seconds.
+    const QUICK_LOOKS: u32 = 20;
+
+    const fn new() -> Self {
+        Retry {
+            connected: AtomicBool::new(false),
+            used: Mutex::new(false),
+            told: Condvar::new(),
+            looks: AtomicU32::new(0),
+        }
+    }
+
+    fn connected(&self) {
+        self.connected.store(true, Ordering::Relaxed);
+        self.looks.store(0, Ordering::Relaxed);
+    }
+
+    fn lost(&self) {
+        self.connected.store(false, Ordering::Relaxed);
+    }
+
+    fn in_use(&self) {
+        if self.connected.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Ok(mut used) = self.used.lock() {
+            *used = true;
+            self.told.notify_one();
+        }
+    }
+
+    fn wait(&self) {
+        std::thread::sleep(Self::SOON);
+        let quick = self.looks.fetch_add(1, Ordering::Relaxed) < Self::QUICK_LOOKS;
+        let Ok(mut used) = self.used.lock() else {
+            return;
+        };
+        if !quick {
+            used = match self
+                .told
+                .wait_timeout_while(used, Self::RARELY, |used| !*used)
+            {
+                Ok((used, _)) => used,
+                Err(_) => return,
+            };
+        }
+        if std::mem::take(&mut *used) {
+            self.looks.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
 #[cfg(windows)]
 mod client {
     use super::*;
@@ -279,12 +350,19 @@ mod client {
     use std::sync::atomic::AtomicU64;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::{Once, OnceLock};
-    use std::time::Duration;
 
     static STARTED: Once = Once::new();
     /// What each thread of this process last said about its focus.
     static FOCUS: Mutex<Option<HashMap<u32, (bool, bool)>>> = Mutex::new(None);
     static FOCUS_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    /// Someone is typing or moving about in this app. Costs next to nothing
+    /// while the shell is there.
+    pub fn in_use() {
+        RETRY.in_use();
+    }
+
+    static RETRY: Retry = Retry::new();
 
     /// Start the per-process pipe client exactly once. It reconnects
     /// with backoff forever: the shell may start after the host, and a
@@ -339,7 +417,9 @@ mod client {
     fn run(feed: SettingsFeed) {
         let mut last = String::new();
         loop {
-            match connect_once(&feed) {
+            let attempt = connect_once(&feed);
+            RETRY.lost();
+            match attempt {
                 Ok(()) => {
                     log("pipe closed by shell; reconnecting");
                     last.clear();
@@ -354,7 +434,7 @@ mod client {
                     }
                 }
             }
-            std::thread::sleep(std::time::Duration::from_millis(500));
+            RETRY.wait();
         }
     }
 
@@ -364,6 +444,7 @@ mod client {
         })?;
         let (file, name) = open_pipe(&sid)?;
         feed.refused.store(false, Ordering::SeqCst);
+        RETRY.connected();
         log(&format!("connected {name}"));
         // Say which process this is: when the connection ends, so does what
         // its threads said about the focus.
@@ -442,6 +523,7 @@ mod client {
             let last = focus.get_or_insert_default().insert(tid, (owns, chosen));
             last != Some((owns, chosen))
         });
+        in_use();
         if news {
             // Each kind of box once, or the log grows with every click.
             static SEEN: Mutex<Vec<(bool, Option<u32>)>> = Mutex::new(Vec::new());
@@ -594,13 +676,33 @@ mod client {
 
 #[cfg(windows)]
 pub use client::{
-    report_focus, report_language, report_restored, spawn as spawn_pipe_client,
+    in_use, report_focus, report_language, report_restored, spawn as spawn_pipe_client,
     trouble as report_trouble,
 };
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_left_alone_looks_for_the_shell_rarely() {
+        let retry = std::sync::Arc::new(Retry::new());
+        retry.looks.store(Retry::QUICK_LOOKS, Ordering::Relaxed);
+        let (told, looked) = std::sync::mpsc::channel();
+        let looking = retry.clone();
+        std::thread::spawn(move || {
+            looking.wait();
+            let _ = told.send(());
+        });
+        let quick = Retry::SOON * 3;
+        assert!(looked.recv_timeout(quick).is_err(), "it looked too soon");
+        // One key, and it looks at once, and quickly from then on.
+        retry.in_use();
+        assert!(looked.recv_timeout(quick).is_ok(), "a key did not wake it");
+        assert_eq!(retry.looks.load(Ordering::Relaxed), 0);
+        retry.wait();
+        assert_eq!(retry.looks.load(Ordering::Relaxed), 1);
+    }
 
     #[test]
     fn ipc_roundtrip_settings() {

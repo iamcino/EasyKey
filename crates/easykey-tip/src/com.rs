@@ -867,6 +867,7 @@ impl Tip_Impl {
     }
 
     fn guarded_key_down(&self, pic: Ref<ITfContext>, vk: usize, probe: bool) -> BOOL {
+        crate::ipc::in_use();
         let mut dead = self.dead.get();
         let context = pic.as_ref().cloned();
         let eaten = guard(&mut dead, false, || {
