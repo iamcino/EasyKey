@@ -2,17 +2,9 @@
 
 ### Mới và sửa lỗi
 
-- Logo V/E của bàn phím trên thanh taskbar theo theme bạn chọn, đổi ngay lúc đó, và to hơn.
-- Sau khi cập nhật, logo đó không còn bị thay bằng chữ VIE hay ENG.
-- Gõ được tiếng Việt trong chính cửa sổ EasyKey, như ô gõ thử lúc mới cài.
-- Chọn được icon EasyKey ở khay và shortcut trên desktop: ngay trong cửa sổ Chào mừng, hoặc ở Cài đặt, trang Hệ thống.
-- Cài đặt, trang Hệ thống có thêm Tự cài bản mới. Bật lên thì bản mới được cài lúc bạn không dùng máy; mặc định là tắt.
-- Logo đổi theo khi Windows chuyển sáng hay tối. Theme và các công tắc sáng lên khi rê chuột tới.
-- Trang Giới thiệu có liên kết tới app portal, GitHub và GitLab.
-- Trong Firefox, Backspace xoá tiếp được sau khi xoá hết chữ vừa gõ, cả ở thanh địa chỉ và trong trang.
-- Ở chế độ Tiếng Việt, `theme` ra **thêm**, `these` ra **thế**, `there` ra **thể**, kể cả khi đứng đầu câu.
-- Bảng chọn ở khay hệ thống không còn khung nhạt bao quanh.
-- Nút mở cài đặt gạch đỏ chính tả dẫn đúng tới trang Typing của Windows.
+- Bàn phím trên taskbar hiện EV khi bạn chọn chế độ Anh-Việt, thay vì chỉ có V và E.
+- Logo của bàn phím trên taskbar rõ nét và to bằng icon EasyKey ở khay, không còn nhoè.
+- Theme Giáng sinh có logo len của riêng nó trên taskbar, thay cho logo giấy.
 
 ### Về EasyKey
 
@@ -36,17 +28,9 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ### New and fixed
 
-- The V/E logo of the keyboard in the taskbar follows your theme, at once, and is larger.
-- After an update that logo no longer turns into the letters VIE or ENG.
-- Vietnamese can be typed in the windows of EasyKey too, such as the field to try it in.
-- The EasyKey icon in the tray and a shortcut on the desktop are yours to choose: in the welcome window, or in Settings, System.
-- Settings, System can now install updates automatically, while you are not using the PC. It is off until you turn it on.
-- The logo follows when Windows turns light or dark. Themes and switches light up under the pointer.
-- The About page links to the app portal, GitHub and GitLab.
-- In Firefox, Backspace goes on after the word just typed is gone, in the address bar and in pages.
-- In Vietnamese mode `theme` gives **thêm**, `these` **thế** and `there` **thể**, also at the start of a sentence.
-- The small panel by the clock no longer has a pale frame around it.
-- The button for spell-check underlines opens the right page of Windows settings, Typing.
+- The keyboard in the taskbar shows EV in Mixed mode, not only V and E.
+- The logo of the keyboard in the taskbar is as sharp and as large as the EasyKey icon in the tray.
+- The Christmas theme has a knitted logo of its own in the taskbar, in place of the paper one.
 
 ### About EasyKey
 

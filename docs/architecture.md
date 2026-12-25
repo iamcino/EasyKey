@@ -83,7 +83,10 @@ EasyKey-Setup.exe (install, update, uninstall)
 - The logo of each profile is a file in the user's `%LOCALAPPDATA%\EasyKey`,
   drawn by the shell. Windows keeps the path until the person signs out, so
   it never changes. It reads the file again when the keyboard changes: after
-  a new theme the shell goes to the other profile and back.
+  a new theme, or from V to EV, the shell goes to the other profile and back.
+- Windows takes the picture of twice the size it shows and halves it, so the
+  file has each logo with its pixels doubled too. The name of a profile is
+  read once, so it cannot tell the input method or the encoding.
 - The profiles up to 2.0.2 had their logo in the folder of the version, which
   the next update removed. They stay registered so that each user's list can
   be moved to the new ones; nothing adds them any more.
