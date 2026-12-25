@@ -205,11 +205,12 @@ pub mod win {
             .then(|| keyboard.language.is_english())
     }
 
-    /// The logo of the keyboard is another one. The taskbar reads it again
-    /// when the keyboard changes, so that goes to the other language and back.
-    pub fn show_logo_again() {
+    /// The logo of the keyboard under VIE, under ENG or both is another one.
+    /// The taskbar reads it again when the keyboard changes, so the one in use
+    /// goes to the other language and back. The other one needs nothing.
+    pub fn show_logo_again(changed: [bool; 2]) {
         use easykey_install::win::user::{leave_keyboard_for_a_moment, select_keyboard};
-        let Some(english) = leave_keyboard_for_a_moment() else {
+        let Some(english) = leave_keyboard_for_a_moment(changed) else {
             return;
         };
         CHOSEN.set(Some(Instant::now()));

@@ -3,7 +3,7 @@
 //! A click on the icon opens a small panel beside it, with the modes. The menu
 //! of the other button opens the window, or ends EasyKey.
 
-use crate::settings::{MaterialKind, Mode, Settings};
+use crate::settings::{Mode, Settings};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 pub const ID_OPEN: &str = "tray.open";
@@ -88,7 +88,8 @@ const SIZES: [usize; 4] = [16, 20, 24, 32];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mark {
     pub mode: Mode,
-    pub material: MaterialKind,
+    /// The theme, see [`crate::look::shown`].
+    pub look: i32,
     /// The taskbar is dark, so the mark is light.
     pub dark: bool,
     /// With the arrow that says a new version is there.
@@ -99,7 +100,7 @@ pub struct Mark {
 /// pixels: its side and its pixels as RGBA. Between two sizes it is the
 /// larger one, which Windows brings to size.
 ///
-/// The picture has two rows, light and dark, for each material. In a row are
+/// The picture has two rows, light and dark, for each theme. In a row are
 /// the three modes, then the same with the arrow, and of each the four sizes.
 pub fn cut_mark(all: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark, size: usize) -> (usize, Vec<u8>) {
     let at = SIZES.iter().position(|side| *side >= size);
@@ -112,7 +113,7 @@ pub fn cut_mark(all: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark, size: usize) ->
     };
     let group = mode + if mark.new_version { 3 } else { 0 };
     let left = group * SIZES.iter().sum::<usize>() + SIZES[..at].iter().sum::<usize>();
-    let row = crate::look::index_of(mark.material) as usize * 2 + usize::from(mark.dark);
+    let row = mark.look as usize * 2 + usize::from(mark.dark);
     let top = row * SIZES[SIZES.len() - 1];
     let width = all.width() as usize;
     let pixels = (top..top + side)
@@ -122,25 +123,29 @@ pub fn cut_mark(all: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark, size: usize) ->
     (side, pixels)
 }
 
-/// The logo of the keyboard in the taskbar, V or E, as an icon file.
-pub fn keyboard_icon(
-    all: &SharedPixelBuffer<Rgba8Pixel>,
-    material: MaterialKind,
-    dark: bool,
-    english: bool,
-) -> Vec<u8> {
-    let mode = if english {
-        Mode::English
-    } else {
-        Mode::Vietnamese
-    };
-    let mark = Mark {
-        mode,
-        material,
-        dark,
-        new_version: false,
-    };
-    easykey_install::icon::ico(&SIZES.map(|size| cut_mark(all, mark, size)))
+/// The logo of the keyboard in the taskbar, as an icon file.
+pub fn keyboard_icon(all: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark) -> Vec<u8> {
+    let small = SIZES.map(|size| cut_mark(all, mark, size));
+    // Windows takes the picture of twice the size and halves it. So that one
+    // has each pixel twice both ways, and the logo looks like the tray icon.
+    let double = small.each_ref().map(|(side, pixels)| {
+        let row = |row: &[u8]| {
+            row.chunks_exact(4)
+                .flat_map(|p| [p, p])
+                .flatten()
+                .copied()
+                .collect()
+        };
+        let rows = pixels.chunks_exact(side * 4).map(row);
+        (
+            side * 2,
+            rows.flat_map(|row: Vec<u8>| [row.clone(), row])
+                .flatten()
+                .collect(),
+        )
+    });
+    let sizes: Vec<(usize, Vec<u8>)> = small.into_iter().take(3).chain(double).collect();
+    easykey_install::icon::ico(&sizes)
 }
 
 /// Tray tooltip text. While the Legacy guard holds, the notice wins
@@ -205,8 +210,8 @@ pub mod native {
         marks: SharedPixelBuffer<Rgba8Pixel>,
         dark: bool,
         mark: Mark,
-        /// The material the keyboard was drawn in, for a dark taskbar or not.
-        keyboard: Option<(MaterialKind, bool)>,
+        /// The logo drawn last for the keyboard under VIE.
+        keyboard: Option<Mark>,
         legacy_notice: Option<&'static str>,
     }
 
@@ -236,26 +241,28 @@ pub mod native {
             Some(controller)
         }
 
-        /// Draws the logo of the keyboard in the theme in use. True: it
-        /// changed, and the taskbar still shows the old one.
-        pub fn draw_keyboard(&mut self, settings: &Settings) -> bool {
-            let mark = mark_for(settings, false);
-            let look = (mark.material, mark.dark);
-            if self.keyboard == Some(look) {
-                return false;
+        /// Draws the logos of the keyboard: V or EV under VIE, E under ENG.
+        /// Which of the two changed, so that the taskbar shows an old one.
+        pub fn draw_keyboard(&mut self, settings: &Settings) -> [bool; 2] {
+            let mut mark = mark_for(settings, false);
+            if mark.mode == Mode::English {
+                // VIE keeps what it had: it comes back with another mode.
+                mark.mode = self.keyboard.map_or(Mode::Vietnamese, |last| last.mode);
             }
-            let mut changed = false;
-            for english in [false, true] {
-                let icon = keyboard_icon(&self.marks, mark.material, mark.dark, english);
-                match easykey_install::win::user::write_keyboard_icon(english, &icon) {
-                    Ok(new) => changed |= new,
-                    Err(error) => {
+            if self.keyboard == Some(mark) {
+                return [false; 2];
+            }
+            self.keyboard = Some(mark);
+            [mark.mode, Mode::English].map(|mode| {
+                let icon = keyboard_icon(&self.marks, Mark { mode, ..mark });
+                let english = mode == Mode::English;
+                easykey_install::win::user::write_keyboard_icon(english, &icon).unwrap_or_else(
+                    |error| {
                         tracing::warn!(%error, "the logo of the keyboard was not written");
-                    }
-                }
-            }
-            self.keyboard = Some(look);
-            changed
+                        false
+                    },
+                )
+            })
         }
 
         fn icon_beside_the_clock(&self, settings: &Settings) -> Option<TrayIcon> {
@@ -308,12 +315,7 @@ pub mod native {
     fn mark_for(settings: &Settings, new_version: bool) -> Mark {
         Mark {
             mode: settings.mode,
-            // The tray has no knitted marks: red paper ones stand in.
-            material: if crate::look::shown(settings) == crate::look::CHRISTMAS {
-                MaterialKind::Paper
-            } else {
-                settings.material
-            },
+            look: crate::look::shown(settings),
             dark: !cino_ui::windows::taskbar_prefers_light(),
             new_version,
         }
@@ -391,35 +393,35 @@ mod tests {
         let picture = include_bytes!("../../../assets/logo/tray.png");
         // The width and height in the head of a PNG.
         let number = |at: usize| u32::from_be_bytes(picture[at..at + 4].try_into().unwrap());
-        assert_eq!((number(16), number(20)), (6 * 92, 8 * 32));
+        assert_eq!((number(16), number(20)), (6 * 92, 10 * 32));
 
         // Each pixel says where it is.
-        let mut all = SharedPixelBuffer::<Rgba8Pixel>::new(6 * 92, 8 * 32);
+        let mut all = SharedPixelBuffer::<Rgba8Pixel>::new(6 * 92, 10 * 32);
         for (index, pixel) in all.make_mut_slice().iter_mut().enumerate() {
             let (x, y) = (index % (6 * 92), index / (6 * 92));
-            *pixel = Rgba8Pixel::new((x / 4) as u8, y as u8, 0, 255);
+            *pixel = Rgba8Pixel::new((x / 4) as u8, (y / 2) as u8, 0, 255);
         }
         let mark = Mark {
             mode: Mode::Vietnamese,
-            material: MaterialKind::Porcelain,
+            look: 0,
             dark: false,
             new_version: false,
         };
         let start = |mark: Mark, size: usize| {
             let (side, pixels) = cut_mark(&all, mark, size);
             assert_eq!(pixels.len(), side * side * 4);
-            (side, usize::from(pixels[0]) * 4, pixels[1])
+            (side, usize::from(pixels[0]) * 4, usize::from(pixels[1]) * 2)
         };
         assert_eq!(start(mark, 16), (16, 0, 0));
         assert_eq!(start(mark, 18), (20, 16, 0));
         assert_eq!(start(mark, 48), (32, 60, 0));
         let last = Mark {
             mode: Mode::English,
-            material: MaterialKind::Ink,
+            look: crate::look::CHRISTMAS,
             dark: true,
             new_version: true,
         };
-        assert_eq!(start(last, 32), (32, 5 * 92 + 60, 7 * 32));
+        assert_eq!(start(last, 32), (32, 5 * 92 + 60, 9 * 32));
     }
 
     /// What the taskbar shows before the shell has run once.
@@ -432,8 +434,14 @@ mod tests {
             include_bytes!("../../../assets/keyboard-v.ico"),
             include_bytes!("../../../assets/keyboard-e.ico"),
         ];
-        for (english, icon) in [false, true].into_iter().zip(first) {
-            assert!(keyboard_icon(&all, MaterialKind::Porcelain, false, english) == icon);
+        for (mode, icon) in [Mode::Vietnamese, Mode::English].into_iter().zip(first) {
+            let mark = Mark {
+                mode,
+                look: 0,
+                dark: false,
+                new_version: false,
+            };
+            assert!(keyboard_icon(&all, mark) == icon);
         }
     }
 }

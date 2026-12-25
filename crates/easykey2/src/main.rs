@@ -518,8 +518,12 @@ fn sync_tray(
         let new_version = !ui.get_new_version().version.is_empty();
         let dark = ui.global::<easykey2::Theme>().get_dark();
         tray.sync(&shell.settings.borrow(), dark, new_version);
-        if easykey2::update_win::is_installed() && tray.draw_keyboard(&shell.settings.borrow()) {
-            easykey2::keyboard::win::show_logo_again();
+        // Not in a game: showing the new logo changes the keyboard for a moment.
+        if easykey2::update_win::is_installed()
+            && shell.reach() == easykey2::apps::Reach::Everything
+        {
+            let changed = tray.draw_keyboard(&shell.settings.borrow());
+            easykey2::keyboard::win::show_logo_again(changed);
         }
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());

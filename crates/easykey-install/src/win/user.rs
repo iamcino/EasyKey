@@ -274,9 +274,13 @@ fn selected_keyboard() -> Option<bool> {
 /// Lets the taskbar read the logo of the keyboard again. It only does when
 /// the keyboard changes: so to the EasyKey of the other language, if the
 /// user has it. Then call `select_keyboard` with the answer in a moment.
-/// Where EasyKey is not in use, the next change shows the new logo.
-pub fn leave_keyboard_for_a_moment() -> Option<bool> {
-    let english = selected_keyboard()?;
+/// Where EasyKey is not in use, or not the one under VIE or ENG whose logo
+/// `changed`, the next change shows the new logo.
+pub fn leave_keyboard_for_a_moment(changed: [bool; 2]) -> Option<bool> {
+    if changed == [false; 2] {
+        return None;
+    }
+    let english = selected_keyboard().filter(|english| changed[usize::from(*english)])?;
     select_keyboard(!english).ok()?;
     Some(english)
 }
