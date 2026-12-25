@@ -69,8 +69,11 @@ fn main() -> Result<(), slint::PlatformError> {
     init_tracing();
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let force_settings = smoke || std::env::args().any(|arg| arg == "--settings");
+    // Started with Windows or by an update: no window until asked.
+    let in_tray = !force_settings
+        && std::env::args().any(|arg| arg == easykey_install::names::SHELL_TRAY_ARG);
     #[cfg(windows)]
-    easykey2::system_win::select_backend();
+    easykey2::system_win::select_backend(in_tray);
 
     #[cfg(windows)]
     let store = Rc::new(easykey2::settings::registry::RegistrySettingsStore::production());
@@ -401,9 +404,7 @@ fn main() -> Result<(), slint::PlatformError> {
         Some(OnboardingWindow::new()?)
     };
 
-    let in_tray = std::env::args().any(|arg| arg == easykey_install::names::SHELL_TRAY_ARG);
-    if in_tray && !force_settings {
-        // Started with Windows or by an update: no window until asked.
+    if in_tray {
         onboarding = None;
     } else if let Some(ob) = onboarding.as_mut() {
         apply_settings_to_onboarding(ob, &shell.settings.borrow());
@@ -547,6 +548,10 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
         let panel = Rc::new(TrayPanel::default());
         ui.on_tray_action(move |raw| {
             let action = TrayAction::from_i32(raw);
+            // Every window of a shell in the tray opens from here.
+            if action != TrayAction::None {
+                easykey2::system_win::make_windows();
+            }
             match action {
                 TrayAction::ShowSettings | TrayAction::ShowByTray => {
                     // The first click of a double click has opened it.

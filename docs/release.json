@@ -4,12 +4,16 @@
     "vi": [
       "Bấm đúp thật nhanh vào biểu tượng ở khay hệ thống chỉ mở cửa sổ chính. Ở bản 2.0.1, bảng chọn có thể mở theo, nằm đè lên và không tự đóng.",
       "Khi máy rất bận và trình duyệt vừa mở, EasyKey chờ chắc đó không phải ô mật khẩu rồi mới bỏ dấu.",
-      "Trong danh sách bàn phím của Windows (Win+Space), EasyKey ở ENG mang chữ E, ở VIE mang chữ V."
+      "Trong danh sách bàn phím của Windows (Win+Space), EasyKey ở ENG mang chữ E, ở VIE mang chữ V.",
+      "Nhẹ hơn khi nằm ở khay hệ thống: cửa sổ và phần vẽ bằng card đồ hoạ chỉ được nạp khi bạn mở lần đầu.",
+      "Khi EasyKey không chạy, các app đang mở không còn liên tục tìm nó."
     ],
     "en": [
       "A quick double click on the icon by the clock opens the main window alone. In 2.0.1 the small panel could open too, cover it and stay.",
       "On a very busy computer, with a browser just opened, EasyKey waits until it is sure that a field is no password box before it sets marks.",
-      "In the keyboard list of Windows (Win+Space), EasyKey shows an E under ENG and a V under VIE."
+      "In the keyboard list of Windows (Win+Space), EasyKey shows an E under ENG and a V under VIE.",
+      "Lighter while it sits by the clock: the window, and the graphics that draw it, are loaded only when you first open it.",
+      "When EasyKey is not running, open apps no longer keep looking for it."
     ]
   }
 }
