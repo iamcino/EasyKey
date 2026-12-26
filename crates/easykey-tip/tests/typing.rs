@@ -1390,6 +1390,245 @@ fn firefox_through_the_hook() {
     run_in_firefox("hook");
 }
 
+/// The kinds of text field that apps made with Electron use: a plain one, the
+/// message box of a chat (Enter sends), and the one of VS Code (EditContext,
+/// not in old versions). F1 to F3 empty one and put the caret there. The title
+/// tells which, how often that was done, how many compositions there were
+/// since (only a text service has any), and the text. "/" is a new line.
+const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
+<style>
+  body { margin: 0 }
+  textarea, div { display: block; box-sizing: border-box; width: 100%; height: 30vh; border: 1px solid; white-space: pre-wrap }
+</style>
+<textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div>
+<script>
+  let field = 0, emptied = 0, composed = 0, sent = "";
+  const context = "EditContext" in window ? new EditContext() : null;
+  const written = () => [plain.value, sent + chat.innerText, context?.text ?? ""][field];
+  const tell = () => document.title = ["form", field, emptied, composed,
+    written().replaceAll("\u00a0", " ").replaceAll("\n", "/")].join("|");
+  addEventListener("input", tell);
+  addEventListener("compositionstart", () => { composed++; tell(); });
+  chat.addEventListener("keydown", e => {
+    if (e.key != "Enter" || e.isComposing) return;
+    e.preventDefault();
+    sent += chat.innerText + "/";
+    chat.textContent = "";
+    tell();
+  });
+  if (context) {
+    code.editContext = context;
+    const draw = () => { code.textContent = context.text; tell(); };
+    context.addEventListener("textupdate", draw);
+    context.addEventListener("compositionstart", () => { composed++; tell(); });
+    code.addEventListener("keydown", e => {
+      const at = context.selectionStart;
+      const put = (from, text) => {
+        e.preventDefault();
+        context.updateText(from, at, text);
+        context.updateSelection(from + text.length, from + text.length);
+        draw();
+      };
+      if (e.isComposing) return;
+      if (e.key == "Backspace" && at > 0) put(at - 1, "");
+      if (e.key == "Enter") put(at, "\n");
+    });
+  }
+  addEventListener("keydown", e => {
+    const chosen = ["F1", "F2", "F3"].indexOf(e.key);
+    if (chosen < 0) return;
+    e.preventDefault();
+    field = chosen;
+    plain.value = chat.textContent = code.textContent = sent = "";
+    context?.updateText(0, context.text.length, "");
+    context?.updateSelection(0, 0);
+    [plain, chat, code][field].focus();
+    emptied++;
+    composed = 0;
+    tell();
+  });
+  plain.focus();
+  tell();
+</script>"#;
+
+/// Types into an app made with Electron, whose program `ELECTRON` names.
+fn run_in_electron(path: &str) {
+    let program = std::env::var("ELECTRON").expect("ELECTRON: electron.exe");
+    let folder = std::env::temp_dir().join(format!("easykey-electron-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("form.html"), ELECTRON_PAGE).unwrap();
+    std::fs::write(folder.join("package.json"), r#"{"main":"main.js"}"#).unwrap();
+    let main = r#"
+const { app, BrowserWindow } = require("electron");
+app.setPath("userData", require("path").join(__dirname, process.argv[2]));
+app.whenReady().then(() => new BrowserWindow({ width: 800, height: 600 }).loadFile("form.html"));
+"#;
+    std::fs::write(folder.join("main.js"), main).unwrap();
+    let app = shows_the_page(|profile| {
+        let app = std::process::Command::new(&program)
+            .arg(&folder)
+            .arg(profile)
+            .spawn();
+        Edge(app.expect("Electron"))
+    });
+    let front = unsafe { GetForegroundWindow() };
+    if path == "hook" {
+        choose_us_in(front);
+    }
+    // The first key wakes the text service of a new process.
+    type_keys("a");
+    pump(Duration::from_secs(3), &mut 0);
+    let mut score = Score::default();
+    for (field, key) in [("plain", VK_F1), ("chat", VK_F2), ("code", VK_F3)] {
+        for (keys, expected) in [
+            ("vieetj ", "việt "),
+            ("vieetj <<", "việ"),
+            ("gox xem <<<<<a", "gõa"),
+            ("vieets<<<eets ", "vết "),
+            ("tieengs vieetj ", "tiếng việt "),
+            // In the middle of a word: the chat must send all of it.
+            ("xin chaof\ntooi teen", "xin chào/tôi tên"),
+        ] {
+            let title = || title_of(unsafe { GetForegroundWindow() });
+            let part = |at: usize| title().splitn(5, '|').nth(at).unwrap_or("").to_owned();
+            let mut absent = false;
+            score.judge(&format!("{path} Electron {field} {keys:?}"), || {
+                back_to(front);
+                let before = part(2);
+                press(key, false);
+                press(key, true);
+                let limit = Instant::now() + Duration::from_secs(20);
+                while part(2) == before && Instant::now() < limit {
+                    pump(Duration::from_millis(100), &mut 0);
+                }
+                // On a busy machine the hook waits up to a second to hear
+                // what kind of field this is.
+                pump(Duration::from_millis(900), &mut 0);
+                type_keys(keys);
+                let limit = Instant::now() + Duration::from_secs(5);
+                while part(4) != expected && Instant::now() < limit {
+                    pump(Duration::from_millis(100), &mut 0);
+                }
+                let (composed, got) = (part(3), part(4));
+                absent = field == "code" && got.is_empty();
+                // Only the text service composes; the hook sends letters.
+                let own_path = (composed != "0") == (path == "text service");
+                (
+                    absent || got == expected && own_path,
+                    format!("{got:?}, {composed} compositions"),
+                )
+            });
+            if absent {
+                println!("::warning::no EditContext in this Electron");
+                break;
+            }
+        }
+    }
+    close_edge(app);
+    score.finish();
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed and Electron"]
+fn electron_through_the_text_service() {
+    select_easykey();
+    run_in_electron("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed and Electron"]
+fn electron_through_the_hook() {
+    select_us();
+    run_in_electron("hook");
+}
+
+/// Types into a file in VS Code, whose program `VSCODE` names, and reads what
+/// it saved.
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed and VS Code"]
+fn vs_code_through_the_text_service() {
+    select_easykey();
+    let program = std::env::var("VSCODE").expect("VSCODE: Code.exe");
+    let folder = std::env::temp_dir().join(format!("easykey-code-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("typed.txt");
+    std::fs::write(&file, "").unwrap();
+    let app = shows_the_page(|profile| {
+        let user = folder.join(profile).join("User");
+        std::fs::create_dir_all(&user).unwrap();
+        // Nothing but the editor: no welcome, no questions, no suggestions.
+        let settings = r#"{
+  "window.title": "form|${activeEditorShort}",
+  "files.autoSave": "afterDelay",
+  "files.autoSaveDelay": 200,
+  "editor.wordBasedSuggestions": "off",
+  "workbench.startupEditor": "none",
+  "security.workspace.trust.enabled": false,
+  "chat.disableAIFeatures": true,
+  "telemetry.telemetryLevel": "off",
+  "update.mode": "none"
+}"#;
+        std::fs::write(user.join("settings.json"), settings).unwrap();
+        let app = std::process::Command::new(&program)
+            .arg("--user-data-dir")
+            .arg(folder.join(profile))
+            .arg("--extensions-dir")
+            .arg(folder.join("extensions"))
+            .args(["--skip-welcome", "--skip-release-notes", "--new-window"])
+            .arg(&file)
+            .spawn();
+        Edge(app.expect("VS Code"))
+    });
+    let front = unsafe { GetForegroundWindow() };
+    // The first key wakes the text service of a new process.
+    type_keys("a");
+    pump(Duration::from_secs(5), &mut 0);
+    let mut score = Score::default();
+    for (keys, expected) in [
+        ("vieetj ", "việt "),
+        ("gox xem <<<<<a", "gõa"),
+        ("vieets<<<eets ", "vết "),
+        ("tieengs vieetj ", "tiếng việt "),
+        ("xin chaof\ntooi teen", "xin chào/tôi tên"),
+    ] {
+        score.judge(&format!("VS Code {keys:?}"), || {
+            back_to(front);
+            let saved = || {
+                let text = std::fs::read_to_string(&file).unwrap_or_default();
+                text.replace("\r\n", "\n").replace('\n', "/")
+            };
+            let wait_for = |text: &str| {
+                let limit = Instant::now() + Duration::from_secs(10);
+                while saved() != text && Instant::now() < limit {
+                    pump(Duration::from_millis(100), &mut 0);
+                }
+                saved()
+            };
+            type_keys("@<");
+            wait_for("");
+            type_keys(keys);
+            let got = wait_for(expected);
+            (got == expected, got)
+        });
+    }
+    // Who typed: the text service says so in its log, by process.
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(front, Some(&mut process)) };
+    let log = std::env::var("LOCALAPPDATA").unwrap() + r"\EasyKey\tip-ipc.log";
+    let log = std::fs::read_to_string(log).unwrap_or_default();
+    let ours: Vec<&str> = log
+        .lines()
+        .filter(|line| line.starts_with(&format!("pid={process} ")))
+        .collect();
+    println!("{ours:#?}");
+    close_edge(app);
+    score.finish();
+    assert!(
+        ours.iter().any(|line| line.contains("focus owns=true")),
+        "the hook typed"
+    );
+}
+
 /// The field to try EasyKey in is one of its own windows, where Windows may
 /// keep the keys from its hook.
 #[test]

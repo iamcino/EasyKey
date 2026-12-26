@@ -7,7 +7,11 @@ name: windows
 # the release before: if something that types has changed since, it runs in all
 # of them.
 on:
+  # By hand, for some apps or for all of them.
   workflow_dispatch:
+    inputs:
+      apps:
+        description: "Apps to type in, such as: electron (empty: all)"
   # A pull request is tested as it will be on main. What runs here again is
   # only the cache that later pull requests start from.
   push:
@@ -44,14 +48,15 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BODY: ${{ github.event.pull_request.body }}
-          EVERY: basic edge firefox win32 store keyboards welcome notepad
+          EVERY: basic edge firefox win32 store keyboards welcome notepad electron
+          ASKED: ${{ inputs.apps }}
         run: |
           if [ "$EVENT" = push ]; then
             echo installer=true >> "$GITHUB_OUTPUT"
             exit
           fi
           if [ "$EVENT" = workflow_dispatch ]; then
-            printf 'apps=%s\ninstaller=true\n' "$EVERY" >> "$GITHUB_OUTPUT"
+            printf 'apps=%s\ninstaller=%s\n' "${ASKED:-$EVERY}" "$([ -z "$ASKED" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
             exit
           fi
           version() { git show "$1:Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1; }
@@ -260,6 +265,49 @@ jobs:
         timeout-minutes: 6
         if: ${{ !cancelled() && contains(env.APPS, 'firefox') }}
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact firefox_through_the_hook
+      # The newest Electron, an old one that many apps still have, and VS Code.
+      - name: Get apps made with Electron
+        if: ${{ !cancelled() && contains(env.APPS, 'electron') }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $electron = "https://github.com/electron/electron/releases/download"
+          foreach ($app in @(
+            @("new", "$electron/v45.8.2/electron-v45.8.2-win32-x64.zip", "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3"),
+            @("old", "$electron/v22.3.27/electron-v22.3.27-win32-x64.zip", "ad723ed7dad32f9459f7a9de1fd6d718cf713c4809c2431503bea62ce8f786e6"),
+            @("code", "https://update.code.visualstudio.com/1.151.1/win32-x64-archive/stable", "4e6ab3d7468ea9c0aeb743c81a38af44031605be9e410f62d6f830ed5e46d75a")
+          )) {
+            $name, $url, $hash = $app
+            curl.exe -sSfL --retry 3 -o "$env:RUNNER_TEMP\$name.zip" $url
+            if ((Get-FileHash "$env:RUNNER_TEMP\$name.zip").Hash -ne $hash) { throw "$name is another file" }
+            $null = New-Item -ItemType Directory "$env:RUNNER_TEMP\$name"
+            & "$env:SystemRoot\System32\tar.exe" -xf "$env:RUNNER_TEMP\$name.zip" -C "$env:RUNNER_TEMP\$name"
+          }
+      - name: Type into Electron through the text service
+        timeout-minutes: 6
+        if: ${{ !cancelled() && contains(env.APPS, 'electron') }}
+        env:
+          ELECTRON: ${{ runner.temp }}\new\electron.exe
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact electron_through_the_text_service
+      - name: Type into Electron through the hook
+        timeout-minutes: 6
+        if: ${{ !cancelled() && contains(env.APPS, 'electron') }}
+        env:
+          ELECTRON: ${{ runner.temp }}\new\electron.exe
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact electron_through_the_hook
+      - name: Type into an old Electron through the text service
+        timeout-minutes: 6
+        if: ${{ !cancelled() && contains(env.APPS, 'electron') }}
+        env:
+          ELECTRON: ${{ runner.temp }}\old\electron.exe
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact electron_through_the_text_service
+      - name: Type into VS Code
+        timeout-minutes: 6
+        if: ${{ !cancelled() && contains(env.APPS, 'electron') }}
+        env:
+          VSCODE: ${{ runner.temp }}\code\Code.exe
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact vs_code_through_the_text_service
       - name: Type into a 32-bit app
         timeout-minutes: 10
         if: ${{ !cancelled() && contains(env.APPS, 'win32') }}
