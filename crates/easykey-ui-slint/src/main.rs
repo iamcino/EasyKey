@@ -3,8 +3,9 @@
 //! changes are only printed, so the shell can be measured on its own.
 
 use easykey_ui_slint::{
-    filter_pairs, pixels_to_image, press_key, render_cpu, set_colours, step_animation,
-    theme_colours, write_png, SettingsWindow, ShellState, ShortcutPair, TrayWindow, TrialPaint,
+    apply_glass_backdrop, filter_pairs, pixels_to_image, press_key, render_cpu, set_colours,
+    step_animation, theme_colours, windows_text_scale, write_png, SettingsWindow, ShellState,
+    ShortcutPair, TrayWindow, TrialPaint,
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -53,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("easykey-ui-slint: backend selected after {} ms", started.elapsed().as_millis());
     }
 
-    let state = Rc::new(RefCell::new(ShellState { tray: tray_mode, ..ShellState::default() }));
+    let state = Rc::new(RefCell::new(ShellState { tray: tray_mode, text_scale: windows_text_scale(), ..ShellState::default() }));
     let paint = TrialPaint::new(started);
     if tray_mode {
         run_tray(state, started)
@@ -132,12 +133,17 @@ fn run_settings(
                         }
                     }
                     "material" => s.material = value,
-                    "color-mode" => s.dark = value == 1,
+                    "color-mode" => {
+                        s.color_mode = value;
+                        s.dark = value == 1;
+                    }
+                    "ui-language" => s.ui_language = value,
                     _ => {}
                 }
             }
             if let Some(ui) = ui_w.upgrade() {
                 set_colours(&ui, &st.borrow());
+                apply_glass_backdrop(&ui, &st.borrow());
                 kick2(&ui);
             }
             di.set(true);
@@ -240,6 +246,7 @@ fn run_settings(
         println!("easykey-ui-slint: window created after {} ms", started.elapsed().as_millis());
     }
     ui.show()?;
+    apply_glass_backdrop(&ui, &state.borrow());
     if std::env::var_os("EK_TRIAL_FRAMES").is_some() {
         println!("easykey-ui-slint: show() returned after {} ms", started.elapsed().as_millis());
     }
@@ -291,7 +298,10 @@ fn run_tray(
         Rc::new(move || {
             if let Some(panel) = weak.upgrade() {
                 let snapshot = *st.borrow();
-                panel.set_core_image(pixels_to_image(&render_cpu(&snapshot, 1.0)));
+                // Draw at the window's own scale, so the panel stays
+                // sharp at 125/150/200% instead of upscaling 100%.
+                let scale = panel.window().scale_factor();
+                panel.set_core_image(pixels_to_image(&render_cpu(&snapshot, scale)));
                 let (_, ink, ink2, _) = theme_colours(snapshot.kind(), snapshot.dark);
                 panel.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
                 panel.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));

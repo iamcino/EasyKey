@@ -136,7 +136,7 @@ fn toggle_panel<S: SettingsStore + 'static>(
     let mut initial = DrawState { tray: true, ..DrawState::default() };
     crate::trial_shell::sync_draw(&mut initial, &shell.settings.borrow());
     snap_on(&mut initial);
-    window.set_core_image(pixels_to_image(&render_cpu(&initial, 1.0)));
+    window.set_core_image(pixels_to_image(&render_cpu(&initial, window.window().scale_factor())));
     let panel_draw = Rc::new(RefCell::new(initial));
     let panel_timer: Rc<slint::Timer> = Rc::new(slint::Timer::default());
     let (shell2, main, panel2, panel_draw2, panel_timer2, main_draw2, main_paint2) =
@@ -179,7 +179,7 @@ fn toggle_panel<S: SettingsStore + 'static>(
                 let mut draw = draw.borrow_mut();
                 (step_animation(&mut draw, 16.0, reduced), *draw)
             };
-            panel.set_core_image(pixels_to_image(&render_cpu(&snapshot, 1.0)));
+            panel.set_core_image(pixels_to_image(&render_cpu(&snapshot, panel.window().scale_factor())));
             if settled {
                 tick_timer.stop();
             }
@@ -210,7 +210,46 @@ fn toggle_panel<S: SettingsStore + 'static>(
         });
     }
     let _ = window.show();
+    // Once shown, the window knows its real scale and can be placed:
+    // redraw at that scale and put the panel beside the tray icon (the
+    // cursor is on it when the click opens the panel).
+    {
+        let snapshot = *panel_draw.borrow();
+        window.set_core_image(pixels_to_image(&render_cpu(&snapshot, window.window().scale_factor())));
+    }
+    place_beside_tray(&window);
     *panel.borrow_mut() = Some(window);
+}
+
+/// Put the tray panel beside the tray icon: centred on the cursor (which
+/// is on the icon when it opens the panel) and clamped inside the work
+/// area of the monitor under it, as the shipped shell does.
+fn place_beside_tray(panel: &TrialTrayWindow) {
+    use slint::winit_030::WinitWindowAccessor;
+    let mut at = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    // SAFETY: the pointer is to a local of the right type.
+    if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at) } == 0 {
+        return;
+    }
+    panel.window().with_winit_window(|window| {
+        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+        let mut monitor = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        // SAFETY: the pointer is to a local of the right type, and cbSize is set.
+        let known = unsafe { GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut monitor) } != 0;
+        let size = window.outer_size();
+        if !known || size.width == 0 || size.height == 0 {
+            return;
+        }
+        let work = monitor.rcWork;
+        let gap = (12.0 * window.scale_factor()) as i32;
+        let (x, y) = crate::tray::place_beside(
+            (at.x, at.y),
+            (size.width as i32, size.height as i32),
+            (work.left, work.top, work.right, work.bottom),
+            gap,
+        );
+        window.set_outer_position(slint::winit_030::winit::dpi::PhysicalPosition::new(x, y));
+    });
 }
 
 fn spawn_tray_threads(weak: slint::Weak<TrialSettingsWindow>) {

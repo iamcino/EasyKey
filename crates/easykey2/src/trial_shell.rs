@@ -9,7 +9,10 @@
 
 use crate::settings::{ColorMode, Encoding, InputMethod, Mode, Settings, SettingsStore, UiLanguage};
 use crate::{look, ShellState};
-use easykey_ui_slint::{filter_pairs, press_key, set_colours, snap_on, step_animation, ShortcutPair as TrialPair};
+use easykey_ui_slint::{
+    apply_glass_backdrop, filter_pairs, press_key, set_colours, snap_on, step_animation,
+    theme_colours, windows_text_scale, ShortcutPair as TrialPair,
+};
 use slint::{ComponentHandle, ModelRc, VecModel};
 pub use easykey_ui_slint::TrialPaint;
 use std::cell::RefCell;
@@ -77,6 +80,9 @@ pub fn dark_for_trial(settings: &Settings) -> bool {
 pub fn sync_draw(draw: &mut DrawState, settings: &Settings) {
     draw.material = trial_material(settings);
     draw.dark = dark_for_trial(settings);
+    draw.color_mode = trial_color_mode(settings.color_mode);
+    draw.ui_language = trial_ui_language(settings);
+    draw.text_scale = windows_text_scale();
     draw.mode = match settings.mode {
         Mode::Vietnamese => 0,
         Mode::Mixed => 1,
@@ -156,6 +162,14 @@ pub fn apply_trial_panel<S: SettingsStore>(panel: &TrialTrayWindow, shell: &Shel
     panel.set_method(crate::notice::method_text(&settings).into());
     panel.set_switch_keys(crate::switch_key_names(&settings));
     panel.set_new_version(new_version.into());
+    // The panel follows the stored language and theme colours, like the
+    // main window; it used to keep Vietnamese defaults and Porcelain ink.
+    panel.set_en(settings.in_english());
+    let mut draw = DrawState::default();
+    sync_draw(&mut draw, &settings);
+    let (_, ink, ink2, _) = theme_colours(draw.kind(), draw.dark);
+    panel.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
+    panel.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
 }
 
 fn refresh<S: SettingsStore + 'static>(
@@ -168,6 +182,7 @@ fn refresh<S: SettingsStore + 'static>(
     apply_trial_settings(ui, &settings);
     sync_draw(&mut draw.borrow_mut(), &settings);
     set_colours(ui, &draw.borrow());
+    apply_glass_backdrop(ui, &draw.borrow());
     paint.mark_dirty();
     ui.window().request_redraw();
 }
@@ -403,6 +418,7 @@ pub fn run_trial_shell<S: SettingsStore + 'static>(
     let _host = crate::trial_host::start(&ui, shell.clone(), draw.clone(), paint.clone());
     if show_at_start {
         ui.show()?;
+        apply_glass_backdrop(&ui, &draw.borrow());
         let (paint, draw, weak) = (paint.clone(), draw.clone(), ui.as_weak());
         slint::Timer::single_shot(std::time::Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
@@ -449,6 +465,22 @@ mod tests {
             }
         }
         assert_eq!(draw.on, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn sync_draw_carries_colour_and_language_for_the_appearance_keys() {
+        let mut settings = Settings::default();
+        settings.color_mode = ColorMode::Windows;
+        settings.ui_language = UiLanguage::English;
+        let mut draw = DrawState::default();
+        sync_draw(&mut draw, &settings);
+        assert_eq!(draw.color_mode, 2);
+        assert_eq!(draw.ui_language, 1);
+        assert!(draw.text_scale >= 1.0);
+        // The appearance page lights exactly the stored choices.
+        let page = DrawState { page: 3, ..draw };
+        let lit: Vec<f32> = page.items()[2..].iter().map(|(_, s)| s.on).collect();
+        assert_eq!(lit, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0]);
     }
 
     #[test]

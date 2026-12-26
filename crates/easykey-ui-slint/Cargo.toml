@@ -31,5 +31,10 @@ slint = { version = "=1.19.1", default-features = false, features = [
 ] }
 png = "0.18"
 
+# The Windows settings this shell must read (transparency, text scale) and
+# the DWM backdrop it must set live in the core's `windows` feature.
+[target.'cfg(windows)'.dependencies]
+cino-ui = { git = "https://github.com/iamcino/Cino-UI", rev = "34a6b39572a709a0e503c43a8433ad2f16590fdd", default-features = false, features = ["windows"] }
+
 [build-dependencies]
 slint-build = { version = "=1.19.1" }

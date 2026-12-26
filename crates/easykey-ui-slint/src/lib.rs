@@ -54,12 +54,77 @@ fn corner(kind: Kind, card: bool) -> f32 {
     }
 }
 
+/// Whether Windows asks for solid surfaces instead of transparency:
+/// the trial override `EK_NO_TRANSPARENCY=1`, Windows transparency effects
+/// off, or High Contrast on. Off Windows only the override counts.
+pub fn transparency_reduced() -> bool {
+    if std::env::var_os("EK_NO_TRANSPARENCY").is_some() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        cino_ui::windows::should_reduce_transparency()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// The ground the GPU painter lays under a window: Glass shows the
+/// desktop (`Clear`) only while Windows allows transparency; with
+/// transparency off Glass is a solid ground like every other material.
+pub fn glass_ground(state: &ShellState) -> Ground {
+    if state.kind() == Kind::Glass && !transparency_reduced() {
+        Ground::Clear(0.5)
+    } else {
+        Ground::Solid
+    }
+}
+
+/// Windows "Text size" as a scale (1.0 at 100%, 1.5 at 150%). 1.0 off
+/// Windows or when the setting is absent.
+pub fn windows_text_scale() -> f32 {
+    #[cfg(windows)]
+    {
+        cino_ui::windows::text_scale_factor()
+    }
+    #[cfg(not(windows))]
+    {
+        1.0
+    }
+}
+
+/// Give the window the DWM backdrop its material needs: `ClearGlass`
+/// while Glass may show the desktop, none (solid) otherwise. Without
+/// this the `Clear` ground has no see-through window to show through.
+/// No-op off Windows.
+pub fn apply_glass_backdrop(ui: &SettingsWindow, state: &ShellState) {
+    #[cfg(windows)]
+    {
+        use cino_ui::windows::{set_window_backdrop, BackdropMode};
+        let clear = state.kind() == Kind::Glass && !transparency_reduced();
+        let mode = if clear { BackdropMode::ClearGlass } else { BackdropMode::None };
+        let _ = set_window_backdrop(ui.window(), mode, state.dark);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (ui, state);
+    }
+}
+
 /// What the shell asks the core to draw, in one state snapshot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShellState {
     pub mode: i32,
     pub material: i32,
     pub dark: bool,
+    /// Trial colour numbering: 0 light, 1 dark, 2 automatic.
+    pub color_mode: i32,
+    /// Trial language numbering: 0 Vietnamese, 1 English.
+    pub ui_language: i32,
+    /// Windows text scale the layout was built for (1.0 = 100%).
+    pub text_scale: f32,
     /// 0 main, 1 shortcuts, 3 appearance (same numbering as EasyKey).
     pub page: i32,
     pub tray: bool,
@@ -71,7 +136,7 @@ pub struct ShellState {
 
 impl Default for ShellState {
     fn default() -> Self {
-        Self { mode: 0, material: 0, dark: false, page: 0, tray: false, on: [1.0, 0.0, 0.0], press: [0.0; 3], glow: [0.0; 3] }
+        Self { mode: 0, material: 0, dark: false, color_mode: 0, ui_language: 0, text_scale: 1.0, page: 0, tray: false, on: [1.0, 0.0, 0.0], press: [0.0; 3], glow: [0.0; 3] }
     }
 }
 
@@ -124,6 +189,33 @@ impl ShellState {
             return v;
         }
         let mut v = vec![([20.0, 404.0], self.scene())];
+        if self.page == 3 {
+            v.push(([20.0, 64.0], self.surf(Part::Card, 400.0, 324.0, 30)));
+            // One core-drawn key behind every appearance choice, at the
+            // positions `app.slint` lays the labels out: section label,
+            // then a 36 px row, 8 px gaps. The label height follows the
+            // Windows text scale on both sides of this contract.
+            let label_h = 22.0 * self.text_scale.max(1.0);
+            let mat_y = 64.0 + label_h + 8.0;
+            let col_y = mat_y + 36.0 + 8.0 + label_h + 8.0;
+            let lang_y = col_y + 36.0 + 8.0 + label_h + 8.0;
+            for i in 0..4 {
+                let mut k = self.surf(Part::Key, 94.0, 36.0, 40 + i as u32);
+                k.on = if self.material == i { 1.0 } else { 0.0 };
+                v.push(([20.0 + i as f32 * 102.0, mat_y], k));
+            }
+            for i in 0..3 {
+                let mut k = self.surf(Part::Key, 128.0, 36.0, 50 + i as u32);
+                k.on = if self.color_mode == i { 1.0 } else { 0.0 };
+                v.push(([20.0 + i as f32 * 136.0, col_y], k));
+            }
+            for i in 0..2 {
+                let mut k = self.surf(Part::Key, 194.0, 36.0, 60 + i as u32);
+                k.on = if self.ui_language == i { 1.0 } else { 0.0 };
+                v.push(([20.0 + i as f32 * 202.0, lang_y], k));
+            }
+            return v;
+        }
         if self.page == 0 {
             for i in 0..3 {
                 let mut k = self.surf(Part::Key, 128.0, 56.0, 10 + i as u32);
@@ -150,7 +242,13 @@ impl ShellState {
 pub fn render_cpu(state: &ShellState, scale: f32) -> Pixels {
     let (w, h) = if state.tray { (368.0, 300.0) } else { (440.0, 528.0) };
     let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
-    let mut out: Pixels = ground(state.kind(), w, h, state.dark, scale);
+    // The tray panel has no ground of its own: outside its card the
+    // picture stays transparent, so the window shows no solid border.
+    let mut out: Pixels = if state.tray {
+        Pixels { width: pw, height: ph, data: vec![[0; 4]; (pw * ph) as usize] }
+    } else {
+        ground(state.kind(), w, h, state.dark, scale)
+    };
     debug_assert_eq!((out.width, out.height), (pw, ph));
     for (at, surf) in state.items() {
         let pic: Pixels = surface(&surf, scale);
@@ -168,10 +266,16 @@ pub fn render_cpu(state: &ShellState, scale: f32) -> Pixels {
                     continue;
                 }
                 let d = &mut out.data[(dy as u32 * pw + dx as u32) as usize];
+                let da = d[3] as f32 / 255.0;
+                let out_a = a + da * (1.0 - a);
                 for c in 0..3 {
-                    d[c] = (s[c] as f32 * a + d[c] as f32 * (1.0 - a)).round() as u8;
+                    d[c] = if out_a > 0.0 {
+                        ((s[c] as f32 * a + d[c] as f32 * da * (1.0 - a)) / out_a).round() as u8
+                    } else {
+                        0
+                    };
                 }
-                d[3] = 255;
+                d[3] = (out_a * 255.0).round() as u8;
             }
         }
     }
@@ -250,6 +354,7 @@ pub fn set_colours(ui: &SettingsWindow, state: &ShellState) {
     ui.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
     ui.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
     ui.set_dark(state.dark);
+    ui.set_text_scale(state.text_scale);
 }
 
 pub fn pixels_to_image(pixels: &Pixels) -> slint::Image {
@@ -310,6 +415,10 @@ impl TrialPaint {
             return;
         }
         let snapshot = *state.borrow();
+        // The DWM backdrop follows the material here, at paint time:
+        // right after `show()` the win32 window may not exist yet, but
+        // by the first paint it does, and every material change paints.
+        apply_glass_backdrop(ui, &snapshot);
         let scale = ui.window().scale_factor();
         // Three paths, kept apart: no painter at all is a plain CPU frame;
         // a painter whose programs failed is a permanent CPU frame; a
@@ -333,11 +442,7 @@ impl TrialPaint {
                     }
                     Some(true) => {
                         let items: Vec<Item> = snapshot.items().iter().map(|(at, s)| Item { at: *at, alpha: 1.0, what: What::Surface(*s) }).collect();
-                        let ground = if snapshot.kind() == Kind::Glass && std::env::var_os("EK_NO_TRANSPARENCY").is_none() {
-                            Ground::Clear(0.5)
-                        } else {
-                            Ground::Solid
-                        };
+                        let ground = glass_ground(&snapshot);
                         let win = Window { kind: snapshot.kind(), dark: snapshot.dark, width: if snapshot.tray { 368.0 } else { 440.0 }, height: if snapshot.tray { 300.0 } else { 528.0 }, scale, ground, items: &items };
                         match p.draw(&win).and_then(|t| slint::Image::try_from(t).ok()) {
                             Some(image) => Path::Gpu(image),
@@ -530,6 +635,51 @@ mod tests {
                 // The window corner carries no item, so it is pure ground.
                 assert_eq!(cpu.data[0], base.data[0], "material {material} dark {dark}");
             }
+        }
+    }
+
+    #[test]
+    fn appearance_page_draws_one_core_key_per_choice() {
+        // 9 choices: 4 materials, 3 colour modes, 2 languages. Scene and
+        // the page card come first; every key after them is lit exactly
+        // when its choice is the stored one.
+        let s = ShellState { page: 3, material: 1, color_mode: 2, ui_language: 1, ..ShellState::default() };
+        let items = s.items();
+        let keys: Vec<&Surface> = items[2..].iter().map(|(_, surf)| surf).collect();
+        assert_eq!(keys.len(), 9);
+        let lit: Vec<f32> = keys.iter().map(|k| k.on).collect();
+        assert_eq!(lit, [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0]);
+        // Rows follow the label/choice layout at the stored text scale,
+        // and the last row ends above the scene at y=404.
+        let scaled = ShellState { page: 3, text_scale: 1.5, ..s };
+        let rows = |st: &ShellState| -> Vec<f32> {
+            let mut ys: Vec<f32> = st.items()[2..].iter().map(|(at, _)| at[1]).collect();
+            ys.dedup();
+            ys
+        };
+        assert_eq!(rows(&s), [94.0, 168.0, 242.0]);
+        assert_eq!(rows(&scaled), [105.0, 190.0, 275.0]);
+        assert!(rows(&scaled).last().unwrap() + 36.0 < 404.0);
+    }
+
+    #[test]
+    fn tray_picture_is_transparent_outside_its_card_and_scales() {
+        let s = ShellState { tray: true, ..ShellState::default() };
+        for (scale, want) in [(1.0, (368, 300)), (1.25, (460, 375)), (1.5, (552, 450)), (2.0, (736, 600))] {
+            let p = render_cpu(&s, scale);
+            assert_eq!((p.width, p.height), want, "scale {scale}");
+            assert_eq!(p.data[0], [0, 0, 0, 0], "corner must stay clear at scale {scale}");
+            // The card centre is drawn and opaque.
+            let centre = p.data[(150.0 * scale) as usize * p.width as usize + (184.0 * scale) as usize];
+            assert_eq!(centre[3], 255, "scale {scale}");
+        }
+    }
+
+    #[test]
+    fn glass_ground_is_solid_for_other_materials() {
+        for material in [0, 2, 3] {
+            let s = ShellState { material, ..ShellState::default() };
+            assert_eq!(glass_ground(&s), Ground::Solid, "material {material}");
         }
     }
 

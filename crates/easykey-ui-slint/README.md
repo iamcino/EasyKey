@@ -42,15 +42,22 @@ its setting changes are printed, not stored.
   of the window, staged by mode (V all, EV half, E bare material).
 - Tray panel: three modes, convert, open EasyKey, update row, fixed
   positions matching the core-drawn items. CPU picture only, as in
-  EasyKey 2.1.0. Opens on a left click on the tray icon (in the feature
-  build) and closes when it loses focus (`Focused(false)` -> `dismissed`).
+  EasyKey 2.1.0, drawn at the window's own scale and transparent outside
+  its card, frameless like the main window; in the feature build it
+  follows the stored language and theme colours and opens beside the
+  tray icon on a left click, closing when it loses focus
+  (`Focused(false)` -> `dismissed`). Both windows are frameless
+  (`no-frame`), so the main window's own X is the only close button.
 - Shortcuts page: search (Rust filters the full list), add, edit (the
   Edit button loads the row, the Add button becomes Save), remove, a
   virtualised list; 1,000 rows with `EK_TRIAL_1000=1`. Text input is a
   plain Slint `TextInput`, so the field takes whatever the OS input
   method gives it.
 - Appearance page: four materials (Porcelain, Glass, Paper, Ink), light /
-  dark / automatic, Vietnamese / English; the whole window redraws.
+  dark / automatic, Vietnamese / English; every choice sits on its own
+  core-drawn key (the lit key is the stored choice), the title clears the
+  Back control, and the layout follows the Windows text scale; the whole
+  window redraws.
 - Reaction numbers `on` / `press` / `glow` / `touch` are run by the shell
   with the times of `themes/<id>/theme.json` (as resolved in Cino UI
   `ui/theme-data.slint`); at rest nothing is drawn again.
@@ -133,19 +140,28 @@ display reports 64 Hz.
   and Invoke works (page/material switching responds), which is static
   evidence only. The raw-input/hook check stays unverified for the
   same reason; `listen_device_events(Never)` is kept in code.
-- High contrast and the Windows transparency/animation settings: the
-  trial shell does not read them (only the `EK_NO_TRANSPARENCY` /
-  `EK_REDUCED_MOTION` bench overrides exist). 150% text scale and
-  125/150/200% DPI: single fixed 100% display here. Contrast computed
+- High contrast and the Windows transparency settings: the shell now
+  reads them for Glass (the GPU ground and the DWM backdrop go solid
+  when Windows asks for reduced transparency, and `EK_NO_TRANSPARENCY`
+  still overrides), and it reads the Windows text scale into the
+  appearance layout; reduced motion still only has the
+  `EK_REDUCED_MOTION` bench override. 150% text scale and
+  125/150/200% DPI on a real display: single fixed 100% display here,
+  so those are covered by layout/render tests, not by screenshots.
+  Contrast computed
   from the copied theme colours: ink/sheet >= 13:1 and ink2/sheet
   >= 6.8:1 in all 8 material/theme pairs, but selected-key white text
   on the dark Glass/Paper/Ink accents computes to 2.4/2.2/1.2:1
   (below 4.5:1, UX-CONTRAST-01) - from code colours, not sampled from
   a GPU surface.
-- Glass over a real desktop and bending it: not capturable here
-  (no screen capture, PrintWindow cannot composite the desktop).
-  `Ground::Clear` shows the desktop straight, as the spec allows;
-  cards and keys bend what is below them inside the window.
+- Glass over a real desktop and bending it: still not proven here.
+  The code now sets the DWM `ClearGlass` backdrop and lays a
+  `Ground::Clear` ground while Windows transparency is on, and goes
+  solid when it is off, but this machine is a VirtIO/RDP display, so
+  no screenshot here can show the desktop behind the window; that
+  proof waits for a real desktop machine. `Ground::Clear` shows the
+  desktop straight, as the spec allows; cards and keys bend what is
+  below them inside the window.
 - Reopening from the tray after closing: a second launch showed the
   window once; later cycles did not reliably re-show (the
   single-instance signal in `main.rs` holds the shipped window type,

@@ -109,6 +109,7 @@ component ChoiceBtn inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     in property <color> ink;
+    in property <float> text-scale: 1.0;
     callback picked();
     height: 36px;
     accessible-role: button;
@@ -128,13 +129,14 @@ component ChoiceBtn inherits Rectangle {
         border-color: #0067c0;
         border-radius: 10px;
     }
-    Text { text: (root.selected ? "* " : "") + root.label; color: root.ink; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    Text { text: root.label; color: root.selected ? #ffffff : root.ink; font-size: 13px * root.text-scale; font-weight: root.selected ? 700 : 400; horizontal-alignment: center; vertical-alignment: center; }
     TouchArea { clicked => { root.picked(); } }
 }
 
 export component SettingsWindow inherits Window {
     title: "EasyKey";
     background: transparent;
+    no-frame: true;
     preferred-width: 440px;
     preferred-height: 528px;
     min-width: 440px;
@@ -179,6 +181,8 @@ export component SettingsWindow inherits Window {
     in property <color> ink: #101a2b;
     in property <color> ink2: #4c5a70;
     in property <bool> dark: false;
+    // Windows text scale (1.0 = 100%, 1.5 = 150%), set by Rust.
+    in property <float> text-scale: 1.0;
 
     in-out property <string> shortcut-search: "";
     in-out property <string> new-key: "";
@@ -190,10 +194,12 @@ export component SettingsWindow inherits Window {
 
     Image { x: 0px; y: 0px; width: 440px; height: 528px; source: root.core-image; }
 
-    // Header (text only; the card under it is core-drawn).
-    Text { x: 20px; y: 14px; text: "EasyKey"; color: root.ink; font-size: 18px; font-weight: 700; }
+    // Header (text only; the card under it is core-drawn). On a sub-page
+    // the Back control owns the left of the header, so the title starts
+    // after it instead of under it.
+    Text { x: root.page != 0 ? 92px : 20px; y: 14px; text: "EasyKey"; color: root.ink; font-size: 18px; font-weight: 700; }
     Text {
-        x: 20px; y: 38px; color: root.ink2; font-size: 12px;
+        x: root.page != 0 ? 92px : 20px; y: 38px; color: root.ink2; font-size: 12px;
         text: root.page == 1 ? (root.en ? "Shortcuts" : "Gõ tắt")
             : root.page == 3 ? (root.en ? "Appearance" : "Giao diện")
             : (root.en ? "Typing" : "Gõ tiếng Việt");
@@ -203,6 +209,20 @@ export component SettingsWindow inherits Window {
         accessible-role: button;
         accessible-label: root.en ? "Close" : "Đóng";
         accessible-action-default => { root.close-window(); }
+        fs := FocusScope {
+            width: 100%;
+            height: 100%;
+            key-pressed(event) => {
+                if (event.text == Key.Space || event.text == Key.Return) { root.close-window(); return accept; }
+                reject
+            }
+        }
+        Rectangle {
+            visible: fs.has-focus;
+            border-width: 2px;
+            border-color: #0067c0;
+            border-radius: 8px;
+        }
         Text { text: "X"; color: root.ink; horizontal-alignment: center; vertical-alignment: center; }
         TouchArea { clicked => { root.close-window(); } }
     }
@@ -277,26 +297,30 @@ export component SettingsWindow inherits Window {
 
     if root.page == 3: VerticalLayout {
         x: 20px; y: 64px; width: 400px; spacing: 8px;
-        Text { text: root.en ? "Material" : "Chất liệu"; color: root.ink; font-size: 14px; font-weight: 600; }
+        alignment: start;
+        // Section labels keep the height ShellState::items() allows for
+        // (22 px at 100% text, scaled with it), so the core-drawn keys
+        // stay under the choices at 150% text too.
+        Text { text: root.en ? "Material" : "Chất liệu"; color: root.ink; font-size: 14px * root.text-scale; font-weight: 600; height: 22px * root.text-scale; vertical-alignment: center; }
         HorizontalLayout {
             spacing: 8px;
-            ChoiceBtn { width: 94px; label: root.material-names[0]; selected: root.material == 0; ink: root.ink; picked => { root.material = 0; root.int-setting-changed("material", 0); } }
-            ChoiceBtn { width: 94px; label: root.material-names[1]; selected: root.material == 1; ink: root.ink; picked => { root.material = 1; root.int-setting-changed("material", 1); } }
-            ChoiceBtn { width: 94px; label: root.material-names[2]; selected: root.material == 2; ink: root.ink; picked => { root.material = 2; root.int-setting-changed("material", 2); } }
-            ChoiceBtn { width: 94px; label: root.material-names[3]; selected: root.material == 3; ink: root.ink; picked => { root.material = 3; root.int-setting-changed("material", 3); } }
+            ChoiceBtn { width: 94px; label: root.material-names[0]; selected: root.material == 0; ink: root.ink; text-scale: root.text-scale; picked => { root.material = 0; root.int-setting-changed("material", 0); } }
+            ChoiceBtn { width: 94px; label: root.material-names[1]; selected: root.material == 1; ink: root.ink; text-scale: root.text-scale; picked => { root.material = 1; root.int-setting-changed("material", 1); } }
+            ChoiceBtn { width: 94px; label: root.material-names[2]; selected: root.material == 2; ink: root.ink; text-scale: root.text-scale; picked => { root.material = 2; root.int-setting-changed("material", 2); } }
+            ChoiceBtn { width: 94px; label: root.material-names[3]; selected: root.material == 3; ink: root.ink; text-scale: root.text-scale; picked => { root.material = 3; root.int-setting-changed("material", 3); } }
         }
-        Text { text: root.en ? "Colour" : "Sáng tối"; color: root.ink; font-size: 14px; font-weight: 600; }
+        Text { text: root.en ? "Colour" : "Sáng tối"; color: root.ink; font-size: 14px * root.text-scale; font-weight: 600; height: 22px * root.text-scale; vertical-alignment: center; }
         HorizontalLayout {
             spacing: 8px;
-            ChoiceBtn { width: 128px; label: root.en ? "Light" : "Sáng"; selected: root.color-mode == 0; ink: root.ink; picked => { root.color-mode = 0; root.int-setting-changed("color-mode", 0); } }
-            ChoiceBtn { width: 128px; label: root.en ? "Dark" : "Tối"; selected: root.color-mode == 1; ink: root.ink; picked => { root.color-mode = 1; root.int-setting-changed("color-mode", 1); } }
-            ChoiceBtn { width: 128px; label: root.en ? "Automatic" : "Tự động"; selected: root.color-mode == 2; ink: root.ink; picked => { root.color-mode = 2; root.int-setting-changed("color-mode", 2); } }
+            ChoiceBtn { width: 128px; label: root.en ? "Light" : "Sáng"; selected: root.color-mode == 0; ink: root.ink; text-scale: root.text-scale; picked => { root.color-mode = 0; root.int-setting-changed("color-mode", 0); } }
+            ChoiceBtn { width: 128px; label: root.en ? "Dark" : "Tối"; selected: root.color-mode == 1; ink: root.ink; text-scale: root.text-scale; picked => { root.color-mode = 1; root.int-setting-changed("color-mode", 1); } }
+            ChoiceBtn { width: 128px; label: root.en ? "Automatic" : "Tự động"; selected: root.color-mode == 2; ink: root.ink; text-scale: root.text-scale; picked => { root.color-mode = 2; root.int-setting-changed("color-mode", 2); } }
         }
-        Text { text: root.en ? "Language" : "Ngôn ngữ"; color: root.ink; font-size: 14px; font-weight: 600; }
+        Text { text: root.en ? "Language" : "Ngôn ngữ"; color: root.ink; font-size: 14px * root.text-scale; font-weight: 600; height: 22px * root.text-scale; vertical-alignment: center; }
         HorizontalLayout {
             spacing: 8px;
-            ChoiceBtn { width: 194px; label: "Tiếng Việt"; selected: root.ui-language == 0; ink: root.ink; picked => { root.ui-language = 0; root.int-setting-changed("ui-language", 0); } }
-            ChoiceBtn { width: 194px; label: "English"; selected: root.ui-language == 1; ink: root.ink; picked => { root.ui-language = 1; root.int-setting-changed("ui-language", 1); } }
+            ChoiceBtn { width: 194px; label: "Tiếng Việt"; selected: root.ui-language == 0; ink: root.ink; text-scale: root.text-scale; picked => { root.ui-language = 0; root.int-setting-changed("ui-language", 0); } }
+            ChoiceBtn { width: 194px; label: "English"; selected: root.ui-language == 1; ink: root.ink; text-scale: root.text-scale; picked => { root.ui-language = 1; root.int-setting-changed("ui-language", 1); } }
         }
     }
 }
@@ -304,6 +328,7 @@ export component SettingsWindow inherits Window {
 export component TrayWindow inherits Window {
     title: "EasyKey";
     background: transparent;
+    no-frame: true;
     always-on-top: true;
     // 320 wide plus 24 each side for the shadow (spec).
     preferred-width: 368px;
@@ -325,7 +350,8 @@ export component TrayWindow inherits Window {
     in property <image> core-image;
     in property <color> ink: #101a2b;
     in property <color> ink2: #4c5a70;
-    property <bool> en: false;
+    // Set by the host from the stored language, like the main window.
+    in property <bool> en: false;
 
     Image { x: 0px; y: 0px; width: 368px; height: 300px; source: root.core-image; }
     // Fixed positions match the core-drawn items in ShellState::items().
