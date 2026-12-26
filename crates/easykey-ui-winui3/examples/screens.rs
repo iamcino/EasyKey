@@ -5,9 +5,9 @@ fn main() -> windows_core::Result<()> {
     let has = |name: &str| args.iter().any(|a| a == name);
     let dark = has("dark");
     let english = has("en");
-    let state = State {
-        page: if has("tray"){Page::Tray}else if has("page9"){Page::Settings}else if has("page1"){Page::Shortcuts}else if has("page2"){Page::Apps}else if has("appearance")||has("page3"){Page::Appearance}else if has("page4")||has("new")||has("refused"){Page::System}else if has("page5"){Page::Advanced}else if has("page6"){Page::About}else if has("page7"){Page::Words}else if has("shortcuts")||has("shortcuts-empty")||has("shortcuts-edit"){Page::ShortcutList}else if has("word-list"){Page::WordList}else if has("convert"){Page::Convert}else if has("keys"){Page::HotkeySwitch}else if has("welcome"){Page::Welcome}else{Page::Home},
-        material: ["porcelain", "glass", "paper", "ink"]
+    let mut state = State {
+        page: if has("reset"){Page::ConfirmReset}else if has("file"){Page::ConfirmShortcutFile}else if has("keys-convert"){Page::HotkeyConvert}else if has("tray"){Page::Tray}else if has("page9"){Page::Settings}else if has("page1"){Page::Shortcuts}else if has("page2"){Page::Apps}else if has("appearance")||has("page3"){Page::Appearance}else if has("page4")||has("new")||has("refused"){Page::System}else if has("page5"){Page::Advanced}else if has("page6"){Page::About}else if has("page7"){Page::Words}else if has("shortcuts")||has("shortcuts-empty")||has("shortcuts-edit")||has("list-empty")||has("list-hover")||has("list-edit")||has("list-error"){Page::ShortcutList}else if has("word-list")||has("words"){Page::WordList}else if has("convert"){Page::Convert}else if has("keys"){Page::HotkeySwitch}else if has("welcome"){Page::Welcome}else{Page::Home},
+        material: ["porcelain", "glass", "paper", "ink", "christmas", "tet", "cinder"]
             .iter()
             .position(|n| has(n))
             .unwrap_or(0) as i32,
@@ -48,8 +48,8 @@ fn main() -> windows_core::Result<()> {
         } else {
             vec![]
         },
-        convert_keys: "Ctrl + Shift + F6".into(),
-        pairs: if has("shortcuts-empty") {vec![]} else if has("reference") || has("shortcuts-edit") {
+        convert_keys: if has("page5-keys") || has("keys-convert") {"Ctrl+Alt+U".into()} else {String::new()},
+        pairs: if has("shortcuts-empty")||has("list-empty") {vec![]} else if has("reference") || has("shortcuts-edit") {
             vec![
                 ("ko".into(), "không".into()),
                 ("dc".into(), "được".into()),
@@ -60,9 +60,10 @@ fn main() -> windows_core::Result<()> {
                 .map(|i| (format!("ek{i}"), format!("EasyKey · {i}")))
                 .collect()
         },
-        lists: if has("word-list") { [("word_items", ["iphone","mask","its","hello","chrome","github","windows","fluent","keyboard","easykey","cino","linux"].into_iter().map(|word|format!("{word} › {}",if english {"as typed"} else {"giữ như gõ"})).collect())].into_iter().collect() } else { Default::default() },
+        lists: if has("word-list") || has("words") { [("word_items", ["iphone","mask","its","hello","chrome","github","windows","fluent","keyboard","easykey","cino","linux"].into_iter().map(|word|format!("{word} › {}",if english {"as typed"} else {"giữ như gõ"})).collect())].into_iter().collect() } else { Default::default() },
         season:has("reference"),
-        season_kind:4,
+        season_kind:if has("tet"){5}else{4},
+        two_modes:has("tray-two"),
         flags:[("app_known",true),("tray_icon",true),("start_with_windows",true),("choose_keyboard",true),("warn_other_ime",true),("auto_update",true),("per_app_mode",true),("switch_notice",true),("correct_previous",true),("smart_typing",true),("esc_restore",true)].into_iter().collect(),
         values:[
             ("active_app_name","Google Chrome".into()),("input_path","TSF".into()),
@@ -74,6 +75,52 @@ fn main() -> windows_core::Result<()> {
         ].into_iter().collect(),
         ..Default::default()
     };
+    if has("page7-problem") {
+        state.page = Page::Words;
+        state.values.insert("word_problem", if english {"Line 3 of the list file cannot be read. Fix it and open this page again. EasyKey keeps using the list from before."} else {"Dòng 3 của tệp danh sách không đọc được. Sửa dòng đó rồi mở lại trang này. EasyKey vẫn dùng danh sách trước đó."}.into());
+    }
+    if has("page5-keys") {
+        state.page = Page::Advanced;
+    }
+    if has("file") {
+        state.values.insert(
+            "shortcut_file_question",
+            if english {
+                "The file has 12 short forms. The list has 3."
+            } else {
+                "File có 12 chữ tắt. Bảng hiện có 3."
+            }
+            .into(),
+        );
+    }
+    if has("list-error") {
+        state.values.insert(
+            "shortcut_error",
+            if english {
+                "This short form is already there."
+            } else {
+                "Chữ tắt này đã có."
+            }
+            .into(),
+        );
+    }
+    if has("words") {
+        state.values.insert(
+            "word_highlight",
+            format!(
+                "mask › {}",
+                if english {
+                    "as typed"
+                } else {
+                    "giữ như gõ"
+                }
+            ),
+        );
+    }
+    if has("convert-text") {
+        state.page = Page::Convert;
+    }
+    let convert_text = has("convert-text");
     let reference = has("reference");
     let port = Rc::new(RefCell::new(None::<Handle>));
     let dest = port.clone();
@@ -102,7 +149,24 @@ fn main() -> windows_core::Result<()> {
                     s.flags.insert(k, v);
                 }
                 Action::UseHere(i) => s.app_use = i,
-                Action::ConvertText { .. } | Action::ClipboardCopy(_) | Action::ClipboardPaste => {} // conversion fixture stays empty; actual app wires conversion
+                Action::ConvertText {
+                    source, revision, ..
+                } => {
+                    if convert_text {
+                        if let Some(h) = port.borrow().as_ref() {
+                            h.conversion(
+                                if source == "TiÕng ViÖt" {
+                                    "Tiếng Việt".into()
+                                } else {
+                                    String::new()
+                                },
+                                1,
+                                revision,
+                            );
+                        }
+                    }
+                }
+                Action::ClipboardCopy(_) | Action::ClipboardPaste => {} // conversion fixture stays empty; actual app wires conversion
                 Action::HotkeySave(convert, text) => {
                     if convert {
                         s.convert_keys = text;
@@ -141,7 +205,12 @@ fn main() -> windows_core::Result<()> {
                 h.sync(s.clone());
             }
         },
-        move |h, _, _| *dest.borrow_mut() = Some(h),
+        move |h, _, _| {
+            *dest.borrow_mut() = Some(h.clone());
+            if convert_text {
+                h.paste("TiÕng ViÖt".into());
+            }
+        },
     )
 }
 

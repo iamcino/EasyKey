@@ -47,13 +47,14 @@ impl Layout<'_> {
             .contrast
             .filter(|_| key == Some(true))
             .map_or(Color::transparent(), |p| rgb(p[2]));
+        let word_kind = matches!(&msg, Msg::SetWordKind(_));
         let content = || {
             TextBlock::new()
                 .text(label)
                 .opacity(if enabled { 1. } else { 0.45 })
                 .font_family(components::font(500))
                 .font_weight(FontWeight::MEDIUM)
-                .font_size(if h == 47 && w == 48 {
+                .font_size(if word_kind || h == 47 && w == 48 {
                     17.
                 } else if h == 32 && w == 36 {
                     12.5

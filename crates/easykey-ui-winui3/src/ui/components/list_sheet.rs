@@ -75,29 +75,16 @@ pub(in crate::ui) fn draw(
         ),
     };
     let mut y = 76;
-    text(
+    text_color(
         l,
         [20, y, 400, 26],
         description,
         12.,
         400,
         TextAlignment::Left,
-        true,
+        ground_ink(l),
     );
     y += 28;
-    if words {
-        let options = [t("Giữ như gõ", "As typed"), t("Tiếng Việt", "Vietnamese")];
-        layer(l, Part::Well, [62, y, 316, 47], false, false, 2, None);
-        for (i, name) in options.iter().enumerate() {
-            l.button(
-                [69 + i as i32 * 154, y + 6, 150, 34],
-                name,
-                Msg::SetWordKind(i as i32),
-                Some(word_kind == i as i32),
-            );
-        }
-        y += 55;
-    }
     if shortcuts {
         material_field::draw(
             l,
@@ -146,7 +133,7 @@ pub(in crate::ui) fn draw(
             [20, y, 400, 23],
             problem,
             12.,
-            500,
+            400,
             TextAlignment::Left,
             if l.canvas.contrast.is_some() {
                 ink(&l.canvas, false)
@@ -159,6 +146,19 @@ pub(in crate::ui) fn draw(
         y += 24;
     }
     y += 8;
+    if words {
+        let options = [t("Giữ như gõ", "As typed"), t("Tiếng Việt", "Vietnamese")];
+        layer(l, Part::Well, [62, y, 316, 47], false, false, 2, None);
+        for (i, name) in options.iter().enumerate() {
+            l.button(
+                [69 + i as i32 * 154, y + 6, 150, 34],
+                name,
+                Msg::SetWordKind(i as i32),
+                Some(word_kind == i as i32),
+            );
+        }
+        y += 55;
+    }
     let data: Vec<(String, String)> = if shortcuts {
         s.pairs.clone()
     } else {
@@ -503,27 +503,27 @@ pub(in crate::ui) fn draw(
             "Enter adds · Delete removes · Esc closes",
         )
     };
-    text(
+    text_color(
         l,
         [20, 484, 310, 26],
         hint,
         12.,
         400,
         TextAlignment::Left,
-        true,
+        ground_ink(l),
     );
     let count_label = if s.english {
         format!("{count} {}", if count == 1 { "item" } else { "items" })
     } else {
         format!("{count} mục")
     };
-    text(
+    text_color(
         l,
         [330, 484, 90, 26],
         &count_label,
         12.,
         400,
         TextAlignment::Right,
-        true,
+        ground_ink(l),
     );
 }

@@ -111,9 +111,10 @@ pub(in crate::ui) fn draw(s: &State, m: &HotkeyModel, l: &mut Layout) {
         TextAlignment::Left,
         true,
     );
+    let field_y = if convert { 130 } else { 148 };
     material_field::draw(
         l,
-        [24, 148, 372, 36],
+        [24, field_y, 372, 36],
         if convert { "Ctrl+Alt+U" } else { "Alt+Z" },
         &m.text,
         0,
@@ -121,36 +122,39 @@ pub(in crate::ui) fn draw(s: &State, m: &HotkeyModel, l: &mut Layout) {
         true,
     );
     if !m.error.is_empty() {
-        text(
+        text_color(
             l,
-            [24, 184, 372, 25],
+            [24, field_y + 50, 372, 22],
             &m.error,
             12.,
-            500,
+            400,
             TextAlignment::Left,
-            false,
+            danger(l),
         );
     }
-    if convert && !s.convert_keys.is_empty() {
+    let remove = convert && !s.convert_keys.is_empty();
+    let y = if !m.error.is_empty() {
+        238
+    } else if convert {
+        194
+    } else {
+        212
+    };
+    l.button(
+        [if remove { 154 } else { 262 }, y, 62, 36],
+        t("Lưu", "Save"),
+        Msg::SubmitHotkey,
+        Some(true),
+    );
+    if remove {
         l.button(
-            [24, 212, 100, 36],
+            [224, y, 100, 36],
             t("Bỏ phím", "Remove"),
             Msg::Event(Action::HotkeySave(true, String::new())),
             Some(false),
         );
     }
-    l.button(
-        [262, 212, 62, 36],
-        t("Lưu", "Save"),
-        Msg::SubmitHotkey,
-        Some(true),
-    );
-    l.button(
-        [332, 212, 64, 36],
-        t("Huỷ", "Cancel"),
-        Msg::Hide,
-        Some(false),
-    );
+    l.button([332, y, 64, 36], t("Huỷ", "Cancel"), Msg::Hide, Some(false));
 }
 
 #[cfg(test)]

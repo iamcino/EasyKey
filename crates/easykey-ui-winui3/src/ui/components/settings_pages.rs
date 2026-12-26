@@ -8,6 +8,7 @@ enum KindRow<'a> {
     Two(&'static str, &'a str, &'static str, &'a str),
     Choice(&'static str, Vec<&'a str>, i32),
     Plain,
+    Problem,
     Update,
 }
 struct Row<'a> {
@@ -83,14 +84,14 @@ fn card_rows(
         return;
     }
     if !title.is_empty() {
-        text(
+        text_color(
             l,
             [40, *y, 360, 19],
             title,
             12.,
             500,
             TextAlignment::Left,
-            true,
+            ground_ink(l),
         );
         *y += 25;
     }
@@ -113,8 +114,12 @@ fn card_rows(
             }
         }
         KindRow::Toggle(_) => easykey_row::height(r.title, r.sub, 304) + 1,
+        KindRow::Button("convert_keys", _) if !s.convert_keys.is_empty() => {
+            easykey_row::height(r.title, r.sub, 156) + 1
+        }
         KindRow::Button(..) => easykey_row::height(r.title, r.sub, 220) + 1,
         KindRow::Two(..) => easykey_row::height(r.title, r.sub, 216) + 1,
+        KindRow::Problem => font_metrics::wrap_lines(r.title, 12., 400, 360.) * 17 + 6,
         KindRow::Plain => easykey_row::height(r.title, r.sub, 350) + 1,
         KindRow::Update => {
             if s.value("version_problem").is_empty() {
@@ -130,7 +135,8 @@ fn card_rows(
     let count = rows.len();
     for (j, r) in rows.iter().enumerate() {
         let h = ht(r);
-        let rule = j + 1 < count;
+        let rule =
+            j + 1 < count && !matches!(rows.get(j + 1).map(|r| &r.kind), Some(KindRow::Problem));
         let area = [24, ry, 392, h];
         match &r.kind {
             KindRow::Toggle(key) => easykey_row::toggle(
@@ -159,7 +165,19 @@ fn card_rows(
                     "convert_keys" => Msg::Event(Action::OpenPage(Page::HotkeyConvert)),
                     _ => command(key),
                 };
-                if *key == "check_updates" && s.flag("update_busy") {
+                if *key == "convert_keys" && !s.convert_keys.is_empty() {
+                    let bw =
+                        (font_metrics::advance(label, 14., 500).ceil() as i32 + 36).clamp(64, 190);
+                    let right = 402 - bw - 8;
+                    key_caps::draw(l, right, ry + (h - 28) / 2, &s.convert_keys);
+                    easykey_row::words(l, area, r.title, r.sub, 220);
+                    l.button(
+                        [402 - bw, ry + (h - 36) / 2, bw, 36],
+                        label,
+                        event,
+                        Some(false),
+                    );
+                } else if *key == "check_updates" && s.flag("update_busy") {
                     let bw = (font_metrics::advance(label, 14., 500).ceil() as i32 + 36).min(190);
                     easykey_row::words(l, area, r.title, r.sub, bw + 12);
                     l.button_enabled(
@@ -197,6 +215,16 @@ fn card_rows(
                 options,
                 *i,
                 choice == Some(*key),
+                rule,
+            ),
+            KindRow::Problem => text_color(
+                l,
+                [40, ry, 360, h],
+                r.title,
+                12.,
+                400,
+                TextAlignment::Left,
+                danger(l),
             ),
             KindRow::Plain => easykey_row::words(l, area, r.title, r.sub, 0),
             KindRow::Update => {
@@ -240,16 +268,16 @@ fn card_rows(
                 if problem.is_empty() {
                     if !s.version_notes.is_empty() {
                         let label = tr(s, "Có gì mới", "What is new");
-                        text(
+                        text_color(
                             l,
                             [128, ry + 39, 160, 24],
                             label,
                             12.,
                             400,
                             TextAlignment::Left,
-                            true,
+                            words(l),
                         );
-                        material_row::icon(l, [252, ry + 45, 12, 12], "down");
+                        chevron(l, [252, ry + 46, 10, 10], choice == Some("news"), words(l));
                         hit(
                             l,
                             [122, ry + 39, 164, 24],
@@ -265,10 +293,11 @@ fn card_rows(
                         let mut ny = ry + 64;
                         for note in &s.version_notes {
                             let h = font_metrics::wrap_lines(note, 12., 400, 342.) * 17 + 4;
+                            rect(l, [40, ny + 8, 4, 4], words(l), 0.);
                             text(
                                 l,
-                                [40, ny, 360, h],
-                                &format!("•  {note}"),
+                                [52, ny, 348, h],
+                                note,
                                 12.,
                                 400,
                                 TextAlignment::Left,
@@ -299,7 +328,12 @@ fn card_rows(
                 }
             }
         }
-        if rule && !matches!(r.kind, KindRow::Nav(..) | KindRow::Choice(..)) {
+        if rule
+            && !matches!(
+                r.kind,
+                KindRow::Nav(..) | KindRow::Choice(..) | KindRow::Problem
+            )
+        {
             row_line::draw(l, [40, ry + h - 2, 360, 4], 4);
         }
         ry += h;
@@ -360,7 +394,11 @@ pub(in crate::ui) fn draw(s: &State, selected: Option<&'static str>, l: &mut Lay
                 ),
                 nav(
                     t("Giao diện", "Appearance"),
-                    material_picker::name(s, s.material),
+                    if s.english && s.material == 4 {
+                        "Christmas"
+                    } else {
+                        material_picker::name(s, s.material)
+                    },
                     Page::Appearance,
                     Some("appearance"),
                 ),
@@ -504,14 +542,14 @@ pub(in crate::ui) fn draw(s: &State, selected: Option<&'static str>, l: &mut Lay
                 t("Đang gõ trong", "Typing in now"),
                 rows,
             );
-            text(
+            text_color(
                 l,
                 [322, 104, 78, 34],
                 s.value("input_path"),
                 14.,
                 500,
                 TextAlignment::Right,
-                false,
+                words(l),
             );
             card_rows(
                 l,
@@ -572,14 +610,14 @@ pub(in crate::ui) fn draw(s: &State, selected: Option<&'static str>, l: &mut Lay
             );
         }
         Page::Appearance => {
-            text(
+            text_color(
                 l,
                 [40, y, 360, 19],
                 t("Chất liệu", "Material"),
                 12.,
                 500,
                 TextAlignment::Left,
-                true,
+                ground_ink(l),
             );
             y += 25;
             card::draw(l, [24, y, 392, 123]);
@@ -889,7 +927,11 @@ pub(in crate::ui) fn draw(s: &State, selected: Option<&'static str>, l: &mut Lay
                 ),
             ];
             if !s.value("word_problem").is_empty() {
-                rows.push(plain(s.value("word_problem"), ""));
+                rows.push(Row {
+                    title: s.value("word_problem"),
+                    sub: "",
+                    kind: KindRow::Problem,
+                });
             }
             rows.push(action(
                 t("Tệp trên máy này", "Files on this computer"),
@@ -933,14 +975,14 @@ pub(in crate::ui) fn draw(s: &State, selected: Option<&'static str>, l: &mut Lay
                 TextAlignment::Right,
                 true,
             );
-            text(
+            text_color(
                 l,
                 [40, y, 360, 19],
                 t("Liên kết", "Links"),
                 12.,
                 500,
                 TextAlignment::Left,
-                true,
+                ground_ink(l),
             );
             y += 25;
             card::draw(l, [24, y, 392, 139]);

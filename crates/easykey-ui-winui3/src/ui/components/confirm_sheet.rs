@@ -1,7 +1,6 @@
 use super::*;
-pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
+pub(in crate::ui) fn draw(s: &State, l: &mut Layout, first: bool) {
     let t = |a, b| tr(s, a, b);
-    title_bar::draw(s, l);
     let (heading, body, yes, no, act, cancel) = match s.page {
         Page::ConfirmReset => (
             t("Đặt lại mọi cài đặt?", "Reset all settings?"),
@@ -74,27 +73,220 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
             )
         }
     };
-    let h = if body.chars().count() > 100 { 280 } else { 188 };
+
+    let heading_h = 25 * font_metrics::wrap_lines(heading, 18., 600, 352.).max(1);
+    let body_h = 20 * font_metrics::wrap_lines(body, 14., 400, 352.);
+    let h = 40 + heading_h + if body_h > 0 { 10 + body_h } else { 0 } + 16 + 36;
     let y = (528 - h) / 2;
-    card::draw(l, [32, y, 376, h]);
+    let theme = crate::theme::theme(l.canvas.kind, l.canvas.dark);
+    let [r, g, b] = theme.ink;
+    let radius = if l.canvas.kind == Kind::Ink {
+        14.
+    } else {
+        f64::from(theme.radii[0])
+    };
+    let sheet = match (l.canvas.kind, l.canvas.dark) {
+        (Kind::Porcelain, false) => [251, 252, 254],
+        (Kind::Porcelain, true) => [25, 33, 59],
+        (Kind::Glass, false) => [250, 251, 255],
+        (Kind::Glass, true) => [24, 29, 60],
+        (Kind::Paper, false) => [251, 244, 232],
+        (Kind::Paper, true) => [55, 30, 16],
+        (Kind::Ink, false) => [248, 248, 246],
+        (Kind::Ink, true) => [27, 27, 35],
+        (Kind::Christmas, false) => [252, 250, 245],
+        (Kind::Christmas, true) => [25, 49, 43],
+        (Kind::Tet, false) => [251, 241, 223],
+        (Kind::Tet, true) => [58, 19, 12],
+        (Kind::Cinder, false) => [252, 250, 247],
+        (Kind::Cinder, true) => [30, 26, 25],
+    };
+    let backdrop = if l.canvas.contrast.is_some() {
+        Color::transparent()
+    } else {
+        Color::argb(128, 0, 0, 0)
+    };
+    // Hit-testable scrim blocks clicks on the parent content.
+    l.controls.push(
+        Border::new()
+            .background(backdrop)
+            .width(l.length(440))
+            .height(l.length(528))
+            .into(),
+    );
+    l.controls.push(
+        Border::new()
+            .background(rgb(l.canvas.contrast.map_or(sheet, |p| p[0])))
+            .border_brush(Color::argb(31, r, g, b))
+            .border_thickness(1.)
+            .corner_radius(radius)
+            .width(l.length(392))
+            .height(l.length(h))
+            .margin(l.at(24, y))
+            .horizontal_alignment(HorizontalAlignment::Left)
+            .vertical_alignment(VerticalAlignment::Top)
+            .into(),
+    );
     text(
         l,
-        [52, y + 14, 336, 36],
+        [44, y + 20, 352, heading_h],
         heading,
         18.,
         600,
         TextAlignment::Left,
         false,
     );
-    text(
-        l,
-        [52, y + 54, 336, h - 110],
-        body,
-        14.,
-        400,
-        TextAlignment::Left,
-        false,
+    if body_h > 0 {
+        text_color(
+            l,
+            [44, y + 30 + heading_h, 352, body_h],
+            body,
+            14.,
+            400,
+            TextAlignment::Left,
+            muted_ink(l),
+        );
+    }
+    let w1 = (font_metrics::advance(yes, 14., 500).ceil() as i32 + 36).max(60);
+    let w2 = (font_metrics::advance(no, 14., 500).ceil() as i32 + 36).max(60);
+    let refs = l.refs.borrow().confirm.clone();
+    for (i, (label, msg, x, w)) in [
+        (yes, act, 396 - w2 - 8 - w1, w1),
+        (no, cancel, 396 - w2, w2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let primary = first == (i == 0);
+        let color = if primary {
+            rgb(theme.on_fill)
+        } else {
+            ink(&l.canvas, false)
+        };
+        let bg = if l.canvas.contrast.is_some() {
+            if primary {
+                rgb(theme.fill)
+            } else {
+                Color::argb(18, r, g, b)
+            }
+        } else {
+            Color::transparent()
+        };
+        face(l, [x, y + h - 56, w, 36], primary);
+        let other = refs[1 - i].clone();
+        let sender = l.cx.sender();
+        let button = Button::new()
+            .element_ref(&refs[i])
+            .width(l.length(w))
+            .height(l.length(36))
+            .background(bg)
+            .resource_overrides(clear_button_resources(bg))
+            .content(
+                TextBlock::new()
+                    .text(label)
+                    .font_family(font(500))
+                    .font_weight(FontWeight::MEDIUM)
+                    .font_size(14.)
+                    .foreground(color),
+            )
+            .automation_name(label)
+            .on_click(l.cx.message(msg));
+        l.controls.push(
+            Border::new()
+                .width(l.length(w))
+                .height(l.length(36))
+                .margin(l.at(x, y + h - 56))
+                .horizontal_alignment(HorizontalAlignment::Left)
+                .vertical_alignment(VerticalAlignment::Top)
+                .content(button)
+                .on_got_focus(l.cx.callback(move |_: FocusEventInfo| Msg::ConfirmFocus(i == 0)))
+                .on_preview_key_down(RoutedCallback::new(move |k: KeyEventInfo| {
+                    if k.key == VirtualKey::TAB {
+                        let _ = other.request_focus();
+                        true
+                    } else if k.key == VirtualKey::ESCAPE {
+                        let _ = sender.send(Msg::Back);
+                        true
+                    } else {
+                        false
+                    }
+                }))
+                .into(),
+        );
+    }
+}
+
+fn face(l: &mut Layout, [x, y, w, h]: [i32; 4], primary: bool) {
+    if l.canvas.contrast.is_some() {
+        return;
+    }
+    use cino_ui::draw::material::{self, Surface, PAD};
+    thread_local! {static CACHE: RefCell<HashMap<(Kind,bool,i32,i32,u32,bool),EncodedImage>>=RefCell::new(HashMap::new());}
+    let theme = crate::theme::theme(l.canvas.kind, l.canvas.dark);
+    let width = l.length(w) as i32;
+    let height = l.length(h) as i32;
+    let key = (
+        l.canvas.kind,
+        l.canvas.dark,
+        width,
+        height,
+        l.canvas.scale.to_bits(),
+        primary,
     );
-    l.button([164, y + h - 50, 100, 36], no, cancel, Some(false));
-    l.button([274, y + h - 50, 114, 36], yes, act, Some(true));
+    let data = CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(value) = cache.get(&key) {
+            return Some(value.clone());
+        }
+        let pixels: cino_ui::draw::Pixels = material::surface(
+            &Surface {
+                kind: key.0,
+                part: Part::Key,
+                width: width as f32,
+                height: height as f32,
+                radius: theme.small + 2.,
+                dark: key.1,
+                accent: theme.fill,
+                on: primary as u8 as f32,
+                press: 0.,
+                glow: 0.,
+                touch: (width as f32 / 2., height as f32 / 2.),
+                seed: 21,
+            },
+            l.canvas.scale,
+        );
+        let mut buf = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut buf, pixels.width, pixels.height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .ok()?
+                .write_image_data(pixels.data.as_flattened())
+                .ok()?;
+        }
+        let image = EncodedImage::new(buf);
+        if cache.len() > 64 {
+            cache.clear();
+        }
+        cache.insert(key, image.clone());
+        Some(image)
+    });
+    if let Some(data) = data {
+        let mut margin = l.at(x, y);
+        margin.left -= f64::from(PAD);
+        margin.top -= f64::from(PAD);
+        l.controls.push(
+            Image::new()
+                .source_data(data)
+                .width(f64::from(width) + 2. * f64::from(PAD))
+                .height(f64::from(height) + 2. * f64::from(PAD))
+                .margin(margin)
+                .horizontal_alignment(HorizontalAlignment::Left)
+                .vertical_alignment(VerticalAlignment::Top)
+                .is_hit_test_visible(false)
+                .into(),
+        );
+    }
 }

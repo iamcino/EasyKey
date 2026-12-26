@@ -65,6 +65,9 @@ jobs:
             }
           }
           Copy-Item crates/easykey-ui-winui3/tools/capture-stage2.ps1 "winui3-trial/fixture/"
+          Copy-Item crates/easykey-ui-winui3/tools/measure-text.ps1 "winui3-trial/fixture/"
+          Copy-Item crates/easykey-ui-winui3/tools/measure-gate.ps1 "winui3-trial/"
+          Copy-Item crates/easykey-ui-winui3/tools/reference-checkpoint "winui3-trial/fixture/" -Recurse
           Copy-Item crates/easykey-ui-winui3/pr21-review.md "winui3-trial/"
           Copy-Item crates/easykey-ui-winui3/pr21-review4.md "winui3-trial/"
           Copy-Item crates/easykey-ui-winui3/pr21-review5.md "winui3-trial/"
@@ -75,6 +78,137 @@ jobs:
           path: winui3-trial/
           if-no-files-found: error
           retention-days: 14
+      # Review 8's visual/performance gate is evidence, not another release.
+      # A capture attempt must show the real GPU, DPI, foreground and dimensions.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install comparison dependencies
+        run: python -m pip install pillow numpy
+      - name: Prepare ephemeral CI display
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force winui3-evidence, winui3-evidence/captures | Out-Null
+          & {
+            query session
+            Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate
+            # These settings are scoped to this disposable hosted runner.
+            # LogPixels can require sign-out; the capture checks the actual window DPI.
+            Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name LogPixels -Type DWord -Value 192
+            Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Win8DpiScaling -Type DWord -Value 1
+            Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Wallpaper -Value ''
+            Set-ItemProperty 'HKCU:\Control Panel\Colors' -Name Background -Value '128 128 128'
+            rundll32.exe user32.dll,UpdatePerUserSystemParameters 1,True
+            Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name LogPixels,Win8DpiScaling
+          } *>&1 | Tee-Object winui3-evidence/display.log
+      - name: Build self-contained runtime for isolated CI fixture
+        id: runtime
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cargo build --locked -p easykey2 --features winui3-bundled --profile trial *>&1 | Tee-Object winui3-evidence/runtime.log
+          if ($LASTEXITCODE -ne 0) { throw "Runtime bundle build failed: $LASTEXITCODE" }
+          New-Item -ItemType Directory -Force winui3-evidence/ci-fixture | Out-Null
+          Copy-Item winui3-trial/fixture/screens.exe winui3-evidence/ci-fixture/
+          Copy-Item winui3-trial/fixture/fonts winui3-evidence/ci-fixture/ -Recurse
+          Get-ChildItem target/trial -File | Where-Object { $_.Extension -in '.dll','.pri','.winmd','.json','.manifest' } | Copy-Item -Destination winui3-evidence/ci-fixture/
+          Get-ChildItem winui3-evidence/ci-fixture | Format-Table Name,Length
+          if (!(Test-Path winui3-evidence/ci-fixture/Microsoft.WindowsAppRuntime.dll)) { throw "No self-contained runtime beside fixture" }
+      - name: Capture actual WinUI window on WARP at 200 percent
+        id: capture
+        if: steps.runtime.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:EASYKEY_TEST_WARP='1'
+          & crates/easykey-ui-winui3/tools/capture-stage2.ps1 -ScreensExe winui3-evidence/ci-fixture/screens.exe -OutputDir winui3-evidence/captures -ReferenceDir crates/easykey-ui-winui3/tools/reference-checkpoint -RequireGpu *>&1 | Tee-Object winui3-evidence/capture.log
+      - name: Compare requested reference pixels (missing images fail)
+        id: compare
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force winui3-evidence/captures/anh-vi, winui3-evidence/captures/anh-en | Out-Null
+          $ref = 'crates/easykey-ui-winui3/tools/reference-checkpoint'
+          $bad = $false
+          foreach ($lang in 'vi','en') {
+            python "$ref/so-sanh.py" "$ref/anh-$lang" "winui3-evidence/captures/anh-$lang" "winui3-evidence/comparison/$lang" *>&1 | Tee-Object "winui3-evidence/compare-$lang.txt"
+            if ($LASTEXITCODE -ne 0) { $bad=$true }
+          }
+          if ($bad) { throw 'Reference comparison incomplete or >0.3 percent; review evidence' }
+      - name: Build actual release-profile WinUI binary for the performance gate
+        id: release_trial
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cargo build --locked -p easykey2 --features winui3 --release *>&1 | Tee-Object winui3-evidence/release-build.log
+          if ($LASTEXITCODE -ne 0) { throw "Release build failed: $LASTEXITCODE" }
+          $dest='winui3-evidence/benchmark/EasyKey/2.1.0'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item target/release/easykey2.exe "$dest/EasyKey.exe"
+          Copy-Item crates/easykey-ui-winui3/fonts "$dest/fonts" -Recurse
+          Copy-Item crates/easykey-ui-winui3/tools/measure-gate.ps1 winui3-evidence/benchmark/
+          Get-Item "$dest/EasyKey.exe" | Select-Object Length | ConvertTo-Json | Set-Content winui3-evidence/release-size.json
+      - name: Attempt comparative performance probe against released EasyKey 2.1.0
+        id: perf
+        if: steps.release_trial.outcome == 'success' && steps.runtime.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $output='winui3-evidence/performance'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          if (Test-Path "$env:ProgramFiles/EasyKey") { throw 'Existing install: not a clean runner' }
+          gh release download v2.1.0 --repo iamcino/EasyKey --pattern 'EasyKey-Setup-2.1.0.exe' --pattern 'SHA256SUMS.txt' --dir $output
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch exact published baseline' }
+          $setup=Join-Path $output 'EasyKey-Setup-2.1.0.exe'
+          $checksum=(Get-Content "$output/SHA256SUMS.txt" | Where-Object {$_ -match 'EasyKey-Setup-2[.]1[.]0[.]exe$'}) -split '\s+'
+          if (!$checksum -or (Get-FileHash $setup).Hash -ne $checksum[0]) { throw 'Published baseline digest mismatch' }
+          $installer=Start-Process $setup -ArgumentList '--silent','--no-start' -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Released setup failed: $($installer.ExitCode)" }
+          $presentmon=Join-Path $output 'PresentMon.exe'
+          Invoke-WebRequest 'https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe' -OutFile $presentmon
+          if ((Get-FileHash $presentmon).Hash -ne '809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a') {throw 'PresentMon digest mismatch'}
+          # Prepare only the disposable runner's settings. Physical testers use
+          # the same Paper settings and installed release in a separate account.
+          New-Item 'HKCU:\Software\EasyKey2' -Force | Out-Null
+          $config=@{material='paper';color_mode='light';ui_language='vi';mode='v';default_mode='v';tray_icon=$true;only_two_modes=$false;auto_update=$false;start_with_windows=$false;onboarding_completed=$true;run_as_admin=$false}
+          Set-ItemProperty 'HKCU:\Software\EasyKey2' -Name SettingsJson -Value ($config|ConvertTo-Json -Compress)
+          $trial='winui3-evidence/benchmark/EasyKey/2.1.0'
+          Get-ChildItem winui3-evidence/ci-fixture -File | Where-Object {$_.Name -ne 'screens.exe'} | Copy-Item -Destination $trial
+          & crates/easykey-ui-winui3/tools/measure-gate.ps1 -BaselineExe "$env:ProgramFiles/EasyKey/2.1.0/EasyKey.exe" -TrialExe "$trial/EasyKey.exe" -PresentMonExe $presentmon -OutputDir $output -Runs 1 -CiProbe *>&1 | Tee-Object "$output/probe.log"
+      - name: Save evidence status, without claiming visual or performance pass
+        if: always()
+        shell: pwsh
+        run: |
+          @"
+          runtime: ${{ steps.runtime.outcome }}
+          capture: ${{ steps.capture.outcome }}
+          compare: ${{ steps.compare.outcome }}
+          trial release build: ${{ steps.release_trial.outcome }}
+          comparative CI probe: ${{ steps.perf.outcome }}
+          Physical 60/120Hz, first complete frame, visual per-image and all TextBlock checks still require valid results.
+          "@ | Set-Content winui3-evidence/status.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: EasyKey-WinUI3-review8-evidence-${{ github.sha }}
+          path: |
+            winui3-evidence/
+            !winui3-evidence/ci-fixture/
+            !winui3-evidence/performance/EasyKey-Setup-2.1.0.exe
+            !winui3-evidence/performance/PresentMon.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Enforce evidence checkpoint
+        if: always()
+        shell: pwsh
+        run: |
+          if ('${{ steps.capture.outcome }}' -ne 'success' -or '${{ steps.compare.outcome }}' -ne 'success' -or '${{ steps.perf.outcome }}' -ne 'success') {
+            throw 'Review 8 checkpoint not established; inspect artifact logs. Do not implement C or merge.'
+          }
   changes:
     if: github.event_name != 'pull_request' || github.head_ref != 'trial/ui-winui3' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest

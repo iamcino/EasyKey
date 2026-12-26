@@ -184,7 +184,16 @@ fn open_card() -> Result<Card, Box<dyn Error>> {
     let mut descriptor = InstanceDescriptor::new_without_display_handle();
     descriptor.backends = Backends::DX12;
     let instance = Instance::new(descriptor);
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
+    let adapter = pollster::block_on(
+        instance.request_adapter(&RequestAdapterOptions {
+            force_fallback_adapter: std::env::var_os("EASYKEY_TEST_WARP").is_some()
+                && std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.file_stem().map(|s| s == "screens"))
+                    .unwrap_or(false),
+            ..Default::default()
+        }),
+    )?;
     eprintln!("DX12 {:?}", adapter.get_info());
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
     let card = Card { device, queue };

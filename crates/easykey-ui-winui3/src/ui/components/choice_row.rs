@@ -8,6 +8,7 @@ pub(super) fn draw(
     options: &[&str],
     current: i32,
     open: bool,
+    rule: bool,
 ) {
     material_row::draw(
         l,
@@ -18,7 +19,7 @@ pub(super) fn draw(
         None,
         open,
         Msg::Choice(if open { None } else { Some(setting) }),
-        true,
+        rule,
     );
     if open {
         for (i, option) in options.iter().enumerate() {

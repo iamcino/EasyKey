@@ -53,15 +53,11 @@ pub(super) fn draw(
             true,
             1.,
         );
-        icon(
-            l,
-            [x + w - 30, y + 16, 12, 12],
-            if expanded || matches!(&msg, Msg::Choice(_)) {
-                "down"
-            } else {
-                "right"
-            },
-        );
+        if matches!(&msg, Msg::Choice(_)) {
+            chevron(l, [x + w - 30, y + 16, 12, 12], expanded, muted_ink(l));
+        } else {
+            icon(l, [x + w - 30, y + 16, 12, 12], "right");
+        }
     }
     if rule {
         let inset = if l.canvas.kind == Kind::Ink {

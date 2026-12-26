@@ -254,3 +254,93 @@ fn toggle_hit(l: &mut Layout, r: [i32; 4], label: &str, on: bool, msg: Msg) {
             .into(),
     );
 }
+
+fn danger(l: &Layout) -> Color {
+    if l.canvas.contrast.is_some() {
+        ink(&l.canvas, false)
+    } else {
+        rgb(crate::theme::danger_text(l.canvas.dark))
+    }
+}
+fn words(l: &Layout) -> Color {
+    if l.canvas.contrast.is_some() {
+        ink(&l.canvas, false)
+    } else {
+        rgb(crate::theme::theme(l.canvas.kind, l.canvas.dark).words)
+    }
+}
+fn muted_ink(l: &Layout) -> Color {
+    if l.canvas.contrast.is_some() {
+        ink(&l.canvas, false)
+    } else {
+        rgb(crate::theme::theme(l.canvas.kind, l.canvas.dark).ink2)
+    }
+}
+fn chevron(l: &mut Layout, r: [i32; 4], up: bool, color: Color) {
+    thread_local! { static CHEVRONS: RefCell<HashMap<(bool,Color),EncodedImage>> = RefCell::new(HashMap::new()); }
+    let cached = CHEVRONS.with(|c| c.borrow().get(&(up, color)).cloned());
+    let data = if let Some(cached) = cached {
+        cached
+    } else {
+        // Use the same underlying alpha mask as the kit's chevron-down asset.
+        let mask = if up {
+            include_bytes!("icons/chevron-up-mask.png").as_slice()
+        } else {
+            include_bytes!("icons/chevron-down-mask.png").as_slice()
+        };
+        let decoder = png::Decoder::new(std::io::Cursor::new(mask));
+        let Ok(mut reader) = decoder.read_info() else {
+            return;
+        };
+        let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
+        let Ok(info) = reader.next_frame(&mut buf) else {
+            return;
+        };
+        for px in buf.chunks_exact_mut(4) {
+            px[0] = color.r;
+            px[1] = color.g;
+            px[2] = color.b;
+        }
+        let mut encoded = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut encoded, info.width, info.height);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let Ok(mut writer) = enc.write_header() else {
+                return;
+            };
+            if writer.write_image_data(&buf).is_err() {
+                return;
+            }
+        }
+        let data = EncodedImage::new(encoded);
+        CHEVRONS.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 128 {
+                c.clear();
+            }
+            c.insert((up, color), data.clone());
+        });
+        data
+    };
+    let [x, y, w, h] = r;
+    l.controls.push(
+        Image::new()
+            .source_data(data)
+            .width(l.length(w))
+            .height(l.length(h))
+            .margin(l.at(x, y))
+            .horizontal_alignment(HorizontalAlignment::Left)
+            .vertical_alignment(VerticalAlignment::Top)
+            .is_hit_test_visible(false)
+            .into(),
+    );
+}
+
+fn ground_ink(l: &Layout) -> Color {
+    if l.canvas.clear && !l.canvas.tray && l.canvas.kind == Kind::Glass {
+        ink(&l.canvas, false)
+    } else {
+        muted_ink(l)
+    }
+}

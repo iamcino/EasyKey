@@ -75,6 +75,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, try_text: &st
         &["Telex", "VNI", "Simple Telex"],
         s.input_method,
         choice == Some("input_method"),
+        true,
     );
     y += 44 + extra;
     material_row::draw(
@@ -86,7 +87,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, try_text: &st
         Some(&s.switch_keys),
         false,
         Msg::Event(Action::SwitchKeys),
-        false,
+        true,
     );
     y += 44;
     easykey_row::toggle(
@@ -118,7 +119,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, try_text: &st
         }
     );
     material_field::draw(l, [32, y, 576, 36], &label, try_text, 0, false, false);
-    text(
+    text_color(
         l,
         [32, y + 54, 350, 36],
         &format!(
@@ -133,7 +134,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, try_text: &st
         12.,
         400,
         TextAlignment::Left,
-        true,
+        ground_ink(l),
     );
     l.button(
         [395, y + 54, 90, 36],

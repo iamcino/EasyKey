@@ -59,16 +59,19 @@ pub(super) fn draw(l: &mut Layout, s: &State, y: i32) {
             5 => tile!("tet", d),
             _ => tile!("cinder", d),
         };
-        image(l, [x + (cell - 42) / 2, y + 8, 42, 42], b);
+        image(l, [x + (cell - 42) / 2, y + 12, 42, 42], b);
         text(
             l,
-            [x, y + 54, cell, 30],
+            [x, y + 56, cell, 24],
             label,
             12.,
-            if selected { 600 } else { 400 },
+            if selected { 500 } else { 400 },
             TextAlignment::Center,
-            false,
+            !selected,
         );
+        if selected && l.canvas.kind == Kind::Ink {
+            row_line::draw(l, [x + 4, y + 82, cell - 8, 4], 4);
+        }
         toggle_hit(l, [x, y, cell, 92], label, selected, int("material", i));
     }
 }

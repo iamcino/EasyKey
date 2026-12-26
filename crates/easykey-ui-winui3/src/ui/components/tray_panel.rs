@@ -1,9 +1,9 @@
 use super::*;
 pub(in crate::ui) fn height(s: &State, choice: Option<&'static str>) -> u32 {
     (extra(s, choice)
-        + 380
-        + if s.note.is_empty() { 0 } else { 40 }
-        + if s.version.is_empty() { 0 } else { 120 }
+        + 364
+        + if s.note.is_empty() { 0 } else { 13 }
+        + if s.version.is_empty() { 0 } else { 112 }
         - if s.two_modes { 45 } else { 0 }) as u32
 }
 fn extra(s: &State, choice: Option<&'static str>) -> i32 {
@@ -19,7 +19,7 @@ fn extra(s: &State, choice: Option<&'static str>) -> i32 {
 }
 pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layout) {
     let note = if s.note.is_empty() { 0 } else { 12 }; // source header: 76px or 88px
-    let h = 316 + note + extra(s, choice) + if s.version.is_empty() { 0 } else { 120 }
+    let h = 316 + note + extra(s, choice) + if s.version.is_empty() { 0 } else { 112 }
         - if s.two_modes { 45 } else { 0 };
     let framed = matches!(l.canvas.kind, Kind::Glass | Kind::Ink);
     let radius = if l.canvas.kind == Kind::Ink {
@@ -121,7 +121,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
                 format!("Có bản {}", s.version)
             },
             14.,
-            600,
+            500,
             TextAlignment::Left,
             false,
         );
@@ -136,16 +136,16 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         );
         if !s.version_notes.is_empty() {
             let label = tr(s, "Có gì mới", "What is new");
-            text(
+            text_color(
                 l,
                 [128, y + 35, 140, 24],
                 label,
                 12.,
                 400,
                 TextAlignment::Left,
-                true,
+                words(l),
             );
-            material_row::icon(l, [246, y + 41, 12, 12], "down");
+            chevron(l, [246, y + 42, 10, 10], choice == Some("news"), words(l));
             hit(
                 l,
                 [122, y + 35, 150, 24],
@@ -162,10 +162,11 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
             let mut ny = y + 64;
             for note in &s.version_notes {
                 let h = font_metrics::wrap_lines(note, 12., 400, 272.) * 17 + 4;
+                rect(l, [40, ny + 8, 4, 4], words(l), 0.);
                 text(
                     l,
-                    [40, ny, 288, h],
-                    &format!("•  {note}"),
+                    [52, ny, 276, h],
+                    note,
                     12.,
                     400,
                     TextAlignment::Left,
@@ -186,7 +187,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
             Msg::Event(Action::UpdateNow),
             Some(true),
         );
-        y += 120 + ex;
+        y += 112 + ex;
     }
     material_row::draw(
         l,
@@ -214,4 +215,22 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         Msg::Event(Action::Open),
         false,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn review8_tray_sizes() {
+        let mut s = State::default();
+        assert_eq!(height(&s, None), 364);
+        s.note = "Note".into();
+        assert_eq!(height(&s, None), 377); // logical canvas ceil; native window is 376.5 DIP
+        s.note.clear();
+        s.version = "2.1.0".into();
+        assert_eq!(height(&s, None), 476);
+        s.version.clear();
+        s.two_modes = true;
+        assert_eq!(height(&s, None), 319);
+    }
 }

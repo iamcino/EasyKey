@@ -38,6 +38,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         &["Telex", "VNI", "Simple Telex"],
         s.input_method,
         choice == Some("input_method"),
+        true,
     );
     row += 44
         + if choice == Some("input_method") {
@@ -54,6 +55,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         &["Unicode", "TCVN3", "VNI Windows"],
         s.encoding,
         choice == Some("encoding"),
+        true,
     );
     row += 44 + if choice == Some("encoding") { 116 } else { 0 };
     let count = if s.shortcut_count.is_empty() {

@@ -174,6 +174,7 @@ pub enum Action {
 enum Msg {
     Page(Page),
     Back,
+    ConfirmFocus(bool),
     SetWordKind(i32),
     ConvertChoice(u8, i32),
     Conversion(String, i32, u64),
@@ -304,9 +305,9 @@ pub fn run(
 }
 fn size(page: Page) -> (u32, u32) {
     match page {
-        Page::Tray => (368, 380),
-        Page::Convert => (860, 560),
-        Page::HotkeySwitch | Page::HotkeyConvert => (420, 250),
+        Page::Tray => (368, 364),
+        Page::Convert => (860, 520),
+        Page::HotkeySwitch | Page::HotkeyConvert => (420, 274),
         Page::Welcome => (640, 578),
         _ => (440, 528),
     }
@@ -342,9 +343,12 @@ struct ButtonRefs {
     buttons: HashMap<(Page, [i32; 4]), ElementRef<Button>>,
     toggles: HashMap<(Page, [i32; 4]), ElementRef<ToggleButton>>,
     fields: HashMap<(Page, usize), ElementRef<TextBox>>,
+    confirm: [ElementRef<Button>; 2],
 }
 struct Settings {
     state: State,
+    confirm_first: bool,
+    confirm_focus_generation: u64,
     panel: ElementRef<SwapChainPanel>,
     base_panel: ElementRef<SwapChainPanel>,
     base_renderer: Rc<RefCell<Option<Renderer>>>,
@@ -387,6 +391,8 @@ impl Component for Settings {
         let _ = cx.sender().send(Msg::Mounted);
         Self {
             state: input.0.state.clone(),
+            confirm_first: input.0.state.page == Page::ConfirmLegacy,
+            confirm_focus_generation: 0,
             panel: ElementRef::new(),
             base_panel: ElementRef::new(),
             base_renderer: Default::default(),
@@ -541,6 +547,8 @@ impl Component for Settings {
                 self.scroll_metrics = Default::default();
                 let _ = self.scroll.request_scroll_to(0., 0., false, |_| {});
                 self.state.page = p;
+                self.confirm_first = p == Page::ConfirmLegacy;
+                self.confirm_focus_generation = self.confirm_focus_generation.wrapping_add(1);
                 self.fields[2].clear();
                 self.focused_field = None;
                 self.list_feedback = Default::default();
@@ -562,6 +570,9 @@ impl Component for Settings {
                 if p == Page::GameList {
                     (cx.input().0.emit)(Action::Command("open_game_list"));
                 }
+            }
+            Msg::ConfirmFocus(first) => {
+                self.confirm_first = first;
             }
             Msg::Back => {
                 if self.state.page == Page::ConfirmShortcutFile {
@@ -683,6 +694,11 @@ impl Component for Settings {
                 s.page = self.state.page;
                 if !s.value("shortcut_file_question").is_empty() && s.page.slot() == 0 {
                     s.page = Page::ConfirmShortcutFile;
+                    if self.state.page != s.page {
+                        self.confirm_first = false;
+                        self.confirm_focus_generation =
+                            self.confirm_focus_generation.wrapping_add(1);
+                    }
                 }
 
                 if s.reduced_motion || s.contrast.is_some() {
@@ -867,6 +883,12 @@ impl Component for Settings {
         if s.page == Page::Tray {
             base_height = components::tray_panel::height(s, self.choice);
         }
+        let native_height = f64::from(base_height)
+            - if s.page == Page::Tray && !s.note.is_empty() {
+                0.5
+            } else {
+                0.
+            };
         let text_scale = s.text_scale.max(1.).min(2.25);
         let width = (base_width as f32 * text_scale).round() as u32;
         let content_height = base_height
@@ -995,6 +1017,19 @@ impl Component for Settings {
                 }
             }
         }
+        let modal = matches!(
+            s.page,
+            Page::ConfirmReset | Page::ConfirmLegacy | Page::ConfirmShortcutFile
+        );
+        if modal {
+            let mut underlying = std::mem::take(&mut layout.controls);
+            let previous_offset = layout.offset;
+            layout.offset = 0;
+            components::confirm_sheet::draw(s, &mut layout, self.confirm_first);
+            layout.fixed_controls.append(&mut layout.controls);
+            layout.controls.append(&mut underlying);
+            layout.offset = previous_offset;
+        }
         let Layout {
             canvas,
             mut controls,
@@ -1002,6 +1037,16 @@ impl Component for Settings {
             cx,
             ..
         } = layout;
+        let modal_ref = self.refs.borrow().confirm[usize::from(!self.confirm_first)].clone();
+        cx.use_effect_guard(
+            "confirm-focus",
+            (s.page, self.confirm_focus_generation),
+            move || {
+                if modal {
+                    let _ = modal_ref.request_focus();
+                }
+            },
+        );
         let requested_focus = self
             .wanted_field
             .and_then(|i| self.refs.borrow().fields.get(&(s.page, i)).cloned());
@@ -1232,7 +1277,7 @@ impl Component for Settings {
         let _ = next;
         cx.window_visuals(
             WindowVisuals::new()
-                .client_size(width as f64, base_height as f64)
+                .client_size(width as f64, native_height)
                 .backdrop(if clear {
                     if tray {
                         SystemBackdrop::Clear
@@ -1491,7 +1536,13 @@ impl Settings {
                 l,
             ),
             Page::ConfirmReset | Page::ConfirmLegacy | Page::ConfirmShortcutFile => {
-                components::confirm_sheet::draw(s, l)
+                let mut parent = s.clone();
+                parent.page = if s.page == Page::ConfirmShortcutFile {
+                    Page::Shortcuts
+                } else {
+                    Page::System
+                };
+                components::settings_pages::draw(&parent, None, l);
             }
             _ => components::settings_pages::draw(s, self.choice, l),
         }
@@ -1499,4 +1550,16 @@ impl Settings {
 }
 fn method(i: i32) -> &'static str {
     ["Telex", "VNI", "Simple Telex"][i.clamp(0, 2) as usize]
+}
+
+#[cfg(test)]
+mod review8_geometry {
+    use super::*;
+    #[test]
+    fn aux_window_native_dimensions() {
+        assert_eq!(size(Page::Convert), (860, 520));
+        assert_eq!(size(Page::HotkeySwitch), (420, 274));
+        assert_eq!(size(Page::HotkeyConvert), (420, 274));
+        assert_eq!(size(Page::Tray), (368, 364));
+    }
 }
