@@ -3,9 +3,9 @@
 //! changes are only printed, so the shell can be measured on its own.
 
 use easykey_ui_slint::{
-    apply_glass_backdrop, filter_pairs, pixels_to_image, press_key, render_cpu, set_colours,
-    step_animation, theme_colours, windows_text_scale, write_png, SettingsWindow, ShellState,
-    ShortcutPair, TrayWindow, TrialPaint,
+    apply_glass_backdrop, apply_os_prefs, filter_pairs, pixels_to_image, press_key, reduced_motion,
+    render_cpu, set_colours, set_tray_colours, step_animation, windows_text_scale, write_png,
+    SettingsWindow, ShellState, ShortcutPair, TrayWindow, TrialPaint,
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -54,7 +54,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("easykey-ui-slint: backend selected after {} ms", started.elapsed().as_millis());
     }
 
-    let state = Rc::new(RefCell::new(ShellState { tray: tray_mode, text_scale: windows_text_scale(), ..ShellState::default() }));
+    let mut initial = ShellState { tray: tray_mode, text_scale: windows_text_scale(), ..ShellState::default() };
+    apply_os_prefs(&mut initial);
+    let state = Rc::new(RefCell::new(initial));
     let paint = TrialPaint::new(started);
     if tray_mode {
         run_tray(state, started)
@@ -100,7 +102,7 @@ fn run_settings(
             let tm2 = tm.clone();
             tm.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
                 let Some(ui) = ui_w2.upgrade() else { return };
-                let reduced = std::env::var_os("EK_REDUCED_MOTION").is_some();
+                let reduced = reduced_motion();
                 let settled = {
                     let mut s = st2.borrow_mut();
                     let settled = step_animation(&mut s, 16.0, reduced);
@@ -302,11 +304,10 @@ fn run_tray(
                 // sharp at 125/150/200% instead of upscaling 100%.
                 let scale = panel.window().scale_factor();
                 panel.set_core_image(pixels_to_image(&render_cpu(&snapshot, scale)));
-                let (_, ink, ink2, _) = theme_colours(snapshot.kind(), snapshot.dark);
                 // Follow the shell language, as the EasyKey.exe panel does.
                 panel.set_en(snapshot.ui_language == 1);
-                panel.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
-                panel.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
+                panel.set_text_scale(snapshot.text_scale);
+                set_tray_colours(&panel, &snapshot);
             }
         })
     };

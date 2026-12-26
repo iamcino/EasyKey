@@ -1,16 +1,10 @@
 name: ui-slint
 
 # Trial Slint shell only: no typing-engine test suite on this path.
+# Pull request only: a push to the trial branch is the same commit the
+# pull request already tests, and listening to both ran this twice.
 on:
   pull_request:
-    paths:
-      - "crates/easykey-ui-slint/**"
-      - "crates/easykey2/src/trial_shell.rs"
-      - "crates/easykey2/src/trial_host.rs"
-      - "crates/easykey2/Cargo.toml"
-      - ".github/workflows/ui-slint.yml"
-  push:
-    branches: [trial/ui-slint]
     paths:
       - "crates/easykey-ui-slint/**"
       - "crates/easykey2/src/trial_shell.rs"

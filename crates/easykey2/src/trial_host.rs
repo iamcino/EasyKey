@@ -5,7 +5,10 @@
 use crate::hook::HookDriver;
 use crate::settings::SettingsStore;
 use crate::tray::TrayAction;
-use crate::trial_shell::{apply_trial_panel, DrawState, TrialPaint, TrialSettingsWindow, TrialTrayWindow};
+use crate::trial_shell::{
+    apply_trial_panel, open_trial_convert, DrawState, TrialConvertCell, TrialPaint,
+    TrialSettingsWindow, TrialTrayWindow,
+};
 use crate::ShellState;
 use easykey_ui_slint::{pixels_to_image, press_key, render_cpu, snap_on, step_animation};
 use slint::winit_030::WinitWindowAccessor;
@@ -19,6 +22,7 @@ pub struct TrialHost {
     _focus: crate::focus_win::FocusWatch,
     tray: Rc<RefCell<Option<crate::tray::native::TrayController>>>,
     panel: Rc<RefCell<Option<TrialTrayWindow>>>,
+    _convert: TrialConvertCell,
 }
 
 pub fn start<S: SettingsStore + 'static>(
@@ -26,6 +30,7 @@ pub fn start<S: SettingsStore + 'static>(
     shell: Rc<ShellState<S>>,
     draw: Rc<RefCell<DrawState>>,
     paint: TrialPaint,
+    convert: TrialConvertCell,
 ) -> Option<TrialHost> {
     // Hook: same runtime as the shipped shell, UI only via event loop.
     let driver = HookDriver::new(&shell.settings.borrow());
@@ -83,7 +88,7 @@ pub fn start<S: SettingsStore + 'static>(
     }
     let panel: Rc<RefCell<Option<TrialTrayWindow>>> = Rc::new(RefCell::new(None));
     {
-        let (shell, weak, tray, panel, draw, paint) = (shell.clone(), ui.as_weak(), tray.clone(), panel.clone(), draw.clone(), paint.clone());
+        let (shell, weak, tray, panel, draw, paint, convert) = (shell.clone(), ui.as_weak(), tray.clone(), panel.clone(), draw.clone(), paint.clone(), convert.clone());
         ui.on_tray_action(move |raw| {
             match TrayAction::from_i32(raw) {
                 TrayAction::ShowSettings | TrayAction::ShowByTray => {
@@ -94,10 +99,13 @@ pub fn start<S: SettingsStore + 'static>(
                 }
                 TrayAction::TogglePanel => {
                     if let Some(ui) = weak.upgrade() {
-                        toggle_panel(&panel, &ui, &shell, &draw, &paint);
+                        toggle_panel(&panel, &ui, &shell, &draw, &paint, &convert);
                     }
                 }
-                TrayAction::ConvertText => {} // Convert window is out of scope.
+                TrayAction::ConvertText => {
+                    close_panel(&panel);
+                    open_trial_convert(&convert, &shell.settings.borrow());
+                }
                 TrayAction::Exit => {
                     let _ = slint::quit_event_loop();
                 }
@@ -110,7 +118,7 @@ pub fn start<S: SettingsStore + 'static>(
         });
     }
     spawn_tray_threads(ui.as_weak());
-    Some(TrialHost { _hook: runtime, _focus: focus, tray, panel })
+    Some(TrialHost { _hook: runtime, _focus: focus, tray, panel, _convert: convert })
 }
 
 fn close_panel(panel: &Rc<RefCell<Option<TrialTrayWindow>>>) {
@@ -126,6 +134,7 @@ fn toggle_panel<S: SettingsStore + 'static>(
     shell: &Rc<ShellState<S>>,
     main_draw: &Rc<RefCell<DrawState>>,
     main_paint: &TrialPaint,
+    convert: &TrialConvertCell,
 ) {
     if panel.borrow().is_some() {
         close_panel(panel);
@@ -174,7 +183,7 @@ fn toggle_panel<S: SettingsStore + 'static>(
                 tick_timer.stop();
                 return;
             };
-            let reduced = std::env::var_os("EK_REDUCED_MOTION").is_some();
+            let reduced = easykey_ui_slint::reduced_motion() || crate::windows_reduced_motion();
             let (settled, snapshot) = {
                 let mut draw = draw.borrow_mut();
                 (step_animation(&mut draw, 16.0, reduced), *draw)
@@ -194,8 +203,11 @@ fn toggle_panel<S: SettingsStore + 'static>(
             ui.invoke_tray_action(TrayAction::ShowByTray.as_i32());
         }
     });
-    let panel2 = panel.clone();
-    window.on_open_convert(move || close_panel(&panel2));
+    let (panel2, shell3, convert3) = (panel.clone(), shell.clone(), convert.clone());
+    window.on_open_convert(move || {
+        close_panel(&panel2);
+        open_trial_convert(&convert3, &shell3.settings.borrow());
+    });
     let panel2 = panel.clone();
     window.on_dismissed(move || close_panel(&panel2));
     {

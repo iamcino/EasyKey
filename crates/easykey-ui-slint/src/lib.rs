@@ -82,6 +82,164 @@ pub fn glass_ground(state: &ShellState) -> Ground {
     }
 }
 
+/// WCAG contrast ratio between two sRGB colours (1.0 to 21.0).
+pub fn contrast_ratio(a: [u8; 3], b: [u8; 3]) -> f32 {
+    fn lum(c: [u8; 3]) -> f32 {
+        let f = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+    }
+    let (hi, lo) = if lum(a) >= lum(b) { (lum(a), lum(b)) } else { (lum(b), lum(a)) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// The fill of a selected (lit) key. White text sits on it, so the theme
+/// accent is darkened until white on the fill reaches 4.5:1
+/// (UX-CONTRAST-01); accents that already pass keep their exact colour.
+/// In High Contrast the Windows highlight colour is the fill instead.
+pub fn selected_fill(kind: Kind, dark: bool, high_contrast: bool, highlight: [u8; 3]) -> [u8; 3] {
+    if high_contrast && highlight != [0; 3] {
+        return highlight;
+    }
+    let (accent, ..) = theme_colours(kind, dark);
+    let mut fill = accent;
+    // Darken in small steps. The core lightens the centre of a lit key
+    // (Paper mixes the accent into its light base, Glass glows), so the
+    // raw fill aims well past the 4.5 floor; the rendered centre is
+    // sampled in the tests and must still reach 4.5:1.
+    let target = if kind == Kind::Paper { 16.0 } else { 7.0 };
+    for step in 0..=20 {
+        let t = 1.0 - step as f32 * 0.05;
+        fill = accent.map(|v| (v as f32 * t).round() as u8);
+        if contrast_ratio([255, 255, 255], fill) >= target {
+            break;
+        }
+    }
+    fill
+}
+
+/// The colour the centre of a lit key actually shows. Every material
+/// except Ink paints the (darkened) accent there; Ink ignores the
+/// accent in the core (`(Kind::Ink, Part::Key)` paints fixed ink on
+/// fixed paper), so its lit key is near-black in light mode and
+/// near-white in dark mode whatever accent it is given.
+pub fn selected_key_fill(kind: Kind, dark: bool, high_contrast: bool, highlight: [u8; 3]) -> [u8; 3] {
+    if high_contrast && highlight != [0; 3] {
+        return highlight;
+    }
+    match (kind, dark) {
+        (Kind::Ink, true) => [237, 238, 241],
+        (Kind::Ink, false) => [19, 20, 24],
+        _ => selected_fill(kind, dark, high_contrast, highlight),
+    }
+}
+
+/// White or near-black, whichever reads on the lit key of this
+/// material: white everywhere except on Ink's light lit key in dark
+/// mode, where the core leaves no way to darken the key itself.
+pub fn selected_text_for(kind: Kind, dark: bool, high_contrast: bool, highlight_text: [u8; 3]) -> [u8; 3] {
+    if high_contrast && highlight_text != [0; 3] {
+        return highlight_text;
+    }
+    let fill = selected_key_fill(kind, dark, high_contrast, [0; 3]);
+    let white = contrast_ratio([255, 255, 255], fill);
+    let black = contrast_ratio([10, 10, 12], fill);
+    if white >= black { [255, 255, 255] } else { [10, 10, 12] }
+}
+
+/// The text colour on a selected key: the High Contrast highlight text
+/// in High Contrast, white otherwise (on the darkened fill above).
+pub fn selected_text(high_contrast: bool, highlight_text: [u8; 3]) -> [u8; 3] {
+    if high_contrast && highlight_text != [0; 3] {
+        highlight_text
+    } else {
+        [255, 255, 255]
+    }
+}
+
+/// Windows accessibility settings this shell follows, as plain RGB so
+/// the state stays `Copy`. Read from Windows on Windows; the `EK_*`
+/// overrides exist so a bench or test machine can force each one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OsPrefs {
+    pub high_contrast: bool,
+    pub reduced_motion: bool,
+    pub text_scale: f32,
+    pub window: [u8; 3],
+    pub window_text: [u8; 3],
+    pub gray_text: [u8; 3],
+    pub highlight: [u8; 3],
+    pub highlight_text: [u8; 3],
+    pub button_face: [u8; 3],
+    pub button_text: [u8; 3],
+}
+
+impl Default for OsPrefs {
+    fn default() -> Self {
+        Self {
+            high_contrast: false,
+            reduced_motion: false,
+            text_scale: 1.0,
+            window: [0; 3],
+            window_text: [0; 3],
+            gray_text: [0; 3],
+            highlight: [0; 3],
+            highlight_text: [0; 3],
+            button_face: [0; 3],
+            button_text: [0; 3],
+        }
+    }
+}
+
+pub fn os_prefs() -> OsPrefs {
+    let mut prefs = OsPrefs::default();
+    #[cfg(windows)]
+    {
+        let os = cino_ui::accessibility::os_settings();
+        prefs.reduced_motion = os.reduced_motion;
+        prefs.text_scale = os.text_scale;
+        if let Some(p) = os.contrast {
+            let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
+            prefs.high_contrast = true;
+            prefs.window = rgb(p.window);
+            prefs.window_text = rgb(p.window_text);
+            prefs.gray_text = rgb(p.gray_text);
+            prefs.highlight = rgb(p.highlight);
+            prefs.highlight_text = rgb(p.highlight_text);
+            prefs.button_face = rgb(p.button_face);
+            prefs.button_text = rgb(p.button_text);
+        }
+    }
+    if std::env::var_os("EK_REDUCED_MOTION").is_some() {
+        prefs.reduced_motion = true;
+    }
+    if std::env::var_os("EK_HIGH_CONTRAST").is_some() {
+        // Windows 11 "Aquatic", so tests can force High Contrast anywhere.
+        prefs.high_contrast = true;
+        prefs.window = [0x20, 0x20, 0x20];
+        prefs.window_text = [0xff, 0xff, 0xff];
+        prefs.gray_text = [0xa6, 0xa6, 0xa6];
+        prefs.highlight = [0x8e, 0xe3, 0xf0];
+        prefs.highlight_text = [0x26, 0x3b, 0x50];
+        prefs.button_face = [0x20, 0x20, 0x20];
+        prefs.button_text = [0xff, 0xff, 0xff];
+    }
+    if let Some(v) = std::env::var("EK_TEXT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
+        if (1.0..=2.25).contains(&v) {
+            prefs.text_scale = v;
+        }
+    }
+    prefs
+}
+
+/// True when motion must jump to its final state: the trial override
+/// or Windows "Animation effects" off (UX-MOTION-01).
+pub fn reduced_motion() -> bool {
+    os_prefs().reduced_motion
+}
+
 /// Windows "Text size" as a scale (1.0 at 100%, 1.5 at 150%). 1.0 off
 /// Windows or when the setting is absent.
 pub fn windows_text_scale() -> f32 {
@@ -132,12 +290,31 @@ pub struct ShellState {
     pub on: [f32; 3],
     pub press: [f32; 3],
     pub glow: [f32; 3],
+    /// Windows High Contrast is on, with its colours as RGB.
+    pub high_contrast: bool,
+    pub hc_highlight: [u8; 3],
+    pub hc_highlight_text: [u8; 3],
+    pub hc_text: [u8; 3],
+    pub hc_gray: [u8; 3],
 }
 
 impl Default for ShellState {
     fn default() -> Self {
-        Self { mode: 0, material: 0, dark: false, color_mode: 0, ui_language: 0, text_scale: 1.0, page: 0, tray: false, on: [1.0, 0.0, 0.0], press: [0.0; 3], glow: [0.0; 3] }
+        Self { mode: 0, material: 0, dark: false, color_mode: 0, ui_language: 0, text_scale: 1.0, page: 0, tray: false, on: [1.0, 0.0, 0.0], press: [0.0; 3], glow: [0.0; 3], high_contrast: false, hc_highlight: [0; 3], hc_highlight_text: [0; 3], hc_text: [0; 3], hc_gray: [0; 3] }
     }
+}
+
+/// Follow the Windows accessibility settings in `state`: text scale,
+/// High Contrast colours. Called at startup and on every paint, so a
+/// setting changed while the shell runs is picked up at the next frame.
+pub fn apply_os_prefs(state: &mut ShellState) {
+    let prefs = os_prefs();
+    state.text_scale = prefs.text_scale;
+    state.high_contrast = prefs.high_contrast;
+    state.hc_highlight = prefs.highlight;
+    state.hc_highlight_text = prefs.highlight_text;
+    state.hc_text = prefs.window_text;
+    state.hc_gray = prefs.gray_text;
 }
 
 impl ShellState {
@@ -146,7 +323,14 @@ impl ShellState {
     }
     fn surf(&self, part: Part, width: f32, height: f32, seed: u32) -> Surface {
         let kind = self.kind();
-        let (accent, ..) = theme_colours(kind, self.dark);
+        let (theme_accent, ..) = theme_colours(kind, self.dark);
+        // A lit key carries white (or highlight) text: its fill is the
+        // contrast-checked colour, not the raw theme accent.
+        let accent = if part == Part::Key {
+            selected_fill(kind, self.dark, self.high_contrast, self.hc_highlight)
+        } else {
+            theme_accent
+        };
         Surface {
             kind,
             part,
@@ -351,10 +535,26 @@ pub fn filter_pairs(all: &[ShortcutPair], query: &str) -> Vec<ShortcutPair> {
 
 pub fn set_colours(ui: &SettingsWindow, state: &ShellState) {
     let (_, ink, ink2, _) = theme_colours(state.kind(), state.dark);
+    // High Contrast replaces the theme text colours with the Windows
+    // contrast theme's, and the selected-key text with its highlight text.
+    let ink = if state.high_contrast && state.hc_text != [0; 3] { state.hc_text } else { ink };
+    let ink2 = if state.high_contrast && state.hc_gray != [0; 3] { state.hc_gray } else { ink2 };
+    let on = selected_text_for(state.kind(), state.dark, state.high_contrast, state.hc_highlight_text);
     ui.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
     ui.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
+    ui.set_on_ink(slint::Color::from_rgb_u8(on[0], on[1], on[2]));
     ui.set_dark(state.dark);
     ui.set_text_scale(state.text_scale);
+}
+
+pub fn set_tray_colours(ui: &TrayWindow, state: &ShellState) {
+    let (_, ink, ink2, _) = theme_colours(state.kind(), state.dark);
+    let ink = if state.high_contrast && state.hc_text != [0; 3] { state.hc_text } else { ink };
+    let ink2 = if state.high_contrast && state.hc_gray != [0; 3] { state.hc_gray } else { ink2 };
+    let on = selected_text_for(state.kind(), state.dark, state.high_contrast, state.hc_highlight_text);
+    ui.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
+    ui.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
+    ui.set_on_ink(slint::Color::from_rgb_u8(on[0], on[1], on[2]));
 }
 
 pub fn pixels_to_image(pixels: &Pixels) -> slint::Image {
@@ -414,7 +614,9 @@ impl TrialPaint {
         if !self.dirty.get() {
             return;
         }
+        apply_os_prefs(&mut state.borrow_mut());
         let snapshot = *state.borrow();
+        set_colours(ui, &snapshot);
         // The DWM backdrop follows the material here, at paint time:
         // right after `show()` the win32 window may not exist yet, but
         // by the first paint it does, and every material change paints.
@@ -568,7 +770,7 @@ mod tests {
     #[test]
     fn search_filters_on_key_and_value() {
         let all = vec![
-            ShortcutPair { key: "vn".into(), value: "Việt Nam".into() },
+            ShortcutPair { key: "vn".into(), value: "Viá»‡t Nam".into() },
             ShortcutPair { key: "ek".into(), value: "EasyKey".into() },
         ];
         assert_eq!(filter_pairs(&all, "VN").len(), 1);
@@ -681,6 +883,65 @@ mod tests {
             let s = ShellState { material, ..ShellState::default() };
             assert_eq!(glass_ground(&s), Ground::Solid, "material {material}");
         }
+    }
+
+    #[test]
+    fn selected_key_white_text_reaches_4_5_in_every_material() {
+        // UX-CONTRAST-01: sample the solid centre of the lit mode key in
+        // the CPU render (the same surface the GPU draws), white on it.
+        for material in 0..4 {
+            for dark in [false, true] {
+                let s = ShellState { material, dark, mode: 0, on: [1.0, 0.0, 0.0], ..ShellState::default() };
+                let p = render_cpu(&s, 1.0);
+                let px = p.data[92 * p.width as usize + 84];
+                let fill = [px[0], px[1], px[2]];
+                let text = selected_text_for(s.kind(), dark, false, [0; 3]);
+                let ratio = contrast_ratio(text, fill);
+                assert!(ratio >= 4.5, "material {material} dark {dark}: {text:?} on {fill:?} = {ratio:.2}:1");
+                // White specifically, on the materials whose lit key
+                // takes the accent (Glass, Paper, Porcelain): the raw
+                // fill is checked too, so a GPU centre close to the
+                // accent cannot fall below the floor.
+                if s.kind() != Kind::Ink {
+                    assert_eq!(text, [255, 255, 255], "material {material} dark {dark}");
+                    assert!(contrast_ratio([255, 255, 255], selected_fill(s.kind(), dark, false, [0; 3])) >= 4.5);
+                    assert!(contrast_ratio([255, 255, 255], fill) >= 4.5, "material {material} dark {dark}: white on rendered {fill:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn high_contrast_uses_the_windows_highlight_pair() {
+        let mut s = ShellState { material: 3, dark: true, ..ShellState::default() };
+        apply_os_prefs(&mut s);
+        // No override in the test environment: HC only when forced.
+        std::env::set_var("EK_HIGH_CONTRAST", "1");
+        apply_os_prefs(&mut s);
+        std::env::remove_var("EK_HIGH_CONTRAST");
+        assert!(s.high_contrast);
+        let fill = selected_fill(s.kind(), s.dark, s.high_contrast, s.hc_highlight);
+        assert_eq!(fill, [0x8e, 0xe3, 0xf0]);
+        let text = selected_text(s.high_contrast, s.hc_highlight_text);
+        assert!(contrast_ratio(text, fill) >= 4.5, "{}:1", contrast_ratio(text, fill));
+        // Glass and Paper dark accents no longer carry white below 4.5:1;
+        // Ink's lit key is light by core design, so its text is near-black.
+        assert!(contrast_ratio([255, 255, 255], selected_fill(Kind::Glass, true, false, [0; 3])) >= 4.5);
+        assert!(contrast_ratio([255, 255, 255], selected_fill(Kind::Paper, true, false, [0; 3])) >= 4.5);
+        assert_eq!(selected_text_for(Kind::Ink, true, false, [0; 3]), [10, 10, 12]);
+        assert!(contrast_ratio([10, 10, 12], selected_key_fill(Kind::Ink, true, false, [0; 3])) >= 4.5);
+    }
+
+    #[test]
+    fn reduced_motion_override_snaps_in_one_step() {
+        std::env::set_var("EK_REDUCED_MOTION", "1");
+        let reduced = reduced_motion();
+        assert!(reduced);
+        std::env::remove_var("EK_REDUCED_MOTION");
+        let mut s = ShellState { material: 1, mode: 1, ..ShellState::default() };
+        press_key(&mut s, 1);
+        assert!(step_animation(&mut s, 16.0, reduced));
+        assert_eq!(s.on, [0.0, 1.0, 0.0]);
     }
 
     #[test]

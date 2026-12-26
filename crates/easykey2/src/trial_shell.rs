@@ -10,8 +10,8 @@
 use crate::settings::{ColorMode, Encoding, InputMethod, Mode, Settings, SettingsStore, UiLanguage};
 use crate::{look, ShellState};
 use easykey_ui_slint::{
-    apply_glass_backdrop, filter_pairs, press_key, set_colours, snap_on, step_animation,
-    theme_colours, windows_text_scale, ShortcutPair as TrialPair,
+    apply_glass_backdrop, apply_os_prefs, filter_pairs, press_key, set_colours, set_tray_colours,
+    snap_on, step_animation, windows_text_scale, ShortcutPair as TrialPair,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 pub use easykey_ui_slint::TrialPaint;
@@ -83,6 +83,7 @@ pub fn sync_draw(draw: &mut DrawState, settings: &Settings) {
     draw.color_mode = trial_color_mode(settings.color_mode);
     draw.ui_language = trial_ui_language(settings);
     draw.text_scale = windows_text_scale();
+    apply_os_prefs(&mut *draw);
     draw.mode = match settings.mode {
         Mode::Vietnamese => 0,
         Mode::Mixed => 1,
@@ -106,7 +107,7 @@ pub fn kick_animation(
             tick_timer.stop();
             return;
         };
-        let reduced = std::env::var_os("EK_REDUCED_MOTION").is_some();
+        let reduced = easykey_ui_slint::reduced_motion() || crate::windows_reduced_motion();
         let settled = step_animation(&mut draw.borrow_mut(), 16.0, reduced);
         paint.mark_dirty();
         ui.window().request_redraw();
@@ -167,9 +168,8 @@ pub fn apply_trial_panel<S: SettingsStore>(panel: &TrialTrayWindow, shell: &Shel
     panel.set_en(settings.in_english());
     let mut draw = DrawState::default();
     sync_draw(&mut draw, &settings);
-    let (_, ink, ink2, _) = theme_colours(draw.kind(), draw.dark);
-    panel.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
-    panel.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
+    panel.set_text_scale(draw.text_scale);
+    set_tray_colours(panel, &draw);
 }
 
 fn refresh<S: SettingsStore + 'static>(
@@ -187,6 +187,68 @@ fn refresh<S: SettingsStore + 'static>(
     ui.window().request_redraw();
 }
 
+/// The trial shell's "Convert text" window, held like the shipped
+/// shell holds it: one window, brought to the front when asked again.
+pub struct TrialConvertWindow {
+    window: crate::ConvertWindow,
+    _motion: slint::Timer,
+}
+
+pub type TrialConvertCell = Rc<RefCell<Option<TrialConvertWindow>>>;
+
+/// Open "Convert text" for real: the shipped `ConvertWindow`, themed
+/// from the stored settings and wired to `convert::wire`, so typing or
+/// pasting text converts at once. Used by the settings row, the tray
+/// panel and the tray menu alike.
+pub fn open_trial_convert(cell: &TrialConvertCell, settings: &Settings) {
+    if let Some(held) = cell.borrow().as_ref() {
+        let _ = held.window.show();
+        #[cfg(windows)]
+        cino_ui::window::bring_to_front(held.window.window());
+        return;
+    }
+    let Ok(window) = crate::ConvertWindow::new() else { return };
+    crate::apply_theme_to_component(&window, settings);
+    crate::apply_windows_motion_preference(&window);
+    crate::convert::wire(&window);
+    {
+        let weak = window.as_weak();
+        window.on_drag_window(move || {
+            if let Some(window) = weak.upgrade() {
+                #[cfg(windows)]
+                cino_ui::window::drag(window.window());
+            }
+        });
+    }
+    {
+        let (weak, cell) = (window.as_weak(), cell.clone());
+        window.on_close_window(move || {
+            if let Some(window) = weak.upgrade() {
+                let _ = window.hide();
+            }
+            let cell = cell.clone();
+            slint::Timer::single_shot(std::time::Duration::from_millis(1), move || {
+                cell.borrow_mut().take();
+            });
+        });
+    }
+    {
+        let weak = window.as_weak();
+        window.window().on_close_requested(move || {
+            if let Some(window) = weak.upgrade() {
+                window.invoke_close_window();
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+    if window.show().is_ok() {
+        let motion = crate::watch_windows_motion_preference(&window);
+        #[cfg(windows)]
+        cino_ui::window::bring_to_front(window.window());
+        *cell.borrow_mut() = Some(TrialConvertWindow { window, _motion: motion });
+    }
+}
+
 /// Wire the SettingsWindow contract to ShellState. `on_applied` runs after
 /// every stored change (the host uses it for tray, hook and focus state).
 pub fn wire_trial_settings<S: SettingsStore + 'static>(
@@ -195,6 +257,7 @@ pub fn wire_trial_settings<S: SettingsStore + 'static>(
     draw: Rc<RefCell<DrawState>>,
     paint: TrialPaint,
     on_applied: Rc<dyn Fn()>,
+    convert: TrialConvertCell,
 ) {
     let anim: Rc<slint::Timer> = Rc::new(slint::Timer::default());
     {
@@ -351,6 +414,12 @@ pub fn wire_trial_settings<S: SettingsStore + 'static>(
             }
         });
     }
+    {
+        let shell = shell.clone();
+        ui.on_open_convert(move || {
+            open_trial_convert(&convert, &shell.settings.borrow());
+        });
+    }
 }
 
 /// Run the trial shell in this process. The host (main.rs) has already
@@ -376,7 +445,8 @@ pub fn run_trial_shell<S: SettingsStore + 'static>(
         set_colours(&ui, &draw);
     }
     let applied: Rc<dyn Fn()> = Rc::new(|| {});
-    wire_trial_settings(&ui, shell.clone(), draw.clone(), paint.clone(), applied);
+    let convert: TrialConvertCell = Rc::new(RefCell::new(None));
+    wire_trial_settings(&ui, shell.clone(), draw.clone(), paint.clone(), applied, convert.clone());
     {
         let weak = ui.as_weak();
         ui.on_close_window(move || {
@@ -415,7 +485,7 @@ pub fn run_trial_shell<S: SettingsStore + 'static>(
         ui.on_word_restored(move |word| shell.remember_restored(&word));
     }
     #[cfg(windows)]
-    let _host = crate::trial_host::start(&ui, shell.clone(), draw.clone(), paint.clone());
+    let _host = crate::trial_host::start(&ui, shell.clone(), draw.clone(), paint.clone(), convert.clone());
     if show_at_start {
         ui.show()?;
         apply_glass_backdrop(&ui, &draw.borrow());
@@ -493,6 +563,94 @@ mod tests {
             snap_on(&mut draw);
             assert_eq!(draw.on, want, "{mode:?}");
         }
+    }
+
+    #[test]
+    fn six_named_actions_are_keyboard_reachable_and_convert_opens() {
+        // UX-FOCUS-01 at the Slint testing backend: Đóng, Quay lại,
+        // Thêm/Lưu, Sửa and Xoá must be named buttons the keyboard can
+        // land on (a FocusScope each, in app.slint) and must fire their
+        // accessible default action; Chuyển mã must open a real window.
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = TrialSettingsWindow::new().unwrap();
+        let store = Rc::new(crate::settings::MemorySettingsStore::new());
+        let shell = Rc::new(ShellState::load(store));
+        {
+            let mut settings = shell.settings.borrow_mut();
+            settings.ui_language = UiLanguage::Vietnamese;
+            settings.shortcuts.push(crate::settings::ShortcutEntry {
+                trigger: "vn".into(),
+                replacement: "Việt Nam".into(),
+            });
+        }
+        let draw = Rc::new(RefCell::new(DrawState::default()));
+        let paint = TrialPaint::new(std::time::Instant::now());
+        let convert: TrialConvertCell = Rc::new(RefCell::new(None));
+        wire_trial_settings(
+            &ui,
+            shell.clone(),
+            draw.clone(),
+            paint.clone(),
+            Rc::new(|| {}),
+            convert.clone(),
+        );
+        apply_trial_settings(&ui, &shell.settings.borrow());
+        ui.show().unwrap();
+        use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+        let button = |label: &str| {
+            let found = ["Rectangle", "KeyBtn", "RowBtn", "ChoiceBtn"]
+                .iter()
+                .flat_map(|t| ElementHandle::find_by_element_type_name(&ui, t))
+                .find(|e| {
+                    e.accessible_label().map(|s| s.to_string()).as_deref() == Some(label)
+                        && e.accessible_role() == Some(AccessibleRole::Button)
+                });
+            found.unwrap_or_else(|| {
+                let labels: Vec<String> = ["Rectangle", "KeyBtn", "RowBtn", "ChoiceBtn"]
+                    .iter()
+                    .flat_map(|t| ElementHandle::find_by_element_type_name(&ui, *t))
+                    .filter_map(|e| e.accessible_label().map(|s| s.to_string()))
+                    .collect();
+                panic!("no keyboard-reachable button labelled {label}; labels: {labels:?}")
+            })
+        };
+        // Main page: Đóng is there, and its target is at least 28x28.
+        let close = button("Đóng");
+        assert!(close.size().width >= 28.0 && close.size().height >= 28.0);
+        // Shortcuts page: Quay lại, Thêm, Sửa and Xoá for the one row.
+        ui.set_page(1);
+        for label in ["Quay lại", "Thêm", "Sửa vn", "Xoá vn"] {
+            let el = button(label);
+            assert!(el.size().width >= 28.0 && el.size().height >= 28.0, "{label} too small");
+        }
+        // At 150% Windows text the same buttons keep their targets and
+        // stay inside the 440 px window (fonts scale, bounds do not move).
+        ui.set_text_scale(1.5);
+        for label in ["Quay lại", "Thêm", "Sửa vn", "Xoá vn"] {
+            let el = button(label);
+            let pos = el.absolute_position();
+            assert!(el.size().width >= 28.0 && el.size().height >= 28.0, "{label} at 150%");
+            assert!(pos.x + el.size().width <= 440.0, "{label} overflows at 150%");
+        }
+        ui.set_text_scale(1.0);
+        // Sửa loads the row and the same button becomes Lưu.
+        button("Sửa vn").invoke_accessible_default_action();
+        assert!(ui.get_editing_shortcut());
+        button("Lưu");
+        // Xoá removes the row from the stored settings.
+        button("Xoá vn").invoke_accessible_default_action();
+        assert!(shell.settings.borrow().shortcuts.is_empty());
+        // Quay lại returns to the main page.
+        button("Quay lại").invoke_accessible_default_action();
+        assert_eq!(ui.get_page(), 0);
+        // Chuyển mã opens the shipped convert window, wired to convert.
+        ui.invoke_open_convert();
+        assert!(convert.borrow().is_some(), "convert window did not open");
+        let held = convert.borrow();
+        let window = &held.as_ref().unwrap().window;
+        window.set_source(crate::convert::encode("Việt Nam", Encoding::VniWindows).into());
+        window.invoke_convert();
+        assert_eq!(window.get_result().as_str(), "Việt Nam");
     }
 
     #[test]

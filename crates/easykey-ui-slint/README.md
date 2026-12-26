@@ -21,6 +21,8 @@ cargo run -p easykey-ui-slint -- --render-dir out  # CPU renders, 4 materials x 
 EK_TRIAL_1000=1 cargo run --release -p easykey-ui-slint   # 1,000 shortcut rows
 EK_REDUCED_MOTION=1 ...   # animations jump to the final state
 EK_NO_TRANSPARENCY=1 ...  # glass falls back to a solid ground
+EK_HIGH_CONTRAST=1 ...    # force the Windows 11 Aquatic contrast palette
+EK_TEXT_SCALE=1.5 ...     # force 150% Windows text size
 ```
 
 In EasyKey it is behind the off-by-default feature `ui-slint-trial` of
@@ -48,6 +50,11 @@ its setting changes are printed, not stored.
   tray icon on a left click, closing when it loses focus
   (`Focused(false)` -> `dismissed`). Both windows are frameless
   (`no-frame`), so the main window's own X is the only close button.
+- "Convert text" inside EasyKey.exe (feature build) opens the shipped
+  `ConvertWindow` for real - from the settings row, the tray panel and
+  the tray menu - themed from the stored settings and wired to the
+  shipped conversion code, so text converts as it is typed or pasted.
+  The standalone trial binary still only prints the request.
 - Shortcuts page: search (Rust filters the full list), add, edit (the
   Edit button loads the row, the Add button becomes Save), remove, a
   virtualised list; 1,000 rows with `EK_TRIAL_1000=1`. Text input is a
@@ -58,6 +65,22 @@ its setting changes are printed, not stored.
   core-drawn key (the lit key is the stored choice), the title clears the
   Back control, and the layout follows the Windows text scale; the whole
   window redraws.
+- Keyboard: Đóng, Quay lại, Thêm, Lưu, Sửa and Xoá are each a named
+  button with its own `FocusScope`, a visible focus ring and a
+  Space/Return handler, like every other action in the window
+  (UX-FOCUS-01). The Slint testing backend fires their accessible
+  default actions and checks their stored effects.
+- Windows accessibility: High Contrast (the Windows contrast palette
+  drives text and the selected-key pair), "Animation effects" off
+  (reactions jump to their final state) and text size (fonts and the
+  appearance layout follow it, 150% included) are read from Windows
+  at startup and again at every paint; `EK_HIGH_CONTRAST`,
+  `EK_REDUCED_MOTION` and `EK_TEXT_SCALE` force each one on a bench.
+- Selected-key text: white on the lit key reaches at least 4.5:1 in
+  every material, sampled at the lit key's centre in the CPU render.
+  Glass, Paper and Porcelain darken their accent fill until white
+  passes; Ink's lit key is light by core design (the core ignores the
+  accent for Ink keys), so its selected text is near-black ink there.
 - Reaction numbers `on` / `press` / `glow` / `touch` are run by the shell
   with the times of `themes/<id>/theme.json` (as resolved in Cino UI
   `ui/theme-data.slint`); at rest nothing is drawn again.
@@ -140,20 +163,17 @@ display reports 64 Hz.
   and Invoke works (page/material switching responds), which is static
   evidence only. The raw-input/hook check stays unverified for the
   same reason; `listen_device_events(Never)` is kept in code.
-- High contrast and the Windows transparency settings: the shell now
-  reads them for Glass (the GPU ground and the DWM backdrop go solid
-  when Windows asks for reduced transparency, and `EK_NO_TRANSPARENCY`
-  still overrides), and it reads the Windows text scale into the
-  appearance layout; reduced motion still only has the
-  `EK_REDUCED_MOTION` bench override. 150% text scale and
+- High contrast, reduced motion and text scale on a real Windows
+  desktop: the code now reads all three from Windows (and the bench
+  overrides above), but this session could not flip the real Windows
+  switches, so the live switch-over is covered by forced-override
+  tests, not by screenshots of the real settings. 150% text scale and
   125/150/200% DPI on a real display: single fixed 100% display here,
   so those are covered by layout/render tests, not by screenshots.
-  Contrast computed
-  from the copied theme colours: ink/sheet >= 13:1 and ink2/sheet
-  >= 6.8:1 in all 8 material/theme pairs, but selected-key white text
-  on the dark Glass/Paper/Ink accents computes to 2.4/2.2/1.2:1
-  (below 4.5:1, UX-CONTRAST-01) - from code colours, not sampled from
-  a GPU surface.
+  Contrast is now sampled at the lit key's centre in the CPU render:
+  the selected-key text pair reaches at least 4.5:1 in all four
+  materials in light and dark (UX-CONTRAST-01); a GPU surface sample
+  on a real display is still open.
 - Glass over a real desktop and bending it: still not proven here.
   The code now sets the DWM `ClearGlass` backdrop and lays a
   `Ground::Clear` ground while Windows transparency is on, and goes
