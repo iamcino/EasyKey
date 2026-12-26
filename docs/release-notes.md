@@ -2,21 +2,16 @@
 
 ### Sửa lỗi gõ
 
-- VNI: gõ được số dấu ở cuối chữ. `tieng61` ra tiếng, `duong972` ra đường.
-- Xoá vài chữ rồi gõ tiếp thì dấu vẫn lên. Trước đây chữ `toán` xoá hai chữ rồi gõ lại chỉ ra toans.
-- Lỡ gõ sai dấu thì gõ luôn dấu đúng: `toansf` ra toàn.
-- Từ tiếng Anh như loss, less, pass, mass không còn mất một chữ s.
-- Chỉnh âm lượng giữa chừng không còn làm đứt chữ đang gõ.
-- Mở máy lên vẫn đúng chế độ gõ lúc tắt máy. Trước đây đang để V thì có lúc thành E.
-- Logo ở ô VIE/ENG và cạnh đồng hồ đổi theo chế độ ngay từ lúc mở máy.
+- Gõ tắt chạy cả khi đứng cạnh ngoặc và gạch dưới: `{ko}` ra {không}, `_ko_` ra _không_. Chữ tắt có dấu như `k/c` cũng dùng được.
+- Bấm `z` để xoá dấu rồi vẫn gõ được dấu khác: `toanszf` ra toàn. VNI cũng vậy với số `0`.
+- Simple Telex: `w` đứng một mình là chữ w, không còn thành ư.
+- Chế độ Anh-Việt: `ko theme` ra ko thêm, `theme vaof` ra thêm vào.
+- Viết hoa đầu câu: bấm chuột vào giữa câu rồi gõ thì chữ không còn bị viết hoa nhầm.
 
 ### Mới
 
-- **Cửa sổ mượt hơn,** kể cả trên màn hình tần số cao. EasyKey và bộ cài vẽ bằng Direct3D 12, máy không có card phù hợp thì vẽ bằng CPU.
-- **Mang cài đặt từ EasyKey Legacy sang:** kiểu gõ, phím chuyển, gõ tắt và cài đặt cho từng ứng dụng. Xem trước rồi mới nhận, đổi ý thì hoàn tác.
-- **Theme Kính trong suốt thật:** nhìn thấy desktop mờ phía sau, trên Windows 11.
-- **Theme Cinder,** than hồng và tro. Theme Tết có từ 23 tháng 1.
-- Cảnh ở chân cửa sổ đổi theo chế độ gõ, và mỗi theme có icon riêng.
+- **Cập nhật từ biểu tượng ở khay:** bấm chuột phải, chọn **Kiểm tra cập nhật**. Có bản mới thì cập nhật ngay ở đó.
+- Cửa sổ chính có nút **Cập nhật** khi có bản mới.
 
 ### Về EasyKey
 
@@ -40,21 +35,16 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ### Typing fixes
 
-- VNI: the digits for marks can be typed at the end of the word. `tieng61` gives tiếng, `duong972` gives đường.
-- Marks work when you delete a few letters and type on. Before, deleting two letters of `toán` and typing them again gave toans.
-- A wrong tone is corrected by typing the right one: `toansf` gives toàn.
-- English words such as loss, less, pass and mass no longer lose an s.
-- Changing the volume in the middle of a word no longer breaks it.
-- After a restart EasyKey is in the mode you left it in. Before, V sometimes became E.
-- The logos in the VIE/ENG box and by the clock follow the mode right from the start.
+- Shortcuts work beside brackets and underscores: `{ko}` gives {không}, `_ko_` gives _không_. A short form may hold signs, such as `k/c`.
+- After `z` takes a tone away you can type another one: `toanszf` gives toàn. The same goes for `0` in VNI.
+- Simple Telex: a `w` on its own stays a w and no longer becomes ư.
+- Mixed mode: `ko theme` gives ko thêm, `theme vaof` gives thêm vào.
+- Capitals at sentence starts: a word typed after clicking into the middle of a sentence no longer gets one.
 
 ### New
 
-- **Smoother windows,** also on fast screens. EasyKey and its setup draw with Direct3D 12, or with the processor where no graphics card fits.
-- **Bring your settings from EasyKey Legacy:** typing method, switch keys, shortcuts and the settings for each app. You see them first, and can undo it.
-- **Glass you can see through:** the desktop shows behind the window, blurred, on Windows 11.
-- **Cinder,** a theme of embers and ash. The Tết theme comes on 23 January.
-- The scene at the foot of the window follows the mode, and each theme has icons of its own.
+- **Update from the tray icon:** right-click it and choose **Check for updates**. A new version installs from there.
+- The main window has an **Update** button when there is a new version.
 
 ### About EasyKey
 

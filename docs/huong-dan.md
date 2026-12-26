@@ -59,7 +59,7 @@ Trong Cài đặt › Cách gõ:
 
 ## Gõ tắt
 
-Thêm chữ tắt trong Cài đặt › Gõ tắt › **Bảng gõ tắt**, ví dụ `ko` thành **không**. Gõ chữ tắt, rồi phím cách, Enter hoặc dấu câu.
+Thêm chữ tắt trong Cài đặt › Gõ tắt › **Bảng gõ tắt**, ví dụ `ko` thành **không**. Gõ chữ tắt, rồi phím cách, Enter hoặc dấu câu. Dấu ngoặc và gạch dưới đứng sát chữ tắt vẫn được giữ: `{ko}` ra **{không}**. Chữ tắt có thể chứa dấu, ví dụ `k/c`.
 
 - **Lưu** và **Nạp** đưa bảng sang máy khác. File là văn bản thường, mỗi dòng một chữ: `ko:không`.
 - **Tự viết hoa theo từ gõ tắt**: `Ko` ra **Không**, `KO` ra **KHÔNG**.
@@ -92,7 +92,7 @@ Mở **Chuyển mã** từ khay hoặc cửa sổ chính, dán văn bản cũ v�
 
 ## Cập nhật và gỡ
 
-EasyKey kiểm tra bản mới lúc mở và mỗi 6 giờ. Có bản mới thì biểu tượng ở khay hiện mũi tên. Bạn chưa bấm **Cập nhật** thì chưa có gì được cài. Muốn tắt việc này, vào Cài đặt › Hệ thống.
+EasyKey kiểm tra bản mới lúc mở và mỗi 6 giờ. Có bản mới thì biểu tượng ở khay hiện mũi tên. Bấm **Cập nhật** ở cửa sổ chính, hoặc bấm chuột phải vào biểu tượng ở khay rồi chọn **Cập nhật lên** bản đó. Cũng ở menu này, **Kiểm tra cập nhật** tìm bản mới ngay lúc bấm. Bạn chưa bấm thì chưa có gì được cài. Muốn tắt việc này, vào Cài đặt › Hệ thống.
 
 Muốn EasyKey tự lo hết, bật **Tự cài bản mới** ở cùng chỗ đó. Windows hỏi quyền một lần. Từ đó bản mới được cài lúc bạn không dùng máy.
 
