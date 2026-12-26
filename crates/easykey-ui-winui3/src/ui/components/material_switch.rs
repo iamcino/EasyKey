@@ -38,6 +38,12 @@ pub(super) fn face(l: &mut Layout, r: [i32; 4], on: bool) {
     }
     let side = h - 8;
     let sx = x + 4 + ((w - side - 8) as f32 * at).round() as i32;
+    let knob_radius = match l.canvas.kind {
+        Kind::Paper => 2.,
+        Kind::Christmas => 7.,
+        Kind::Tet => 4.,
+        _ => side as f32 / 2.,
+    };
     if l.canvas.kind != Kind::Ink {
         layer(
             l,
@@ -46,15 +52,44 @@ pub(super) fn face(l: &mut Layout, r: [i32; 4], on: bool) {
             false,
             false,
             7,
-            Some(side as f32 / 2.),
+            Some(knob_radius),
         );
     }
-    let [rr, g, b] = if on { t.on_fill } else { t.ink2 };
-    rect(
-        l,
-        [sx + 1, y + 5, side - 2, side - 2],
-        Color::rgb(rr, g, b),
-        (side - 2) as f64 / 2.,
+    let bare = !l.canvas.dark && !matches!(l.canvas.kind, Kind::Glass | Kind::Ink);
+    let inset = if l.canvas.kind == Kind::Ink { 0. } else { 1.5 };
+    let alpha = if bare { 0.86 * (1. - at) } else { 1. };
+    let mix = |i: usize| {
+        if bare {
+            t.ink2[i]
+        } else {
+            (t.ink2[i] as f32 * (1. - at) + t.on_fill[i] as f32 * at).round() as u8
+        }
+    };
+    let dimension = l.length(side) - 2. * inset * f64::from(l.canvas.text_scale);
+    let mut margin = l.at(sx, y + 4);
+    margin.left += inset * f64::from(l.canvas.text_scale);
+    margin.top += inset * f64::from(l.canvas.text_scale);
+    let overlay_radius = if l.canvas.kind == Kind::Paper {
+        1.
+    } else {
+        (knob_radius - inset as f32).max(0.)
+    };
+    l.controls.push(
+        Border::new()
+            .width(dimension)
+            .height(dimension)
+            .background(Color::argb(
+                (alpha * 255.).round() as u8,
+                mix(0),
+                mix(1),
+                mix(2),
+            ))
+            .corner_radius(f64::from(overlay_radius))
+            .margin(margin)
+            .horizontal_alignment(HorizontalAlignment::Left)
+            .vertical_alignment(VerticalAlignment::Top)
+            .is_hit_test_visible(false)
+            .into(),
     );
 }
 pub(super) fn draw(l: &mut Layout, r: [i32; 4], label: &str, on: bool, msg: Msg) {

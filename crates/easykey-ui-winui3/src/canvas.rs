@@ -21,9 +21,13 @@ pub struct Canvas {
     pub dark: bool,
     pub kind: Kind,
     pub layers: Vec<([f32; 2], Surface)>,
+    pub scene_opacity: f32,
 }
 impl Canvas {
     pub fn layer(&mut self, part: Part, [x, y, w, h]: [i32; 4], on: bool, press: bool) {
+        if part == Part::Well && self.kind == Kind::Ink {
+            return;
+        }
         let [x, y, w, h] = [x, y, w, h].map(|v| (v as f32 * self.text_scale).round() as i32);
         let tokens = crate::theme::theme(self.kind, self.dark);
         self.layers.push((
@@ -35,7 +39,7 @@ impl Canvas {
                 height: h as f32,
                 radius: match part {
                     Part::Scene => 0.,
-                    Part::Card => tokens.radii[0],
+                    Part::Card | Part::Frame => tokens.radii[0],
                     Part::Well => tokens.radii[1],
                     _ => tokens.radii[2],
                 },
@@ -60,34 +64,30 @@ impl Canvas {
         if self.content_only || self.tray && self.clear {
             pixels.data.fill([0; 4]);
         }
-        for ([x, y], shape) in &self.layers {
+        let framed = self.tray && self.layers.iter().any(|(_, q)| q.part == Part::Frame);
+        for (at, shape) in &self.layers {
+            if framed && shape.part == Part::Scene {
+                continue;
+            }
             let top: Pixels = material::surface(shape, self.scale);
-            for (j, row) in top.data.chunks_exact(top.width as usize).enumerate() {
-                let dy = ((*y - PAD) * self.scale).round() as i32 + j as i32;
-                if !(0..pixels.height as i32).contains(&dy) {
-                    continue;
-                }
-                for (i, src) in row.iter().enumerate() {
-                    let dx = ((*x - PAD) * self.scale).round() as i32 + i as i32;
-                    if !(0..pixels.width as i32).contains(&dx) {
-                        continue;
-                    }
-                    let dest = &mut pixels.data[dy as usize * pixels.width as usize + dx as usize];
-                    let a = u32::from(src[3]);
-                    // The core's CPU pixels are straight alpha. Preserve the
-                    // coverage of the card/shadow when compositing onto a clear edge.
-                    let da = u32::from(dest[3]);
-                    let alpha = a * 255 + da * (255 - a);
-                    if alpha != 0 {
-                        for c in 0..3 {
-                            dest[c] = ((u32::from(src[c]) * a * 255
-                                + u32::from(dest[c]) * da * (255 - a)
-                                + alpha / 2)
-                                / alpha) as u8;
-                        }
-                    }
-                    dest[3] = ((alpha + 127) / 255) as u8;
-                }
+            composite(
+                &mut pixels,
+                &top,
+                [(at[0] - PAD) * self.scale, (at[1] - PAD) * self.scale],
+                if shape.part == Part::Scene {
+                    self.scene_opacity
+                } else {
+                    1.
+                },
+            );
+            if framed && shape.part == Part::Frame {
+                let ground = self.framed_ground(shape);
+                composite(
+                    &mut pixels,
+                    &ground,
+                    [at[0] * self.scale, at[1] * self.scale],
+                    1.,
+                );
             }
         }
         let mut bytes = Vec::new();
@@ -98,6 +98,132 @@ impl Canvas {
             .write_header()?
             .write_image_data(pixels.data.as_flattened())?;
         Ok(bytes)
+    }
+    // The tray's Frame is just its shadow. Paint the material within the rounded
+    // frame, including the scene and its opacity, then the one-DIP outline.
+    fn framed_ground(&self, shape: &Surface) -> Pixels {
+        let mut p: Pixels =
+            material::ground(self.kind, shape.width, shape.height, self.dark, self.scale);
+        if self.kind == Kind::Glass && self.clear {
+            let cover = if self.dark { 0.70 } else { 0.66 };
+            for pixel in &mut p.data {
+                pixel[3] = (pixel[3] as f32 * cover).round() as u8;
+            }
+        }
+        if let Some((_, scene)) = self.layers.iter().find(|(_, q)| q.part == Part::Scene) {
+            let art: Pixels = material::surface(scene, self.scale);
+            composite(
+                &mut p,
+                &art,
+                [-PAD * self.scale, -PAD * self.scale],
+                self.scene_opacity,
+            );
+        }
+        let radius = shape.radius * self.scale;
+        let w = p.width as f32;
+        let h = p.height as f32;
+        let theme = crate::theme::theme(self.kind, self.dark);
+        let [r, g, b] = if self.kind == Kind::Glass {
+            [255; 3]
+        } else {
+            theme.ink
+        };
+        let border_alpha = if self.kind == Kind::Glass {
+            if self.dark {
+                0.22
+            } else {
+                0.75
+            }
+        } else if self.dark {
+            0.20
+        } else {
+            0.12
+        };
+        for (i, pixel) in p.data.iter_mut().enumerate() {
+            let x = (i % p.width as usize) as f32 + 0.5;
+            let y = (i / p.width as usize) as f32 + 0.5;
+            let qx = (x - w / 2.).abs() - (w / 2. - radius);
+            let qy = (y - h / 2.).abs() - (h / 2. - radius);
+            let dist = qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.) - radius;
+            let coverage = (0.5 - dist).clamp(0., 1.);
+            let edge = (coverage - (0.5 - dist - self.scale).clamp(0., 1.)).max(0.);
+            blend(
+                pixel,
+                [r, g, b, (edge * border_alpha * 255.).round() as u8],
+                1.,
+            );
+            pixel[3] = (pixel[3] as f32 * coverage).round() as u8;
+        }
+        p
+    }
+}
+
+fn blend(dest: &mut [u8; 4], src: [u8; 4], opacity: f32) {
+    let a = (src[3] as f32 * opacity).round() as u32;
+    let da = u32::from(dest[3]);
+    let alpha = a * 255 + da * (255 - a);
+    if alpha != 0 {
+        for c in 0..3 {
+            dest[c] =
+                ((u32::from(src[c]) * a * 255 + u32::from(dest[c]) * da * (255 - a) + alpha / 2)
+                    / alpha) as u8;
+        }
+    }
+    dest[3] = ((alpha + 127) / 255) as u8;
+}
+fn composite(dest: &mut Pixels, src: &Pixels, at: [f32; 2], opacity: f32) {
+    let [x, y] = at.map(|v| v.round() as i32);
+    for (j, row) in src.data.chunks_exact(src.width as usize).enumerate() {
+        let dy = y + j as i32;
+        if !(0..dest.height as i32).contains(&dy) {
+            continue;
+        }
+        for (i, pixel) in row.iter().enumerate() {
+            let dx = x + i as i32;
+            if !(0..dest.width as i32).contains(&dx) {
+                continue;
+            }
+            blend(
+                &mut dest.data[dy as usize * dest.width as usize + dx as usize],
+                *pixel,
+                opacity,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+    #[test]
+    fn rounded_tray_ground_and_scene_opacity() {
+        for kind in [Kind::Ink, Kind::Glass] {
+            let mut canvas = Canvas {
+                kind,
+                dark: false,
+                clear: true,
+                tray: true,
+                content_only: false,
+                contrast: None,
+                scale: 2.,
+                text_scale: 1.,
+                width: 368,
+                height: 380,
+                layers: vec![],
+                scene_opacity: 1.,
+            };
+            canvas.layer(Part::Frame, [24, 24, 320, 316], false, false);
+            canvas.layers[0].1.radius = 14.;
+            canvas.layer(Part::Scene, [24, 24, 320, 75], false, false);
+            let frame = canvas.layers[0].1;
+            let full = canvas.framed_ground(&frame);
+            canvas.scene_opacity = 0.45;
+            let faded = canvas.framed_ground(&frame);
+            assert_eq!((full.width, full.height), (640, 632));
+            assert_eq!(full.data[0][3], 0);
+            assert!(full.data[(200 * 640 + 320) as usize][3] > 0);
+            assert_ne!(full.data, faded.data);
+        }
     }
 }
 
@@ -112,6 +238,7 @@ pub struct Renderer {
     chain: Option<(wgpu::Extent3d, super::IDXGISwapChain1)>,
     waiting: Option<(Kind, Instant)>,
     warmed: bool,
+    tray_picture: Option<(Surface, f32, f32, bool, wgpu::Texture)>,
 }
 impl Renderer {
     pub fn new() -> Result<Self, Box<dyn Error>> {
@@ -121,6 +248,7 @@ impl Renderer {
             chain: None,
             waiting: None,
             warmed: false,
+            tray_picture: None,
             card,
         })
     }
@@ -133,6 +261,7 @@ impl Renderer {
             chain: None,
             waiting: None,
             warmed: true,
+            tray_picture: None,
         }
     }
     pub fn paint(&mut self, canvas: &Canvas) -> Result<Paint, Box<dyn Error>> {
@@ -171,15 +300,90 @@ impl Renderer {
                 return Ok(Paint::Pending);
             }
         }
-        let items: Vec<_> = canvas
+        let frame = canvas
             .layers
             .iter()
-            .map(|(at, q)| Item {
+            .find(|(_, q)| canvas.tray && q.part == Part::Frame);
+        if let Some((_, q)) = frame {
+            if self
+                .tray_picture
+                .as_ref()
+                .is_none_or(|(old, scale, opacity, clear, _)| {
+                    old != q
+                        || *scale != canvas.scale
+                        || *opacity != canvas.scene_opacity
+                        || *clear != canvas.clear
+                })
+            {
+                let mut image = canvas.framed_ground(q);
+                for p in &mut image.data {
+                    for c in 0..3 {
+                        p[c] = ((u16::from(p[c]) * u16::from(p[3]) + 127) / 255) as u8;
+                    }
+                }
+                let size = wgpu::Extent3d {
+                    width: image.width,
+                    height: image.height,
+                    depth_or_array_layers: 1,
+                };
+                let texture = self.card.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("tray-rounded-ground"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                self.card.queue.write_texture(
+                    texture.as_image_copy(),
+                    image.data.as_flattened(),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(size.width * 4),
+                        rows_per_image: Some(size.height),
+                    },
+                    size,
+                );
+                self.tray_picture = Some((
+                    *q,
+                    canvas.scale,
+                    canvas.scene_opacity,
+                    canvas.clear,
+                    texture,
+                ));
+            }
+        } else {
+            self.tray_picture = None;
+        }
+        let mut items = Vec::new();
+        for (at, q) in &canvas.layers {
+            if frame.is_some() && q.part == Part::Scene {
+                continue;
+            }
+            items.push(Item {
                 at: *at,
-                alpha: 1.,
+                alpha: if q.part == Part::Scene {
+                    canvas.scene_opacity
+                } else {
+                    1.
+                },
                 what: What::Surface(*q),
-            })
-            .collect();
+            });
+            if q.part == Part::Frame {
+                if let Some((_, _, _, _, texture)) = &self.tray_picture {
+                    items.push(Item {
+                        at: *at,
+                        alpha: 1.,
+                        what: What::Picture {
+                            texture,
+                            size: [q.width, q.height],
+                        },
+                    });
+                }
+            }
+        }
         let texture = self
             .painter
             .draw(&Window {

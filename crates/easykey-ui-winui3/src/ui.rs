@@ -42,6 +42,19 @@ impl Page {
             _ => 0,
         }
     }
+    fn is_list(self) -> bool {
+        matches!(
+            self,
+            Self::ShortcutList
+                | Self::GameList
+                | Self::OffList
+                | Self::WordList
+                | Self::LearnedList
+        )
+    }
+    fn takes_input(self) -> bool {
+        self.is_list() || matches!(self, Self::Convert | Self::Welcome)
+    }
     fn parent(self) -> Self {
         match self {
             Self::Settings | Self::Shortcuts => Self::Home,
@@ -178,6 +191,9 @@ enum Msg {
     Hide,
     Event(Action),
     Field(usize, String),
+    FocusField(usize),
+    FieldFocus(usize, bool),
+    SubmitList,
     Select(String, String),
     Sync(State),
     Cpu(Vec<u8>, bool),
@@ -297,6 +313,7 @@ fn size(page: Page) -> (u32, u32) {
 struct ButtonRefs {
     buttons: HashMap<(Page, [i32; 4]), ElementRef<Button>>,
     toggles: HashMap<(Page, [i32; 4]), ElementRef<ToggleButton>>,
+    fields: HashMap<(Page, usize), ElementRef<TextBox>>,
 }
 struct Settings {
     state: State,
@@ -316,6 +333,9 @@ struct Settings {
     renderer: Rc<RefCell<Option<Renderer>>>,
     pending_cpu: Rc<RefCell<Option<Canvas>>>,
     fields: [String; 3],
+    focused_field: Option<usize>,
+    wanted_field: Option<usize>,
+    focus_generation: u64,
     editing: Option<String>,
     cpu: Option<EncodedImage>,
     scale: f32,
@@ -354,6 +374,9 @@ impl Component for Settings {
             renderer: Default::default(),
             pending_cpu: Default::default(),
             fields: Default::default(),
+            focused_field: None,
+            wanted_field: input.0.state.page.takes_input().then_some(0),
+            focus_generation: 0,
             editing: None,
             cpu: None,
             scale: 1.,
@@ -378,6 +401,9 @@ impl Component for Settings {
     fn update(&mut self, msg: Msg, cx: &ComponentContext<Self>) {
         match msg {
             Msg::Mounted | Msg::Activate => {
+                if self.state.page.takes_input() {
+                    self.want_focus(0);
+                }
                 if matches!(self.state.page, Page::HotkeySwitch | Page::HotkeyConvert) {
                     self.hotkey = components::hotkey_window::HotkeyModel::new(
                         if self.state.page == Page::HotkeyConvert {
@@ -485,6 +511,12 @@ impl Component for Settings {
                 self.scroll_metrics = Default::default();
                 let _ = self.scroll.request_scroll_to(0., 0., false, |_| {});
                 self.state.page = p;
+                self.fields[2].clear();
+                self.focused_field = None;
+                self.wanted_field = None;
+                if p.takes_input() {
+                    self.want_focus(0);
+                }
                 self.choice = None;
                 self.reset();
                 if p == Page::Words || p == Page::WordList || p == Page::LearnedList {
@@ -693,6 +725,36 @@ impl Component for Settings {
                 self.editing = Some(t.clone());
                 self.fields[0] = t;
                 self.fields[1] = f;
+                self.want_focus(1);
+            }
+            Msg::FocusField(i) => self.want_focus(i),
+            Msg::FieldFocus(i, active) => {
+                if active {
+                    self.focused_field = Some(i);
+                } else if self.focused_field == Some(i) {
+                    self.focused_field = None;
+                }
+            }
+            Msg::SubmitList => {
+                let a = self.fields[0].clone();
+                let b = self.fields[1].clone();
+                let action = match self.state.page {
+                    Page::ShortcutList => {
+                        if let Some(old) = self.editing.clone() {
+                            Action::Edit(old, a, b)
+                        } else {
+                            Action::Add(a, b)
+                        }
+                    }
+                    Page::GameList | Page::OffList => {
+                        Action::AppAdd(a, self.state.page == Page::OffList)
+                    }
+                    Page::LearnedList => Action::WordAdd(a, 2),
+                    Page::WordList => Action::WordAdd(a, self.word_kind),
+                    _ => return,
+                };
+                (cx.input().0.emit)(action);
+                self.want_focus(0);
             }
             Msg::Field(i, v) => {
                 if self.state.page == Page::Convert && i == 0 {
@@ -707,6 +769,8 @@ impl Component for Settings {
                 }
                 if i == 2 {
                     self.revision += 1;
+                    self.scroll_metrics = Default::default();
+                    let _ = self.scroll.request_scroll_to(0., 0., false, |_| {});
                 }
                 self.fields[i] = v;
             }
@@ -795,12 +859,18 @@ impl Component for Settings {
                 dark: s.dark,
                 kind: Kind::from_index(s.material),
                 layers: vec![],
+                scene_opacity: 1.,
             },
             controls: vec![],
             fixed_controls: vec![],
             offset: 0,
             split,
             refs: &self.refs,
+            focused_field: self.focused_field,
+            scroll: &self.scroll,
+            scroll_metrics: self.scroll_metrics,
+            scroll_hover: self.scroll_hover,
+            scroll_drag: self.scroll_drag.is_some(),
             page: s.page,
             mode: s.mode,
             two_modes: s.two_modes,
@@ -891,6 +961,14 @@ impl Component for Settings {
             cx,
             ..
         } = layout;
+        let requested_focus = self
+            .wanted_field
+            .and_then(|i| self.refs.borrow().fields.get(&(s.page, i)).cloned());
+        cx.use_effect_guard("field-focus", (s.page, self.focus_generation), move || {
+            if let Some(field) = requested_focus {
+                let _ = field.request_focus();
+            }
+        });
         let panel = self.panel.clone();
         let metrics = self.panel.clone();
         let notify = cx.sender();
@@ -920,7 +998,7 @@ impl Component for Settings {
         });
         let observation = self.scroll.clone();
         let scroll_sender = cx.sender();
-        cx.use_effect_guard("scroll-observer", split, move || {
+        cx.use_effect_guard("scroll-observer", (split, s.page.is_list()), move || {
             split.then(|| {
                 observation.observe_view(move |m| {
                     let _ = scroll_sender.send(Msg::ScrollMetrics(m));
@@ -1177,28 +1255,38 @@ impl Component for Settings {
                         .into(),
                 );
             }
-            layers.push(
-                ScrollView::new()
-                    .element_ref(&self.scroll)
-                    .content_orientation(ScrollingContentOrientation::Vertical)
-                    .horizontal_scroll_bar_visibility(ScrollingScrollBarVisibility::Hidden)
-                    .vertical_scroll_bar_visibility(ScrollingScrollBarVisibility::Hidden)
-                    .margin(Thickness::new(0., header as f64, 0., 0.))
-                    .content(content)
-                    .into(),
-            );
-            components::scroll_chrome::draw(
-                s,
-                self.scroll_metrics,
-                self.scroll_hover,
-                self.scroll_drag.is_some(),
-                header as f64,
-                width as f64,
-                base_height as f64,
-                clear,
-                cx,
-                &mut layers,
-            );
+            if s.page.is_list() {
+                layers.push(
+                    Border::new()
+                        .margin(Thickness::new(0., header as f64, 0., 0.))
+                        .vertical_alignment(VerticalAlignment::Top)
+                        .content(content)
+                        .into(),
+                );
+            } else {
+                layers.push(
+                    ScrollView::new()
+                        .element_ref(&self.scroll)
+                        .content_orientation(ScrollingContentOrientation::Vertical)
+                        .horizontal_scroll_bar_visibility(ScrollingScrollBarVisibility::Hidden)
+                        .vertical_scroll_bar_visibility(ScrollingScrollBarVisibility::Hidden)
+                        .margin(Thickness::new(0., header as f64, 0., 0.))
+                        .content(content)
+                        .into(),
+                );
+                components::scroll_chrome::draw(
+                    s,
+                    self.scroll_metrics,
+                    self.scroll_hover,
+                    self.scroll_drag.is_some(),
+                    header as f64,
+                    width as f64,
+                    base_height as f64,
+                    clear,
+                    cx,
+                    &mut layers,
+                );
+            }
             layers.append(&mut fixed_controls);
             Grid::new()
                 .width(width as f64)
@@ -1241,6 +1329,11 @@ struct Layout<'a> {
     offset: i32,
     split: bool,
     refs: &'a RefCell<ButtonRefs>,
+    focused_field: Option<usize>,
+    scroll: &'a ElementRef<ScrollView>,
+    scroll_metrics: ScrollViewMetrics,
+    scroll_hover: bool,
+    scroll_drag: bool,
     page: Page,
     pulse: Option<([i32; 4], (f32, f32), f32)>,
     mode: i32,
@@ -1307,6 +1400,10 @@ fn int(key: &'static str, value: i32) -> Msg {
     Msg::Event(Action::Int(key, value))
 }
 impl Settings {
+    fn want_focus(&mut self, i: usize) {
+        self.wanted_field = Some(i);
+        self.focus_generation = self.focus_generation.wrapping_add(1);
+    }
     fn reset(&mut self) {
         self.editing = None;
         self.fields[0].clear();

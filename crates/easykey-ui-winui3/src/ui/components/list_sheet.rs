@@ -1,4 +1,5 @@
 // EasyKeyListSheet: keep input/description fixed while the list scrolls.
+use super::list_range::visible_rows;
 use super::*;
 pub(in crate::ui) fn draw(
     s: &State,
@@ -127,18 +128,6 @@ pub(in crate::ui) fn draw(
             false,
         );
     }
-    let add = match p {
-        Page::ShortcutList => {
-            if let Some(old) = editing {
-                Action::Edit(old.into(), fields[0].clone(), fields[1].clone())
-            } else {
-                Action::Add(fields[0].clone(), fields[1].clone())
-            }
-        }
-        Page::GameList | Page::OffList => Action::AppAdd(fields[0].clone(), p == Page::OffList),
-        Page::LearnedList => Action::WordAdd(fields[0].clone(), 2),
-        _ => Action::WordAdd(fields[0].clone(), word_kind),
-    };
     l.button(
         [344, y, 76, 36],
         if editing.is_some() {
@@ -146,25 +135,30 @@ pub(in crate::ui) fn draw(
         } else {
             t("Thêm", "Add")
         },
-        Msg::Event(add),
+        Msg::SubmitList,
         Some(true),
     );
     y += 38;
     let problem = s.value(error_key);
     if !problem.is_empty() {
-        text(
+        text_color(
             l,
             [20, y, 400, 23],
             problem,
             12.,
             500,
             TextAlignment::Left,
-            false,
+            if l.canvas.contrast.is_some() {
+                ink(&l.canvas, false)
+            } else if s.dark {
+                Color::rgb(255, 170, 170)
+            } else {
+                Color::rgb(154, 29, 33)
+            },
         );
+        y += 24;
     }
-    y += 22;
-    let list_height = (480 - y).max(120);
-    card::draw(l, [20, y, 400, list_height]);
+    y += 8;
     let data: Vec<(String, String)> = if shortcuts {
         s.pairs.clone()
     } else {
@@ -173,42 +167,84 @@ pub(in crate::ui) fn draw(
             .map(|x| (x.clone(), String::new()))
             .collect()
     };
+    let count = data.len();
+    let query = if count > 8 {
+        fields[2].to_lowercase()
+    } else {
+        String::new()
+    };
+    if count > 8 {
+        material_field::draw(
+            l,
+            [20, y, 400, 36],
+            t("Tìm trong bảng", "Search the list"),
+            &fields[2],
+            2,
+            false,
+            false,
+        );
+        y += 44;
+    }
+    let data: Vec<_> = data
+        .into_iter()
+        .filter(|(a, b)| {
+            query.is_empty()
+                || a.to_lowercase().contains(&query)
+                || b.to_lowercase().contains(&query)
+        })
+        .collect();
+    let list_height = (480 - y).max(120);
+    card::draw(l, [20, y, 400, list_height]);
     if data.is_empty() {
-        let empty = if shortcuts {
-            t(
-                "Chưa có chữ tắt nào. Bấm một ví dụ để thêm:",
-                "No short forms yet. Click an example to add it:",
-            )
+        let empty = if count == 0 {
+            t("Chưa có mục nào", "Nothing here yet")
         } else {
-            t("Danh sách trống", "The list is empty")
+            t("Không tìm thấy mục nào", "No matching items")
         };
         text(
             l,
-            [36, y + 16, 364, 48],
+            [
+                36,
+                y + list_height / 2 - if shortcuts && count == 0 { 45 } else { 24 },
+                364,
+                48,
+            ],
             empty,
             14.,
             400,
-            TextAlignment::Left,
+            TextAlignment::Center,
             true,
         );
-        if shortcuts {
+        if shortcuts && count == 0 {
             for (i, (a, b)) in [("ko", "không"), ("dc", "được"), ("vn", "Việt Nam")]
                 .into_iter()
                 .enumerate()
             {
                 l.button(
-                    [36, y + 70 + i as i32 * 42, 364, 38],
-                    &format!("{a} › {b}"),
+                    [36 + i as i32 * 124, y + list_height / 2 + 9, 120, 38],
+                    &format!("{a} → {b}"),
                     Msg::Event(Action::Add(a.into(), b.into())),
                     Some(false),
                 );
             }
         }
     } else {
-        let mut children: Vec<View> = Vec::new();
+        let mut children: Vec<KeyedView> = Vec::new();
         let width = l.length(376);
         let row_h = l.length(44);
-        for (i, (a, b)) in data.iter().enumerate() {
+        let viewport = l.length(list_height - 16);
+        let bounds = visible_rows(
+            data.len(),
+            row_h,
+            l.scroll_metrics.vertical_offset,
+            viewport,
+        );
+        for (i, (a, b)) in data
+            .iter()
+            .enumerate()
+            .skip(bounds.start)
+            .take(bounds.len())
+        {
             let remove = match p {
                 Page::ShortcutList => Action::Remove(a.clone()),
                 Page::GameList | Page::OffList => Action::AppRemove(a.clone(), p == Page::OffList),
@@ -222,13 +258,52 @@ pub(in crate::ui) fn draw(
                 a.clone()
             };
             let mut row = Vec::<View>::new();
+            if editing == Some(a.as_str()) {
+                let [rr, g, bb] = crate::theme::theme(l.canvas.kind, l.canvas.dark).ink;
+                row.push(
+                    Border::new()
+                        .width(width)
+                        .height(row_h)
+                        .corner_radius(f64::from(
+                            crate::theme::theme(l.canvas.kind, l.canvas.dark).small,
+                        ))
+                        .background(Color::argb(23, rr, g, bb))
+                        .is_hit_test_visible(false)
+                        .into(),
+                );
+            }
+            if shortcuts {
+                let [rr, g, bb] = crate::theme::theme(l.canvas.kind, l.canvas.dark).ink;
+                let chip_w = (font_metrics::advance(a, 14., 600) as f64 + 20.).clamp(34., 96.);
+                row.push(
+                    Border::new()
+                        .width(chip_w * f64::from(l.canvas.text_scale))
+                        .height(l.length(28))
+                        .corner_radius(f64::from(
+                            crate::theme::theme(l.canvas.kind, l.canvas.dark).small,
+                        ))
+                        .background(Color::argb(15, rr, g, bb))
+                        .margin(Thickness::new(l.length(4), 0., 0., 0.))
+                        .horizontal_alignment(HorizontalAlignment::Left)
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .is_hit_test_visible(false)
+                        .into(),
+                );
+            }
             let left = TextBlock::new()
                 .text(a)
-                .font_family(font(500))
+                .font_family(font(if shortcuts { 600 } else { 400 }))
+                .font_weight(FontWeight::new(if shortcuts { 600 } else { 400 }).unwrap())
                 .font_size(14.)
                 .foreground(foreground)
-                .margin(Thickness::new(l.length(6), 0., 0., 0.))
-                .width(l.length(if shortcuts { 105 } else { 320 }))
+                .margin(Thickness::new(
+                    l.length(if shortcuts { 14 } else { 6 }),
+                    0.,
+                    0.,
+                    0.,
+                ))
+                .width(l.length(if shortcuts { 84 } else { 320 }))
+                .text_trimming(TextTrimming::CharacterEllipsis)
                 .horizontal_alignment(HorizontalAlignment::Left)
                 .vertical_alignment(VerticalAlignment::Center);
             row.push(left.into());
@@ -301,42 +376,74 @@ pub(in crate::ui) fn draw(
                 .margin(Thickness::new(0., i as f64 * row_h, 0., 0.))
                 .horizontal_alignment(HorizontalAlignment::Left)
                 .vertical_alignment(VerticalAlignment::Top);
-            children.push(row.into());
+            children.push(keyed(format!("{i}:{a}"), row));
         }
         l.controls.push(
-            ScrollViewer::new()
+            ScrollView::new()
+                .element_ref(l.scroll)
                 .width(l.length(376))
                 .height(l.length(list_height - 16))
                 .margin(l.at(32, y + 8))
                 .horizontal_alignment(HorizontalAlignment::Left)
                 .vertical_alignment(VerticalAlignment::Top)
-                .horizontal_scroll_bar_visibility(ScrollBarVisibility::Disabled)
-                .vertical_scroll_bar_visibility(ScrollBarVisibility::Auto)
+                .content_orientation(ScrollingContentOrientation::Vertical)
+                .horizontal_scroll_bar_visibility(ScrollingScrollBarVisibility::Hidden)
+                .vertical_scroll_bar_visibility(ScrollingScrollBarVisibility::Hidden)
                 .content(
                     Grid::new()
                         .width(width)
                         .height(row_h * data.len() as f64)
-                        .children(children),
+                        .keyed_children(children),
                 )
                 .into(),
         );
     }
-    if shortcuts {
-        text(
-            l,
-            [20, 484, 400, 26],
-            if editing.is_some() {
-                t(
-                    "Bấm Lưu để sửa, hoặc quay lại.",
-                    "Click Save to edit, or go back.",
-                )
-            } else {
-                t("Bấm vào một dòng để sửa", "Click a row to change it")
-            },
-            12.,
-            400,
-            TextAlignment::Left,
+    if !data.is_empty() {
+        let header = l.length(y + 8 - l.offset);
+        let width = l.length(420);
+        let bottom = header + l.length(list_height - 16);
+        scroll_chrome::draw(
+            s,
+            l.scroll_metrics,
+            l.scroll_hover,
+            l.scroll_drag,
+            header,
+            width,
+            bottom,
             true,
+            l.cx,
+            &mut l.controls,
         );
     }
+    let hint = if shortcuts {
+        t("Bấm vào một dòng để sửa", "Click a row to change it")
+    } else {
+        t(
+            "Enter thêm · Delete xoá · Esc đóng",
+            "Enter adds · Delete removes · Esc closes",
+        )
+    };
+    text(
+        l,
+        [20, 484, 310, 26],
+        hint,
+        12.,
+        400,
+        TextAlignment::Left,
+        true,
+    );
+    let count_label = if s.english {
+        format!("{count} {}", if count == 1 { "item" } else { "items" })
+    } else {
+        format!("{count} mục")
+    };
+    text(
+        l,
+        [330, 484, 90, 26],
+        &count_label,
+        12.,
+        400,
+        TextAlignment::Right,
+        true,
+    );
 }

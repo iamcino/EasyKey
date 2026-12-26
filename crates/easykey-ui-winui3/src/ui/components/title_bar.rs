@@ -39,9 +39,9 @@ macro_rules! logo {
         }
     };
 }
-pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
+pub(super) fn material_logo(s: &State) -> &'static [u8] {
     let d = s.dark;
-    let b = match s.material {
+    match s.material {
         1 => logo!("glass", d),
         2 => logo!("paper", d),
         3 => logo!("ink", d),
@@ -49,7 +49,10 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
         5 => logo!("tet", d),
         6 => logo!("cinder", d),
         _ => logo!("porcelain", d),
-    };
+    }
+}
+pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
+    let b = material_logo(s);
     let w = super::super::size(s.page).0 as i32;
     let auxiliary = s.page.slot() > 1;
     let h = if auxiliary { 44 } else { 36 };

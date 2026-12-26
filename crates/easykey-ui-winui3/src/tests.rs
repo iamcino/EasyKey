@@ -58,6 +58,7 @@ fn physical_size_matches_windows_scale() {
             width: 440,
             height: 528,
             layers: vec![],
+            scene_opacity: 1.,
         };
         let decoder = png::Decoder::new(std::io::Cursor::new(c.cpu().unwrap()));
         let data = decoder.read_info().unwrap();
@@ -88,6 +89,7 @@ fn cpu_clips_shadows_and_keeps_the_selected_state() {
         width: 64,
         height: 40,
         layers: vec![],
+        scene_opacity: 1.,
     };
     c.layer(Part::Key, [0, 0, 64, 40], false, false);
     let off = c.cpu().unwrap();
@@ -114,6 +116,7 @@ fn tray_cpu_has_zero_alpha_outside_the_card() {
             width: 368,
             height: 312,
             layers: vec![],
+            scene_opacity: 1.,
         };
         c.layer(Part::Card, [24, 24, 320, 264], false, false);
         let bytes = c.cpu().unwrap();
@@ -144,6 +147,7 @@ fn text_geometry_and_core_surface_share_logical_scale() {
         dark: false,
         kind: Kind::Paper,
         layers: vec![],
+        scene_opacity: 1.,
     };
     canvas.layer(Part::Well, [30, 150, 128, 36], false, false);
     let (at, shape) = &canvas.layers[0];
@@ -165,6 +169,7 @@ fn scrolling_material_layer_is_clear_away_from_surfaces() {
         dark: false,
         kind: Kind::Porcelain,
         layers: vec![],
+        scene_opacity: 1.,
     };
     canvas.layer(Part::Card, [24, 30, 72, 48], false, false);
     let mut reader = png::Decoder::new(std::io::Cursor::new(canvas.cpu().unwrap()))
@@ -201,4 +206,26 @@ fn native_window_slots_keep_settings_and_auxiliary_windows_separate() {
         Page::Welcome.slot(),
     ];
     assert_eq!(ids, [1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn ink_wells_are_omitted_centrally() {
+    let mut c = Canvas {
+        kind: Kind::Ink,
+        dark: false,
+        clear: true,
+        tray: true,
+        content_only: false,
+        contrast: None,
+        scale: 2.,
+        text_scale: 1.,
+        width: 368,
+        height: 380,
+        layers: vec![],
+        scene_opacity: 1.,
+    };
+    c.layer(Part::Well, [24, 24, 320, 44], false, false);
+    assert!(c.layers.is_empty());
+    c.layer(Part::Frame, [24, 24, 320, 316], false, false);
+    assert_eq!(c.layers.len(), 1);
 }

@@ -50,6 +50,7 @@ impl Layout<'_> {
         let content = || {
             TextBlock::new()
                 .text(label)
+                .opacity(if enabled { 1. } else { 0.45 })
                 .font_family(components::font(500))
                 .font_weight(FontWeight::MEDIUM)
                 .font_size(if h == 47 && w == 48 {

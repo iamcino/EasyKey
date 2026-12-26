@@ -2,6 +2,7 @@
 use cino_ui::draw::material::Kind;
 pub struct Theme {
     pub fill: [u8; 3],
+    pub words: [u8; 3],
     pub ink: [u8; 3],
     pub ink2: [u8; 3],
     pub on_fill: [u8; 3],
@@ -13,6 +14,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
     match (kind, dark) {
         (Kind::Porcelain, false) => Theme {
             fill: [22, 80, 184],
+            words: [22, 80, 184],
             ink: [16, 26, 43],
             ink2: [76, 90, 112],
             on_fill: [255, 255, 255],
@@ -22,6 +24,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Porcelain, true) => Theme {
             fill: [47, 98, 196],
+            words: [134, 178, 255],
             ink: [239, 243, 250],
             ink2: [169, 180, 198],
             on_fill: [255, 255, 255],
@@ -31,6 +34,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Glass, false) => Theme {
             fill: [10, 88, 216],
+            words: [10, 80, 196],
             ink: [14, 22, 38],
             ink2: [43, 53, 71],
             on_fill: [255, 255, 255],
@@ -40,6 +44,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Glass, true) => Theme {
             fill: [85, 173, 255],
+            words: [159, 208, 255],
             ink: [244, 247, 253],
             ink2: [219, 226, 238],
             on_fill: [4, 16, 31],
@@ -49,6 +54,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Paper, false) => Theme {
             fill: [178, 58, 34],
+            words: [165, 52, 29],
             ink: [42, 28, 16],
             ink2: [102, 80, 57],
             on_fill: [255, 250, 240],
@@ -58,6 +64,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Paper, true) => Theme {
             fill: [240, 154, 85],
+            words: [255, 184, 120],
             ink: [246, 234, 214],
             ink2: [196, 176, 151],
             on_fill: [42, 16, 3],
@@ -67,6 +74,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Ink, false) => Theme {
             fill: [21, 22, 26],
+            words: [18, 19, 23],
             ink: [18, 19, 23],
             ink2: [83, 84, 90],
             on_fill: [255, 255, 255],
@@ -76,6 +84,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Ink, true) => Theme {
             fill: [238, 239, 242],
+            words: [240, 240, 242],
             ink: [240, 240, 242],
             ink2: [169, 169, 176],
             on_fill: [12, 13, 16],
@@ -85,6 +94,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Christmas, false) => Theme {
             fill: [179, 34, 26],
+            words: [163, 32, 26],
             ink: [20, 48, 42],
             ink2: [69, 96, 90],
             on_fill: [255, 255, 255],
@@ -94,6 +104,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Christmas, true) => Theme {
             fill: [184, 40, 31],
+            words: [255, 162, 148],
             ink: [246, 243, 234],
             ink2: [183, 204, 195],
             on_fill: [255, 255, 255],
@@ -103,6 +114,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Tet, false) => Theme {
             fill: [165, 25, 15],
+            words: [154, 26, 14],
             ink: [43, 15, 8],
             ink2: [106, 65, 48],
             on_fill: [255, 241, 216],
@@ -112,6 +124,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Tet, true) => Theme {
             fill: [226, 167, 69],
+            words: [242, 189, 98],
             ink: [255, 236, 203],
             ink2: [217, 183, 141],
             on_fill: [44, 13, 4],
@@ -121,6 +134,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Cinder, false) => Theme {
             fill: [184, 56, 10],
+            words: [184, 56, 10],
             ink: [35, 28, 24],
             ink2: [97, 86, 78],
             on_fill: [255, 255, 255],
@@ -130,6 +144,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Cinder, true) => Theme {
             fill: [240, 128, 42],
+            words: [240, 128, 42],
             ink: [241, 235, 229],
             ink2: [191, 180, 171],
             on_fill: [23, 8, 2],

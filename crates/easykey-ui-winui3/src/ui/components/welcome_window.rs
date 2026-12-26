@@ -12,11 +12,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, try_text: &st
         Some(0.),
     );
     // Wizard has a larger mark and 2-key language picker.
-    let logo = if s.dark {
-        include_bytes!("../../../../../assets/logo/porcelain-dark.png").as_slice()
-    } else {
-        include_bytes!("../../../../../assets/logo/porcelain-light.png").as_slice()
-    };
+    let logo = title_bar::material_logo(s);
     image(l, [32, 56, 40, 40], logo);
     text(
         l,

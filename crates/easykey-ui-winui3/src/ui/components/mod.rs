@@ -49,6 +49,9 @@ fn layer(
     seed: u32,
     radius: Option<f32>,
 ) {
+    if part == Part::Well && l.canvas.kind == Kind::Ink {
+        return;
+    }
     l.canvas.layer(part, r, on, press);
     if let Some((_, q)) = l.canvas.layers.last_mut() {
         q.seed = seed;
@@ -66,7 +69,6 @@ fn text(
     align: TextAlignment,
     muted: bool,
 ) {
-    let [x, y, w, h] = r;
     let color = ink(&l.canvas, false);
     let color = if muted && l.canvas.contrast.is_none() {
         let t = crate::theme::theme(l.canvas.kind, l.canvas.dark);
@@ -75,6 +77,18 @@ fn text(
     } else {
         color
     };
+    text_color(l, r, string, size, weight, align, color);
+}
+fn text_color(
+    l: &mut Layout,
+    r: [i32; 4],
+    string: &str,
+    size: f64,
+    weight: u16,
+    align: TextAlignment,
+    color: Color,
+) {
+    let [x, y, w, h] = r;
     l.controls.push(
         Grid::new()
             .width(l.length(w))
@@ -143,6 +157,7 @@ mod easykey_row;
 mod easykey_toggle_row;
 mod font_metrics;
 pub(super) mod hotkey_window;
+mod list_range;
 pub(super) mod list_sheet;
 mod material_button;
 mod material_field;

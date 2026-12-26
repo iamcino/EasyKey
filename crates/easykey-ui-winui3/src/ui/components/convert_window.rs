@@ -65,6 +65,24 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
         TextAlignment::Left,
         false,
     );
+    let note = match m.to {
+        1 => t("Dùng phông .VnTime, .VnArial", "Use .VnTime, .VnArial"),
+        2 => t("Dùng phông VNI-Times", "Use VNI-Times"),
+        3 => t(
+            "Unicode, dấu tách rời khỏi chữ",
+            "Unicode, marks apart from letters",
+        ),
+        _ => "",
+    };
+    text(
+        l,
+        [525, 57, 295, 28],
+        note,
+        12.,
+        400,
+        TextAlignment::Right,
+        true,
+    );
     let names = ["Unicode", "TCVN3", "VNI Windows", t("Tổ hợp", "Combining")];
     if m.from == 0 && m.found >= 0 && !m.source.is_empty() {
         text(
@@ -107,7 +125,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     material_field::draw(
         l,
         [466, 144, 354, 254],
-        t("Kết quả", "Result"),
+        t("Kết quả hiện ở đây", "The result appears here"),
         &m.result,
         1,
         true,
@@ -125,19 +143,27 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
         [325, 406, 65, 36],
         t("Dán", "Paste"),
         Msg::Event(Action::ClipboardPaste),
-        Some(false),
+        Some(m.source.is_empty()),
     );
-    l.button(
+    l.button_enabled(
         [717, 406, 103, 36],
         if m.copied {
-            t("Đã chép", "Copied")
+            t("Đã sao chép", "Copied")
         } else {
             t("Sao chép", "Copy")
         },
         Msg::Event(Action::ClipboardCopy(m.result.clone())),
-        Some(true),
+        Some(!m.result.is_empty()),
+        !m.result.is_empty(),
     );
-    layer(l, Part::Key, [410, 235, 36, 36], false, false, 3, None);
+    let theme = crate::theme::theme(l.canvas.kind, l.canvas.dark);
+    let [r, g, b] = theme.ink;
+    rect(
+        l,
+        [410, 235, 36, 36],
+        Color::argb(if l.canvas.dark { 23 } else { 14 }, r, g, b),
+        f64::from(theme.small + 2.),
+    );
     material_row::icon(l, [418, 243, 20, 20], "convert");
     hit(
         l,
@@ -148,7 +174,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     text(
         l,
         [24, 466, 73, 45],
-        t("Kiểu chữ", "Case"),
+        t("Kiểu chữ", "Letters"),
         14.,
         500,
         TextAlignment::Left,
@@ -158,11 +184,11 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
         l,
         [97, 466, 560, 45],
         &[
-            t("Giữ nguyên", "As is"),
-            t("CHỮ HOA", "UPPERCASE"),
-            t("chữ thường", "lowercase"),
-            t("Hoa Đầu Từ", "Title Case"),
-            t("Hoa đầu câu", "Sentence case"),
+            t("Giữ nguyên", "As they are"),
+            t("CHỮ HOA", "CAPITALS"),
+            t("chữ thường", "small"),
+            t("Hoa Đầu Từ", "Each Word"),
+            t("Hoa đầu câu", "Sentence"),
         ],
         m.letter_case,
         2,

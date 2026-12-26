@@ -20,7 +20,7 @@ fn main() -> windows_core::Result<()> {
         text_scale: text_scale(),
         reduced_motion: has("still"),
         contrast: has("contrast").then_some([[32; 3], [255; 3], [142, 227, 240], [38, 59, 80]]),
-        switch_keys: if has("keys") {"Alt+Z".into()} else if has("reference") {
+        switch_keys: if has("keys") {"Ctrl+Alt+Shift".into()} else if has("reference") {
             "Ctrl + Alt + Shift".into()
         } else {
             "Ctrl + Shift".into()
@@ -65,9 +65,9 @@ fn main() -> windows_core::Result<()> {
         flags:[("app_known",true),("tray_icon",true),("start_with_windows",true),("choose_keyboard",true),("warn_other_ime",true),("auto_update",true),("per_app_mode",true),("switch_notice",true),("correct_previous",true),("smart_typing",true),("esc_restore",true)].into_iter().collect(),
         values:[
             ("active_app_name","Google Chrome".into()),("input_path","TSF".into()),
-            ("app_version","2.0.0".into()),("game_count",if english{"0 items".into()}else{"0 mục".into()}),
-            ("off_count",if english{"0 items".into()}else{"0 mục".into()}),("word_count",if english{"0 words".into()}else{"0 từ".into()}),
-            ("learned_count",if english{"0 words".into()}else{"0 từ".into()}),
+            ("app_version",if has("welcome"){"2.1.0".into()}else{"2.0.0".into()}),("game_count",if english{"2 games".into()}else{"2 game".into()}),
+            ("off_count",if english{"4 apps".into()}else{"4 ứng dụng".into()}),("word_count","0".into()),
+            ("learned_count","0".into()),
             ("update_status",if english{"Not checked yet".into()}else{"Chưa kiểm tra".into()}),
             ("version_problem",if has("refused"){"Chữ ký của file tải về không khớp nên EasyKey đã xoá file. Chưa có gì bị thay đổi.".into()}else{String::new()})
         ].into_iter().collect(),

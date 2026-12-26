@@ -6,7 +6,9 @@
 param(
     [Parameter(Mandatory=$true)][string]$ScreensExe,
     [Parameter(Mandatory=$true)][string]$OutputDir,
-    [int]$SettleSeconds = 5
+    [int]$SettleSeconds = 5,
+    [ValidateSet("page0","page1","page2","page3","page4","page5","page6","page7","page9","note","new","refused","shortcuts","convert","keys","welcome","tray","tray-note","tray-new")]
+    [string[]]$Variants
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -29,7 +31,7 @@ $exe = (Resolve-Path $ScreensExe).Path
 $root = [IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Force -Path "$root/anh-vi","$root/anh-en" | Out-Null
 $materials = @("porcelain","glass","paper","ink")
-$variants = @("page0","page1","page2","page3","page4","page5","page6","page7","page9","note","new","refused","shortcuts","convert","keys","welcome","tray","tray-note","tray-new")
+if (-not $Variants) { $Variants = @("page0","page1","page2","page3","page4","page5","page6","page7","page9","note","new","refused","shortcuts","convert","keys","welcome","tray","tray-note","tray-new") }
 foreach ($lang in @("vi","en")) {
   foreach ($i in 0..3) {
     foreach ($dark in @("light","dark")) {

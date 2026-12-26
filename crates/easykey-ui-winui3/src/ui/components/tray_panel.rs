@@ -21,7 +21,22 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
     let note = if s.note.is_empty() { 0 } else { 12 }; // source header: 76px or 88px
     let h = 316 + note + extra(s, choice) + if s.version.is_empty() { 0 } else { 120 }
         - if s.two_modes { 45 } else { 0 };
-    layer(l, Part::Card, [24, 24, 320, h], false, false, 7, None);
+    let framed = matches!(l.canvas.kind, Kind::Glass | Kind::Ink);
+    let radius = if l.canvas.kind == Kind::Ink {
+        Some(14.)
+    } else {
+        None
+    };
+    layer(
+        l,
+        if framed { Part::Frame } else { Part::Card },
+        [24, 24, 320, h],
+        false,
+        false,
+        7,
+        radius,
+    );
+    l.canvas.scene_opacity = if note == 0 { 1. } else { 0.45 };
     layer(l, Part::Scene, [24, 24, 320, 75], false, false, 1, Some(0.));
     text(
         l,

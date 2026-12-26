@@ -54,11 +54,19 @@ jobs:
           $dest = "winui3-trial/EasyKey/2.1.0"
           New-Item -ItemType Directory -Force $dest, "winui3-trial/fixture" | Out-Null
           Copy-Item target/trial/easykey2.exe "$dest/EasyKey.exe"
-          Copy-Item target/trial/fonts "$dest/fonts" -Recurse
+          # Build-script side effects may be absent after a cached build. Package tracked font assets directly.
+          $fonts = "crates/easykey-ui-winui3/fonts"
+          Copy-Item $fonts "$dest/fonts" -Recurse
           Copy-Item crates/easykey-ui-winui3/target/debug/examples/screens.exe "winui3-trial/fixture/screens.exe"
-          Copy-Item crates/easykey-ui-winui3/target/debug/examples/fonts "winui3-trial/fixture/fonts" -Recurse
+          Copy-Item $fonts "winui3-trial/fixture/fonts" -Recurse
+          foreach ($root in @("$dest/fonts", "winui3-trial/fixture/fonts")) {
+            foreach ($font in @("BeVietnamPro-Regular.ttf", "BeVietnamPro-Medium.ttf", "BeVietnamPro-SemiBold.ttf", "BeVietnamPro-Bold.ttf", "OFL.txt")) {
+              if (-not (Test-Path "$root/$font" -PathType Leaf)) { throw "Missing packaged font: $root/$font" }
+            }
+          }
           Copy-Item crates/easykey-ui-winui3/tools/capture-stage2.ps1 "winui3-trial/fixture/"
           Copy-Item crates/easykey-ui-winui3/pr21-review.md "winui3-trial/"
+          Copy-Item crates/easykey-ui-winui3/pr21-review4.md "winui3-trial/"
       - uses: actions/upload-artifact@v4
         with:
           name: EasyKey-WinUI3-trial-${{ github.sha }}
