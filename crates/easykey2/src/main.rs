@@ -14,6 +14,9 @@ use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+#[cfg(any(windows, test))]
+mod window_link;
+
 struct HeldHotkeyDialog {
     window: HotkeyCaptureWindow,
     _frame_timer: Option<slint::Timer>,
@@ -67,13 +70,23 @@ fn notice_look(ui: &SettingsWindow) -> easykey2::notice::Look {
 
 fn main() -> Result<(), slint::PlatformError> {
     init_tracing();
+    // This role never claims the shell mutex, reads settings or starts TSF,
+    // the hook, updater or the tray.
+    #[cfg(windows)]
+    if std::env::args().any(|arg| arg == "--window") {
+        return window_link::child_main(std::env::args().any(|arg| arg == "--window-cpu"));
+    }
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let force_settings = smoke || std::env::args().any(|arg| arg == "--settings");
     // Started with Windows or by an update: no window until asked.
     let in_tray = !force_settings
         && std::env::args().any(|arg| arg == easykey_install::names::SHELL_TRAY_ARG);
     #[cfg(windows)]
-    easykey2::system_win::select_backend(in_tray);
+    if smoke {
+        easykey2::system_win::select_backend(in_tray);
+    } else {
+        easykey2::system_win::select_cpu_backend(in_tray);
+    }
 
     #[cfg(windows)]
     let store = Rc::new(easykey2::settings::registry::RegistrySettingsStore::production());
@@ -114,7 +127,11 @@ fn main() -> Result<(), slint::PlatformError> {
         take_setup_choices(&shell);
     }
     #[cfg(windows)]
-    let ui = easykey2::system_win::by_card(SettingsWindow::new)?;
+    let ui = if smoke {
+        easykey2::system_win::by_card(SettingsWindow::new)?
+    } else {
+        easykey2::system_win::by_processor(SettingsWindow::new)?
+    };
     #[cfg(not(windows))]
     let ui = SettingsWindow::new()?;
     apply_settings_to_window(&ui, &shell.settings.borrow());
@@ -126,6 +143,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let settings_motion_timer = easykey2::watch_windows_motion_preference(&ui);
     wire_settings_window(&ui, shell.clone());
     wire_window_chrome(&ui);
+    #[cfg(windows)]
+    if !smoke {
+        window_link::install(&ui);
+    }
 
     #[cfg(windows)]
     let legacy_detection = easykey2::legacy_guard::detect_legacy_running();
@@ -469,12 +490,23 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
         ui.set_only_easykey(easykey_install::win::user::keeps_only_easykey());
         ui.set_legacy_found(easykey2::legacy_file().is_some());
+        #[cfg(windows)]
+        if window_link::enabled() {
+            window_link::open(None);
+        } else {
+            ui.show()?;
+        }
+        #[cfg(not(windows))]
         ui.show()?;
     }
 
     #[cfg(windows)]
-    let _settings_timers =
-        easykey2::WindowTimers::new(&ui, vec![bind_native_frame(&ui), settings_motion_timer]);
+    let _settings_timers = if smoke {
+        Some(easykey2::WindowTimers::new(&ui, vec![bind_native_frame(&ui), settings_motion_timer]))
+    } else {
+        settings_motion_timer.stop();
+        None
+    };
     #[cfg(not(windows))]
     let _settings_timers = settings_motion_timer;
     let onboarding_motion_timer = onboarding
@@ -506,22 +538,11 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    #[cfg(windows)]
-    if !smoke {
-        let (shell, weak) = (shell.clone(), ui.as_weak());
-        easykey2::system_win::rest_when_left_alone(move || {
-            // Both would be told a second time.
-            let nothing_new = weak
-                .upgrade()
-                .is_some_and(|ui| ui.get_new_version().version.is_empty());
-            nothing_new && !shell.legacy_running.get() && shell.other_keyboard.get().is_none()
-        });
-    }
-
     let result = slint::run_event_loop_until_quit();
     #[cfg(windows)]
     {
         use easykey2::system_win;
+        window_link::shutdown();
         if let Err(error) = &result {
             tracing::error!(%error, "the windows ended");
             system_win::after_error();
@@ -581,6 +602,7 @@ fn sync_tray(
         }
     }
     easykey2::hook_win::refresh_shared(&shell.engine_settings(), shell.reach());
+    window_link::changed();
 }
 
 /// Do the mode here and ENG or VIE in Windows go together? Not in a game,
@@ -671,7 +693,9 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
                         if !ui.window().is_visible() {
                             ui.invoke_go_home();
                         }
-                        if action == TrayAction::ShowByTray {
+                        if window_link::enabled() {
+                            window_link::open(if action == TrayAction::ShowByTray { cursor() } else { None });
+                        } else if action == TrayAction::ShowByTray {
                             show_by_tray(&ui, 12.0, |_| {});
                         } else {
                             cino_ui::window::bring_to_front(ui.window());
@@ -854,9 +878,15 @@ fn show_by_tray<C: ComponentHandle + 'static>(
     gap: f32,
     also: fn(&slint::winit_030::winit::window::Window),
 ) {
-    use slint::winit_030::WinitWindowAccessor;
+    show_by_point(ui, cursor(), gap, also);
+}
 
-    let click = cursor();
+#[cfg(windows)]
+fn show_by_point<C: ComponentHandle + 'static>(
+    ui: &C, click: Option<(i32, i32)>, gap: f32,
+    also: fn(&slint::winit_030::winit::window::Window),
+) {
+    use slint::winit_030::WinitWindowAccessor;
     let place = move |ui: &C| {
         place_by_tray(ui, click, gap);
         ui.window().with_winit_window(also);
@@ -1152,7 +1182,11 @@ fn wire_hotkey_capture(
                 if let Some(settings_ui) = weak_settings.upgrade() {
                     apply_settings_to_window(&settings_ui, &saved.settings.borrow());
                     settings_ui.invoke_settings_applied();
-                    cino_ui::window::bring_to_front(settings_ui.window());
+                    if window_link::enabled() {
+                        window_link::open(None);
+                    } else {
+                        cino_ui::window::bring_to_front(settings_ui.window());
+                    }
                 }
             }),
         );
@@ -1304,7 +1338,11 @@ fn wire_onboarding(
             settings_ui.invoke_settings_applied();
             // With no tray icon this window is the only way to EasyKey.
             if open_settings || tray_cell.borrow().is_none() {
-                cino_ui::window::bring_to_front(settings_ui.window());
+                if window_link::enabled() {
+                    window_link::open(None);
+                } else {
+                    cino_ui::window::bring_to_front(settings_ui.window());
+                }
             }
         }
     });

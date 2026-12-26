@@ -290,7 +290,8 @@ impl Updater {
 
     fn look_whether_away(&self) {
         // Settings may be open on the screen of someone who only reads.
-        let open = self.ui.upgrade().is_some_and(|ui| ui.window().is_visible());
+        let open = crate::system_win::remote_window_open()
+            || self.ui.upgrade().is_some_and(|ui| ui.window().is_visible());
         if self.busy.get() || open || untouched_for() < AWAY || crate::notice_win::full_screen() {
             return;
         }

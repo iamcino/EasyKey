@@ -1,0 +1,77 @@
+name: window-process trial
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/easykey2/**"
+      - "tools/window-process/**"
+      - "tools/test_window_link_inventory.py"
+      - ".github/workflows/window-process-trial.yml"
+permissions:
+  contents: read
+concurrency:
+  group: window-process-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  trial:
+    if: github.event.pull_request.head.ref == 'trial/window-process' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check all UI property and callback dispositions
+        run: python tools/test_window_link_inventory.py
+      - name: Check bounded window protocol
+        run: cargo test --locked -p easykey2 --bin easykey2 window_link::tests
+      - name: Build actual stage-one release-profile trial
+        run: cargo build --locked -p easykey2 --release
+      - name: Prepare candidate and published comparison binary
+        id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          New-Item -ItemType Directory -Force window-process-trial/benchmark/trial,window-process-trial/benchmark/baseline,window-process-evidence,window-process-evidence/baseline-download | Out-Null
+          Copy-Item target/release/easykey2.exe window-process-trial/benchmark/trial/EasyKey.exe
+          gh release download v2.1.1 --repo iamcino/EasyKey --pattern 'EasyKey-Setup-2.1.1.exe' --pattern 'SHA256SUMS.txt' --dir window-process-evidence/baseline-download
+          $setup='window-process-evidence/baseline-download/EasyKey-Setup-2.1.1.exe'
+          $sha=(Get-Content window-process-evidence/baseline-download/SHA256SUMS.txt | Where-Object {$_ -match 'EasyKey-Setup-2[.]1[.]1[.]exe$'}) -split '\s+'
+          if(!$sha -or (Get-FileHash $setup).Hash -ne $sha[0]){throw 'Published baseline installer digest mismatch'}
+          $installer=Start-Process $setup -ArgumentList '--silent','--no-start' -Wait -PassThru
+          if($installer.ExitCode -ne 0){throw "Baseline installation exit $($installer.ExitCode)"}
+          Copy-Item "$env:ProgramFiles/EasyKey/2.1.1/*" window-process-trial/benchmark/baseline -Recurse
+          if(!(Test-Path window-process-trial/benchmark/baseline/EasyKey.exe)){throw 'Published executable missing'}
+          $base=Get-Item window-process-trial/benchmark/baseline/EasyKey.exe
+          $trial=Get-Item window-process-trial/benchmark/trial/EasyKey.exe
+          [pscustomobject]@{baselineVersion='2.1.1';baselineSetupSha256=(Get-FileHash $setup).Hash;baselineSetupBytes=(Get-Item $setup).Length;baselineExeSha256=(Get-FileHash $base).Hash;baselineExeBytes=$base.Length;trialExeSha256=(Get-FileHash $trial).Hash;trialExeBytes=$trial.Length;head='${{ github.event.pull_request.head.sha }}';checkout='${{ github.sha }}';note='Trial EXE, not a trial installer or release'}|ConvertTo-Json|Set-Content window-process-trial/benchmark/package.json
+          Copy-Item tools/window-process/*.ps1 window-process-trial/benchmark/
+      - uses: actions/upload-artifact@v4
+        if: steps.package.outcome == 'success'
+        with:
+          name: EasyKey-window-process-trial-${{ github.sha }}
+          path: window-process-trial/benchmark/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify lifecycle on the actual shell
+        id: smoke
+        shell: pwsh
+        run: |
+          & tools/window-process/smoke.ps1 -Exe window-process-trial/benchmark/trial/EasyKey.exe -Output window-process-evidence/smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: EasyKey-window-process-smoke-${{ github.sha }}
+          path: |
+            window-process-evidence/
+            !window-process-evidence/baseline-download/EasyKey-Setup-2.1.1.exe
+          retention-days: 14
+          if-no-files-found: error

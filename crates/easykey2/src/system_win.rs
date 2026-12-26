@@ -3,10 +3,10 @@
 
 use crate::settings::registry::RegistrySettingsStore;
 use crate::settings::UiLanguage;
-use crate::update_win::{is_installed, untouched_for};
+use crate::update_win::is_installed;
 use crate::{apply_settings_to_window, SettingsWindow, ShellState};
 use easykey_install::names::{
-    ADMIN_START_ARG, NORMAL_START_ARG, SETUP_EXE, SHELL_BY_TASK_ARG, SHELL_TRAY_ARG, UPDATES_ON_ARG,
+    ADMIN_START_ARG, NORMAL_START_ARG, SETUP_EXE, SHELL_BY_TASK_ARG, UPDATES_ON_ARG,
 };
 use easykey_install::win::admin_start::{self, Task};
 use easykey_install::win::user;
@@ -19,7 +19,6 @@ use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
 
 type Shell = ShellState<RegistrySettingsStore>;
 
@@ -28,8 +27,6 @@ type Shell = ShellState<RegistrySettingsStore>;
 enum Next {
     WithRights,
     WithoutRights,
-    /// To give back the memory of the graphics card.
-    InTheTray,
     /// The graphics card did not start.
     OnTheProcessor,
 }
@@ -67,7 +64,6 @@ pub fn start_next() {
     let started = match next {
         Next::WithRights => admin_start::start(&shell, ""),
         Next::WithoutRights => admin_start::start_without_rights(&shell).is_ok(),
-        Next::InTheTray => Command::new(&shell).arg(SHELL_TRAY_ARG).spawn().is_ok(),
         Next::OnTheProcessor => Command::new(&shell)
             .arg("--settings")
             .env("SLINT_BACKEND", "winit-software")
@@ -239,6 +235,42 @@ pub fn select_backend(in_tray: bool) {
     }
 }
 
+/// The shell must never initialise the GPU, even when a user opens a CPU
+/// tray or conversion window, and even if a renderer was named externally.
+pub fn select_cpu_backend(in_tray: bool) {
+    use slint::winit_030::winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+    MAKE_WINDOWS.store(!in_tray, Ordering::Relaxed);
+    CARD.store(false, Ordering::Relaxed);
+    // The explicit renderer selection must win over an inherited environment.
+    std::env::remove_var("SLINT_BACKEND");
+    std::env::remove_var(DRAW_THROUGH);
+    std::env::remove_var(DO_NOT_LOOK);
+    let backend = slint::BackendSelector::new()
+        .with_winit_custom_application_handler(OnlyTheTray)
+        .with_winit_window_attributes_hook(|window| {
+            window.with_corner_preference(if OWN_SHADOW.get() {
+                CornerPreference::DoNotRound
+            } else {
+                CornerPreference::Round
+            })
+        });
+    if let Err(error) = backend.renderer_name("software".into()).select() {
+        // Falling back to a GPU backend in the shell is not acceptable.
+        tracing::error!(%error, "CPU window backend");
+        std::process::exit(1);
+    }
+}
+
+/// The updater checks the remote Settings window without materializing the
+/// hidden Slint state component or asking the child synchronously.
+static REMOTE_WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
+pub fn set_remote_window_open(open: bool) {
+    REMOTE_WINDOW_OPEN.store(open, Ordering::Relaxed);
+}
+pub fn remote_window_open() -> bool {
+    REMOTE_WINDOW_OPEN.load(Ordering::Relaxed)
+}
+
 /// The graphics card draws. False on the processor.
 static CARD: AtomicBool = AtomicBool::new(false);
 
@@ -316,65 +348,6 @@ pub fn leave(failed: bool) {
     }
 }
 
-/// How long nobody has touched the computer before EasyKey starts anew.
-const LEFT_ALONE: Duration = Duration::from_secs(120);
-
-thread_local! {
-    static REST: slint::Timer = slint::Timer::default();
-    static MAY_REST: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
-}
-
-/// After a window was open, the driver of the card keeps up to 250 MB until
-/// the program ends. So EasyKey starts anew, in the tray, once its windows are
-/// closed, nobody is at the computer and `may` allows it.
-pub fn rest_when_left_alone(may: impl Fn() -> bool + 'static) {
-    MAY_REST.set(Some(Box::new(may)));
-    if MAKE_WINDOWS.load(Ordering::Relaxed) {
-        wait_to_rest();
-    }
-}
-
-fn wait_to_rest() {
-    if !has_card() {
-        return;
-    }
-    REST.with(|timer| {
-        timer.start(slint::TimerMode::Repeated, LEFT_ALONE / 4, || {
-            let may = MAY_REST.with_borrow(|may| may.as_ref().is_some_and(|may| may()));
-            if may && untouched_for() >= LEFT_ALONE && !is_a_window_open() {
-                tracing::info!("starts anew to give memory back");
-                start_afterwards(Next::InTheTray);
-                let _ = slint::quit_event_loop();
-            }
-        });
-    });
-}
-
-/// Also a dialog of Windows that EasyKey has opened, and a window that is
-/// minimised. The window with which winit wakes itself counts as visible, but
-/// nobody sees it.
-fn is_a_window_open() -> bool {
-    use windows_sys::Win32::Foundation::{HWND, LPARAM};
-    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumThreadWindows, GetClassNameW, IsWindowVisible,
-    };
-    unsafe extern "system" fn look(window: HWND, open: LPARAM) -> i32 {
-        let mut name = [0; 64];
-        let length = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
-        let name = String::from_utf16_lossy(&name[..length.max(0) as usize]);
-        let seen = IsWindowVisible(window) != 0 && name != "Winit Thread Event Target";
-        if seen {
-            *(open as *mut bool) = true;
-        }
-        (!seen).into()
-    }
-    let mut open = false;
-    // SAFETY: `look` gets the pointer to `open` only during this call.
-    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(look), &raw mut open as LPARAM) };
-    open
-}
-
 thread_local! {
     static OWN_SHADOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -401,9 +374,7 @@ static MAKE_WINDOWS: AtomicBool = AtomicBool::new(true);
 /// megabytes, all day, for a window that most days nobody opens. So after a
 /// start in the tray it has to wait for this.
 pub fn make_windows() {
-    if !MAKE_WINDOWS.swap(true, Ordering::Relaxed) {
-        wait_to_rest();
-    }
+    MAKE_WINDOWS.store(true, Ordering::Relaxed);
 }
 
 struct OnlyTheTray;

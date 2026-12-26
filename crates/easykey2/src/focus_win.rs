@@ -8,6 +8,7 @@
 use crate::apps::FrontApp;
 use std::cell::RefCell;
 use std::time::Duration;
+use std::sync::atomic::{AtomicU32, Ordering};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -114,6 +115,12 @@ enum Look {
     Again,
 }
 
+static WINDOW_PROCESS: AtomicU32 = AtomicU32::new(0);
+/// The Settings child is an EasyKey window, not the person's active app.
+pub fn set_window_process(pid: u32) {
+    WINDOW_PROCESS.store(pid, Ordering::Relaxed);
+}
+
 fn tell(window: HWND, look: Look) {
     let class = class_name(window);
     if class.is_empty() || NOT_APPS.contains(&class.as_str()) {
@@ -136,7 +143,7 @@ fn tell(window: HWND, look: Look) {
             None => {}
         }
     }
-    if pid == 0 || pid == std::process::id() {
+    if pid == 0 || pid == std::process::id() || pid == WINDOW_PROCESS.load(Ordering::Relaxed) {
         return;
     }
     // A process that keeps its path to itself is still told apart from the
