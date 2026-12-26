@@ -303,6 +303,8 @@ fn run_tray(
                 let scale = panel.window().scale_factor();
                 panel.set_core_image(pixels_to_image(&render_cpu(&snapshot, scale)));
                 let (_, ink, ink2, _) = theme_colours(snapshot.kind(), snapshot.dark);
+                // Follow the shell language, as the EasyKey.exe panel does.
+                panel.set_en(snapshot.ui_language == 1);
                 panel.set_ink(slint::Color::from_rgb_u8(ink[0], ink[1], ink[2]));
                 panel.set_ink2(slint::Color::from_rgb_u8(ink2[0], ink2[1], ink2[2]));
             }
@@ -346,6 +348,9 @@ fn run_tray(
         });
     }
     panel.show()?;
+    // The window only knows its real scale factor once shown; redraw so
+    // the first picture is already at 125/150/200%, not upscaled 100%.
+    redraw();
     slint::run_event_loop_until_quit()?;
     Ok(())
 }
