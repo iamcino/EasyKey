@@ -2,6 +2,8 @@ name: Author guard
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -11,6 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -19,10 +22,10 @@ jobs:
           git config --global user.name "Fixture"
           git config --global user.email "fixture@invalid.test"
           python3 tools/test_assert_main_authors.py
-      - name: Every commit in the push range is owner-authored
+      - name: Every commit in the range is owner-authored
         run: |
-          before="${{ github.event.before }}"
-          after="${{ github.sha }}"
+          before="${{ github.event.pull_request.base.sha || github.event.before }}"
+          after="${{ github.event.pull_request.head.sha || github.sha }}"
           if [ -z "$before" ] || echo "$before" | grep -qE '^0+$' || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
             # Zero/unknown before SHA: fall back to the last 50 commits (or the whole history if shorter).
             if git rev-parse -q --verify "$after~50" >/dev/null; then before="$after~50"; else before="$(git rev-list --max-parents=0 "$after" | tail -1)"; fi
