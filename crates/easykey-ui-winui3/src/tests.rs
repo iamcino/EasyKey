@@ -44,6 +44,27 @@ fn desktop_requires_glass_and_permission() {
 }
 
 #[test]
+fn only_main_and_welcome_see_the_blurred_desktop() {
+    use crate::Page;
+    for (page, expected) in [
+        (Page::Home, true),
+        (Page::Appearance, true),
+        (Page::Welcome, true),
+        (Page::Tray, false),
+        (Page::Convert, false),
+        (Page::HotkeySwitch, false),
+        (Page::HotkeyConvert, false),
+    ] {
+        let state = crate::State {
+            material: 1,
+            page,
+            ..Default::default()
+        };
+        assert_eq!(state.wants_glass(), expected, "{page:?}");
+    }
+}
+
+#[test]
 fn physical_size_matches_windows_scale() {
     for scale in [1., 1.25, 1.5, 2.] {
         let c = Canvas {

@@ -28,7 +28,7 @@ pub(super) fn draw(s: &State, l: &mut Layout, y: i32) -> i32 {
             Border::new()
                 .width(l.length(px - 58))
                 .height(l.length(name_h))
-                .margin(l.at(44, name_y))
+                .margin(l.at(44, name_y + 1))
                 .horizontal_alignment(HorizontalAlignment::Left)
                 .vertical_alignment(VerticalAlignment::Top)
                 .opacity(if show { 1. } else { 0. })
@@ -46,7 +46,7 @@ pub(super) fn draw(s: &State, l: &mut Layout, y: i32) -> i32 {
                         .font_family(font(500))
                         .font_weight(FontWeight::MEDIUM)
                         .font_size(27.)
-                        .character_spacing(-44)
+                        .character_spacing(-29)
                         .foreground(ink(&l.canvas, false))
                         .vertical_alignment(VerticalAlignment::Center),
                 )

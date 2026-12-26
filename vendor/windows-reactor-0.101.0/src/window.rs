@@ -22,6 +22,8 @@ pub enum SystemBackdrop {
     None,
     /// A transparent window background with per-pixel alpha. Window-only.
     Clear,
+    /// Per-pixel alpha with legacy desktop blur, like the kit's ClearGlass. Window-only.
+    ClearGlass,
     Mica,
     MicaAlt,
     Acrylic,

@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) mod placement;
 mod clear;
+pub(super) mod placement;
 
 /// Advanced native window handle.
 ///
@@ -269,14 +269,23 @@ impl NativeWindow {
                     (visuals.backdrop == SystemBackdrop::None)
                         .then_some(&self.state.background_style),
                 )?;
-            if visuals.backdrop == SystemBackdrop::Clear {
-                match clear::ClearBackdrop::attach(&self.state.window, window_handle()?) {
+            if matches!(
+                visuals.backdrop,
+                SystemBackdrop::Clear | SystemBackdrop::ClearGlass
+            ) {
+                match clear::ClearBackdrop::attach(
+                    &self.state.window,
+                    window_handle()?,
+                    visuals.backdrop == SystemBackdrop::ClearGlass,
+                ) {
                     Ok(backdrop) => *self.state.clear.borrow_mut() = Some(backdrop),
                     Err(error) => {
                         eprintln!("Clear backdrop unavailable: {error}");
                         // Never fall back to uniform window alpha. Keep controls
                         // usable even when the compositor does not support Clear.
-                        self.state.surface.cast::<native::FrameworkElement>()?
+                        self.state
+                            .surface
+                            .cast::<native::FrameworkElement>()?
                             .SetStyle(&self.state.background_style)?;
                     }
                 }

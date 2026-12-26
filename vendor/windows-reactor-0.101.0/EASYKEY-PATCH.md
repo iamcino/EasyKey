@@ -4,7 +4,7 @@ Source: crates.io `windows-reactor` 0.101.0, upstream windows-rs commit
 `ac9f713f12ba61f08ad93636c7b5d602988b8320`. The original MIT and Apache-2.0
 licenses are included.
 
-The only extension to the public window API is `SystemBackdrop::Clear`. For
+The trial extends the public window API with `SystemBackdrop::Clear` and `SystemBackdrop::ClearGlass` (legacy backdrop blur requested only by main/welcome). For
 that value the existing opaque Border style is removed and the XAML backdrop is
 set to null. The window is queried for `Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop`
 and receives a transparent Windows.UI.Composition color brush. DWM blur-behind
@@ -34,3 +34,5 @@ and the existing Control FontFamily, FontSize and Foreground dependency
 properties. They use the existing native ResourceOverrides implementation and
 Control statics ABI, not a new proprietary renderer or HWND-wide opacity.
 Real runtime template, accessibility and compositor acceptance are still due.
+
+Review 7: ClearGlass combines the existing transparent WinUI CompositionBrush with the same WCA_ACCENT_POLICY/ACCENT_ENABLE_BLURBEHIND as Cino UI, resolving the native entrypoint dynamically. Tray retains unblurred per-pixel outer alpha and an opaque material inside. Blur re-applies on WM_DWMCOMPOSITIONCHANGED and is disabled on detach/failure. Native Windows verification is still required.

@@ -42,6 +42,9 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Porcelain, false, "list-delete-danger") => {
             include_bytes!("icons/porcelain-light-list-delete-danger.png")
         }
+        (Kind::Porcelain, false, "convert-swap") => {
+            include_bytes!("icons/porcelain-light-convert-swap.png")
+        }
         (Kind::Porcelain, true, "keyboard") => include_bytes!("icons/porcelain-dark-keyboard.png"),
         (Kind::Porcelain, true, "edit") => include_bytes!("icons/porcelain-dark-edit.png"),
         (Kind::Porcelain, true, "letters") => include_bytes!("icons/porcelain-dark-letters.png"),
@@ -76,6 +79,9 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Porcelain, true, "list-delete-danger") => {
             include_bytes!("icons/porcelain-dark-list-delete-danger.png")
         }
+        (Kind::Porcelain, true, "convert-swap") => {
+            include_bytes!("icons/porcelain-dark-convert-swap.png")
+        }
         (Kind::Glass, false, "keyboard") => include_bytes!("icons/glass-light-keyboard.png"),
         (Kind::Glass, false, "edit") => include_bytes!("icons/glass-light-edit.png"),
         (Kind::Glass, false, "letters") => include_bytes!("icons/glass-light-letters.png"),
@@ -104,6 +110,9 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Glass, false, "list-delete-danger") => {
             include_bytes!("icons/glass-light-list-delete-danger.png")
         }
+        (Kind::Glass, false, "convert-swap") => {
+            include_bytes!("icons/glass-light-convert-swap.png")
+        }
         (Kind::Glass, true, "keyboard") => include_bytes!("icons/glass-dark-keyboard.png"),
         (Kind::Glass, true, "edit") => include_bytes!("icons/glass-dark-edit.png"),
         (Kind::Glass, true, "letters") => include_bytes!("icons/glass-dark-letters.png"),
@@ -128,6 +137,7 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Glass, true, "list-delete-danger") => {
             include_bytes!("icons/glass-dark-list-delete-danger.png")
         }
+        (Kind::Glass, true, "convert-swap") => include_bytes!("icons/glass-dark-convert-swap.png"),
         (Kind::Paper, false, "keyboard") => include_bytes!("icons/paper-light-keyboard.png"),
         (Kind::Paper, false, "edit") => include_bytes!("icons/paper-light-edit.png"),
         (Kind::Paper, false, "letters") => include_bytes!("icons/paper-light-letters.png"),
@@ -156,6 +166,9 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Paper, false, "list-delete-danger") => {
             include_bytes!("icons/paper-light-list-delete-danger.png")
         }
+        (Kind::Paper, false, "convert-swap") => {
+            include_bytes!("icons/paper-light-convert-swap.png")
+        }
         (Kind::Paper, true, "keyboard") => include_bytes!("icons/paper-dark-keyboard.png"),
         (Kind::Paper, true, "edit") => include_bytes!("icons/paper-dark-edit.png"),
         (Kind::Paper, true, "letters") => include_bytes!("icons/paper-dark-letters.png"),
@@ -180,6 +193,7 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Paper, true, "list-delete-danger") => {
             include_bytes!("icons/paper-dark-list-delete-danger.png")
         }
+        (Kind::Paper, true, "convert-swap") => include_bytes!("icons/paper-dark-convert-swap.png"),
         (Kind::Ink, false, "keyboard") => include_bytes!("icons/ink-light-keyboard.png"),
         (Kind::Ink, false, "edit") => include_bytes!("icons/ink-light-edit.png"),
         (Kind::Ink, false, "letters") => include_bytes!("icons/ink-light-letters.png"),
@@ -202,6 +216,7 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Ink, false, "list-delete-danger") => {
             include_bytes!("icons/ink-light-list-delete-danger.png")
         }
+        (Kind::Ink, false, "convert-swap") => include_bytes!("icons/ink-light-convert-swap.png"),
         (Kind::Ink, true, "keyboard") => include_bytes!("icons/ink-dark-keyboard.png"),
         (Kind::Ink, true, "edit") => include_bytes!("icons/ink-dark-edit.png"),
         (Kind::Ink, true, "letters") => include_bytes!("icons/ink-dark-letters.png"),
@@ -224,6 +239,7 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Ink, true, "list-delete-danger") => {
             include_bytes!("icons/ink-dark-list-delete-danger.png")
         }
+        (Kind::Ink, true, "convert-swap") => include_bytes!("icons/ink-dark-convert-swap.png"),
         (Kind::Christmas, false, "keyboard") => {
             include_bytes!("icons/christmas-light-keyboard.png")
         }
@@ -264,6 +280,9 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Christmas, false, "list-delete-danger") => {
             include_bytes!("icons/christmas-light-list-delete-danger.png")
         }
+        (Kind::Christmas, false, "convert-swap") => {
+            include_bytes!("icons/christmas-light-convert-swap.png")
+        }
         (Kind::Christmas, true, "keyboard") => include_bytes!("icons/christmas-dark-keyboard.png"),
         (Kind::Christmas, true, "edit") => include_bytes!("icons/christmas-dark-edit.png"),
         (Kind::Christmas, true, "letters") => include_bytes!("icons/christmas-dark-letters.png"),
@@ -298,6 +317,9 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Christmas, true, "list-delete-danger") => {
             include_bytes!("icons/christmas-dark-list-delete-danger.png")
         }
+        (Kind::Christmas, true, "convert-swap") => {
+            include_bytes!("icons/christmas-dark-convert-swap.png")
+        }
         (Kind::Tet, false, "keyboard") => include_bytes!("icons/tet-light-keyboard.png"),
         (Kind::Tet, false, "edit") => include_bytes!("icons/tet-light-edit.png"),
         (Kind::Tet, false, "letters") => include_bytes!("icons/tet-light-letters.png"),
@@ -320,6 +342,7 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Tet, false, "list-delete-danger") => {
             include_bytes!("icons/tet-light-list-delete-danger.png")
         }
+        (Kind::Tet, false, "convert-swap") => include_bytes!("icons/tet-light-convert-swap.png"),
         (Kind::Tet, true, "keyboard") => include_bytes!("icons/tet-dark-keyboard.png"),
         (Kind::Tet, true, "edit") => include_bytes!("icons/tet-dark-edit.png"),
         (Kind::Tet, true, "letters") => include_bytes!("icons/tet-dark-letters.png"),
@@ -342,6 +365,7 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Tet, true, "list-delete-danger") => {
             include_bytes!("icons/tet-dark-list-delete-danger.png")
         }
+        (Kind::Tet, true, "convert-swap") => include_bytes!("icons/tet-dark-convert-swap.png"),
         (Kind::Cinder, false, "keyboard") => include_bytes!("icons/cinder-light-keyboard.png"),
         (Kind::Cinder, false, "edit") => include_bytes!("icons/cinder-light-edit.png"),
         (Kind::Cinder, false, "letters") => include_bytes!("icons/cinder-light-letters.png"),
@@ -372,6 +396,9 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Cinder, false, "list-delete-danger") => {
             include_bytes!("icons/cinder-light-list-delete-danger.png")
         }
+        (Kind::Cinder, false, "convert-swap") => {
+            include_bytes!("icons/cinder-light-convert-swap.png")
+        }
         (Kind::Cinder, true, "keyboard") => include_bytes!("icons/cinder-dark-keyboard.png"),
         (Kind::Cinder, true, "edit") => include_bytes!("icons/cinder-dark-edit.png"),
         (Kind::Cinder, true, "letters") => include_bytes!("icons/cinder-dark-letters.png"),
@@ -399,6 +426,9 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Cinder, true, "list-delete") => include_bytes!("icons/cinder-dark-list-delete.png"),
         (Kind::Cinder, true, "list-delete-danger") => {
             include_bytes!("icons/cinder-dark-list-delete-danger.png")
+        }
+        (Kind::Cinder, true, "convert-swap") => {
+            include_bytes!("icons/cinder-dark-convert-swap.png")
         }
         _ => return None,
     })

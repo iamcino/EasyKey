@@ -29,7 +29,7 @@ pub(super) fn draw(
     }
     let words = font_metrics::advance(name, 14., 400).ceil() as i32;
     let name_width = words.min(w - start - 40);
-    text(
+    text_offset(
         l,
         [x + start, y, name_width + 2, h],
         name,
@@ -37,24 +37,30 @@ pub(super) fn draw(
         400,
         TextAlignment::Left,
         false,
+        1.,
     );
     if let Some(keys) = keys {
         key_caps::draw(l, x + w - 14, y + 8, keys);
     } else {
         let vx = start + name_width + 12;
-        text(
+        text_offset(
             l,
             [x + vx, y, (w - vx - 40).max(1), h],
             value,
-            12.,
+            14.,
             400,
             TextAlignment::Right,
             true,
+            1.,
         );
         icon(
             l,
             [x + w - 30, y + 16, 12, 12],
-            if expanded { "down" } else { "right" },
+            if expanded || matches!(&msg, Msg::Choice(_)) {
+                "down"
+            } else {
+                "right"
+            },
         );
     }
     if rule {

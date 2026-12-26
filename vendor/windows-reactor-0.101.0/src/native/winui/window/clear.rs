@@ -45,7 +45,8 @@ impl windows_core::RuntimeName for OsCompositor {
 // Windows.UI.Composition uses the OS dispatcher queue, not WinUI's
 // Microsoft.UI.Dispatching queue. Retain a controller for the UI thread.
 windows_core::imp::define_winrt_interface!(
-    IOsQueueStatics, IOsQueueStatics_Vtbl,
+    IOsQueueStatics,
+    IOsQueueStatics_Vtbl,
     0xa96d83d7_9371_4517_9245_d0824ac12c74
 );
 #[repr(C)]
@@ -79,11 +80,15 @@ fn ensure_os_queue() -> Result<()> {
         }
         let mut controller = core::ptr::null_mut();
         unsafe {
-            CreateDispatcherQueueController(QueueOptions {
-                size: size_of::<QueueOptions>() as u32,
-                thread_type: 2, // DQTYPE_THREAD_CURRENT
-                apartment_type: 2, // DQTAT_COM_STA
-            }, &mut controller).ok()?;
+            CreateDispatcherQueueController(
+                QueueOptions {
+                    size: size_of::<QueueOptions>() as u32,
+                    thread_type: 2,    // DQTYPE_THREAD_CURRENT
+                    apartment_type: 2, // DQTAT_COM_STA
+                },
+                &mut controller,
+            )
+            .ok()?;
             *slot.borrow_mut() = Some(IInspectable::from_raw(controller));
         }
         Ok(())
@@ -117,8 +122,60 @@ windows_core::link!("comctl32.dll" "system" fn SetWindowSubclass(hwnd: Raw, proc
 windows_core::link!("comctl32.dll" "system" fn RemoveWindowSubclass(hwnd: Raw, proc: Subclass, id: usize) -> i32);
 windows_core::link!("comctl32.dll" "system" fn DefSubclassProc(hwnd: Raw, msg: u32, w: usize, l: isize) -> isize);
 
+// Cino UI ClearGlass (WCA_ACCENT_POLICY / ACCENT_ENABLE_BLURBEHIND).
+// Keep the existing WinUI transparent brush/per-pixel alpha; only the
+// main/welcome request the unbiased DWM desktop blur. Tray stays Clear.
+#[repr(C)]
+struct AccentPolicy {
+    state: i32,
+    flags: i32,
+    gradient: u32,
+    animation: i32,
+}
+#[repr(C)]
+struct CompositionAttribute {
+    attrib: u32,
+    data: Raw,
+    size: usize,
+}
+windows_core::link!("kernel32.dll" "system" fn GetModuleHandleW(name:*const u16) -> Raw);
+windows_core::link!("kernel32.dll" "system" fn GetProcAddress(module:Raw, name:*const u8) -> Raw);
+unsafe fn accent(hwnd: Raw, enabled: bool) -> Result<()> {
+    type SetWca = unsafe extern "system" fn(Raw, *mut CompositionAttribute) -> i32;
+    let lib: Vec<u16> = "user32.dll\0".encode_utf16().collect();
+    let module = unsafe { GetModuleHandleW(lib.as_ptr()) };
+    if module.is_null() {
+        return Err(windows_core::Error::from_thread());
+    }
+    let proc = unsafe { GetProcAddress(module, c"SetWindowCompositionAttribute".as_ptr().cast()) };
+    if proc.is_null() {
+        return Err(windows_core::Error::from_thread());
+    }
+    let call: SetWca = unsafe { core::mem::transmute(proc) };
+    let mut policy = AccentPolicy {
+        state: if enabled { 3 } else { 0 },
+        flags: 0,
+        gradient: 0,
+        animation: 0,
+    };
+    let mut data = CompositionAttribute {
+        attrib: 19,
+        data: (&mut policy as *mut AccentPolicy).cast(),
+        size: size_of::<AccentPolicy>(),
+    };
+    if unsafe { call(hwnd, &mut data) } == 0 {
+        Err(windows_core::Error::from_thread())
+    } else {
+        Ok(())
+    }
+}
 const SUBCLASS_ID: usize = 0x434c4541;
-unsafe fn configure(hwnd: Raw, enable: bool) -> Result<()> {
+unsafe fn configure(hwnd: Raw, enable: bool, glass: bool) -> Result<()> {
+    let disable = if !enable && glass {
+        unsafe { accent(hwnd, false) }
+    } else {
+        Ok(())
+    };
     let mut region = core::ptr::null_mut();
     if enable {
         unsafe {
@@ -155,7 +212,11 @@ unsafe fn configure(hwnd: Raw, enable: bool) -> Result<()> {
             DeleteObject(region);
         }
     }
-    result
+    if enable && glass {
+        result.and_then(|_| unsafe { accent(hwnd, true) })
+    } else {
+        result.and(disable)
+    }
 }
 
 unsafe extern "system" fn clear_proc(
@@ -164,7 +225,7 @@ unsafe extern "system" fn clear_proc(
     w: usize,
     l: isize,
     _: usize,
-    _: usize,
+    glass: usize,
 ) -> isize {
     // Paint HWND background black (zero alpha); XAML text/content are separate.
     if msg == 0x0014 {
@@ -176,7 +237,7 @@ unsafe extern "system" fn clear_proc(
             return 1;
         }
     } else if msg == 0x031e {
-        let _ = unsafe { configure(hwnd, true) };
+        let _ = unsafe { configure(hwnd, true, glass != 0) };
     } else if msg == 0x0082 {
         unsafe {
             RemoveWindowSubclass(hwnd, clear_proc, SUBCLASS_ID);
@@ -190,9 +251,10 @@ pub(super) struct ClearBackdrop {
     _compositor: IOsCompositor,
     _brush: IOsBrush,
     hwnd: Raw,
+    glass: bool,
 }
 impl ClearBackdrop {
-    pub(super) fn attach(window: &native::Window, hwnd: Raw) -> Result<Self> {
+    pub(super) fn attach(window: &native::Window, hwnd: Raw, glass: bool) -> Result<Self> {
         ensure_os_queue()?;
         let target = window.cast::<IBackdropTarget>()?;
         let factory = windows_core::factory::<OsCompositor, windows_core::imp::IGenericFactory>()?;
@@ -210,14 +272,17 @@ impl ClearBackdrop {
         let color_brush = unsafe { IInspectable::from_raw(raw) };
         let brush = color_brush.cast::<IOsBrush>()?;
         unsafe {
-            configure(hwnd, true)?;
-            if SetWindowSubclass(hwnd, clear_proc, SUBCLASS_ID, 0) == 0 {
-                let _ = configure(hwnd, false);
+            if let Err(e) = configure(hwnd, true, glass) {
+                let _ = configure(hwnd, false, glass);
+                return Err(e);
+            }
+            if SetWindowSubclass(hwnd, clear_proc, SUBCLASS_ID, usize::from(glass)) == 0 {
+                let _ = configure(hwnd, false, glass);
                 return Err(windows_core::Error::from_thread());
             }
             if let Err(error) = (target.vtable().set)(target.as_raw(), brush.as_raw()).ok() {
                 RemoveWindowSubclass(hwnd, clear_proc, SUBCLASS_ID);
-                let _ = configure(hwnd, false);
+                let _ = configure(hwnd, false, glass);
                 return Err(error);
             }
             InvalidateRect(hwnd, core::ptr::null(), 1);
@@ -227,6 +292,7 @@ impl ClearBackdrop {
             _compositor: compositor,
             _brush: brush,
             hwnd,
+            glass,
         })
     }
     pub(super) fn detach(self) -> Result<()> {
@@ -234,7 +300,7 @@ impl ClearBackdrop {
             RemoveWindowSubclass(self.hwnd, clear_proc, SUBCLASS_ID);
             let result =
                 (self.target.vtable().set)(self.target.as_raw(), core::ptr::null_mut()).ok();
-            let dwm = configure(self.hwnd, false);
+            let dwm = configure(self.hwnd, false, self.glass);
             InvalidateRect(self.hwnd, core::ptr::null(), 1);
             result.and(dwm)
         }

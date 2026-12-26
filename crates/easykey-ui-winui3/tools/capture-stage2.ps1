@@ -12,7 +12,8 @@ param(
     [ValidateSet("porcelain","glass","paper","ink")]
     [string[]]$OnlyMaterials,
     [ValidateSet("vi","en")]
-    [string[]]$Languages = @("vi","en")
+    [string[]]$Languages = @("vi","en"),
+    [switch]$LiveGlass
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -56,7 +57,7 @@ foreach ($lang in $Languages) {
 
         # Reference glass main window uses opaque material; real desktop
         # transparency is tested separately and must not use this flag.
-        if ($i -eq 1 -and $variant -notlike "tray*") { $args += "opaque" }
+        if ($i -eq 1 -and $variant -notlike "tray*" -and -not $LiveGlass) { $args += "opaque" }
         $expected = switch ($variant) {
           "tray" { @(736,760) }
           "tray-note" { @(736,840) }

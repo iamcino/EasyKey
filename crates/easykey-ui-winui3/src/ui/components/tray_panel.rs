@@ -38,7 +38,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
     );
     l.canvas.scene_opacity = if note == 0 { 1. } else { 0.45 };
     layer(l, Part::Scene, [24, 24, 320, 75], false, false, 1, Some(0.));
-    text(
+    text_offset(
         l,
         [40, 44, 156, 34],
         mode_name(s, s.mode),
@@ -46,6 +46,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         500,
         TextAlignment::Left,
         false,
+        4.,
     );
     key_caps::draw(l, 328, 47, &s.switch_keys);
     if note != 0 {
@@ -87,7 +88,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
             q.seed = n as u32 + 3;
             q.radius = crate::theme::theme(l.canvas.kind, l.canvas.dark).small + 1.;
         }
-        text(
+        text_offset(
             l,
             [90, y, 208, 44],
             mode_name(s, i),
@@ -95,6 +96,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
             if s.mode == i { 500 } else { 400 },
             TextAlignment::Left,
             false,
+            2.5,
         );
         if s.mode == i {
             material_row::icon(l, [304, y + 14, 16, 16], "check");

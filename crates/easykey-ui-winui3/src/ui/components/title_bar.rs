@@ -77,9 +77,9 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
             .into(),
     );
     if auxiliary {
-        text(
+        text_offset(
             l,
-            [0, 0, w - buttons, h],
+            [0, 0, w, h],
             if s.page == Page::Convert {
                 tr(s, "Chuyển mã", "Convert text")
             } else {
@@ -89,10 +89,11 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
             500,
             TextAlignment::Center,
             false,
+            2.5,
         );
     } else {
         image(l, [20, 6, 24, 24], b);
-        text(
+        text_offset(
             l,
             [54, 0, 126, 36],
             "EasyKey",
@@ -100,6 +101,7 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
             600,
             TextAlignment::Left,
             false,
+            2.5,
         );
         material_row::icon(l, [w - 79, 8, 20, 20], "minimize");
         hit(

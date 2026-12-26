@@ -376,7 +376,7 @@ pub(in crate::ui) fn draw(
                     .background(Color::transparent())
                     .width(l.length(30))
                     .height(l.length(30))
-                    .automation_name(t("Xoá", "Delete"))
+                    .automation_name(t("Xoá", "Remove"))
                     .on_click(l.cx.message(Msg::Event(remove.clone())))
                     .into(),
             );

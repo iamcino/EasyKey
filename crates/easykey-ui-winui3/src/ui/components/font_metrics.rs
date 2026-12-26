@@ -55,7 +55,8 @@ mod tests {
     use super::*;
     #[test]
     fn actual_face_metrics() {
-        assert!(advance("Tiếng Việt", 27., 500) > 100.);
+        assert!((advance("Chuyển bằng phím", 14., 400) - 127.036).abs() < 0.05);
+        assert!((advance("Tiếng Việt", 27., 500) - 136.215).abs() < 0.05);
         assert_eq!(wrap_lines("Tiếng Việt", 14., 400, 174.), 1);
         assert!(wrap_lines("Windows Terminal chạy quyền Admin", 12., 400, 174.) >= 2);
     }

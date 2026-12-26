@@ -878,9 +878,10 @@ impl Component for Settings {
         let mut height = (content_height as f32 * text_scale).round() as u32;
         let tray = s.page == Page::Tray;
         let split = s.page.slot() == 0;
-        let clear = s.contrast.is_none()
-            && !s.opaque
-            && (tray || (!input.0.cpu && !self.gpu_failed && !self.base_failed && s.wants_glass()));
+        // Only the main settings window and welcome can expose the desktop.
+        // The tray uses transparent *outside edges*, never a see-through panel.
+        let clear = (tray && s.contrast.is_none())
+            || (!input.0.cpu && !self.gpu_failed && !self.base_failed && s.wants_glass());
         let pulse = self
             .pulse
             .filter(|_| !input.0.cpu && !self.gpu_failed && !self.pending_gpu)
@@ -1233,7 +1234,11 @@ impl Component for Settings {
             WindowVisuals::new()
                 .client_size(width as f64, base_height as f64)
                 .backdrop(if clear {
-                    SystemBackdrop::Clear
+                    if tray {
+                        SystemBackdrop::Clear
+                    } else {
+                        SystemBackdrop::ClearGlass
+                    }
                 } else {
                     SystemBackdrop::None
                 })
@@ -1426,7 +1431,10 @@ fn rgb([r, g, b]: [u8; 3]) -> Color {
 }
 impl State {
     pub(crate) fn wants_glass(&self) -> bool {
-        Kind::from_index(self.material) == Kind::Glass && !self.opaque && self.contrast.is_none()
+        (self.page.slot() == 0 || self.page == Page::Welcome)
+            && Kind::from_index(self.material) == Kind::Glass
+            && !self.opaque
+            && self.contrast.is_none()
     }
 }
 impl Layout<'_> {

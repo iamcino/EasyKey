@@ -45,13 +45,13 @@ fn picker(l: &mut Layout, r: [i32; 4], labels: &[&str], selected: i32, which: u8
 pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     let t = |a, b| tr(s, a, b);
     title_bar::draw(s, l);
-    card::draw(l, [24, 52, 378, 400]);
-    card::draw(l, [454, 52, 378, 400]);
+    card::draw(l, [24, 52, 378, 427]);
+    card::draw(l, [454, 52, 378, 427]);
     text(
         l,
         [36, 57, 160, 28],
         t("Từ", "From"),
-        16.,
+        14.,
         600,
         TextAlignment::Left,
         false,
@@ -60,7 +60,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
         l,
         [466, 57, 160, 28],
         t("Sang", "To"),
-        16.,
+        14.,
         600,
         TextAlignment::Left,
         false,
@@ -115,7 +115,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     material_field::draw_bare(
         l,
-        [36, 144, 354, 254],
+        [36, 144, 354, 281],
         t("Văn bản cần chuyển", "Text to convert"),
         t("Dán văn bản vào đây", "Paste text here"),
         &m.source,
@@ -124,7 +124,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     material_field::draw_bare(
         l,
-        [466, 144, 354, 254],
+        [466, 144, 354, 281],
         t("Kết quả", "Result"),
         t("Kết quả hiện ở đây", "The result appears here"),
         &m.result,
@@ -133,20 +133,20 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     if !m.source.is_empty() {
         l.button(
-            [244, 406, 74, 36],
+            [244, 433, 74, 36],
             t("Xoá", "Clear"),
             Msg::Paste(String::new()),
             Some(false),
         );
     }
     l.button(
-        [325, 406, 65, 36],
+        [325, 433, 65, 36],
         t("Dán", "Paste"),
         Msg::Event(Action::ClipboardPaste),
         Some(m.source.is_empty()),
     );
     l.button_enabled(
-        [717, 406, 103, 36],
+        [717, 433, 103, 36],
         if m.copied {
             t("Đã sao chép", "Copied")
         } else {
@@ -160,20 +160,20 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     let [r, g, b] = theme.ink;
     rect(
         l,
-        [410, 235, 36, 36],
+        [410, 249, 36, 36],
         Color::argb(if l.canvas.dark { 23 } else { 14 }, r, g, b),
         f64::from(theme.small + 2.),
     );
-    material_row::icon(l, [418, 243, 20, 20], "convert");
+    material_row::icon(l, [418, 257, 20, 20], "convert-swap");
     hit(
         l,
-        [410, 235, 36, 36],
+        [410, 249, 36, 36],
         t("Đảo chiều", "Swap"),
         Msg::ConvertSwap,
     );
     text(
         l,
-        [24, 466, 73, 45],
+        [24, 493, 73, 45],
         t("Kiểu chữ", "Letters"),
         14.,
         500,
@@ -182,7 +182,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     picker(
         l,
-        [97, 466, 560, 45],
+        [97, 493, 560, 45],
         &[
             t("Giữ nguyên", "As they are"),
             t("CHỮ HOA", "CAPITALS"),
@@ -195,7 +195,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     text(
         l,
-        [675, 466, 107, 45],
+        [670, 493, 107, 45],
         t("Bỏ dấu", "Remove marks"),
         14.,
         500,
@@ -204,7 +204,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     material_switch::draw(
         l,
-        [790, 476, 46, 26],
+        [790, 503, 46, 26],
         t("Bỏ dấu", "Remove marks"),
         m.strip,
         Msg::ConvertChoice(3, i32::from(!m.strip)),

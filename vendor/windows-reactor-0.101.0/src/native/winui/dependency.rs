@@ -133,7 +133,9 @@ pub(super) fn system_backdrop(
     value: SystemBackdrop,
 ) -> Result<Option<native::SystemBackdrop>, WinUiError> {
     Ok(Some(match value {
-        SystemBackdrop::None | SystemBackdrop::Clear => return Ok(None),
+        SystemBackdrop::None | SystemBackdrop::Clear | SystemBackdrop::ClearGlass => {
+            return Ok(None);
+        }
         SystemBackdrop::Mica | SystemBackdrop::MicaAlt => {
             let mica = native::MicaBackdrop::new()?;
             mica.SetKind(match value {

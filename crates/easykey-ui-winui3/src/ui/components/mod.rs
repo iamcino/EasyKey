@@ -69,6 +69,18 @@ fn text(
     align: TextAlignment,
     muted: bool,
 ) {
+    text_offset(l, r, string, size, weight, align, muted, 0.);
+}
+fn text_offset(
+    l: &mut Layout,
+    r: [i32; 4],
+    string: &str,
+    size: f64,
+    weight: u16,
+    align: TextAlignment,
+    muted: bool,
+    dy: f64,
+) {
     let color = ink(&l.canvas, false);
     let color = if muted && l.canvas.contrast.is_none() {
         let t = crate::theme::theme(l.canvas.kind, l.canvas.dark);
@@ -77,7 +89,7 @@ fn text(
     } else {
         color
     };
-    text_color(l, r, string, size, weight, align, color);
+    text_color_offset(l, r, string, size, weight, align, color, dy);
 }
 fn text_color(
     l: &mut Layout,
@@ -88,12 +100,26 @@ fn text_color(
     align: TextAlignment,
     color: Color,
 ) {
+    text_color_offset(l, r, string, size, weight, align, color, 0.);
+}
+fn text_color_offset(
+    l: &mut Layout,
+    r: [i32; 4],
+    string: &str,
+    size: f64,
+    weight: u16,
+    align: TextAlignment,
+    color: Color,
+    dy: f64,
+) {
     let [x, y, w, h] = r;
+    let mut margin = l.at(x, y);
+    margin.top += dy * f64::from(l.canvas.text_scale);
     l.controls.push(
         Grid::new()
             .width(l.length(w))
             .height(l.length(h))
-            .margin(l.at(x, y))
+            .margin(margin)
             .horizontal_alignment(HorizontalAlignment::Left)
             .vertical_alignment(VerticalAlignment::Top)
             .is_hit_test_visible(false)
@@ -103,7 +129,13 @@ fn text_color(
                 .font_size(size)
                 .text_wrapping(TextWrapping::Wrap)
                 .line_height(size * 1.4)
-                .character_spacing(if size >= 24. { -44 } else { 0 })
+                .character_spacing(if size >= 24. {
+                    -44
+                } else if size == 14. && weight == 400 {
+                    13
+                } else {
+                    0
+                })
                 .font_weight(FontWeight::new(weight).unwrap())
                 .foreground(color)
                 .text_alignment(align)
