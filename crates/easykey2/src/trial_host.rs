@@ -69,7 +69,7 @@ pub fn start<S: SettingsStore + 'static>(
             if let Some(ui) = weak.upgrade() {
                 let settings = shell.settings.borrow();
                 crate::trial_shell::apply_trial_settings(&ui, &settings);
-                crate::trial_shell::sync_draw(&mut draw.borrow_mut(), &settings);
+                crate::trial_shell::sync_draw_for_focus(&mut draw.borrow_mut(), &settings);
                 paint.mark_dirty();
                 ui.window().request_redraw();
             }
@@ -90,6 +90,12 @@ pub fn start<S: SettingsStore + 'static>(
     {
         let (shell, weak, tray, panel, draw, paint, convert) = (shell.clone(), ui.as_weak(), tray.clone(), panel.clone(), draw.clone(), paint.clone(), convert.clone());
         ui.on_tray_action(move |raw| {
+            // Every window of a shell started in the tray opens from
+            // here: allow window creation first, as the shipped shell
+            // does, or the winit handler keeps blocking it.
+            if TrayAction::from_i32(raw) != TrayAction::None {
+                crate::system_win::make_windows();
+            }
             match TrayAction::from_i32(raw) {
                 TrayAction::ShowSettings | TrayAction::ShowByTray => {
                     close_panel(&panel);

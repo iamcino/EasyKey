@@ -89,6 +89,15 @@ pub fn sync_draw(draw: &mut DrawState, settings: &Settings) {
         Mode::Mixed => 1,
         Mode::English => 2,
     };
+    draw.shortcut_rows = settings.shortcuts.len() as i32;
+}
+
+/// Focus moved to another app, which may remember a different mode:
+/// the lit key must follow at once, not wait for a click or a switch
+/// key. Snap, with no press reaction left running.
+pub fn sync_draw_for_focus(draw: &mut DrawState, settings: &Settings) {
+    sync_draw(draw, settings);
+    snap_on(draw);
 }
 
 /// Start (or restart) the mode-key reaction on a settings window: ticks
@@ -201,6 +210,10 @@ pub type TrialConvertCell = Rc<RefCell<Option<TrialConvertWindow>>>;
 /// pasting text converts at once. Used by the settings row, the tray
 /// panel and the tray menu alike.
 pub fn open_trial_convert(cell: &TrialConvertCell, settings: &Settings) {
+    // A window opened from a shell started in the tray: allow window
+    // creation first, as the shipped shell's tray handler does.
+    #[cfg(windows)]
+    crate::system_win::make_windows();
     if let Some(held) = cell.borrow().as_ref() {
         let _ = held.window.show();
         #[cfg(windows)]
@@ -535,6 +548,23 @@ mod tests {
             }
         }
         assert_eq!(draw.on, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn focus_sync_lights_the_remembered_mode_of_each_app_in_turn() {
+        // Two apps remembering two modes, focus moving back and forth:
+        // the lit key follows at once each time, with no reaction left.
+        let mut app_a = Settings::default();
+        app_a.mode = Mode::Vietnamese;
+        let mut app_b = Settings::default();
+        app_b.mode = Mode::English;
+        let mut draw = DrawState::default();
+        for (settings, want) in [(&app_a, [1.0, 0.0, 0.0]), (&app_b, [0.0, 0.0, 1.0]), (&app_a, [1.0, 0.0, 0.0]), (&app_b, [0.0, 0.0, 1.0])] {
+            sync_draw_for_focus(&mut draw, settings);
+            assert_eq!(draw.on, want);
+            assert_eq!(draw.press, [0.0; 3]);
+            assert_eq!(draw.glow, [0.0; 3]);
+        }
     }
 
     #[test]

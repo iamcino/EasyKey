@@ -285,6 +285,8 @@ pub struct ShellState {
     pub text_scale: f32,
     /// 0 main, 1 shortcuts, 3 appearance (same numbering as EasyKey).
     pub page: i32,
+    /// Shortcut rows shown on page 1, for its per-row core-drawn keys.
+    pub shortcut_rows: i32,
     pub tray: bool,
     /// Animated numbers for the three mode keys: 0..1 each.
     pub on: [f32; 3],
@@ -300,7 +302,7 @@ pub struct ShellState {
 
 impl Default for ShellState {
     fn default() -> Self {
-        Self { mode: 0, material: 0, dark: false, color_mode: 0, ui_language: 0, text_scale: 1.0, page: 0, tray: false, on: [1.0, 0.0, 0.0], press: [0.0; 3], glow: [0.0; 3], high_contrast: false, hc_highlight: [0; 3], hc_highlight_text: [0; 3], hc_text: [0; 3], hc_gray: [0; 3] }
+        Self { mode: 0, material: 0, dark: false, color_mode: 0, ui_language: 0, text_scale: 1.0, page: 0, shortcut_rows: 0, tray: false, on: [1.0, 0.0, 0.0], press: [0.0; 3], glow: [0.0; 3], high_contrast: false, hc_highlight: [0; 3], hc_highlight_text: [0; 3], hc_text: [0; 3], hc_gray: [0; 3] }
     }
 }
 
@@ -383,20 +385,39 @@ impl ShellState {
             let mat_y = 64.0 + label_h + 8.0;
             let col_y = mat_y + 36.0 + 8.0 + label_h + 8.0;
             let lang_y = col_y + 36.0 + 8.0 + label_h + 8.0;
+            // Inner padding inside the card, like the text rows on the
+            // other pages: card at x=20, choices start 16 px inside it.
             for i in 0..4 {
-                let mut k = self.surf(Part::Key, 94.0, 36.0, 40 + i as u32);
+                let mut k = self.surf(Part::Key, 86.0, 36.0, 40 + i as u32);
                 k.on = if self.material == i { 1.0 } else { 0.0 };
-                v.push(([20.0 + i as f32 * 102.0, mat_y], k));
+                v.push(([36.0 + i as f32 * 94.0, mat_y], k));
             }
             for i in 0..3 {
-                let mut k = self.surf(Part::Key, 128.0, 36.0, 50 + i as u32);
+                let mut k = self.surf(Part::Key, 117.0, 36.0, 50 + i as u32);
                 k.on = if self.color_mode == i { 1.0 } else { 0.0 };
-                v.push(([20.0 + i as f32 * 136.0, col_y], k));
+                v.push(([36.0 + i as f32 * 125.0, col_y], k));
             }
             for i in 0..2 {
-                let mut k = self.surf(Part::Key, 194.0, 36.0, 60 + i as u32);
+                let mut k = self.surf(Part::Key, 180.0, 36.0, 60 + i as u32);
                 k.on = if self.ui_language == i { 1.0 } else { 0.0 };
-                v.push(([20.0 + i as f32 * 202.0, lang_y], k));
+                v.push(([36.0 + i as f32 * 188.0, lang_y], k));
+            }
+            return v;
+        }
+        if self.page == 1 {
+            v.push(([20.0, 64.0], self.surf(Part::Card, 400.0, 324.0, 30)));
+            // Inputs are core-drawn wells, actions core-drawn keys, at
+            // the positions app.slint lays them out: search, then the
+            // key/value/add row, then one edit/delete pair per row.
+            v.push(([20.0, 64.0], self.surf(Part::Well, 400.0, 32.0, 70)));
+            v.push(([20.0, 104.0], self.surf(Part::Well, 160.0, 32.0, 71)));
+            v.push(([188.0, 104.0], self.surf(Part::Well, 160.0, 32.0, 72)));
+            v.push(([356.0, 104.0], self.surf(Part::Key, 64.0, 32.0, 73)));
+            for r in 0..self.shortcut_rows.max(0) {
+                let y = 144.0 + r as f32 * 36.0;
+                if y + 36.0 > 388.0 { break; }
+                v.push(([302.0, y], self.surf(Part::Key, 52.0, 36.0, 80 + r as u32 * 2)));
+                v.push(([362.0, y], self.surf(Part::Key, 52.0, 36.0, 81 + r as u32 * 2)));
             }
             return v;
         }
@@ -862,6 +883,31 @@ mod tests {
         assert_eq!(rows(&s), [94.0, 168.0, 242.0]);
         assert_eq!(rows(&scaled), [105.0, 190.0, 275.0]);
         assert!(rows(&scaled).last().unwrap() + 36.0 < 404.0);
+    }
+
+    #[test]
+    fn shortcuts_page_draws_wells_for_inputs_and_keys_for_actions() {
+        let s = ShellState { page: 1, shortcut_rows: 2, ..ShellState::default() };
+        let items = s.items();
+        let parts: Vec<Part> = items.iter().map(|(_, surf)| surf.part).collect();
+        assert_eq!(parts.iter().filter(|p| **p == Part::Well).count(), 3, "{parts:?}");
+        // Add plus edit/delete for both rows.
+        assert_eq!(parts.iter().filter(|p| **p == Part::Key).count(), 5, "{parts:?}");
+        let at: Vec<[f32; 2]> = items.iter().map(|(at, _)| *at).collect();
+        assert!(at.contains(&[356.0, 104.0]), "add key at {at:?}");
+        assert!(at.contains(&[302.0, 144.0]) && at.contains(&[362.0, 180.0]), "row keys at {at:?}");
+    }
+
+    #[test]
+    fn appearance_choices_sit_inside_the_card_with_padding() {
+        let s = ShellState { page: 3, ..ShellState::default() };
+        let items = s.items();
+        // Card spans 20..420; every choice key starts at least 16 px in
+        // and ends at least 16 px before the card's right edge.
+        for (at, surf) in &items[2..] {
+            assert!(at[0] >= 36.0, "key at {at:?} flush with card edge");
+            assert!(at[0] + surf.width <= 404.0, "key at {at:?} w {} overruns", surf.width);
+        }
     }
 
     #[test]

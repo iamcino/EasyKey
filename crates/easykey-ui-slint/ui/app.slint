@@ -361,7 +361,7 @@ export component SettingsWindow inherits Window {
     }
 
     if root.page == 3: VerticalLayout {
-        x: 20px; y: 64px; width: 400px; spacing: 8px;
+        x: 36px; y: 64px; width: 368px; spacing: 8px;
         alignment: start;
         // Section labels keep the height ShellState::items() allows for
         // (22 px at 100% text, scaled with it), so the core-drawn keys
@@ -369,23 +369,23 @@ export component SettingsWindow inherits Window {
         Text { text: root.en ? "Material" : "Chất liệu"; color: root.ink; font-size: 14px * root.text-scale; font-weight: 600; height: 22px * root.text-scale; vertical-alignment: center; }
         HorizontalLayout {
             spacing: 8px;
-            ChoiceBtn { width: 94px; label: root.material-names[0]; selected: root.material == 0; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.material = 0; root.int-setting-changed("material", 0); } }
-            ChoiceBtn { width: 94px; label: root.material-names[1]; selected: root.material == 1; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.material = 1; root.int-setting-changed("material", 1); } }
-            ChoiceBtn { width: 94px; label: root.material-names[2]; selected: root.material == 2; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.material = 2; root.int-setting-changed("material", 2); } }
-            ChoiceBtn { width: 94px; label: root.material-names[3]; selected: root.material == 3; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.material = 3; root.int-setting-changed("material", 3); } }
+            ChoiceBtn { width: 86px; label: root.material-names[0]; selected: root.material == 0; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.material = 0; root.int-setting-changed("material", 0); } }
+            ChoiceBtn { width: 86px; label: root.material-names[1]; selected: root.material == 1; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.material = 1; root.int-setting-changed("material", 1); } }
+            ChoiceBtn { width: 86px; label: root.material-names[2]; selected: root.material == 2; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.material = 2; root.int-setting-changed("material", 2); } }
+            ChoiceBtn { width: 86px; label: root.material-names[3]; selected: root.material == 3; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.material = 3; root.int-setting-changed("material", 3); } }
         }
         Text { text: root.en ? "Colour" : "Sáng tối"; color: root.ink; font-size: 14px * root.text-scale; font-weight: 600; height: 22px * root.text-scale; vertical-alignment: center; }
         HorizontalLayout {
             spacing: 8px;
-            ChoiceBtn { width: 128px; label: root.en ? "Light" : "Sáng"; selected: root.color-mode == 0; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.color-mode = 0; root.int-setting-changed("color-mode", 0); } }
-            ChoiceBtn { width: 128px; label: root.en ? "Dark" : "Tối"; selected: root.color-mode == 1; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.color-mode = 1; root.int-setting-changed("color-mode", 1); } }
-            ChoiceBtn { width: 128px; label: root.en ? "Automatic" : "Tự động"; selected: root.color-mode == 2; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.color-mode = 2; root.int-setting-changed("color-mode", 2); } }
+            ChoiceBtn { width: 117px; label: root.en ? "Light" : "Sáng"; selected: root.color-mode == 0; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.color-mode = 0; root.int-setting-changed("color-mode", 0); } }
+            ChoiceBtn { width: 117px; label: root.en ? "Dark" : "Tối"; selected: root.color-mode == 1; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.color-mode = 1; root.int-setting-changed("color-mode", 1); } }
+            ChoiceBtn { width: 117px; label: root.en ? "Automatic" : "Tự động"; selected: root.color-mode == 2; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.color-mode = 2; root.int-setting-changed("color-mode", 2); } }
         }
         Text { text: root.en ? "Language" : "Ngôn ngữ"; color: root.ink; font-size: 14px * root.text-scale; font-weight: 600; height: 22px * root.text-scale; vertical-alignment: center; }
         HorizontalLayout {
             spacing: 8px;
-            ChoiceBtn { width: 194px; label: "Tiếng Việt"; selected: root.ui-language == 0; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.ui-language = 0; root.int-setting-changed("ui-language", 0); } }
-            ChoiceBtn { width: 194px; label: "English"; selected: root.ui-language == 1; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.ui-language = 1; root.int-setting-changed("ui-language", 1); } }
+            ChoiceBtn { width: 180px; label: "Tiếng Việt"; selected: root.ui-language == 0; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.ui-language = 0; root.int-setting-changed("ui-language", 0); } }
+            ChoiceBtn { width: 180px; label: "English"; selected: root.ui-language == 1; ink: root.ink; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.ui-language = 1; root.int-setting-changed("ui-language", 1); } }
         }
     }
 }

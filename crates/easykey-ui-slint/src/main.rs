@@ -223,9 +223,13 @@ fn run_settings(
     }
     {
         let (st, di) = (state.clone(), dirty.clone());
+        let all2 = all.clone();
         let ui_w = ui.as_weak();
         ui.on_page_changed(move |page| {
-            st.borrow_mut().page = page;
+            let mut s = st.borrow_mut();
+            s.page = page;
+            s.shortcut_rows = all2.borrow().len() as i32;
+            drop(s);
             di.set(true);
             if let Some(ui) = ui_w.upgrade() {
                 ui.window().request_redraw();
