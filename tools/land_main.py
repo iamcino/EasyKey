@@ -50,13 +50,14 @@ def main(argv):
         if tip == head:
             print("%s: already at %s" % (name, head[:7]))
             continue
-        rng = "%s..%s" % (tip, head) if tip else head
-        if tip:
-            guard = subprocess.run([sys.executable, GUARD, rng])
-            if guard.returncode != 0:
-                print("%s: author guard blocked land of %s" % (name, rng),
-                      file=sys.stderr)
-                return guard.returncode
+        # A host without main gets the whole history, so that is what is checked.
+        base = tip or git("rev-list", "--max-parents=0", head).stdout.decode("utf-8").split()[-1]
+        rng = "%s..%s" % (base, head)
+        guard = subprocess.run([sys.executable, GUARD, rng])
+        if guard.returncode != 0:
+            print("%s: author guard blocked land of %s" % (name, rng),
+                  file=sys.stderr)
+            return guard.returncode
         if dry:
             print("%s: dry-run, would push main %s -> %s" % (name, tip[:7], head[:7]))
             continue
