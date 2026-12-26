@@ -12,9 +12,24 @@ Git output is captured as bytes and decoded UTF-8 explicitly.
 import subprocess
 import sys
 
-# The owner's GitHub noreply address, so no private address enters history.
-OWNER_EMAIL = "3177672+iamcino@users.noreply.github.com"
-OWNER_IDENTITIES = {("Cino", OWNER_EMAIL), ("iamcino", OWNER_EMAIL)}
+# House identity set (Cino rulings 2026-12-11): all six owner emails are
+# the owner, plus the GitHub noreply address web merges author with.
+# Commits in this public repo are authored Cino <noreply>; the guard
+# accepts the full house set so a house-identity commit never reddens
+# main or blocks a host sync. Bot/agent authors stay banned.
+OWNER_EMAILS = (
+    "duongtheson@proton.me",
+    "iamcino@yahoo.com",
+    "dtson.us@gmail.com",
+    "bmt.cino@gmail.com",
+    "techlab.cino@gmail.com",
+    "iamcino@live.com",
+)
+OWNER_NOREPLY = "3177672+iamcino@users.noreply.github.com"
+OWNER_IDENTITIES = {("Cino", email) for email in (*OWNER_EMAILS, OWNER_NOREPLY)} | {
+    ("iamcino", "iamcino@yahoo.com"),
+    ("iamcino", OWNER_NOREPLY),
+}
 # Committer of a GitHub web squash-merge; acceptable only because the
 # author check binds the commit to the owner first.
 WEB_FLOW_COMMITTER = ("GitHub", "noreply@github.com")

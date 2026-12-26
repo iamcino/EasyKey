@@ -156,5 +156,15 @@ class TestAssertMainAuthors(unittest.TestCase):
         self.assertIn(bad.encode("utf-8"), proc.stdout)
 
 
+    def test_each_house_email_exits_0(self):
+        for email in ("duongtheson@proton.me", "iamcino@yahoo.com",
+                      "dtson.us@gmail.com", "bmt.cino@gmail.com",
+                      "techlab.cino@gmail.com", "iamcino@live.com"):
+            repo = make_repo()
+            commit_as(repo, "Cino", email, "house identity")
+            proc = guard(repo, "%s..HEAD" % sha_of(repo, "HEAD~1"))
+            self.assertEqual(proc.returncode, 0, email)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
