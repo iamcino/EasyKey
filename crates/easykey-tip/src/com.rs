@@ -288,7 +288,6 @@ impl Tip_Impl {
     /// a sentence or to the end of a word, and no host tells of that.
     fn look_before_caret(&self, context: &ITfContext) {
         if !self.session.borrow().asks_what_is_before() {
-            crate::ipc::report_trouble("diag not asked", 0);
             return;
         }
         let session: ITfEditSession = BeforeSession {
@@ -876,13 +875,22 @@ impl Tip_Impl {
                     self.session.borrow_mut().hold(key);
                     return false;
                 }
+                if vk == b'F' as usize {
+                    let asks = self.session.borrow().asks_what_is_before();
+                    crate::ipc::report_trouble("diag asks", asks as i32);
+                }
                 self.look_before_caret(context);
                 let shown = self.session.borrow().shown();
                 let untouched = self.session.borrow().is_let_go();
                 let looked_up = self.session.borrow().is_looked_up();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().feed(key);
-                crate::ipc::report_trouble("diag fed", matches!(action, SessionAction::Reopen { .. }) as i32);
+                if vk == b'F' as usize {
+                    crate::ipc::report_trouble(
+                        "diag fed",
+                        matches!(action, SessionAction::Reopen { .. }) as i32,
+                    );
+                }
                 if let Some(word) = self.session.borrow_mut().take_restored() {
                     crate::ipc::report_restored(word);
                 }
