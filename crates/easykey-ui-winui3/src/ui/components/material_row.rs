@@ -2,6 +2,7 @@ use super::*;
 pub(super) fn icon(l: &mut Layout, r: [i32; 4], name: &str) {
     let name = match name {
         "down" => "chevron-down",
+        "left" => "chevron-left",
         "right" => "chevron-right",
         "check" => "checkmark",
         other => other,
@@ -26,9 +27,11 @@ pub(super) fn draw(
     if let Some(g) = glyph {
         icon(l, [x + 15, y + 12, 20, 20], g);
     }
+    let words = font_metrics::advance(name, 14., 400).ceil() as i32;
+    let name_width = words.min(w - start - 40);
     text(
         l,
-        [x + start, y, w - start - 38, h],
+        [x + start, y, name_width + 2, h],
         name,
         14.,
         400,
@@ -38,9 +41,10 @@ pub(super) fn draw(
     if let Some(keys) = keys {
         key_caps::draw(l, x + w - 14, y + 8, keys);
     } else {
+        let vx = start + name_width + 12;
         text(
             l,
-            [x + start + 70, y, w - start - 110, h],
+            [x + vx, y, (w - vx - 40).max(1), h],
             value,
             12.,
             400,

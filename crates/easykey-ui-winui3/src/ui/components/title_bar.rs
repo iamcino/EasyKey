@@ -4,7 +4,7 @@ pub(in crate::ui) fn prepare(raw: *mut std::ffi::c_void) {
     unsafe {
         let hwnd = HWND(raw);
         let mut rect = windows::Win32::Foundation::RECT::default();
-        let _ = GetClientRect(hwnd, &mut rect);
+        let known = GetClientRect(hwnd, &mut rect).is_ok();
         let style = GetWindowLongW(hwnd, GWL_STYLE);
         let _ = SetWindowLongW(
             hwnd,
@@ -18,7 +18,15 @@ pub(in crate::ui) fn prepare(raw: *mut std::ffi::c_void) {
             0,
             rect.right - rect.left,
             rect.bottom - rect.top,
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            SWP_NOMOVE
+                | SWP_NOZORDER
+                | SWP_NOACTIVATE
+                | SWP_FRAMECHANGED
+                | if known {
+                    SET_WINDOW_POS_FLAGS(0)
+                } else {
+                    SWP_NOSIZE
+                },
         );
     }
 }
@@ -42,12 +50,16 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
         6 => logo!("cinder", d),
         _ => logo!("porcelain", d),
     };
+    let w = super::super::size(s.page).0 as i32;
+    let auxiliary = s.page.slot() > 1;
+    let h = if auxiliary { 44 } else { 36 };
+    let buttons = if auxiliary { 46 } else { 92 };
     let sender = l.cx.sender();
     l.controls.push(
         Border::new()
             .background(Color::transparent())
-            .width(l.length(348))
-            .height(l.length(36))
+            .width(l.length(w - buttons))
+            .height(l.length(h))
             .margin(l.at(0, 0))
             .horizontal_alignment(HorizontalAlignment::Left)
             .vertical_alignment(VerticalAlignment::Top)
@@ -61,23 +73,43 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
             }))
             .into(),
     );
-    image(l, [20, 6, 24, 24], b);
-    text(
-        l,
-        [54, 0, 126, 36],
-        "EasyKey",
-        14.,
-        500,
-        TextAlignment::Left,
-        false,
-    );
-    material_row::icon(l, [361, 8, 20, 20], "minimize");
-    material_row::icon(l, [407, 8, 20, 20], "close");
-    hit(
-        l,
-        [348, 0, 46, 36],
-        tr(s, "Thu nhỏ", "Minimize"),
-        Msg::Minimize,
-    );
-    hit(l, [394, 0, 46, 36], tr(s, "Đóng", "Close"), Msg::Hide);
+    if auxiliary {
+        text(
+            l,
+            [0, 0, w - buttons, h],
+            if s.page == Page::Convert {
+                tr(s, "Chuyển mã", "Convert text")
+            } else {
+                "EasyKey"
+            },
+            14.,
+            500,
+            TextAlignment::Center,
+            false,
+        );
+    } else {
+        image(l, [20, 6, 24, 24], b);
+        text(
+            l,
+            [54, 0, 126, 36],
+            "EasyKey",
+            14.,
+            600,
+            TextAlignment::Left,
+            false,
+        );
+        material_row::icon(l, [w - 79, 8, 20, 20], "minimize");
+        hit(
+            l,
+            [w - 92, 0, 46, h],
+            tr(s, "Thu nhỏ", "Minimize"),
+            Msg::Minimize,
+        );
+    }
+    material_row::icon(l, [w - 33, (h - 20) / 2, 20, 20], "close");
+    hit(l, [w - 46, 0, 46, h], tr(s, "Đóng", "Close"), Msg::Hide);
+    if l.split {
+        l.fixed_controls.append(&mut l.controls);
+        l.offset = 36;
+    }
 }

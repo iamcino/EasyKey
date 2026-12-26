@@ -47,3 +47,5 @@ Xem [bảng trạng thái sửa](pr21-followup.md) và [ma trận kiểm nghiệ
 ### Yêu cầu thay thế 26/12/2026
 
 Xem [checkpoint giai đoạn 2](pr21-stage2-review.md). Các bằng chứng cũ không xác nhận checkpoint này. Dừng trước các trang con cho tới khi duyệt ảnh thực tế.
+
+Cino subsequently authorized proceeding with the rest of the screens before reviewing images. See [full trial / outstanding acceptance](pr21-review.md). Old checkpoint documentation remains historical.

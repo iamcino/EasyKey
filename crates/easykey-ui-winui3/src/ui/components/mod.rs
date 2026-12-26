@@ -87,6 +87,9 @@ fn text(
                 .text(string)
                 .font_family(font(weight))
                 .font_size(size)
+                .text_wrapping(TextWrapping::Wrap)
+                .line_height(size * 1.4)
+                .character_spacing(if size >= 24. { -44 } else { 0 })
                 .font_weight(FontWeight::new(weight).unwrap())
                 .foreground(color)
                 .text_alignment(align)
@@ -97,10 +100,17 @@ fn text(
 }
 fn hit(l: &mut Layout, r: [i32; 4], label: &str, msg: Msg) {
     let [x, y, w, h] = r;
+    let [rr, g, b] = crate::theme::theme(l.canvas.kind, l.canvas.dark).ink;
+    let mut resources = clear_button_resources(Color::transparent());
+    for prefix in ["ButtonBackground", "SubtleButtonBackground"] {
+        resources = resources
+            .set(format!("{prefix}PointerOver"), Color::argb(13, rr, g, b))
+            .set(format!("{prefix}Pressed"), Color::argb(23, rr, g, b));
+    }
     l.controls.push(
         Button::new()
             .style(ButtonStyle::Subtle)
-            .resource_overrides(clear_button_resources(Color::transparent()))
+            .resource_overrides(resources)
             .background(Color::transparent())
             .padding(0.)
             .width(l.length(w))
@@ -124,6 +134,76 @@ fn image(l: &mut Layout, r: [i32; 4], bytes: &'static [u8]) {
             .horizontal_alignment(HorizontalAlignment::Left)
             .vertical_alignment(VerticalAlignment::Top)
             .is_hit_test_visible(false)
+            .into(),
+    );
+}
+pub(super) mod confirm_sheet;
+pub(super) mod convert_window;
+mod easykey_row;
+mod easykey_toggle_row;
+mod font_metrics;
+pub(super) mod hotkey_window;
+pub(super) mod list_sheet;
+mod material_button;
+mod material_field;
+mod material_picker;
+mod material_switch;
+pub(super) mod scroll_chrome;
+pub(super) mod settings_pages;
+pub(super) mod welcome_window;
+
+fn title(l: &mut Layout, s: &State, name: &str) {
+    title_bar::draw(s, l);
+    if l.split {
+        l.offset = 0;
+    }
+    text(
+        l,
+        [44, 36, 360, 36],
+        name,
+        14.,
+        600,
+        TextAlignment::Left,
+        false,
+    );
+    hit(l, [14, 36, 400, 36], name, Msg::Back);
+    material_row::icon(l, [16, 46, 18, 18], "left");
+    if l.split {
+        l.fixed_controls.append(&mut l.controls);
+        l.offset = 72;
+    }
+}
+fn rect(l: &mut Layout, r: [i32; 4], color: Color, radius: f64) {
+    let [x, y, w, h] = r;
+    l.controls.push(
+        Border::new()
+            .background(color)
+            .corner_radius(radius)
+            .width(l.length(w))
+            .height(l.length(h))
+            .margin(l.at(x, y))
+            .horizontal_alignment(HorizontalAlignment::Left)
+            .vertical_alignment(VerticalAlignment::Top)
+            .is_hit_test_visible(false)
+            .into(),
+    );
+}
+fn toggle_hit(l: &mut Layout, r: [i32; 4], label: &str, on: bool, msg: Msg) {
+    let [x, y, w, h] = r;
+    l.controls.push(
+        ToggleButton::new()
+            .min_width(0.)
+            .min_height(0.)
+            .padding(0.)
+            .resource_overrides(clear_button_resources(Color::transparent()))
+            .is_checked(on)
+            .width(l.length(w))
+            .height(l.length(h))
+            .margin(l.at(x, y))
+            .horizontal_alignment(HorizontalAlignment::Left)
+            .vertical_alignment(VerticalAlignment::Top)
+            .automation_name(label)
+            .on_is_checked_changed(l.cx.callback(move |_: Option<bool>| msg.clone()))
             .into(),
     );
 }

@@ -22,3 +22,15 @@ and [Microsoft WinUI 3 transparency discussion](https://learn.microsoft.com/en-s
 
 Real Windows 11 light/dark, DWM, and accessibility behaviour still require
 interactive testing. Do not publish this fork as a release dependency.
+
+## Follow-up, 26/12/2026
+The Clear path first obtains or creates the OS Windows.System.DispatcherQueue
+on its STA and retains the controller for the lifetime of that thread. The
+separate WinUI dispatcher queue is not a substitute.
+
+The control contract extensions are intentionally narrow: ToggleButton accepts
+ResourceOverrides, IsTabStop and Padding; TextBox accepts ResourceOverrides
+and the existing Control FontFamily, FontSize and Foreground dependency
+properties. They use the existing native ResourceOverrides implementation and
+Control statics ABI, not a new proprietary renderer or HWND-wide opacity.
+Real runtime template, accessibility and compositor acceptance are still due.

@@ -1,25 +1,58 @@
 use super::*;
 pub(super) fn draw(s: &State, l: &mut Layout, y: i32) -> i32 {
-    let h = if s.note.is_empty() { 98 } else { 118 };
+    let h = if s.note.is_empty() {
+        98
+    } else {
+        98.max(18 + 38 + font_metrics::wrap_lines(&s.note, 12., 400, 174.) * 17 + 18)
+    };
     layer(l, Part::Card, [24, y, 392, h], false, false, 1, None);
     let modes = modes(s);
     let pw = 14 + modes.len() as i32 * 48 + (modes.len() as i32 - 1) * 4;
     let px = 416 - pw - 18;
     let py = y + (h - 60) / 2;
-    text(
-        l,
-        [
-            44,
-            y + if s.note.is_empty() { 0 } else { 18 },
-            px - 58,
-            if s.note.is_empty() { h } else { 38 },
-        ],
-        mode_name(s, s.mode),
-        27.,
-        500,
-        TextAlignment::Left,
-        false,
-    );
+    let name_y = y + if s.note.is_empty() { 0 } else { 18 };
+    let name_h = if s.note.is_empty() { h } else { 38 };
+    // Keep every name mounted so the XAML transitions can track the old and
+    // new label. The rest state is exactly the selected label.
+    for i in modes.iter().copied() {
+        let show = i == s.mode;
+        let shift = if show {
+            0.
+        } else if i < s.mode {
+            -8.
+        } else {
+            8.
+        };
+        let duration = if l.motion { 260 } else { 0 };
+        l.controls.push(
+            Border::new()
+                .width(l.length(px - 58))
+                .height(l.length(name_h))
+                .margin(l.at(44, name_y))
+                .horizontal_alignment(HorizontalAlignment::Left)
+                .vertical_alignment(VerticalAlignment::Top)
+                .opacity(if show { 1. } else { 0. })
+                .opacity_transition(std::time::Duration::from_millis(if l.motion {
+                    90
+                } else {
+                    0
+                }))
+                .translation(0., shift)
+                .translation_transition(std::time::Duration::from_millis(duration))
+                .is_hit_test_visible(false)
+                .content(
+                    TextBlock::new()
+                        .text(mode_name(s, i))
+                        .font_family(font(500))
+                        .font_weight(FontWeight::MEDIUM)
+                        .font_size(27.)
+                        .character_spacing(-44)
+                        .foreground(ink(&l.canvas, false))
+                        .vertical_alignment(VerticalAlignment::Center),
+                )
+                .into(),
+        );
+    }
     if !s.note.is_empty() {
         text(
             l,

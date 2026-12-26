@@ -2852,6 +2852,30 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(Control, FrameworkElement, UIElement, DependencyObject);
 impl Control {
+    pub(crate) fn FontSizeProperty() -> windows_core::Result<DependencyProperty> {
+        Self::IControlStatics(|this| unsafe {
+            let mut result__=core::mem::zeroed();
+            (windows_core::Interface::vtable(this).FontSizeProperty)(windows_core::Interface::as_raw(this),&mut result__)
+                .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+
+    pub(crate) fn FontFamilyProperty() -> windows_core::Result<DependencyProperty> {
+        Self::IControlStatics(|this| unsafe {
+            let mut result__=core::mem::zeroed();
+            (windows_core::Interface::vtable(this).FontFamilyProperty)(windows_core::Interface::as_raw(this),&mut result__)
+                .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+
+    pub(crate) fn ForegroundProperty() -> windows_core::Result<DependencyProperty> {
+        Self::IControlStatics(|this| unsafe {
+            let mut result__=core::mem::zeroed();
+            (windows_core::Interface::vtable(this).ForegroundProperty)(windows_core::Interface::as_raw(this),&mut result__)
+                .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+
     pub(crate) fn IsEnabledProperty() -> windows_core::Result<DependencyProperty> {
         Self::IControlStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
@@ -8675,13 +8699,13 @@ pub struct IControlStatics_Vtbl {
     IsFocusEngagementEnabledProperty: usize,
     IsFocusEngagedProperty: usize,
     RequiresPointerProperty: usize,
-    FontSizeProperty: usize,
-    FontFamilyProperty: usize,
+    pub FontSizeProperty: unsafe extern "system" fn(*mut core::ffi::c_void,*mut *mut core::ffi::c_void)->windows_core::HRESULT,
+    pub FontFamilyProperty: unsafe extern "system" fn(*mut core::ffi::c_void,*mut *mut core::ffi::c_void)->windows_core::HRESULT,
     FontWeightProperty: usize,
     FontStyleProperty: usize,
     FontStretchProperty: usize,
     CharacterSpacingProperty: usize,
-    ForegroundProperty: usize,
+    pub ForegroundProperty: unsafe extern "system" fn(*mut core::ffi::c_void,*mut *mut core::ffi::c_void)->windows_core::HRESULT,
     IsTextScaleFactorEnabledProperty: usize,
     pub IsEnabledProperty: unsafe extern "system" fn(
         *mut core::ffi::c_void,

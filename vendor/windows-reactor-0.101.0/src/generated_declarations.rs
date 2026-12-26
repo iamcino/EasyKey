@@ -2147,6 +2147,19 @@ impl TextBox {
         let declaration = Declaration::new(ObjectType::TextBox);
         Self(declaration)
     }
+    pub fn resource_overrides(mut self, value: ResourceOverrides) -> Self {
+        self.0=self.0.property(PropertyId::Resources,PropertyValue::ResourceOverrides(value));self
+    }
+    pub fn font_family(mut self, value: impl AsRef<str>) -> Self {
+        self.0=self.0.property(PropertyId::FontFamily,PropertyValue::String(Rc::from(value.as_ref())));self
+    }
+    pub fn font_size(mut self,value:f64)->Self{
+        assert!(value.is_finite()&&value>0.);
+        self.0=self.0.property(PropertyId::FontSize,PropertyValue::F64(value));self
+    }
+    pub fn foreground(mut self,value: impl Into<Brush>)->Self{
+        self.0=self.0.property(PropertyId::Foreground,PropertyValue::Brush(value.into()));self
+    }
     pub fn placeholder_text(mut self, placeholder_text: impl AsRef<str>) -> Self {
         self.0 = self.0.property(
             PropertyId::PlaceholderText,
@@ -4453,6 +4466,12 @@ impl ToggleButton {
     pub fn new() -> Self {
         let declaration = Declaration::new(ObjectType::ToggleButton);
         Self(declaration)
+    }
+    pub fn padding(mut self,value:impl Into<Thickness>)->Self{
+        let value=value.into();assert!(value.is_finite_non_negative());self.0=self.0.property(PropertyId::Padding,PropertyValue::Thickness(value));self
+    }
+    pub fn is_tab_stop(mut self,value:bool)->Self{
+        self.0=self.0.property(PropertyId::IsTabStop,PropertyValue::Bool(value));self
     }
     pub fn is_checked(mut self, is_checked: impl Into<Option<bool>>) -> Self {
         self.0 = self.0.property(

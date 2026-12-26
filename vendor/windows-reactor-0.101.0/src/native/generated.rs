@@ -2915,6 +2915,11 @@ impl GeneratedHandle {
             (ObjectType::TextBlock, PropertyId::TextAlignment) => {
                 (native::TextBlock::TextAlignmentProperty, Conversion::Value)
             }
+            (ObjectType::TextBox, PropertyId::FontSize) => (native::Control::FontSizeProperty, Conversion::Value),
+            (ObjectType::TextBox, PropertyId::FontFamily) => (native::Control::FontFamilyProperty, Conversion::FontFamily),
+            (ObjectType::TextBox, PropertyId::Foreground) => (native::Control::ForegroundProperty, Conversion::Value),
+            (ObjectType::ToggleButton, PropertyId::Padding) => (native::Control::PaddingProperty, Conversion::Value),
+            (ObjectType::ToggleButton, PropertyId::IsTabStop) => (native::UIElement::IsTabStopProperty, Conversion::Value),
             (ObjectType::TextBox, PropertyId::PlaceholderText) => {
                 (native::TextBox::PlaceholderTextProperty, Conversion::Value)
             }

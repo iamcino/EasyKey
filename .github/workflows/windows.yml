@@ -42,6 +42,29 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked --manifest-path crates/easykey-ui-winui3/Cargo.toml --features winui3 --all-targets
       - run: cargo check --locked -p easykey2 --features winui3
+      - run: cargo check --locked -p easykey2
+      - run: cargo test --locked -p easykey2 --features winui3 --lib convert::tests::window_projection_matches_detected_and_explicit_encodings
+      - name: Build framework-dependent WinUI trial
+        run: cargo build --locked -p easykey2 --features winui3 --profile trial
+      - name: Build screenshot fixture
+        run: cargo build --locked --manifest-path crates/easykey-ui-winui3/Cargo.toml --features winui3 --example screens
+      - name: Prepare test package (not a release)
+        shell: pwsh
+        run: |
+          $dest = "winui3-trial/EasyKey/2.1.0"
+          New-Item -ItemType Directory -Force $dest, "winui3-trial/fixture" | Out-Null
+          Copy-Item target/trial/easykey2.exe "$dest/EasyKey.exe"
+          Copy-Item target/trial/fonts "$dest/fonts" -Recurse
+          Copy-Item crates/easykey-ui-winui3/target/debug/examples/screens.exe "winui3-trial/fixture/screens.exe"
+          Copy-Item crates/easykey-ui-winui3/target/debug/examples/fonts "winui3-trial/fixture/fonts" -Recurse
+          Copy-Item crates/easykey-ui-winui3/tools/capture-stage2.ps1 "winui3-trial/fixture/"
+          Copy-Item crates/easykey-ui-winui3/pr21-review.md "winui3-trial/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EasyKey-WinUI3-trial-${{ github.sha }}
+          path: winui3-trial/
+          if-no-files-found: error
+          retention-days: 14
   changes:
     if: github.event_name != 'pull_request' || github.head_ref != 'trial/ui-winui3' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest

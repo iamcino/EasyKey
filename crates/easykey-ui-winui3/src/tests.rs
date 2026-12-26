@@ -51,6 +51,7 @@ fn physical_size_matches_windows_scale() {
             dark: false,
             clear: false,
             tray: false,
+            content_only: false,
             contrast: None,
             scale,
             text_scale: 1.,
@@ -82,6 +83,7 @@ fn cpu_clips_shadows_and_keeps_the_selected_state() {
         text_scale: 1.,
         clear: false,
         tray: false,
+        content_only: false,
         contrast: None,
         width: 64,
         height: 40,
@@ -107,6 +109,7 @@ fn tray_cpu_has_zero_alpha_outside_the_card() {
             text_scale: 1.,
             clear: true,
             tray: true,
+            content_only: false,
             contrast: None,
             width: 368,
             height: 312,
@@ -134,6 +137,7 @@ fn text_geometry_and_core_surface_share_logical_scale() {
         text_scale: 2.,
         clear: false,
         tray: false,
+        content_only: false,
         contrast: None,
         width: 880,
         height: 1056,
@@ -145,4 +149,56 @@ fn text_geometry_and_core_surface_share_logical_scale() {
     let (at, shape) = &canvas.layers[0];
     assert_eq!(*at, [60., 300.]);
     assert_eq!((shape.width, shape.height), (256., 72.));
+}
+
+#[test]
+fn scrolling_material_layer_is_clear_away_from_surfaces() {
+    let mut canvas = Canvas {
+        scale: 1.,
+        text_scale: 1.,
+        clear: false,
+        tray: false,
+        content_only: true,
+        contrast: None,
+        width: 120,
+        height: 160,
+        dark: false,
+        kind: Kind::Porcelain,
+        layers: vec![],
+    };
+    canvas.layer(Part::Card, [24, 30, 72, 48], false, false);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(canvas.cpu().unwrap()))
+        .read_info()
+        .unwrap();
+    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+    reader.next_frame(&mut rgba).unwrap();
+    assert_eq!(rgba[3], 0);
+    assert!(rgba[(54 * 120 + 60) * 4 + 3] > 0);
+}
+#[test]
+fn native_window_slots_keep_settings_and_auxiliary_windows_separate() {
+    use crate::Page;
+    for p in [
+        Page::Home,
+        Page::Settings,
+        Page::Apps,
+        Page::Shortcuts,
+        Page::Words,
+        Page::Advanced,
+        Page::About,
+        Page::System,
+        Page::Appearance,
+        Page::ConfirmReset,
+        Page::WordList,
+    ] {
+        assert_eq!(p.slot(), 0);
+    }
+    let ids = [
+        Page::Tray.slot(),
+        Page::Convert.slot(),
+        Page::HotkeySwitch.slot(),
+        Page::HotkeyConvert.slot(),
+        Page::Welcome.slot(),
+    ];
+    assert_eq!(ids, [1, 2, 3, 4, 5]);
 }

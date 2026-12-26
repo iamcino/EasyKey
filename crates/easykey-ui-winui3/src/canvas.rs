@@ -14,6 +14,7 @@ pub struct Canvas {
     pub text_scale: f32,
     pub clear: bool,
     pub tray: bool,
+    pub content_only: bool,
     pub contrast: Option<[[u8; 3]; 4]>,
     pub width: u32,
     pub height: u32,
@@ -56,7 +57,7 @@ impl Canvas {
             self.dark,
             self.scale,
         );
-        if self.tray && self.clear {
+        if self.content_only || self.tray && self.clear {
             pixels.data.fill([0; 4]);
         }
         for ([x, y], shape) in &self.layers {
@@ -123,6 +124,17 @@ impl Renderer {
             card,
         })
     }
+    /// Independent texture/swap chain, same D3D12 device; the fixed ground
+    /// does not allocate a second adapter or prewarm duplicate materials.
+    pub fn fork(&self) -> Self {
+        Self {
+            card: self.card.clone(),
+            painter: Painter::on(self.card.clone()),
+            chain: None,
+            waiting: None,
+            warmed: true,
+        }
+    }
     pub fn paint(&mut self, canvas: &Canvas) -> Result<Paint, Box<dyn Error>> {
         match self.painter.ready(canvas.kind) {
             Some(true) => {
@@ -176,7 +188,7 @@ impl Renderer {
                 width: canvas.width as f32,
                 height: canvas.height as f32,
                 scale: canvas.scale,
-                ground: if canvas.tray && canvas.clear {
+                ground: if canvas.content_only || canvas.tray && canvas.clear {
                     Ground::None
                 } else if canvas.clear {
                     Ground::Clear(0.5)

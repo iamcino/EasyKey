@@ -1,0 +1,205 @@
+use super::*;
+#[derive(Default)]
+pub(in crate::ui) struct ConvertModel {
+    pub(in crate::ui) source: String,
+    pub(in crate::ui) result: String,
+    pub(in crate::ui) from: i32,
+    pub(in crate::ui) to: i32,
+    pub(in crate::ui) letter_case: i32,
+    pub(in crate::ui) strip: bool,
+    pub(in crate::ui) found: i32,
+    pub(in crate::ui) revision: u64,
+    pub(in crate::ui) copied: bool,
+}
+impl ConvertModel {
+    pub(in crate::ui) fn swap(&mut self) {
+        let from = if self.from > 0 {
+            self.from - 1
+        } else {
+            self.found.max(0)
+        };
+        self.from = if self.to == 3 { 1 } else { self.to + 1 };
+        self.to = from;
+        if !self.result.is_empty() {
+            self.source = self.result.clone();
+        }
+    }
+}
+fn picker(l: &mut Layout, r: [i32; 4], labels: &[&str], selected: i32, which: u8) {
+    let [x, y, w, h] = r;
+    layer(l, Part::Well, r, false, false, 2, None);
+    let kw = (w - 14 - (labels.len() as i32 - 1) * 4) / labels.len() as i32;
+    for (i, label) in labels.iter().enumerate() {
+        let k = [x + 7 + i as i32 * (kw + 4), y + 6, kw, h - 13];
+        l.button(
+            k,
+            label,
+            Msg::ConvertChoice(which, i as i32),
+            Some(selected == i as i32),
+        );
+        if let Some((_, q)) = l.canvas.layers.last_mut() {
+            q.seed = i as u32 + 3;
+        }
+    }
+}
+pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
+    let t = |a, b| tr(s, a, b);
+    title_bar::draw(s, l);
+    card::draw(l, [24, 52, 378, 400]);
+    card::draw(l, [454, 52, 378, 400]);
+    text(
+        l,
+        [36, 57, 160, 28],
+        t("Từ", "From"),
+        16.,
+        600,
+        TextAlignment::Left,
+        false,
+    );
+    text(
+        l,
+        [466, 57, 160, 28],
+        t("Sang", "To"),
+        16.,
+        600,
+        TextAlignment::Left,
+        false,
+    );
+    let names = ["Unicode", "TCVN3", "VNI Windows", t("Tổ hợp", "Combining")];
+    if m.from == 0 && m.found >= 0 && !m.source.is_empty() {
+        text(
+            l,
+            [180, 57, 210, 28],
+            &format!(
+                "{} {}",
+                t("Nhận ra:", "Found:"),
+                names[m.found.clamp(0, 3) as usize]
+            ),
+            12.,
+            400,
+            TextAlignment::Right,
+            true,
+        );
+    }
+    picker(
+        l,
+        [36, 91, 354, 45],
+        &[t("Tự động", "Auto"), "Unicode", "TCVN3", "VNI"],
+        m.from,
+        0,
+    );
+    picker(
+        l,
+        [466, 91, 354, 45],
+        &["Unicode", "TCVN3", "VNI", t("Tổ hợp", "Combining")],
+        m.to,
+        1,
+    );
+    material_field::draw(
+        l,
+        [36, 144, 354, 254],
+        t("Dán văn bản vào đây", "Paste text here"),
+        &m.source,
+        0,
+        true,
+        false,
+    );
+    material_field::draw(
+        l,
+        [466, 144, 354, 254],
+        t("Kết quả", "Result"),
+        &m.result,
+        1,
+        true,
+        true,
+    );
+    if !m.source.is_empty() {
+        l.button(
+            [244, 406, 74, 36],
+            t("Xoá", "Clear"),
+            Msg::Paste(String::new()),
+            Some(false),
+        );
+    }
+    l.button(
+        [325, 406, 65, 36],
+        t("Dán", "Paste"),
+        Msg::Event(Action::ClipboardPaste),
+        Some(false),
+    );
+    l.button(
+        [717, 406, 103, 36],
+        if m.copied {
+            t("Đã chép", "Copied")
+        } else {
+            t("Sao chép", "Copy")
+        },
+        Msg::Event(Action::ClipboardCopy(m.result.clone())),
+        Some(true),
+    );
+    layer(l, Part::Key, [410, 235, 36, 36], false, false, 3, None);
+    material_row::icon(l, [418, 243, 20, 20], "convert");
+    hit(
+        l,
+        [410, 235, 36, 36],
+        t("Đảo chiều", "Swap"),
+        Msg::ConvertSwap,
+    );
+    text(
+        l,
+        [24, 466, 73, 45],
+        t("Kiểu chữ", "Case"),
+        14.,
+        500,
+        TextAlignment::Left,
+        false,
+    );
+    picker(
+        l,
+        [97, 466, 560, 45],
+        &[
+            t("Giữ nguyên", "As is"),
+            t("CHỮ HOA", "UPPERCASE"),
+            t("chữ thường", "lowercase"),
+            t("Hoa Đầu Từ", "Title Case"),
+            t("Hoa đầu câu", "Sentence case"),
+        ],
+        m.letter_case,
+        2,
+    );
+    text(
+        l,
+        [675, 466, 107, 45],
+        t("Bỏ dấu", "Remove marks"),
+        14.,
+        500,
+        TextAlignment::Right,
+        false,
+    );
+    material_switch::draw(
+        l,
+        [790, 476, 46, 26],
+        t("Bỏ dấu", "Remove marks"),
+        m.strip,
+        Msg::ConvertChoice(3, i32::from(!m.strip)),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn swap_uses_detected_encoding_and_combining_as_unicode() {
+        let mut m = ConvertModel {
+            source: "a".into(),
+            result: "b".into(),
+            from: 0,
+            to: 3,
+            found: 2,
+            ..Default::default()
+        };
+        m.swap();
+        assert_eq!((m.from, m.to), (1, 2));
+        assert_eq!(m.source, "b");
+    }
+}

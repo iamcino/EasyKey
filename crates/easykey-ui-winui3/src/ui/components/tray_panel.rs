@@ -1,12 +1,26 @@
 use super::*;
-pub(in crate::ui) fn height(s: &State) -> u32 {
-    (380 + if s.note.is_empty() { 0 } else { 40 } + if s.version.is_empty() { 0 } else { 120 }
+pub(in crate::ui) fn height(s: &State, choice: Option<&'static str>) -> u32 {
+    (extra(s, choice)
+        + 380
+        + if s.note.is_empty() { 0 } else { 40 }
+        + if s.version.is_empty() { 0 } else { 120 }
         - if s.two_modes { 45 } else { 0 }) as u32
 }
-pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
+fn extra(s: &State, choice: Option<&'static str>) -> i32 {
+    if choice == Some("news") {
+        s.version_notes
+            .iter()
+            .map(|n| font_metrics::wrap_lines(n, 12., 400, 272.) * 17 + 4)
+            .sum::<i32>()
+            + 6
+    } else {
+        0
+    }
+}
+pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layout) {
     let note = if s.note.is_empty() { 0 } else { 12 }; // source header: 76px or 88px
-    let h =
-        316 + note + if s.version.is_empty() { 0 } else { 120 } - if s.two_modes { 45 } else { 0 };
+    let h = 316 + note + extra(s, choice) + if s.version.is_empty() { 0 } else { 120 }
+        - if s.two_modes { 45 } else { 0 };
     layer(l, Part::Card, [24, 24, 320, h], false, false, 7, None);
     layer(l, Part::Scene, [24, 24, 320, 75], false, false, 1, Some(0.));
     text(
@@ -31,10 +45,23 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
         );
     }
     let mut y = 100 + note;
-    for (n, i) in modes(s).into_iter().enumerate() {
-        if s.mode == i {
-            layer(l, Part::Well, [32, y, 304, 44], false, false, 8, None);
-        }
+    let choices = modes(s);
+    let index = |i| choices.iter().position(|m| *m == i).unwrap_or(0) as f32;
+    let mark = if let Some((old, at)) = l.mode_slide {
+        index(old) + (index(s.mode) - index(old)) * at
+    } else {
+        index(s.mode)
+    };
+    layer(
+        l,
+        Part::Well,
+        [32, y + (45. * mark).round() as i32, 304, 44],
+        false,
+        false,
+        8,
+        None,
+    );
+    for (n, i) in choices.into_iter().enumerate() {
         l.button(
             [42, y + 6, 36, 32],
             ["V", "EV", "E"][i as usize],
@@ -91,29 +118,58 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
             true,
         );
         if !s.version_notes.is_empty() {
+            let label = tr(s, "Có gì mới", "What is new");
             text(
                 l,
                 [128, y + 35, 140, 24],
-                tr(s, "Có gì mới", "What is new"),
+                label,
                 12.,
                 400,
                 TextAlignment::Left,
                 true,
             );
+            material_row::icon(l, [246, y + 41, 12, 12], "down");
+            hit(
+                l,
+                [122, y + 35, 150, 24],
+                label,
+                Msg::Choice(if choice == Some("news") {
+                    None
+                } else {
+                    Some("news")
+                }),
+            );
+        }
+        let ex = extra(s, choice);
+        if ex > 0 {
+            let mut ny = y + 64;
+            for note in &s.version_notes {
+                let h = font_metrics::wrap_lines(note, 12., 400, 272.) * 17 + 4;
+                text(
+                    l,
+                    [40, ny, 288, h],
+                    &format!("•  {note}"),
+                    12.,
+                    400,
+                    TextAlignment::Left,
+                    false,
+                );
+                ny += h;
+            }
         }
         l.button(
-            [40, y + 62, 142, 36],
-            tr(s, "Cập nhật", "Update"),
-            Msg::Event(Action::UpdateNow),
-            Some(true),
-        );
-        l.button(
-            [186, y + 62, 142, 36],
+            [112, y + 72 + ex, 92, 36],
             tr(s, "Để sau", "Later"),
             Msg::Event(Action::UpdateLater),
             Some(false),
         );
-        y += 120;
+        l.button(
+            [212, y + 72 + ex, 116, 36],
+            tr(s, "Cập nhật", "Update"),
+            Msg::Event(Action::UpdateNow),
+            Some(true),
+        );
+        y += 120 + ex;
     }
     material_row::draw(
         l,

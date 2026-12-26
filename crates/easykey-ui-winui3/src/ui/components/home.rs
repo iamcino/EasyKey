@@ -14,7 +14,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
     let y = 40 + h + 14;
     card::draw(
         l,
-        [24, y, 392, 271 + if choice.is_some() { 102 } else { 0 }],
+        [24, y, 392, 271 + if choice.is_some() { 116 } else { 0 }],
     );
     let mut row = y + 3;
     material_row::draw(
@@ -41,7 +41,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
     );
     row += 44
         + if choice == Some("input_method") {
-            102
+            116
         } else {
             0
         };
@@ -55,7 +55,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         s.encoding,
         choice == Some("encoding"),
     );
-    row += 44 + if choice == Some("encoding") { 102 } else { 0 };
+    row += 44 + if choice == Some("encoding") { 116 } else { 0 };
     let count = if s.shortcut_count.is_empty() {
         format!("{} {}", s.pairs.len(), tr(s, "mục", "items"))
     } else {

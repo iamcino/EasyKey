@@ -271,31 +271,50 @@ fn without_marks(letter: char) -> char {
     }
 }
 
-/// Keeps the result in the window in step with the text and the choices.
-pub fn wire(ui: &ConvertWindow) {
+/// The same pure conversion for the Slint and native WinUI shells.
+pub fn compute(
+    text: &str,
+    from_index: i32,
+    to_index: i32,
+    letter_case: i32,
+    strip_marks: bool,
+) -> (String, i32) {
     const ENCODINGS: [Encoding; 3] = [Encoding::Unicode, Encoding::Tcvn3, Encoding::VniWindows];
     let pick = |index: i32| usize::try_from(index).ok().and_then(|at| ENCODINGS.get(at));
+    let from = pick(from_index - 1)
+        .copied()
+        .unwrap_or_else(|| detect(text));
+    let to = match to_index {
+        3 => CodeTable::UnicodeCombining,
+        to => code_table(pick(to).copied().unwrap_or_default()),
+    };
+    let shown = restyle(decode(text, from), letter_case, strip_marks);
+    (
+        convert_code_table(&shown, to),
+        if text.is_empty() {
+            -1
+        } else {
+            ENCODINGS
+                .iter()
+                .position(|e| *e == from)
+                .map_or(-1, |i| i as i32)
+        },
+    )
+}
+/// Keeps the result in the window in step with the text and the choices.
+pub fn wire(ui: &ConvertWindow) {
     let weak = ui.as_weak();
     ui.on_convert(move || {
         let Some(ui) = weak.upgrade() else { return };
-        let text = ui.get_source();
-        let from = pick(ui.get_from() - 1).copied();
-        let from = from.unwrap_or_else(|| detect(&text));
-        let to = match ui.get_to() {
-            3 => CodeTable::UnicodeCombining,
-            to => code_table(pick(to).copied().unwrap_or_default()),
-        };
-        let shown = restyle(
-            decode(&text, from),
+        let (result, found) = compute(
+            &ui.get_source(),
+            ui.get_from(),
+            ui.get_to(),
             ui.get_letter_case(),
             ui.get_strip_marks(),
         );
-        ui.set_result(convert_code_table(&shown, to).into());
-        let found = ENCODINGS.iter().position(|encoding| *encoding == from);
-        ui.set_found(match found {
-            Some(at) if !text.is_empty() => at as i32,
-            _ => -1,
-        });
+        ui.set_result(result.into());
+        ui.set_found(found);
     });
 }
 
@@ -305,6 +324,15 @@ mod tests {
 
     const TEXT: &str = "Cộng hoà xã hội chủ nghĩa Việt Nam, Độc lập - Tự do - Hạnh phúc. \
         Ngoài trời gió thổi, chị ấy vẫn đợi người bạn cũ ở quán nước 24/7.";
+
+    #[test]
+    fn window_projection_matches_detected_and_explicit_encodings() {
+        let coded = encode("Việt Nam", Encoding::VniWindows);
+        assert_eq!(compute(&coded, 0, 0, 0, false), ("Việt Nam".into(), 2));
+        assert_eq!(compute(&coded, 3, 0, 1, false), ("VIỆT NAM".into(), 2));
+        assert_eq!(compute("Việt Nam", 1, 0, 0, true), ("Viet Nam".into(), 0));
+        assert_eq!(compute("", 0, 0, 0, false), (String::new(), -1));
+    }
 
     #[test]
     fn every_letter_survives_a_round_trip() {

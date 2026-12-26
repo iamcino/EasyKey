@@ -1,4 +1,5 @@
 # Run in an interactive Windows 11 console on the 200% monitor, with no RDP.
+# Full 228-image matrix; historical filename retained for the stage-2 package.
 # A real screen capture, not PrintWindow or a CPU-generated surrogate.
 # Does NOT change wallpaper, settings, or the repository; set solid RGB 128,128,128
 # and explicitly select 200% display scaling before starting. Keep the window visible.
@@ -28,7 +29,7 @@ $exe = (Resolve-Path $ScreensExe).Path
 $root = [IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Force -Path "$root/anh-vi","$root/anh-en" | Out-Null
 $materials = @("porcelain","glass","paper","ink")
-$variants = @("page0","note","tray","tray-note","tray-new")
+$variants = @("page0","page1","page2","page3","page4","page5","page6","page7","page9","note","new","refused","shortcuts","convert","keys","welcome","tray","tray-note","tray-new")
 foreach ($lang in @("vi","en")) {
   foreach ($i in 0..3) {
     foreach ($dark in @("light","dark")) {
@@ -41,6 +42,8 @@ foreach ($lang in @("vi","en")) {
         if ($variant -like "tray*") { $args += "tray" }
         if ($variant -like "*note") { $args += "note" }
         if ($variant -eq "tray-new") { $args += "new" }
+        if ($variant -match "^page[1-9]$" -or $variant -in @("new","refused","shortcuts","convert","keys","welcome")) { $args += $variant }
+
         # Reference glass main window uses opaque material; real desktop
         # transparency is tested separately and must not use this flag.
         if ($i -eq 1 -and $variant -notlike "tray*") { $args += "opaque" }
@@ -48,6 +51,9 @@ foreach ($lang in @("vi","en")) {
           "tray" { @(736,760) }
           "tray-note" { @(736,840) }
           "tray-new" { @(736,1000) }
+          "convert" { @(1720,1120) }
+          "keys" { @(840,500) }
+          "welcome" { @(1280,1156) }
           default { @(880,1056) }
         }
         $name = "$i-$dark-$variant"

@@ -12,6 +12,17 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Porcelain, false, "settings") => {
             include_bytes!("icons/porcelain-light-settings.png")
         }
+        (Kind::Porcelain, false, "words") => include_bytes!("icons/porcelain-light-words.png"),
+        (Kind::Porcelain, false, "apps") => include_bytes!("icons/porcelain-light-apps.png"),
+        (Kind::Porcelain, false, "appearance") => {
+            include_bytes!("icons/porcelain-light-appearance.png")
+        }
+        (Kind::Porcelain, false, "power") => include_bytes!("icons/porcelain-light-power.png"),
+        (Kind::Porcelain, false, "info") => include_bytes!("icons/porcelain-light-info.png"),
+        (Kind::Porcelain, false, "trash") => include_bytes!("icons/porcelain-light-trash.png"),
+        (Kind::Porcelain, false, "chevron-left") => {
+            include_bytes!("icons/porcelain-light-chevron-left.png")
+        }
         (Kind::Porcelain, false, "chevron-right") => {
             include_bytes!("icons/porcelain-light-chevron-right.png")
         }
@@ -31,6 +42,17 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Porcelain, true, "bolt") => include_bytes!("icons/porcelain-dark-bolt.png"),
         (Kind::Porcelain, true, "convert") => include_bytes!("icons/porcelain-dark-convert.png"),
         (Kind::Porcelain, true, "settings") => include_bytes!("icons/porcelain-dark-settings.png"),
+        (Kind::Porcelain, true, "words") => include_bytes!("icons/porcelain-dark-words.png"),
+        (Kind::Porcelain, true, "apps") => include_bytes!("icons/porcelain-dark-apps.png"),
+        (Kind::Porcelain, true, "appearance") => {
+            include_bytes!("icons/porcelain-dark-appearance.png")
+        }
+        (Kind::Porcelain, true, "power") => include_bytes!("icons/porcelain-dark-power.png"),
+        (Kind::Porcelain, true, "info") => include_bytes!("icons/porcelain-dark-info.png"),
+        (Kind::Porcelain, true, "trash") => include_bytes!("icons/porcelain-dark-trash.png"),
+        (Kind::Porcelain, true, "chevron-left") => {
+            include_bytes!("icons/porcelain-dark-chevron-left.png")
+        }
         (Kind::Porcelain, true, "chevron-right") => {
             include_bytes!("icons/porcelain-dark-chevron-right.png")
         }
@@ -48,6 +70,15 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Glass, false, "bolt") => include_bytes!("icons/glass-light-bolt.png"),
         (Kind::Glass, false, "convert") => include_bytes!("icons/glass-light-convert.png"),
         (Kind::Glass, false, "settings") => include_bytes!("icons/glass-light-settings.png"),
+        (Kind::Glass, false, "words") => include_bytes!("icons/glass-light-words.png"),
+        (Kind::Glass, false, "apps") => include_bytes!("icons/glass-light-apps.png"),
+        (Kind::Glass, false, "appearance") => include_bytes!("icons/glass-light-appearance.png"),
+        (Kind::Glass, false, "power") => include_bytes!("icons/glass-light-power.png"),
+        (Kind::Glass, false, "info") => include_bytes!("icons/glass-light-info.png"),
+        (Kind::Glass, false, "trash") => include_bytes!("icons/glass-light-trash.png"),
+        (Kind::Glass, false, "chevron-left") => {
+            include_bytes!("icons/glass-light-chevron-left.png")
+        }
         (Kind::Glass, false, "chevron-right") => {
             include_bytes!("icons/glass-light-chevron-right.png")
         }
@@ -63,6 +94,13 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Glass, true, "bolt") => include_bytes!("icons/glass-dark-bolt.png"),
         (Kind::Glass, true, "convert") => include_bytes!("icons/glass-dark-convert.png"),
         (Kind::Glass, true, "settings") => include_bytes!("icons/glass-dark-settings.png"),
+        (Kind::Glass, true, "words") => include_bytes!("icons/glass-dark-words.png"),
+        (Kind::Glass, true, "apps") => include_bytes!("icons/glass-dark-apps.png"),
+        (Kind::Glass, true, "appearance") => include_bytes!("icons/glass-dark-appearance.png"),
+        (Kind::Glass, true, "power") => include_bytes!("icons/glass-dark-power.png"),
+        (Kind::Glass, true, "info") => include_bytes!("icons/glass-dark-info.png"),
+        (Kind::Glass, true, "trash") => include_bytes!("icons/glass-dark-trash.png"),
+        (Kind::Glass, true, "chevron-left") => include_bytes!("icons/glass-dark-chevron-left.png"),
         (Kind::Glass, true, "chevron-right") => {
             include_bytes!("icons/glass-dark-chevron-right.png")
         }
@@ -76,6 +114,15 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Paper, false, "bolt") => include_bytes!("icons/paper-light-bolt.png"),
         (Kind::Paper, false, "convert") => include_bytes!("icons/paper-light-convert.png"),
         (Kind::Paper, false, "settings") => include_bytes!("icons/paper-light-settings.png"),
+        (Kind::Paper, false, "words") => include_bytes!("icons/paper-light-words.png"),
+        (Kind::Paper, false, "apps") => include_bytes!("icons/paper-light-apps.png"),
+        (Kind::Paper, false, "appearance") => include_bytes!("icons/paper-light-appearance.png"),
+        (Kind::Paper, false, "power") => include_bytes!("icons/paper-light-power.png"),
+        (Kind::Paper, false, "info") => include_bytes!("icons/paper-light-info.png"),
+        (Kind::Paper, false, "trash") => include_bytes!("icons/paper-light-trash.png"),
+        (Kind::Paper, false, "chevron-left") => {
+            include_bytes!("icons/paper-light-chevron-left.png")
+        }
         (Kind::Paper, false, "chevron-right") => {
             include_bytes!("icons/paper-light-chevron-right.png")
         }
@@ -91,6 +138,13 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Paper, true, "bolt") => include_bytes!("icons/paper-dark-bolt.png"),
         (Kind::Paper, true, "convert") => include_bytes!("icons/paper-dark-convert.png"),
         (Kind::Paper, true, "settings") => include_bytes!("icons/paper-dark-settings.png"),
+        (Kind::Paper, true, "words") => include_bytes!("icons/paper-dark-words.png"),
+        (Kind::Paper, true, "apps") => include_bytes!("icons/paper-dark-apps.png"),
+        (Kind::Paper, true, "appearance") => include_bytes!("icons/paper-dark-appearance.png"),
+        (Kind::Paper, true, "power") => include_bytes!("icons/paper-dark-power.png"),
+        (Kind::Paper, true, "info") => include_bytes!("icons/paper-dark-info.png"),
+        (Kind::Paper, true, "trash") => include_bytes!("icons/paper-dark-trash.png"),
+        (Kind::Paper, true, "chevron-left") => include_bytes!("icons/paper-dark-chevron-left.png"),
         (Kind::Paper, true, "chevron-right") => {
             include_bytes!("icons/paper-dark-chevron-right.png")
         }
@@ -104,6 +158,13 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Ink, false, "bolt") => include_bytes!("icons/ink-light-bolt.png"),
         (Kind::Ink, false, "convert") => include_bytes!("icons/ink-light-convert.png"),
         (Kind::Ink, false, "settings") => include_bytes!("icons/ink-light-settings.png"),
+        (Kind::Ink, false, "words") => include_bytes!("icons/ink-light-words.png"),
+        (Kind::Ink, false, "apps") => include_bytes!("icons/ink-light-apps.png"),
+        (Kind::Ink, false, "appearance") => include_bytes!("icons/ink-light-appearance.png"),
+        (Kind::Ink, false, "power") => include_bytes!("icons/ink-light-power.png"),
+        (Kind::Ink, false, "info") => include_bytes!("icons/ink-light-info.png"),
+        (Kind::Ink, false, "trash") => include_bytes!("icons/ink-light-trash.png"),
+        (Kind::Ink, false, "chevron-left") => include_bytes!("icons/ink-light-chevron-left.png"),
         (Kind::Ink, false, "chevron-right") => include_bytes!("icons/ink-light-chevron-right.png"),
         (Kind::Ink, false, "chevron-down") => include_bytes!("icons/ink-light-chevron-down.png"),
         (Kind::Ink, false, "checkmark") => include_bytes!("icons/ink-light-checkmark.png"),
@@ -115,6 +176,13 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Ink, true, "bolt") => include_bytes!("icons/ink-dark-bolt.png"),
         (Kind::Ink, true, "convert") => include_bytes!("icons/ink-dark-convert.png"),
         (Kind::Ink, true, "settings") => include_bytes!("icons/ink-dark-settings.png"),
+        (Kind::Ink, true, "words") => include_bytes!("icons/ink-dark-words.png"),
+        (Kind::Ink, true, "apps") => include_bytes!("icons/ink-dark-apps.png"),
+        (Kind::Ink, true, "appearance") => include_bytes!("icons/ink-dark-appearance.png"),
+        (Kind::Ink, true, "power") => include_bytes!("icons/ink-dark-power.png"),
+        (Kind::Ink, true, "info") => include_bytes!("icons/ink-dark-info.png"),
+        (Kind::Ink, true, "trash") => include_bytes!("icons/ink-dark-trash.png"),
+        (Kind::Ink, true, "chevron-left") => include_bytes!("icons/ink-dark-chevron-left.png"),
         (Kind::Ink, true, "chevron-right") => include_bytes!("icons/ink-dark-chevron-right.png"),
         (Kind::Ink, true, "chevron-down") => include_bytes!("icons/ink-dark-chevron-down.png"),
         (Kind::Ink, true, "checkmark") => include_bytes!("icons/ink-dark-checkmark.png"),
@@ -129,6 +197,17 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Christmas, false, "convert") => include_bytes!("icons/christmas-light-convert.png"),
         (Kind::Christmas, false, "settings") => {
             include_bytes!("icons/christmas-light-settings.png")
+        }
+        (Kind::Christmas, false, "words") => include_bytes!("icons/christmas-light-words.png"),
+        (Kind::Christmas, false, "apps") => include_bytes!("icons/christmas-light-apps.png"),
+        (Kind::Christmas, false, "appearance") => {
+            include_bytes!("icons/christmas-light-appearance.png")
+        }
+        (Kind::Christmas, false, "power") => include_bytes!("icons/christmas-light-power.png"),
+        (Kind::Christmas, false, "info") => include_bytes!("icons/christmas-light-info.png"),
+        (Kind::Christmas, false, "trash") => include_bytes!("icons/christmas-light-trash.png"),
+        (Kind::Christmas, false, "chevron-left") => {
+            include_bytes!("icons/christmas-light-chevron-left.png")
         }
         (Kind::Christmas, false, "chevron-right") => {
             include_bytes!("icons/christmas-light-chevron-right.png")
@@ -149,6 +228,17 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Christmas, true, "bolt") => include_bytes!("icons/christmas-dark-bolt.png"),
         (Kind::Christmas, true, "convert") => include_bytes!("icons/christmas-dark-convert.png"),
         (Kind::Christmas, true, "settings") => include_bytes!("icons/christmas-dark-settings.png"),
+        (Kind::Christmas, true, "words") => include_bytes!("icons/christmas-dark-words.png"),
+        (Kind::Christmas, true, "apps") => include_bytes!("icons/christmas-dark-apps.png"),
+        (Kind::Christmas, true, "appearance") => {
+            include_bytes!("icons/christmas-dark-appearance.png")
+        }
+        (Kind::Christmas, true, "power") => include_bytes!("icons/christmas-dark-power.png"),
+        (Kind::Christmas, true, "info") => include_bytes!("icons/christmas-dark-info.png"),
+        (Kind::Christmas, true, "trash") => include_bytes!("icons/christmas-dark-trash.png"),
+        (Kind::Christmas, true, "chevron-left") => {
+            include_bytes!("icons/christmas-dark-chevron-left.png")
+        }
         (Kind::Christmas, true, "chevron-right") => {
             include_bytes!("icons/christmas-dark-chevron-right.png")
         }
@@ -166,6 +256,13 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Tet, false, "bolt") => include_bytes!("icons/tet-light-bolt.png"),
         (Kind::Tet, false, "convert") => include_bytes!("icons/tet-light-convert.png"),
         (Kind::Tet, false, "settings") => include_bytes!("icons/tet-light-settings.png"),
+        (Kind::Tet, false, "words") => include_bytes!("icons/tet-light-words.png"),
+        (Kind::Tet, false, "apps") => include_bytes!("icons/tet-light-apps.png"),
+        (Kind::Tet, false, "appearance") => include_bytes!("icons/tet-light-appearance.png"),
+        (Kind::Tet, false, "power") => include_bytes!("icons/tet-light-power.png"),
+        (Kind::Tet, false, "info") => include_bytes!("icons/tet-light-info.png"),
+        (Kind::Tet, false, "trash") => include_bytes!("icons/tet-light-trash.png"),
+        (Kind::Tet, false, "chevron-left") => include_bytes!("icons/tet-light-chevron-left.png"),
         (Kind::Tet, false, "chevron-right") => include_bytes!("icons/tet-light-chevron-right.png"),
         (Kind::Tet, false, "chevron-down") => include_bytes!("icons/tet-light-chevron-down.png"),
         (Kind::Tet, false, "checkmark") => include_bytes!("icons/tet-light-checkmark.png"),
@@ -177,6 +274,13 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Tet, true, "bolt") => include_bytes!("icons/tet-dark-bolt.png"),
         (Kind::Tet, true, "convert") => include_bytes!("icons/tet-dark-convert.png"),
         (Kind::Tet, true, "settings") => include_bytes!("icons/tet-dark-settings.png"),
+        (Kind::Tet, true, "words") => include_bytes!("icons/tet-dark-words.png"),
+        (Kind::Tet, true, "apps") => include_bytes!("icons/tet-dark-apps.png"),
+        (Kind::Tet, true, "appearance") => include_bytes!("icons/tet-dark-appearance.png"),
+        (Kind::Tet, true, "power") => include_bytes!("icons/tet-dark-power.png"),
+        (Kind::Tet, true, "info") => include_bytes!("icons/tet-dark-info.png"),
+        (Kind::Tet, true, "trash") => include_bytes!("icons/tet-dark-trash.png"),
+        (Kind::Tet, true, "chevron-left") => include_bytes!("icons/tet-dark-chevron-left.png"),
         (Kind::Tet, true, "chevron-right") => include_bytes!("icons/tet-dark-chevron-right.png"),
         (Kind::Tet, true, "chevron-down") => include_bytes!("icons/tet-dark-chevron-down.png"),
         (Kind::Tet, true, "checkmark") => include_bytes!("icons/tet-dark-checkmark.png"),
@@ -188,6 +292,15 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Cinder, false, "bolt") => include_bytes!("icons/cinder-light-bolt.png"),
         (Kind::Cinder, false, "convert") => include_bytes!("icons/cinder-light-convert.png"),
         (Kind::Cinder, false, "settings") => include_bytes!("icons/cinder-light-settings.png"),
+        (Kind::Cinder, false, "words") => include_bytes!("icons/cinder-light-words.png"),
+        (Kind::Cinder, false, "apps") => include_bytes!("icons/cinder-light-apps.png"),
+        (Kind::Cinder, false, "appearance") => include_bytes!("icons/cinder-light-appearance.png"),
+        (Kind::Cinder, false, "power") => include_bytes!("icons/cinder-light-power.png"),
+        (Kind::Cinder, false, "info") => include_bytes!("icons/cinder-light-info.png"),
+        (Kind::Cinder, false, "trash") => include_bytes!("icons/cinder-light-trash.png"),
+        (Kind::Cinder, false, "chevron-left") => {
+            include_bytes!("icons/cinder-light-chevron-left.png")
+        }
         (Kind::Cinder, false, "chevron-right") => {
             include_bytes!("icons/cinder-light-chevron-right.png")
         }
@@ -203,6 +316,15 @@ pub(super) fn bytes(kind: Kind, dark: bool, name: &str) -> Option<&'static [u8]>
         (Kind::Cinder, true, "bolt") => include_bytes!("icons/cinder-dark-bolt.png"),
         (Kind::Cinder, true, "convert") => include_bytes!("icons/cinder-dark-convert.png"),
         (Kind::Cinder, true, "settings") => include_bytes!("icons/cinder-dark-settings.png"),
+        (Kind::Cinder, true, "words") => include_bytes!("icons/cinder-dark-words.png"),
+        (Kind::Cinder, true, "apps") => include_bytes!("icons/cinder-dark-apps.png"),
+        (Kind::Cinder, true, "appearance") => include_bytes!("icons/cinder-dark-appearance.png"),
+        (Kind::Cinder, true, "power") => include_bytes!("icons/cinder-dark-power.png"),
+        (Kind::Cinder, true, "info") => include_bytes!("icons/cinder-dark-info.png"),
+        (Kind::Cinder, true, "trash") => include_bytes!("icons/cinder-dark-trash.png"),
+        (Kind::Cinder, true, "chevron-left") => {
+            include_bytes!("icons/cinder-dark-chevron-left.png")
+        }
         (Kind::Cinder, true, "chevron-right") => {
             include_bytes!("icons/cinder-dark-chevron-right.png")
         }

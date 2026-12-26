@@ -111,6 +111,8 @@ fn main() -> Result<(), slint::PlatformError> {
     };
 
     let shell = Rc::new(ShellState::load(store));
+    #[cfg(all(windows, feature = "winui3"))]
+    winui::bind_shell(shell.clone());
     #[cfg(windows)]
     if !smoke {
         take_setup_choices(&shell);
@@ -183,8 +185,23 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     let hotkey_dialog = Rc::new(RefCell::new(None::<HeldHotkeyDialog>));
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "winui3")))]
     wire_hotkey_capture(&ui, shell.clone(), hotkey_dialog.clone());
+    #[cfg(all(windows, feature = "winui3"))]
+    {
+        let weak = ui.as_weak();
+        ui.on_change_switch_keys(move || {
+            if let Some(ui) = weak.upgrade() {
+                winui::show_page(&ui, easykey_ui_winui3::Page::HotkeySwitch);
+            }
+        });
+        let weak = ui.as_weak();
+        ui.on_change_convert_keys(move || {
+            if let Some(ui) = weak.upgrade() {
+                winui::show_page(&ui, easykey_ui_winui3::Page::HotkeyConvert);
+            }
+        });
+    }
     let _hotkey_dialog_keepalive = hotkey_dialog.clone();
 
     #[cfg(windows)]
@@ -432,7 +449,7 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(windows)]
     let _updater = (!smoke).then(|| easykey2::update_win::Updater::start(&ui, shell.clone()));
     let show_settings = force_settings || onboarding_complete;
-    let mut onboarding = if show_settings {
+    let mut onboarding = if show_settings || cfg!(all(windows, feature = "winui3")) {
         None
     } else {
         #[cfg(windows)]
@@ -465,7 +482,11 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
         ui.set_legacy_found(easykey2::legacy_file().is_some());
         #[cfg(all(windows, feature = "winui3"))]
-        winui::show(&ui, false);
+        if show_settings {
+            winui::show(&ui, false);
+        } else {
+            winui::show_page(&ui, easykey_ui_winui3::Page::Welcome);
+        }
         #[cfg(not(all(windows, feature = "winui3")))]
         ui.show()?;
     }
@@ -662,6 +683,13 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
             ) {
                 if let Some(ui) = weak.upgrade() {
                     winui::show(&ui, action == TrayAction::TogglePanel);
+                }
+                return;
+            }
+            #[cfg(feature = "winui3")]
+            if action == TrayAction::ConvertText {
+                if let Some(ui) = weak.upgrade() {
+                    winui::show_page(&ui, easykey_ui_winui3::Page::Convert);
                 }
                 return;
             }
@@ -1095,7 +1123,7 @@ fn open_hotkey_capture(
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "winui3")))]
 fn wire_hotkey_capture(
     settings_window: &SettingsWindow,
     shell: Rc<ShellState<easykey2::settings::registry::RegistrySettingsStore>>,

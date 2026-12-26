@@ -6,15 +6,7 @@ fn main() -> windows_core::Result<()> {
     let dark = has("dark");
     let english = has("en");
     let state = State {
-        page: if has("tray") {
-            Page::Tray
-        } else if has("appearance") {
-            Page::Appearance
-        } else if has("shortcuts") {
-            Page::Shortcuts
-        } else {
-            Page::Home
-        },
+        page: if has("tray"){Page::Tray}else if has("page9"){Page::Settings}else if has("page1"){Page::Shortcuts}else if has("page2"){Page::Apps}else if has("appearance")||has("page3"){Page::Appearance}else if has("page4")||has("new")||has("refused"){Page::System}else if has("page5"){Page::Advanced}else if has("page6"){Page::About}else if has("page7"){Page::Words}else if has("shortcuts"){Page::ShortcutList}else if has("convert"){Page::Convert}else if has("keys"){Page::HotkeySwitch}else if has("welcome"){Page::Welcome}else{Page::Home},
         material: ["porcelain", "glass", "paper", "ink"]
             .iter()
             .position(|n| has(n))
@@ -28,7 +20,7 @@ fn main() -> windows_core::Result<()> {
         text_scale: text_scale(),
         reduced_motion: has("still"),
         contrast: has("contrast").then_some([[32; 3], [255; 3], [142, 227, 240], [38, 59, 80]]),
-        switch_keys: if has("reference") {
+        switch_keys: if has("keys") {"Alt+Z".into()} else if has("reference") {
             "Ctrl + Alt + Shift".into()
         } else {
             "Ctrl + Shift".into()
@@ -38,7 +30,7 @@ fn main() -> windows_core::Result<()> {
         } else {
             String::new()
         },
-        version: if has("new") {
+        version: if has("new") || has("refused") {
             "2.0.1".into()
         } else {
             String::new()
@@ -68,6 +60,17 @@ fn main() -> windows_core::Result<()> {
                 .map(|i| (format!("ek{i}"), format!("EasyKey · {i}")))
                 .collect()
         },
+        season:has("reference"),
+        season_kind:4,
+        flags:[("app_known",true),("tray_icon",true),("start_with_windows",true),("choose_keyboard",true),("warn_other_ime",true),("auto_update",true),("per_app_mode",true),("switch_notice",true),("correct_previous",true),("smart_typing",true),("esc_restore",true)].into_iter().collect(),
+        values:[
+            ("active_app_name","Google Chrome".into()),("input_path","TSF".into()),
+            ("app_version","2.0.0".into()),("game_count",if english{"0 items".into()}else{"0 mục".into()}),
+            ("off_count",if english{"0 items".into()}else{"0 mục".into()}),("word_count",if english{"0 words".into()}else{"0 từ".into()}),
+            ("learned_count",if english{"0 words".into()}else{"0 từ".into()}),
+            ("update_status",if english{"Not checked yet".into()}else{"Chưa kiểm tra".into()}),
+            ("version_problem",if has("refused"){"Chữ ký của file tải về không khớp nên EasyKey đã xoá file. Chưa có gì bị thay đổi.".into()}else{String::new()})
+        ].into_iter().collect(),
         ..Default::default()
     };
     let reference = has("reference");
@@ -93,6 +96,30 @@ fn main() -> windows_core::Result<()> {
                     s.dark = i == 2 || (i == 0 && dark);
                 }
                 Action::Bool("shortcuts_enabled", v) => s.enabled = v,
+                Action::Bool("only_two_modes", v) => s.two_modes = v,
+                Action::Bool(k, v) => {
+                    s.flags.insert(k, v);
+                }
+                Action::UseHere(i) => s.app_use = i,
+                Action::ConvertText { .. } | Action::ClipboardCopy(_) | Action::ClipboardPaste => {} // conversion fixture stays empty; actual app wires conversion
+                Action::HotkeySave(convert, text) => {
+                    if convert {
+                        s.convert_keys = text;
+                    } else {
+                        s.switch_keys = text;
+                    }
+                    if let Some(h) = port.borrow().as_ref() {
+                        h.hotkey_result(None);
+                    }
+                }
+                Action::OpenPage(page) => {
+                    if let Some(h) = port.borrow().as_ref() {
+                        let mut next = s.clone();
+                        next.page = page;
+                        h.another(next);
+                    }
+                }
+
                 Action::Add(a, b) => s.pairs.push((a, b)),
                 Action::Edit(old, a, b) => {
                     if let Some(p) = s.pairs.iter_mut().find(|p| p.0 == old) {
@@ -100,7 +127,7 @@ fn main() -> windows_core::Result<()> {
                     }
                 }
                 Action::Remove(old) => s.pairs.retain(|p| p.0 != old),
-                a => eprintln!("Shell callback {a:?}"),
+                _ => {}
             }
             if reference {
                 s.shortcut_count = if s.english {

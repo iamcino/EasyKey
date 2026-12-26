@@ -1328,6 +1328,7 @@ dependencies = [
  "cino-ui",
  "png 0.18.1",
  "pollster",
+ "ttf-parser",
  "wgpu",
  "windows",
  "windows-core 0.101.0",

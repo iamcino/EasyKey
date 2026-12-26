@@ -11,7 +11,7 @@ pub(super) fn draw(l: &mut Layout, right: i32, y: i32, keys: &str) {
             "Ctrl" => 39,
             "Alt" => 34,
             "Shift" => 44,
-            _ => 26.max(16 + t.chars().count() as i32 * 7),
+            _ => 26.max(16 + font_metrics::advance(t, 11.5, 500).ceil() as i32),
         })
         .collect();
     let mut x = right - widths.iter().sum::<i32>() - 3 * (keys.len().saturating_sub(1) as i32);
