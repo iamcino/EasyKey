@@ -1,3 +1,5 @@
+use easykey_install::package::file_sha256;
+use easykey_install::packed::pack;
 use std::path::PathBuf;
 
 fn main() {
@@ -45,10 +47,13 @@ fn write_package() {
                     let file = std::fs::read(&path)
                         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
                     let packed = out.join(format!("{name}.packed"));
-                    std::fs::write(&packed, pack(&file)).unwrap();
+                    let (bytes, code) = pack(&file).unwrap();
+                    std::fs::write(&packed, bytes).unwrap();
                     let size = file.len();
+                    let sha256 = file_sha256(&path).unwrap();
                     format!(
-                        "({name:?}, Packed {{ bytes: include_bytes!({packed:?}), size: {size} }}),"
+                        "({name:?}, Packed {{ bytes: include_bytes!({packed:?}), size: {size}, \
+                         sha256: {sha256:?}, code: Code::{code:?} }}),"
                     )
                 })
                 .collect();
@@ -61,16 +66,6 @@ fn write_package() {
         format!("const PACKAGE: Option<Package<'static>> = {package};\n"),
     )
     .unwrap();
-}
-
-#[cfg(windows)]
-fn pack(file: &[u8]) -> Vec<u8> {
-    easykey_install::win::packed::pack(file).expect("the compression in Windows")
-}
-
-#[cfg(not(windows))]
-fn pack(_: &[u8]) -> Vec<u8> {
-    panic!("an installer is built on Windows")
 }
 
 /// The icon and the names that Windows shows for the file.

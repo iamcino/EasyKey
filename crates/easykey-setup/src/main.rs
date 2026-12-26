@@ -28,11 +28,11 @@ mod app {
         ADMIN_START_ARG, MACHINE_INSTALL_ARG as MACHINE_INSTALL, MATERIALS, NORMAL_START_ARG,
         QUIET_UPDATE_ARG, SEASONS, THEMES, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
     };
+    #[allow(unused_imports)] // Without a package there is nothing to unpack.
+    use easykey_install::packed::{Code, Packed};
     use easykey_install::win::admin_start::{self, Task};
     use easykey_install::win::instance::{self, quit_shell};
     use easykey_install::win::machine::{self, Failure, Package};
-    #[allow(unused_imports)] // Without a package there is nothing to unpack.
-    use easykey_install::win::packed::Packed;
     use easykey_install::win::user;
     use easykey_setup::{Lang, Material, SetupState, SetupWindow, Theme};
     use slint::ComponentHandle;
@@ -330,6 +330,10 @@ mod app {
             (_, Some(Failure::NotStarted)) => (
                 "Bản mới đã cài nhưng chưa mở được. Hãy mở EasyKey từ menu Start.",
                 "The new version is installed but did not open. Open EasyKey from the Start menu.",
+            ),
+            (_, Some(Failure::Damaged)) => (
+                "File cài bị hỏng. Hãy tải lại rồi thử lại.",
+                "This installer is damaged. Download it again.",
             ),
             _ if removal => (
                 "Hãy đóng các ứng dụng đang mở rồi thử lại.",

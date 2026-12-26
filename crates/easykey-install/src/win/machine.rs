@@ -6,19 +6,20 @@
 //! free at once, so installing again before a restart is safe.
 
 use super::fetch::WinHttp;
-use super::packed::Packed;
 use super::signature::Authenticode;
 use super::user::log_update;
 use super::{admin_start, known_folder, link, quoted, registry, Wide};
 use crate::manifest::{package_file, pinned_thumbprints};
 use crate::names::*;
 use crate::package;
+use crate::packed::Packed;
 use registry::Value;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::core::{GUID, PCWSTR};
+use windows::Win32::Foundation::E_NOTIMPL;
 use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
@@ -53,6 +54,8 @@ pub enum Failure {
     NotStarted = 9,
     /// The update task got no package that it may run.
     Download = 10,
+    /// The installer itself is damaged.
+    Damaged = 11,
 }
 
 impl Failure {
@@ -66,6 +69,7 @@ impl Failure {
             Self::StillRunning,
             Self::NotStarted,
             Self::Download,
+            Self::Damaged,
         ]
         .into_iter()
         .find(|failure| *failure as u32 == code)
@@ -125,7 +129,7 @@ pub fn install(package: &Package, setup: &Path, icon: Option<u32>) -> Result<(),
         .iter()
         .map(|(name, file)| Ok((*name, file.unpack()?)))
         .collect::<io::Result<Vec<_>>>()
-        .map_err(files)?;
+        .map_err(|_| Failure::Damaged)?;
     let root = install_root().map_err(files)?;
     sweep_leftovers();
     let folder = root.join(package.version);
@@ -294,7 +298,8 @@ fn remove_registration() {
 }
 
 /// Asks Windows, in this process, whether the keyboard at `tip` is usable.
-/// Call it from a process that did not do the registration.
+/// Call it from a process that did not do the registration. Windows answers
+/// every question; what only Wine leaves out (`E_NOTIMPL`) is no failure.
 pub fn verify_registration(tip: &Path) -> io::Result<()> {
     let wrong = |what: &str| io::Error::other(what.to_string());
     if registered_tip().as_deref() != Some(tip) {
@@ -307,11 +312,18 @@ pub fn verify_registration(tip: &Path) -> io::Result<()> {
         let profiles: ITfInputProcessorProfiles =
             CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
         for (language, profile) in [(LANGID_VI, PROFILE_VI), (LANGID_EN, PROFILE_EN)] {
-            profiles.GetLanguageProfileDescription(&clsid, language, &GUID::from_u128(profile))?;
+            let profile = GUID::from_u128(profile);
+            match profiles.GetLanguageProfileDescription(&clsid, language, &profile) {
+                Err(error) if error.code() != E_NOTIMPL => return Err(error.into()),
+                _ => {}
+            }
         }
         let categories: ITfCategoryMgr =
             CoCreateInstance(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)?;
-        let items = categories.EnumItemsInCategory(&GUID_TFCAT_TIP_KEYBOARD)?;
+        let items = match categories.EnumItemsInCategory(&GUID_TFCAT_TIP_KEYBOARD) {
+            Err(error) if error.code() == E_NOTIMPL => return Ok(()),
+            items => items?,
+        };
         loop {
             let mut item = [GUID::zeroed()];
             let mut count = 0;

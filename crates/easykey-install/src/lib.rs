@@ -8,6 +8,7 @@ pub mod legacy;
 pub mod manifest;
 pub mod names;
 pub mod package;
+pub mod packed;
 mod task;
 pub mod today;
 

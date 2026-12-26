@@ -70,10 +70,10 @@ jobs:
           fi
           git diff --name-only "$before" HEAD | grep -vE '^Cargo\.(toml|lock)$' > files || true
           # Our own version is no change; a dependency is. Cino UI draws the
-          # windows and types nothing.
+          # windows and lzma-rust2 unpacks the installer: neither types.
           rest() {
             git show "$1:Cargo.toml" | sed '/^version = /d'
-            git show "$1:Cargo.lock" | awk 'BEGIN { RS = "" } !/name = "(cino-ui|easykey[a-z0-9-]*)"/'
+            git show "$1:Cargo.lock" | awk 'BEGIN { RS = "" } !/name = "(cino-ui|lzma-rust2|easykey[a-z0-9-]*)"/'
           }
           [ "$(rest "$before")" = "$(rest HEAD)" ] || echo dependencies >> files
           cat files
