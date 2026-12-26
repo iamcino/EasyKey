@@ -288,6 +288,7 @@ impl Tip_Impl {
     /// a sentence or to the end of a word, and no host tells of that.
     fn look_before_caret(&self, context: &ITfContext) {
         if !self.session.borrow().asks_what_is_before() {
+            crate::ipc::report_trouble("diag not asked", 0);
             return;
         }
         let session: ITfEditSession = BeforeSession {
@@ -301,6 +302,15 @@ impl Tip_Impl {
             let before: &BeforeSession = session.as_impl();
             before.text.take()
         };
+        crate::ipc::report_trouble(
+            "diag read",
+            found.as_ref().map_or(-1, |(text, in_word)| {
+                let spaces = text.chars().filter(|c| c.is_whitespace()).count();
+                let marks = text.chars().filter(|c| !c.is_ascii()).count();
+                let end = text.chars().last().map_or(0, |c| c.is_alphabetic() as usize + 1);
+                (text.chars().count() * 0x10000 + spaces * 0x1000 + marks * 0x100 + end * 0x10 + *in_word as usize) as i32
+            }),
+        );
         if let Some((text, in_word)) = found {
             self.session.borrow_mut().caret_is_after(&text, in_word);
         }
@@ -826,6 +836,7 @@ impl Tip_Impl {
         match plan {
             KeyPlan::Pass => {
                 // Once per key: the probe may be all we see of it.
+                crate::ipc::report_trouble("diag pass", vk as i32 + ((probe as i32) << 8));
                 if probe {
                     if let Ok(mut session) = self.session.try_borrow_mut() {
                         session.pass(key);
@@ -871,6 +882,7 @@ impl Tip_Impl {
                 let looked_up = self.session.borrow().is_looked_up();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().feed(key);
+                crate::ipc::report_trouble("diag fed", matches!(action, SessionAction::Reopen { .. }) as i32);
                 if let Some(word) = self.session.borrow_mut().take_restored() {
                     crate::ipc::report_restored(word);
                 }

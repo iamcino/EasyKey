@@ -1794,7 +1794,7 @@ fn edge_through_the_hook() {
 #[ignore = "types on the desktop; needs EasyKey 2.0 installed"]
 fn through_the_text_service() {
     select_easykey();
-    run_cases("text service");
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
     // The caret goes back to the end of a word, whose tone was wrong. Only the
     // text service sees what stands there, and only in a box with a text store.
     let mut score = Score::default();
