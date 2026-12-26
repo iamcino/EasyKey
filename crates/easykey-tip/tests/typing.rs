@@ -1407,7 +1407,7 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
   const context = "EditContext" in window ? new EditContext() : null;
   const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText][field];
   const tell = () => document.title = ["form", field, emptied, composed,
-    written().replaceAll("\u00a0", " ").replaceAll("\n", "/")].join("|");
+    written().replaceAll("\u00a0", " ").replaceAll("\n", "/"), ""].join("|");
   addEventListener("input", tell);
   addEventListener("compositionstart", () => { composed++; tell(); });
   chat.addEventListener("keydown", e => {
@@ -1448,6 +1448,7 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
     composed = 0;
     tell();
   });
+  addEventListener("mousedown", e => { if (field == 0 || field == 3) e.preventDefault(); });
   addEventListener("click", () => {
     if (field == 0) plain.setSelectionRange(4, 4);
     if (field != 3) return;
@@ -1491,6 +1492,8 @@ app.whenReady().then(() => new BrowserWindow({ width: 800, height: 600 }).loadFi
 /// Part `at` of the title of the page.
 fn electron_says(at: usize) -> String {
     let title = title_of(unsafe { GetForegroundWindow() });
+    // It ends in a sign, or it would lose a space at the end.
+    let title = title.strip_suffix('|').unwrap_or(&title);
     title.splitn(5, '|').nth(at).unwrap_or("").to_owned()
 }
 
