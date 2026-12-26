@@ -22,6 +22,9 @@ pub struct Canvas {
     pub kind: Kind,
     pub layers: Vec<([f32; 2], Surface)>,
     pub scene_opacity: f32,
+    /// The scrollable body is composited into the fixed window on the GPU,
+    /// not presented as a second transparent WinUI external surface.
+    pub body: Option<(u32, Box<Canvas>)>,
 }
 impl Canvas {
     pub fn layer(&mut self, part: Part, [x, y, w, h]: [i32; 4], on: bool, press: bool) {
@@ -54,6 +57,15 @@ impl Canvas {
         ));
     }
     pub fn cpu(&self) -> Result<Vec<u8>, Box<dyn Error>> {
+        let pixels = self.cpu_pixels();
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, pixels.width, pixels.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(pixels.data.as_flattened())?;
+        Ok(bytes)
+    }
+    fn cpu_pixels(&self) -> Pixels {
         let mut pixels: Pixels = material::ground(
             self.kind,
             self.width as f32,
@@ -90,14 +102,11 @@ impl Canvas {
                 );
             }
         }
-        let mut bytes = Vec::new();
-        let mut encoder = png::Encoder::new(&mut bytes, pixels.width, pixels.height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder
-            .write_header()?
-            .write_image_data(pixels.data.as_flattened())?;
-        Ok(bytes)
+        if let Some((header, body)) = &self.body {
+            let body = body.cpu_pixels();
+            composite(&mut pixels, &body, [0., *header as f32 * self.scale], 1.);
+        }
+        pixels
     }
     // The tray's Frame is just its shadow. Paint the material within the rounded
     // frame, including the scene and its opacity, then the one-DIP outline.
@@ -192,6 +201,24 @@ fn composite(dest: &mut Pixels, src: &Pixels, at: [f32; 2], opacity: f32) {
 mod frame_tests {
     use super::*;
     #[test]
+    fn body_composites_inside_fixed_viewport() {
+        let mut base = Canvas {
+            kind: Kind::Porcelain, dark: false, clear: false, tray: false,
+            content_only: false, contrast: None, scale: 1., text_scale: 1.,
+            width: 440, height: 528, layers: vec![], scene_opacity: 1., body: None,
+        };
+        let original = base.cpu_pixels();
+        let mut body = base.clone();
+        body.height = 456;
+        body.content_only = true;
+        // A card partially scrolled above the body must never cover the fixed header.
+        body.layer(Part::Card, [24, -30, 392, 100], false, false);
+        base.body = Some((72, Box::new(body)));
+        let combined = base.cpu_pixels();
+        assert_eq!(&combined.data[..72 * 440], &original.data[..72 * 440]);
+        assert_ne!(combined.data[90 * 440 + 40], original.data[90 * 440 + 40]);
+    }
+    #[test]
     fn rounded_tray_ground_and_scene_opacity() {
         for kind in [Kind::Ink, Kind::Glass] {
             let mut canvas = Canvas {
@@ -207,6 +234,7 @@ mod frame_tests {
                 height: 380,
                 layers: vec![],
                 scene_opacity: 1.,
+                body: None,
             };
             canvas.layer(Part::Frame, [24, 24, 320, 316], false, false);
             canvas.layers[0].1.radius = 14.;
@@ -231,6 +259,7 @@ pub enum Paint {
 pub struct Renderer {
     card: Card,
     painter: Painter,
+    body_painter: Option<Painter>,
     chain: Option<(wgpu::Extent3d, super::IDXGISwapChain1)>,
     waiting: Option<(Kind, Instant)>,
     warmed: bool,
@@ -241,6 +270,7 @@ impl Renderer {
         let card = super::open_card()?;
         Ok(Self {
             painter: Painter::on(card.clone()),
+            body_painter: None,
             chain: None,
             waiting: None,
             warmed: false,
@@ -248,21 +278,21 @@ impl Renderer {
             card,
         })
     }
-    /// Independent texture/swap chain, same D3D12 device; the fixed ground
-    /// does not allocate a second adapter or prewarm duplicate materials.
-    pub fn fork(&self) -> Self {
-        Self {
-            card: self.card.clone(),
-            painter: Painter::on(self.card.clone()),
-            chain: None,
-            waiting: None,
-            warmed: true,
-            tray_picture: None,
-        }
+    pub fn invalidate_chain(&mut self) {
+        self.chain = None;
     }
     pub fn paint(&mut self, canvas: &Canvas) -> Result<Paint, Box<dyn Error>> {
-        match self.painter.ready(canvas.kind) {
-            Some(true) => {
+        let ready = self.painter.ready(canvas.kind);
+        let body_ready = if canvas.body.is_some() {
+            self.body_painter
+                .get_or_insert_with(|| Painter::on(self.card.clone()))
+                .ready(canvas.kind)
+        } else {
+            self.body_painter = None;
+            Some(true)
+        };
+        match (ready, body_ready) {
+            (Some(true), Some(true)) => {
                 self.waiting = None;
                 if !self.warmed {
                     self.warmed = true;
@@ -279,8 +309,8 @@ impl Renderer {
                     }
                 }
             }
-            Some(false) => return Err("material pipeline failed".into()),
-            None => {
+            (Some(false), _) | (_, Some(false)) => return Err("material pipeline failed".into()),
+            _ => {
                 if self.waiting.is_none_or(|(kind, _)| kind != canvas.kind) {
                     self.waiting = Some((canvas.kind, Instant::now()));
                     // The caller may detach the old composition chain while
@@ -379,6 +409,27 @@ impl Renderer {
                     });
                 }
             }
+        }
+        // A separate Painter keeps the clipped body texture alive while the
+        // main painter composites it. Both use the same device/queue.
+        let body_texture = if let Some((_, body)) = &canvas.body {
+            let body_items: Vec<_> = body.layers.iter().map(|(at, q)| Item {
+                at: *at,
+                alpha: 1.,
+                what: What::Surface(*q),
+            }).collect();
+            Some(self.body_painter.as_mut().unwrap().draw(&Window {
+                kind: body.kind, dark: body.dark, width: body.width as f32,
+                height: body.height as f32, scale: body.scale,
+                ground: Ground::None, items: &body_items,
+            }).ok_or("Body painter returned no texture")?)
+        } else { None };
+        if let (Some((header, body)), Some(texture)) = (&canvas.body, &body_texture) {
+            items.push(Item {
+                at: [0., *header as f32],
+                alpha: 1.,
+                what: What::Picture { texture, size: [body.width as f32, body.height as f32] },
+            });
         }
         let texture = self
             .painter

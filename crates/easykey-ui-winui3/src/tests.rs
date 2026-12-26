@@ -80,6 +80,7 @@ fn physical_size_matches_windows_scale() {
             height: 528,
             layers: vec![],
             scene_opacity: 1.,
+            body: None,
         };
         let decoder = png::Decoder::new(std::io::Cursor::new(c.cpu().unwrap()));
         let data = decoder.read_info().unwrap();
@@ -111,6 +112,7 @@ fn cpu_clips_shadows_and_keeps_the_selected_state() {
         height: 40,
         layers: vec![],
         scene_opacity: 1.,
+            body: None,
     };
     c.layer(Part::Key, [0, 0, 64, 40], false, false);
     let off = c.cpu().unwrap();
@@ -138,6 +140,7 @@ fn tray_cpu_has_zero_alpha_outside_the_card() {
             height: 312,
             layers: vec![],
             scene_opacity: 1.,
+            body: None,
         };
         c.layer(Part::Card, [24, 24, 320, 264], false, false);
         let bytes = c.cpu().unwrap();
@@ -169,6 +172,7 @@ fn text_geometry_and_core_surface_share_logical_scale() {
         kind: Kind::Paper,
         layers: vec![],
         scene_opacity: 1.,
+            body: None,
     };
     canvas.layer(Part::Well, [30, 150, 128, 36], false, false);
     let (at, shape) = &canvas.layers[0];
@@ -191,6 +195,7 @@ fn scrolling_material_layer_is_clear_away_from_surfaces() {
         kind: Kind::Porcelain,
         layers: vec![],
         scene_opacity: 1.,
+            body: None,
     };
     canvas.layer(Part::Card, [24, 30, 72, 48], false, false);
     let mut reader = png::Decoder::new(std::io::Cursor::new(canvas.cpu().unwrap()))
@@ -244,6 +249,7 @@ fn ink_wells_are_omitted_centrally() {
         height: 380,
         layers: vec![],
         scene_opacity: 1.,
+            body: None,
     };
     c.layer(Part::Well, [24, 24, 320, 44], false, false);
     assert!(c.layers.is_empty());

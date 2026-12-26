@@ -186,16 +186,28 @@ jobs:
           path: winui3-benchmark/
           if-no-files-found: error
           retention-days: 14
+      - name: Verify actual GPU cards across all seven materials
+        id: gpu_cards
+        if: steps.runtime.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:EASYKEY_TEST_WARP='1'
+          & crates/easykey-ui-winui3/tools/capture-stage2.ps1 -ScreensExe winui3-evidence/ci-fixture/screens.exe -OutputDir winui3-evidence/gpu-cards -Variants page0,reset,file -Languages vi -RequireGpu -CiFallback -GpuCheckpoint *>&1 | Tee-Object winui3-evidence/gpu-cards.log
+          $rows=@(Import-Csv winui3-evidence/gpu-cards/capture-status.csv)
+          if ($rows.Count -ne 42 -or @($rows|Where-Object {$_.capture -ne 'success' -or $_.render -ne 'GPU' -or $_.error}).Count) { throw 'GPU card checkpoint failed' }
       - name: Attempt comparative performance probe against released EasyKey 2.1.0
         id: perf
-        if: steps.benchmark.outcome == 'success'
+        # Review 10 step 1 only: resume the probe after GPU cards and position corrections.
+        if: ${{ false }}
         continue-on-error: true
         shell: pwsh
         run: |
           & winui3-benchmark/run-measure.ps1 -OutputDir winui3-evidence/probe-results -Runs 1 -CiProbe
       - name: Capture actual WinUI windows on WARP (200% or 100% diagnostic)
         id: capture
-        if: steps.runtime.outcome == 'success'
+        # Full matrix follows review 10 position corrections.
+        if: ${{ false }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -235,6 +247,7 @@ jobs:
           @"
           display preparation: ${{ steps.display.outcome }}
           runtime: ${{ steps.runtime.outcome }}
+          GPU card checkpoint: ${{ steps.gpu_cards.outcome }}
           capture: ${{ steps.capture.outcome }}
           compare: ${{ steps.compare.outcome }}
           trial release build: ${{ steps.release_trial.outcome }}
@@ -257,7 +270,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          if ('${{ steps.capture.outcome }}' -ne 'success' -or '${{ steps.compare.outcome }}' -ne 'success' -or '${{ steps.perf.outcome }}' -ne 'success' -or '${{ steps.benchmark.outcome }}' -ne 'success') {
+          if ('${{ steps.gpu_cards.outcome }}' -ne 'success' -or '${{ steps.capture.outcome }}' -ne 'success' -or '${{ steps.compare.outcome }}' -ne 'success' -or '${{ steps.perf.outcome }}' -ne 'success' -or '${{ steps.benchmark.outcome }}' -ne 'success') {
             throw 'Review 9 evidence checkpoint not established; inspect artifact logs. Do not implement C or merge.'
           }
   changes:

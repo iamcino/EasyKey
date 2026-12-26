@@ -16,7 +16,8 @@ param(
     [switch]$LiveGlass,
     [string]$ReferenceDir,
     [switch]$RequireGpu,
-    [switch]$CiFallback
+    [switch]$CiFallback,
+    [switch]$GpuCheckpoint
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -60,7 +61,7 @@ foreach ($lang in $Languages) {
     if ($OnlyMaterials -and $materials[$i] -notin $OnlyMaterials) { continue }
     foreach ($dark in @("light","dark")) {
       # Match the 4 English material/color combinations present in the ZIP.
-      if (-not $ReferenceDir -and ($i -ge 4 -or ($lang -eq "en" -and $dark -ne (@("light","dark","light","dark")[$i])))) { continue }
+      if (-not $ReferenceDir -and !$GpuCheckpoint -and ($i -ge 4 -or ($lang -eq "en" -and $dark -ne (@("light","dark","light","dark")[$i])))) { continue }
       $selected = if ($ReferenceDir) {
         Get-ChildItem "$ReferenceDir/anh-$lang/$i-$dark-*.webp" | ForEach-Object {$_.BaseName -replace "^$i-$dark-",""} | Where-Object { -not $explicitVariants -or $_ -in $Variants }
       } else { $variants }
@@ -99,7 +100,7 @@ foreach ($lang in $Languages) {
         $stdout = "$root/logs/$lang-$name.stdout.txt"
         $env:EASYKEY_LOG_PRESENT = '1'
         $p = $null
-        $record=[ordered]@{language=$lang;name=$name;dpi=$null;capture="failed";text="not run";error=$null}
+        $record=[ordered]@{language=$lang;name=$name;dpi=$null;capture="failed";render="unknown";cardContrast=$null;text="not run";error=$null}
         try {
           $p = Start-Process -FilePath $exe -ArgumentList $fixtureArgs -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) -RedirectStandardError $stderr -RedirectStandardOutput $stdout -PassThru
           $deadline = (Get-Date).AddSeconds(45)
@@ -121,12 +122,13 @@ foreach ($lang in $Languages) {
             do {
               $gpuLog=[string](Get-Content $stderr -Raw -ErrorAction SilentlyContinue)
               if($gpuLog -match 'DX12 unavailable|pipeline failed|CPU:') {throw "GPU failed: $name; $gpuLog"}
-              if($gpuLog -match 'Present OK'){$presentSeen=$true;break}
+              if($gpuLog -match 'Present OK' -and @($gpuLog -split '\r?\n' | Where-Object {$_ -match '^SURFACE (GPU attached|CPU )'} | Select-Object -Last 1) -match 'SURFACE GPU attached'){$presentSeen=$true;break}
               $p.Refresh()
               if($p.HasExited){throw "Sample exited waiting for DX12 present: $name"}
               Start-Sleep -Milliseconds 250
             } until ((Get-Date) -gt $deadline)
-            if (!$presentSeen) {throw "No actual DX12 present: $name (window $title / $class)"}
+            if (!$presentSeen) {throw "No attached GPU surface: $name (window $title / $class)"}
+            Start-Sleep -Milliseconds 300
           }
           $old = [ScreenCaptureStage2]::SetThreadDpiAwarenessContext([IntPtr](-4))
           try {
@@ -194,10 +196,35 @@ foreach ($lang in $Languages) {
               $g = [Drawing.Graphics]::FromImage($bmp)
               try { $g.CopyFromScreen($pt.x,$pt.y,0,0,[Drawing.Size]::new($w,$height)) }
               finally { $g.Dispose() }
+              # Determine the renderer actually visible now, not merely any earlier Present.
+              $surface=@(([string](Get-Content $stderr -Raw -ErrorAction SilentlyContinue)) -split '\r?\n' | Where-Object {$_ -match '^SURFACE (GPU attached|CPU )'} | Select-Object -Last 1)
+              $record.render=if($surface -match 'GPU attached'){'GPU'}elseif($surface -match 'CPU'){'CPU'}else{'unknown'}
+              if($variant -in @('page0','reset','file')){
+                # At these fixed strips, compare the card interior against its adjacent
+                # backdrop, bypassing text/icons. This is a missing-card smoke check,
+                # not the 0.3% reference-image acceptance test.
+                $y0=if($variant -eq 'page0'){90}else{100}
+                $y1=if($variant -eq 'page0'){119}else{139}
+                $sum=0.;$n=0
+                foreach($y in $y0..$y1){
+                  foreach($x in 0..3){
+                    $a=$bmp.GetPixel([int](($x+30)*$scale),[int]($y*$scale))
+                    $b=$bmp.GetPixel([int](($x+12)*$scale),[int]($y*$scale))
+                    $sum+=([math]::Abs([int]$a.R-[int]$b.R)+[math]::Abs([int]$a.G-[int]$b.G)+[math]::Abs([int]$a.B-[int]$b.B))/3.
+                    $n++
+                  }
+                }
+                $record.cardContrast=[math]::Round($sum/$n,3)
+              }
               $bmp.Save("$dest/$name.png",[Drawing.Imaging.ImageFormat]::Png)
             } finally { $bmp.Dispose() }
             Write-Host "CAPTURED $lang/$name.png ($w x $height)"
             $record.capture='success'
+            if($RequireGpu -and $record.render -ne 'GPU'){throw "Image is not GPU-rendered: $name ($($record.render))"}
+            if($GpuCheckpoint -and $null -ne $record.cardContrast){
+              $minimum=if($i -eq 1){0.4}else{2.0}
+              if($record.cardContrast -lt $minimum){throw "Card contrast below threshold: $name ($($record.cardContrast) < $minimum)"}
+            }
             try {
               $ref=if($ReferenceDir){"$ReferenceDir/vi-tri/$lang-$variant.json"}else{''}
               & "$PSScriptRoot/measure-text.ps1" -Handle $h -ClientX $pt.x -ClientY $pt.y -Dpi $dpi -Reference $ref -Output "$root/logs/$lang-$name.text.json" -HorizontalOnly:($variant -eq 'convert')
@@ -208,6 +235,10 @@ foreach ($lang in $Languages) {
           } finally { if ($old -ne [IntPtr]::Zero) { [void][ScreenCaptureStage2]::SetThreadDpiAwarenessContext($old) } }
         } catch {
           $record.error=$_.ToString()
+          if($record.render -eq 'unknown'){
+            $last=@(([string](Get-Content $stderr -Raw -ErrorAction SilentlyContinue)) -split '\r?\n' | Where-Object {$_ -match '^SURFACE (GPU attached|CPU )'} | Select-Object -Last 1)
+            if($last -match 'GPU attached'){$record.render='GPU'}elseif($last -match 'CPU'){$record.render='CPU'}
+          }
           Write-Warning "$lang/$name : $($record.error)"
         } finally {
           if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; [void]$p.WaitForExit(5000) }
@@ -226,4 +257,4 @@ $allText=@(foreach($f in Get-ChildItem "$root/logs/*.text.json"){
  foreach($e in $r.results){[pscustomobject]@{image=$f.BaseName;dpi=$r.dpi;label=$e.reference.label;status=$e.status;dx=$e.dx;dy=$e.dy;dw=$e.dw;dh=$e.dh}}
 })
 $allText | Export-Csv -NoTypeInformation -Encoding utf8 "$root/text-bounds.csv"
-if(!$records.Count -or @($records|Where-Object {$_.capture -ne 'success' -or $_.text -eq 'failed' -or $_.text -eq 'mismatch'}).Count){throw 'Capture or text bounds incomplete/mismatched; see capture-status.csv and text-bounds.csv. All attempted.'}
+if(!$records.Count -or @($records|Where-Object {$_.capture -ne 'success' -or $_.error -or $_.text -eq 'failed' -or $_.text -eq 'mismatch'}).Count){throw 'Capture or text bounds incomplete/mismatched; see capture-status.csv and text-bounds.csv. All attempted.'}

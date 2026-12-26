@@ -200,8 +200,6 @@ enum Msg {
     Select(String, String),
     Sync(State),
     Cpu(Vec<u8>, bool),
-    BaseCpu(Vec<u8>, bool),
-    BaseReady,
     ScrollMetrics(ScrollViewMetrics),
     ScrollPress(f64),
     ScrollMove(f64),
@@ -350,12 +348,7 @@ struct Settings {
     confirm_first: bool,
     confirm_focus_generation: u64,
     panel: ElementRef<SwapChainPanel>,
-    base_panel: ElementRef<SwapChainPanel>,
-    base_renderer: Rc<RefCell<Option<Renderer>>>,
-    base_cache: Rc<RefCell<Option<Canvas>>>,
-    base_cpu: Option<EncodedImage>,
-    base_pending: bool,
-    base_failed: bool,
+
     scroll: ElementRef<ScrollView>,
     scroll_metrics: ScrollViewMetrics,
     scroll_drag: Option<(f64, f64)>,
@@ -394,12 +387,7 @@ impl Component for Settings {
             confirm_first: input.0.state.page == Page::ConfirmLegacy,
             confirm_focus_generation: 0,
             panel: ElementRef::new(),
-            base_panel: ElementRef::new(),
-            base_renderer: Default::default(),
-            base_cache: Default::default(),
-            base_cpu: None,
-            base_pending: false,
-            base_failed: false,
+
             scroll: ElementRef::new(),
             scroll_metrics: Default::default(),
             scroll_drag: None,
@@ -514,7 +502,7 @@ impl Component for Settings {
                 {
                     self.mode_slide = None;
                 }
-                if self.pending_gpu || self.base_pending {
+                if self.pending_gpu {
                     self.render_tick = self.render_tick.wrapping_add(1);
                 }
                 if let Some((_, _, start)) = self.pulse {
@@ -732,17 +720,6 @@ impl Component for Settings {
                     self.gpu_failed = true;
                 }
             }
-            Msg::BaseCpu(data, pending) => {
-                self.base_cpu = Some(EncodedImage::new(data));
-                self.base_pending = pending;
-                if !pending && !cx.input().0.cpu {
-                    self.base_failed = true;
-                }
-            }
-            Msg::BaseReady => {
-                self.base_pending = false;
-                self.base_cpu = None;
-            }
             Msg::ScrollMetrics(metrics) => self.scroll_metrics = metrics,
             Msg::ScrollHover(v) => self.scroll_hover = v,
             Msg::ScrollPress(y) => {
@@ -903,7 +880,7 @@ impl Component for Settings {
         // Only the main settings window and welcome can expose the desktop.
         // The tray uses transparent *outside edges*, never a see-through panel.
         let clear = (tray && s.contrast.is_none())
-            || (!input.0.cpu && !self.gpu_failed && !self.base_failed && s.wants_glass());
+            || (!input.0.cpu && !self.gpu_failed && s.wants_glass());
         let pulse = self
             .pulse
             .filter(|_| !input.0.cpu && !self.gpu_failed && !self.pending_gpu)
@@ -922,6 +899,7 @@ impl Component for Settings {
                 kind: Kind::from_index(s.material),
                 layers: vec![],
                 scene_opacity: 1.,
+                body: None,
             },
             controls: vec![],
             fixed_controls: vec![],
@@ -988,7 +966,7 @@ impl Component for Settings {
                 at[1] -= header as f32;
             }
         }
-        let settled_canvas = layout.canvas.clone();
+        let settled_body = layout.canvas.clone();
         if let Some(([x, y, _, _], touch, age)) = pulse {
             let [press, on, off, linger] = crate::theme::theme(layout.canvas.kind, s.dark).times;
             let progress = |ms: u64| {
@@ -1030,6 +1008,22 @@ impl Component for Settings {
             layout.controls.append(&mut underlying);
             layout.offset = previous_offset;
         }
+        // Keep native controls and scroll extent unchanged. The GPU surface
+        // covers the fixed viewport; the body is clipped in its own texture,
+        // translated by the actual native scroll offset, then composited.
+        let combine = |body: Canvas| -> Canvas {
+            if let Some(mut base) = base_canvas.clone() {
+                let mut body = body;
+                body.height = base.height.saturating_sub(header).max(1);
+                let offset = if s.page.is_list() { 0. } else {
+                    self.scroll_metrics.vertical_offset.max(0.) as f32
+                };
+                for (at, _) in &mut body.layers { at[1] -= offset; }
+                base.body = Some((header, Box::new(body)));
+                base
+            } else { body }
+        };
+        let settled_canvas = combine(settled_body);
         let Layout {
             canvas,
             mut controls,
@@ -1037,6 +1031,7 @@ impl Component for Settings {
             cx,
             ..
         } = layout;
+        let canvas = combine(canvas);
         let modal_ref = self.refs.borrow().confirm[usize::from(!self.confirm_first)].clone();
         cx.use_effect_guard(
             "confirm-focus",
@@ -1059,7 +1054,6 @@ impl Component for Settings {
         let metrics = self.panel.clone();
         let notify = cx.sender();
         let animate = self.pending_gpu
-            || self.base_pending
             || self.mode_slide.is_some()
             || (!input.0.cpu && !self.gpu_failed && self.pulse.is_some());
         let surface = self.panel.clone();
@@ -1091,86 +1085,6 @@ impl Component for Settings {
                 })
             })
         });
-        let base_panel = self.base_panel.clone();
-        let base_render = self.base_renderer.clone();
-        let content_render = self.renderer.clone();
-        let base_cache = self.base_cache.clone();
-        let base_sender = cx.sender();
-        let base_pending = self.base_pending;
-        let base_cpu_only = input.0.cpu || self.base_failed || self.gpu_failed;
-        cx.use_effect_guard(
-            "fixed-ground",
-            (
-                base_canvas.clone(),
-                if base_pending { self.render_tick } else { 0 },
-                base_cpu_only,
-            ),
-            move || {
-                let Some(canvas) = base_canvas else {
-                    base_render.borrow_mut().take();
-                    base_cache.borrow_mut().take();
-                    return;
-                };
-                if !base_cpu_only {
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let mut slot = base_render.borrow_mut();
-                        if slot.is_none() {
-                            let other = content_render.borrow();
-                            *slot = Some(if let Some(renderer) = other.as_ref() {
-                                renderer.fork()
-                            } else {
-                                Renderer::new()?
-                            });
-                            if other.is_none() {
-                                drop(other);
-                                *content_render.borrow_mut() = Some(slot.as_ref().unwrap().fork());
-                            }
-                        }
-                        slot.as_mut().unwrap().paint(&canvas)
-                    }));
-                    match result {
-                        Ok(Ok(Paint::Pending)) => {
-                            if base_cache.borrow().as_ref() != Some(&canvas) {
-                                let _ = base_panel.request_clear_swap_chain(|_| {});
-                                *base_cache.borrow_mut() = Some(canvas.clone());
-                                send_base_cpu(&base_sender, &canvas, true);
-                            }
-                            return;
-                        }
-                        Ok(Ok(Paint::Presented(None))) => {
-                            base_cache.borrow_mut().take();
-                            if base_pending {
-                                let _ = base_sender.send(Msg::BaseReady);
-                            }
-                            return;
-                        }
-                        Ok(Ok(Paint::Presented(Some(frame)))) => {
-                            base_cache.borrow_mut().take();
-                            let send = base_sender.clone();
-                            let fallback = canvas.clone();
-                            let panel = base_panel.clone();
-                            if base_panel.request_set_swap_chain(frame.attach(), move |r| {
-                                if r.is_err() {
-                                    let _ = panel.request_clear_swap_chain(|_| {});
-                                    send_base_cpu(&send, &fallback, false);
-                                } else if base_pending {
-                                    let _ = send.send(Msg::BaseReady);
-                                }
-                            }) {
-                                return;
-                            }
-                        }
-                        Ok(Err(e)) => eprintln!("fixed ground: {e}"),
-                        Err(_) => eprintln!("fixed ground unavailable"),
-                    }
-                }
-                if base_pending || base_cache.borrow().as_ref() != Some(&canvas) {
-                    let _ = base_panel.request_clear_swap_chain(|_| {});
-                    *base_cache.borrow_mut() = Some(canvas.clone());
-                    send_base_cpu(&base_sender, &canvas, false);
-                }
-            },
-        );
         let renderer = self.renderer.clone();
         let pending_cpu = self.pending_cpu.clone();
         let sender = cx.sender();
@@ -1210,28 +1124,50 @@ impl Component for Settings {
                             return;
                         }
                         Ok(Ok(Paint::Presented(None))) => {
-                            pending_cpu.borrow_mut().take();
-                            if pending {
-                                let _ = sender.send(Msg::GpuReady);
-                            }
+                            // Reuse only an already presented chain; an in-flight
+                            // attachment is not a reason to remove the CPU cover.
                             return;
                         }
                         Ok(Ok(Paint::Presented(Some(frame)))) => {
-                            pending_cpu.borrow_mut().take();
                             let fallback = sender.clone();
                             let clear_panel = panel.clone();
+                            let retry_renderer = renderer.clone();
+                            let retry_cache = pending_cpu.clone();
                             let copy = settled_canvas.clone();
                             if panel.request_set_swap_chain(frame.attach(), move |r| {
-                                if let Err(e) = r {
-                                    eprintln!("panel {e:?}");
-                                    let _ = clear_panel.request_clear_swap_chain(|_| {});
-                                    send_cpu(&fallback, &copy, false);
-                                } else if pending {
-                                    let _ = fallback.send(Msg::GpuReady);
+                                match r {
+                                    Ok(()) => {
+                                        retry_cache.borrow_mut().take();
+                                        if std::env::var_os("EASYKEY_LOG_PRESENT").is_some() {
+                                            eprintln!("SURFACE GPU attached");
+                                        }
+                                        let _ = fallback.send(Msg::GpuReady);
+                                    }
+                                    Err(IntegrationError::Unavailable) => {
+                                        // An element reference can temporarily be
+                                        // unavailable while XAML reconciles it.
+                                        if let Some(r) = retry_renderer.borrow_mut().as_mut() {
+                                            r.invalidate_chain();
+                                        }
+                                        eprintln!("SURFACE retry: panel not ready");
+                                        send_cpu(&fallback, &copy, true);
+                                    }
+                                    Err(e) => {
+                                        eprintln!("panel {e:?}");
+                                        let _ = clear_panel.request_clear_swap_chain(|_| {});
+                                        send_cpu(&fallback, &copy, false);
+                                    }
                                 }
                             }) {
                                 return;
                             }
+                            // No binding yet: retry on Rendering, preserve CPU.
+                            if let Some(r) = renderer.borrow_mut().as_mut() {
+                                r.invalidate_chain();
+                            }
+                            eprintln!("SURFACE retry: panel not bound");
+                            send_cpu(&sender, &settled_canvas, true);
+                            return;
                         }
                         Ok(Err(e)) => eprintln!("DX12: {e}"),
                         Err(_) => eprintln!("DX12 unavailable"),
@@ -1246,35 +1182,20 @@ impl Component for Settings {
         );
         // Keep the panel mounted while the CPU image covers it: its Rendering
         // observation can poll the asynchronous Painter initialization.
-        controls.insert(
-            0,
-            SwapChainPanel::new()
-                .element_ref(&self.panel)
-                .is_hit_test_visible(false)
-                .into(),
-        );
-        let mut next = 1;
+        let mut surfaces: Vec<View> = vec![SwapChainPanel::new()
+            .element_ref(&self.panel)
+            .is_hit_test_visible(false)
+            .into()];
         if let Some(data) = &self.cpu {
-            controls.insert(
-                next,
-                Image::new()
-                    .source_data(data.clone())
-                    .is_hit_test_visible(false)
-                    .into(),
-            );
-            next += 1;
+            surfaces.push(Image::new().source_data(data.clone()).is_hit_test_visible(false).into());
         }
         if let Some([bg, ..]) = s.contrast {
-            controls.insert(
-                next,
-                Grid::new()
-                    .background(rgb(bg))
-                    .is_hit_test_visible(false)
-                    .into(),
-            );
-            next += 1;
+            surfaces.push(Grid::new().background(rgb(bg)).is_hit_test_visible(false).into());
         }
-        let _ = next;
+        if !split {
+            surfaces.append(&mut controls);
+            controls = std::mem::take(&mut surfaces);
+        }
         cx.window_visuals(
             WindowVisuals::new()
                 .client_size(width as f64, native_height)
@@ -1325,26 +1246,8 @@ impl Component for Settings {
             }))
             .content(content);
         if split {
-            let mut layers: Vec<View> = vec![SwapChainPanel::new()
-                .element_ref(&self.base_panel)
-                .is_hit_test_visible(false)
-                .into()];
-            if let Some(data) = &self.base_cpu {
-                layers.push(
-                    Image::new()
-                        .source_data(data.clone())
-                        .is_hit_test_visible(false)
-                        .into(),
-                );
-            }
-            if let Some([bg, ..]) = s.contrast {
-                layers.push(
-                    Grid::new()
-                        .background(rgb(bg))
-                        .is_hit_test_visible(false)
-                        .into(),
-                );
-            }
+            // Exactly one root SwapChainPanel, not inside ScrollView.
+            let mut layers = surfaces;
             if s.page.is_list() {
                 layers.push(
                     Border::new()
@@ -1396,17 +1299,12 @@ impl Component for Settings {
         }
     }
 }
-fn send_base_cpu(sender: &LocalSender<Msg>, canvas: &Canvas, pending: bool) {
-    match canvas.cpu() {
-        Ok(bytes) => {
-            let _ = sender.send(Msg::BaseCpu(bytes, pending));
-        }
-        Err(e) => eprintln!("CPU fixed ground: {e}"),
-    }
-}
 fn send_cpu(sender: &LocalSender<Msg>, canvas: &Canvas, pending: bool) {
     match canvas.cpu() {
         Ok(bytes) => {
+            if std::env::var_os("EASYKEY_LOG_PRESENT").is_some() {
+                eprintln!("SURFACE CPU {}", if pending { "pending" } else { "fallback" });
+            }
             let _ = sender.send(Msg::Cpu(bytes, pending));
         }
         Err(e) => eprintln!("CPU: {e}"),
