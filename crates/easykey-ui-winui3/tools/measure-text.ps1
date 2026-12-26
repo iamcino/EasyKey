@@ -6,7 +6,7 @@ param(
  [Parameter(Mandatory)][int]$ClientX,
  [Parameter(Mandatory)][int]$ClientY,
  [Parameter(Mandatory)][int]$Dpi,
- [Parameter(Mandatory)][string]$Reference,
+ [AllowEmptyString()][string]$Reference,
  [Parameter(Mandatory)][string]$Output,
  [switch]$HorizontalOnly
 )
@@ -23,12 +23,13 @@ $observed=@(foreach($e in $raw) {
   if (!$r.IsEmpty) {[pscustomobject]@{label=$v.Name;x=($r.X-$ClientX)/$scale;y=($r.Y-$ClientY)/$scale;w=$r.Width/$scale;h=$r.Height/$scale;offscreen=$v.IsOffscreen}}
  } catch { Write-Warning "UIA element unavailable: $_" }
 })
-$wanted=@(Get-Content $Reference -Raw | ConvertFrom-Json | Where-Object {$_.role -eq 'Text' -and $_.label})
+$hasReference=!!($Reference -and (Test-Path -LiteralPath $Reference -PathType Leaf))
+$wanted=@(if($hasReference){Get-Content $Reference -Raw | ConvertFrom-Json | Where-Object {$_.role -eq 'Text' -and $_.label}})
 $used=[System.Collections.Generic.HashSet[int]]::new()
 $results=@(foreach($ref in $wanted) {
  $best=-1;$distance=[double]::PositiveInfinity
  for($i=0;$i -lt $observed.Count;$i++) {
-  if ($used.Contains($i) -or $observed[$i].label -cne $ref.label){continue}
+  if ($used.Contains($i) -or $observed[$i].offscreen -or $observed[$i].label -cne $ref.label){continue}
   $dx=[math]::Abs($observed[$i].x-$ref.x);$dy=[math]::Abs($observed[$i].y-$ref.y)
   $d=$dx+$(if($HorizontalOnly){0}else{$dy})
   if($d -lt $distance){$distance=$d;$best=$i}
@@ -42,6 +43,7 @@ $results=@(foreach($ref in $wanted) {
  if(!$HorizontalOnly){$delta=[math]::Max($delta,[math]::Max($dy,$dh))}
  [pscustomobject]@{reference=$ref;actual=$act;dx=$dx;dy=$dy;dw=$dw;dh=$dh;status=$(if($delta -le 0.5){'pass'}else{'mismatch'})}
 })
-[pscustomobject]@{reference=$Reference;dpi=$Dpi;method='UIA exposed text bounds; not glyph ink';horizontalOnly=[bool]$HorizontalOnly;observed=$observed;results=$results;unmatched=@(for($i=0;$i -lt $observed.Count;$i++){if(!$used.Contains($i)){$observed[$i]}})} | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $Output
 $failed=@($results | Where-Object status -ne 'pass').Count
+$status=if(!$hasReference -or !$wanted.Count){'reference unavailable'}elseif($failed){'mismatch'}else{'pass'}
+[pscustomobject]@{status=$status;reference=$Reference;dpi=$Dpi;method='UIA exposed text bounds; not glyph ink';horizontalOnly=[bool]$HorizontalOnly;observed=$observed;results=$results;unmatched=@(for($i=0;$i -lt $observed.Count;$i++){if(!$used.Contains($i)){$observed[$i]}})} | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $Output
 Write-Host "Text bounds: $($results.Count) labelled reference entries; $failed missing/mismatched. UIA peer coverage only."

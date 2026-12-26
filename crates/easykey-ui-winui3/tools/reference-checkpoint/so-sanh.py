@@ -34,6 +34,7 @@ def far(a, b):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     want, got = map(pathlib.Path, sys.argv[1:3])
     out = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
     bad = 0

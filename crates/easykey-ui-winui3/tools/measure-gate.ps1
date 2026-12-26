@@ -1,7 +1,6 @@
-# Run ONLY in a disposable, interactive Windows test account, with no existing
-# EasyKey process. Use the actual 2.1.0 released exe and release-profile trial.
-# Both use the same user settings. Set Paper, Vietnamese, light, 100% text,
-# and make the EasyKey notification icon visible before starting.
+# Interactive Windows console. Use published 2.1.0 and the actual release-profile WinUI.
+# Settings are temporarily controlled and restored, including on Ctrl+C via finally.
+# A hard process termination or power loss requires run-measure.ps1 -Recover.
 param(
  [Parameter(Mandatory)][string]$BaselineExe,
  [Parameter(Mandatory)][string]$TrialExe,
@@ -13,7 +12,6 @@ param(
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Force $root | Out-Null
-if (Get-Process EasyKey -ErrorAction SilentlyContinue) {throw 'Close existing EasyKey yourself in the disposable test account first.'}
 if (!$CiProbe -and $Runs -ne 5) {throw 'Acceptance uses 5 runs; use -CiProbe for diagnostics only.'}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
 Add-Type @"
@@ -92,8 +90,11 @@ function Idle($path,$label) {
  if($a.pid -ne $b.pid){throw "PID changed while measuring $label"}
  return [pscustomobject]@{label=$label;cpuMs=$b.cpuMs-$a.cpuMs;privateMB=$b.privateMB;pid=$b.pid}
 }
+$traces=[System.Collections.Generic.List[object]]::new()
 function BeginTrace($targetPid,$file,[int]$seconds) {
- Start-Process -FilePath $pm -ArgumentList @('--process_id',"$targetPid",'--output_file',"`"$file`"",'--qpc_time','--v1_metrics','--exclude_dropped','--no_console_stats','--timed',"$seconds",'--terminate_after_timed') -PassThru -WindowStyle Hidden
+ $trace=Start-Process -FilePath $pm -ArgumentList @('--process_id',"$targetPid",'--output_file',"`"$file`"",'--qpc_time','--v1_metrics','--exclude_dropped','--no_console_stats','--timed',"$seconds",'--terminate_after_timed') -PassThru -WindowStyle Hidden
+ $traces.Add($trace)
+ return $trace
 }
 function EndTrace($trace,$file) {
  if(!$trace.WaitForExit(25000)){Stop-Process -Id $trace.Id;throw 'PresentMon timed out'}
@@ -125,12 +126,13 @@ function FrameStats($rows,$clicks,$end) {
 }
 $system=[pscustomobject]@{probe=[bool]$CiProbe;date=(Get-Date -Format o);cpu=(Get-CimInstance Win32_Processor|Select-Object Name);gpu=(Get-CimInstance Win32_VideoController|Select-Object Name,DriverVersion,CurrentRefreshRate,CurrentHorizontalResolution,CurrentVerticalResolution);windows=(Get-CimInstance Win32_OperatingSystem|Select-Object Caption,Version,LastBootUpTime);runtime=@(Get-AppxPackage '*WindowsAppRuntime*'|Select-Object Name,Version);frequency=$freq;baselineHash=(Get-FileHash $baseline).Hash;trialHash=(Get-FileHash $trial).Hash;presentMonHash=(Get-FileHash $pm).Hash;baselineExeBytes=(Get-Item $baseline).Length;trialExeBytes=(Get-Item $trial).Length;baselineDirectoryBytes=((Get-ChildItem (Split-Path $baseline) -Recurse -File|Measure-Object Length -Sum).Sum);trialDirectoryBytes=((Get-ChildItem (Split-Path $trial) -Recurse -File|Measure-Object Length -Sum).Sum)}
 $system|ConvertTo-Json -Depth 6|Set-Content "$root/machine.json"
-$settingsPath='HKCU:\Software\EasyKey2'
-$initial=(Get-ItemProperty -Path $settingsPath -Name SettingsJson).SettingsJson
-$config=$initial|ConvertFrom-Json
-if($config.material -ne 'paper' -or !$config.tray_icon -or $config.only_two_modes -or !$config.onboarding_completed -or $config.run_as_admin) {
- throw 'Use a disposable test account configured Paper, visible tray icon, three modes, onboarding completed, no elevation.'
-}
+. "$PSScriptRoot/measure-settings.ps1"
+$settingsPath=$script:SettingsPath
+$ownRecovery=$false
+if(Test-Path -LiteralPath $script:RecoveryDir){throw 'Recovery pending; run run-measure.ps1 -Recover.'}
+try {
+ $ownRecovery=$true
+ $initial=Start-BenchmarkSettings @($baseline,$trial)
 $results=@()
 foreach($run in 1..$Runs) {
  foreach($pair in @(@('baseline',$baseline),@('winui',$trial))) {
@@ -187,11 +189,12 @@ foreach($run in 1..$Runs) {
    $entry.memory+=Snapshot (Owned $path) 'closed-1m'
    Start-Sleep -Seconds 180
    $entry.memory+=Snapshot (Owned $path) 'closed-4m'
+   if(!$entry.mode.count -or !$entry.page.count -or @($entry.opens|Where-Object {$null -eq $_.firstDisplayedPresentMs}).Count){throw 'Missing displayed frame intervals or opening present samples.'}
    $entry.status='diagnostics collected; full-frame open and UI parity not asserted'
   } catch {$entry.error=$_.ToString();Write-Warning "$run $name : $_"}
   finally {
    # Never stop another executable or a previously running user's process.
-   Get-Process EasyKey -ErrorAction SilentlyContinue|Where-Object {$_.Path -eq $path}|Stop-Process -ErrorAction SilentlyContinue
+   Stop-TestCopies @($path)
    Set-ItemProperty -Path $settingsPath -Name SettingsJson -Value $initial
    [pscustomobject]$entry|ConvertTo-Json -Depth 8|Set-Content "$prefix.json"
    $results+=[pscustomobject]$entry
@@ -211,3 +214,8 @@ $summary|ConvertTo-Json -Depth 6|Set-Content "$root/summary.json"
 $summary|Format-Table
 if(@($results|Where-Object {$_.status -eq 'incomplete'}).Count){throw 'Incomplete performance probe; see per-run errors. Gate NOT passed.'}
 Write-Host 'Gate NOT asserted: physical display full-frame timing, 60/120 Hz runs and visual acceptance required.'
+
+} finally {
+ foreach($trace in $traces){if(!$trace.HasExited){Stop-Process -Id $trace.Id -ErrorAction SilentlyContinue}}
+ if($ownRecovery -and (Test-Path -LiteralPath (Join-Path $script:RecoveryDir 'state.clixml'))){Restore-BenchmarkSettings}
+}

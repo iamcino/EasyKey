@@ -114,6 +114,7 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout, first: bool) {
             .height(l.length(528))
             .into(),
     );
+    shadow(l, y, h, radius);
     l.controls.push(
         Border::new()
             .background(rgb(l.canvas.contrast.map_or(sheet, |p| p[0])))
@@ -288,5 +289,90 @@ fn face(l: &mut Layout, [x, y, w, h]: [i32; 4], primary: bool) {
                 .is_hit_test_visible(false)
                 .into(),
         );
+    }
+}
+
+// Theme.shadow = #00000040; blur 24 DIP, offset +8 DIP. A cached alpha
+// texture sits above the scrim but below the actual sheet, like Slint's shadow.
+// High contrast deliberately has no shadow. Three box passes approximate the
+// Gaussian at the actual device scale without a native theme-dependent shadow.
+fn shadow(l: &mut Layout, y: i32, h: i32, radius: f64) {
+    if l.canvas.contrast.is_some() {
+        return;
+    }
+    const PAD: i32 = 36;
+    const OFFSET: i32 = 8;
+    let w = l.length(392).round() as i32;
+    let height = l.length(h).round() as i32;
+    let scale = l.canvas.scale.max(1.);
+    let pad = (PAD as f32 * scale).ceil() as usize;
+    let inner_w = (w as f32 * scale).round() as usize;
+    let inner_h = (height as f32 * scale).round() as usize;
+    let pw = inner_w + 2 * pad;
+    let ph = inner_h + 2 * pad;
+    thread_local! {static SHADOWS: RefCell<HashMap<(usize,usize,u32,u64),EncodedImage>>=RefCell::new(HashMap::new());}
+    let key = (inner_w, inner_h, scale.to_bits(), radius.to_bits());
+    let data = SHADOWS.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if let Some(data) = cache.get(&key) {
+            return Some(data.clone());
+        }
+        let radius = radius as f32 * scale;
+        let mut alpha = vec![0_f32; pw * ph];
+        for (i, a) in alpha.iter_mut().enumerate() {
+            let x = (i % pw) as f32 + 0.5 - pad as f32;
+            let y = (i / pw) as f32 + 0.5 - pad as f32;
+            let qx = (x - inner_w as f32 / 2.).abs() - (inner_w as f32 / 2. - radius);
+            let qy = (y - inner_h as f32 / 2.).abs() - (inner_h as f32 / 2. - radius);
+            let d = qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.) - radius;
+            *a = (0.5 - d).clamp(0., 1.);
+        }
+        let r = (11.5 * scale).round() as usize;
+        let mut tmp = vec![0.; pw * ph];
+        // Each pass uses a moving sum with transparent samples outside the mask.
+        for _ in 0..3 {
+            for y in 0..ph {
+                let row = y * pw;
+                let mut sum: f32 = alpha[row..row + (r + 1).min(pw)].iter().sum();
+                for x in 0..pw {
+                    tmp[row + x] = sum / (2 * r + 1) as f32;
+                    if x >= r { sum -= alpha[row + x - r]; }
+                    if x + r + 1 < pw { sum += alpha[row + x + r + 1]; }
+                }
+            }
+            for x in 0..pw {
+                let mut sum: f32 = (0..(r + 1).min(ph)).map(|y| tmp[y * pw + x]).sum();
+                for y in 0..ph {
+                    alpha[y * pw + x] = sum / (2 * r + 1) as f32;
+                    if y >= r { sum -= tmp[(y - r) * pw + x]; }
+                    if y + r + 1 < ph { sum += tmp[(y + r + 1) * pw + x]; }
+                }
+            }
+        }
+        let rgba: Vec<u8> = alpha.into_iter().flat_map(|a| [0,0,0,(a.clamp(0.,1.)*64.).round() as u8]).collect();
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, pw as u32, ph as u32);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.write_header().ok()?.write_image_data(&rgba).ok()?;
+        }
+        let data = EncodedImage::new(bytes);
+        if cache.len() >= 16 { cache.clear(); }
+        cache.insert(key, data.clone());
+        Some(data)
+    });
+    if let Some(data) = data {
+        let mut margin = l.at(24, y);
+        let pad_dip = pad as f64 / f64::from(scale);
+        margin.left -= pad_dip;
+        margin.top += f64::from(OFFSET) - pad_dip;
+        l.controls.push(Image::new().source_data(data)
+            .width(pw as f64 / f64::from(scale))
+            .height(ph as f64 / f64::from(scale))
+            .margin(margin)
+            .horizontal_alignment(HorizontalAlignment::Left)
+            .vertical_alignment(VerticalAlignment::Top)
+            .is_hit_test_visible(false).into());
     }
 }

@@ -15,7 +15,8 @@ param(
     [string[]]$Languages = @("vi","en"),
     [switch]$LiveGlass,
     [string]$ReferenceDir,
-    [switch]$RequireGpu
+    [switch]$RequireGpu,
+    [switch]$CiFallback
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -30,6 +31,7 @@ public static class ScreenCaptureStage2 {
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(ref POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -40,9 +42,14 @@ public static class ScreenCaptureStage2 {
 "@
 $exe = (Resolve-Path $ScreensExe).Path
 $root = [IO.Path]::GetFullPath($OutputDir)
-New-Item -ItemType Directory -Force -Path "$root/anh-vi","$root/anh-en" | Out-Null
+New-Item -ItemType Directory -Force -Path "$root/logs" | Out-Null
+$records=[System.Collections.Generic.List[object]]::new()
 $materials = @("porcelain","glass","paper","ink","christmas","tet","cinder")
 $explicitVariants = [bool]$Variants
+# Do not silently pass an empty manifest or a missing reference folder.
+if($ReferenceDir){
+ foreach($lang in $Languages){if(!(Test-Path "$ReferenceDir/anh-$lang" -PathType Container)){throw "Reference folder missing: $lang"}}
+}
 if (-not $Variants) { $Variants = @("page0","page1","page2","page3","page4","page5","page6","page7","page9","note","new","refused","shortcuts","convert","keys","welcome","tray","tray-note","tray-new") }
 foreach ($lang in $Languages) {
   foreach ($i in 0..6) {
@@ -54,20 +61,20 @@ foreach ($lang in $Languages) {
         Get-ChildItem "$ReferenceDir/anh-$lang/$i-$dark-*.webp" | ForEach-Object {$_.BaseName -replace "^$i-$dark-",""} | Where-Object { -not $explicitVariants -or $_ -in $Variants }
       } else { $variants }
       foreach ($variant in $selected) {
-        $args = @("reference","still",$materials[$i])
-        if ($lang -eq "en") { $args += "en" }
-        if ($dark -eq "dark") { $args += "dark" }
-        if ($variant -like "tray*") { $args += "tray" }
-        if ($variant -like "*note") { $args += "note" }
-        if ($variant -eq "tray-new") { $args += "new" }
-        if ($variant -match "^page[1-9]$" -or $variant -in @("new","refused","shortcuts","convert","keys","welcome","shortcuts-empty","shortcuts-edit","word-list","reset","file","page5-keys","page7-problem","list-empty","list-hover","list-edit","list-error","words","keys-convert","convert-text","tray-two")) { $args += $variant }
-        if ($variant -eq "welcome-open") { $args += "welcome" }
-        if ($variant -eq "page1-hover") { $args += "page1" }
-        if ($variant -eq "page3-hover") { $args += "page3" }
+        $fixtureArgs = @("reference","still",$materials[$i])
+        if ($lang -eq "en") { $fixtureArgs += "en" }
+        if ($dark -eq "dark") { $fixtureArgs += "dark" }
+        if ($variant -like "tray*") { $fixtureArgs += "tray" }
+        if ($variant -like "*note") { $fixtureArgs += "note" }
+        if ($variant -eq "tray-new") { $fixtureArgs += "new" }
+        if ($variant -match "^page[1-9]$" -or $variant -in @("new","refused","shortcuts","convert","keys","welcome","shortcuts-empty","shortcuts-edit","word-list","reset","file","page5-keys","page7-problem","list-empty","list-hover","list-edit","list-error","words","keys-convert","convert-text","tray-two")) { $fixtureArgs += $variant }
+        if ($variant -eq "welcome-open") { $fixtureArgs += "welcome" }
+        if ($variant -eq "page1-hover") { $fixtureArgs += "page1" }
+        if ($variant -eq "page3-hover") { $fixtureArgs += "page3" }
 
         # Reference glass main window uses opaque material; real desktop
         # transparency is tested separately and must not use this flag.
-        if ($i -eq 1 -and $variant -notlike "tray*" -and -not $LiveGlass) { $args += "opaque" }
+        if ($i -eq 1 -and $variant -notlike "tray*" -and -not $LiveGlass) { $fixtureArgs += "opaque" }
         $expected = switch ($variant) {
           "tray" { @(736,728) }
           "tray-hover" { @(736,728) }
@@ -87,8 +94,10 @@ foreach ($lang in $Languages) {
         $stderr = "$root/logs/$lang-$name.stderr.txt"
         $stdout = "$root/logs/$lang-$name.stdout.txt"
         $env:EASYKEY_LOG_PRESENT = '1'
-        $p = Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) -RedirectStandardError $stderr -RedirectStandardOutput $stdout -PassThru
+        $p = $null
+        $record=[ordered]@{language=$lang;name=$name;dpi=$null;capture="failed";text="not run";error=$null}
         try {
+          $p = Start-Process -FilePath $exe -ArgumentList $fixtureArgs -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) -RedirectStandardError $stderr -RedirectStandardOutput $stdout -PassThru
           $deadline = (Get-Date).AddSeconds(45)
           do {
             Start-Sleep -Milliseconds 200
@@ -107,13 +116,28 @@ foreach ($lang in $Languages) {
           $old = [ScreenCaptureStage2]::SetThreadDpiAwarenessContext([IntPtr](-4))
           try {
             $dpi=[ScreenCaptureStage2]::GetDpiForWindow($h)
-            Write-Host "ACTUAL DPI $dpi; expected 192: $name"
-            if ($dpi -ne 192) { throw "Not at 200% DPI: $name ($dpi)" }
+            $record.dpi=$dpi
+            Write-Host "ACTUAL DPI $dpi; requested 192: $name; screen $([Windows.Forms.Screen]::FromHandle($h).Bounds)"
+            if ($dpi -ne 192 -and !($CiFallback -and $dpi -eq 96)) { throw "Unsupported capture DPI: $name ($dpi)" }
+            $scale=$dpi/96.0
+            $dest=if($CiFallback){"$root/$([int]($dpi/96*100))-percent/anh-$lang"}else{"$root/anh-$lang"}
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            if($dpi -eq 96){Write-Host "100% diagnostic only: runner did not apply requested 200% DPI."}
             $r = New-Object ScreenCaptureStage2+RECT
             $pt = New-Object ScreenCaptureStage2+POINT
             if (-not [ScreenCaptureStage2]::GetClientRect($h,[ref]$r) -or -not [ScreenCaptureStage2]::ClientToScreen($h,[ref]$pt)) { throw "Client not found: $name" }
             $w=$r.right-$r.left; $height=$r.bottom-$r.top
-            if ($w -ne $expected[0] -or $height -ne $expected[1]) { throw "Size mismatch ${name}: ${w}x${height}, expected $expected" }
+            $expectedW=$expected[0]*$dpi/192.0; $expectedH=$expected[1]*$dpi/192.0
+            if ([math]::Abs($w-$expectedW) -gt $(if($dpi -eq 192){0}else{0.5}) -or [math]::Abs($height-$expectedH) -gt $(if($dpi -eq 192){0}else{0.5})) { throw "Size mismatch ${name}: ${w}x${height}, expected ${expectedW}x${expectedH}" }
+            # Recenter only if the entire client can fit; do not resize it.
+            $screen=[Windows.Forms.Screen]::FromHandle($h).Bounds
+            $bounds=[Drawing.Rectangle]::new($pt.x,$pt.y,$w,$height)
+            if (!$screen.Contains($bounds) -and $w -le $screen.Width -and $height -le $screen.Height) {
+              [void][ScreenCaptureStage2]::SetWindowPos($h,[IntPtr]::Zero,($screen.X+[int](($screen.Width-$w)/2)),($screen.Y+[int](($screen.Height-$height)/2)),0,0,0x0005)
+              Start-Sleep -Milliseconds 300
+              $pt=[ScreenCaptureStage2+POINT]::new()
+              if(![ScreenCaptureStage2]::ClientToScreen($h,[ref]$pt)){throw "Client reposition failed"}
+            }
             [uint32]$foregroundId=0
             [void][ScreenCaptureStage2]::GetWindowThreadProcessId([ScreenCaptureStage2]::GetForegroundWindow(),[ref]$foregroundId)
             if ($foregroundId -ne $p.Id) { throw "Sample is not foreground: $name" }
@@ -124,7 +148,7 @@ foreach ($lang in $Languages) {
               default { $null }
             }
             if ($point) {
-              [void][ScreenCaptureStage2]::SetCursorPos(($pt.x+2*$point[0]),($pt.y+2*$point[1]))
+              [void][ScreenCaptureStage2]::SetCursorPos(($pt.x+$scale*$point[0]),($pt.y+$scale*$point[1]))
               if ($variant -like "*-open" -or $variant -in @("list-edit","list-error")) {
                 [ScreenCaptureStage2]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
                 [ScreenCaptureStage2]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
@@ -138,7 +162,7 @@ foreach ($lang in $Languages) {
               $savedCursor = New-Object ScreenCaptureStage2+POINT
               if (-not [ScreenCaptureStage2]::GetCursorPos([ref]$savedCursor)) { throw "Cannot read cursor: $name" }
               try {
-                if (-not [ScreenCaptureStage2]::SetCursorPos($pt.x+160,$pt.y+360)) { throw "Cannot reach editable row: $name" }
+                if (-not [ScreenCaptureStage2]::SetCursorPos($pt.x+[int](80*$scale),$pt.y+[int](180*$scale))) { throw "Cannot reach editable row: $name" }
                 [ScreenCaptureStage2]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
                 [ScreenCaptureStage2]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
                 Start-Sleep -Milliseconds 500
@@ -155,17 +179,36 @@ foreach ($lang in $Languages) {
               $g = [Drawing.Graphics]::FromImage($bmp)
               try { $g.CopyFromScreen($pt.x,$pt.y,0,0,[Drawing.Size]::new($w,$height)) }
               finally { $g.Dispose() }
-              $bmp.Save("$root/anh-$lang/$name.png",[Drawing.Imaging.ImageFormat]::Png)
+              $bmp.Save("$dest/$name.png",[Drawing.Imaging.ImageFormat]::Png)
             } finally { $bmp.Dispose() }
             Write-Host "CAPTURED $lang/$name.png ($w x $height)"
-            if ($ReferenceDir -and (Test-Path "$ReferenceDir/vi-tri/$lang-$variant.json")) {
-              & "$PSScriptRoot/measure-text.ps1" -Handle $h -ClientX $pt.x -ClientY $pt.y -Dpi $dpi -Reference "$ReferenceDir/vi-tri/$lang-$variant.json" -Output "$root/logs/$lang-$name.text.json" -HorizontalOnly:($variant -eq 'convert')
-            }
+            $record.capture='success'
+            try {
+              $ref=if($ReferenceDir){"$ReferenceDir/vi-tri/$lang-$variant.json"}else{''}
+              & "$PSScriptRoot/measure-text.ps1" -Handle $h -ClientX $pt.x -ClientY $pt.y -Dpi $dpi -Reference $ref -Output "$root/logs/$lang-$name.text.json" -HorizontalOnly:($variant -eq 'convert')
+              $report=Get-Content "$root/logs/$lang-$name.text.json" -Raw|ConvertFrom-Json
+              $record.text=$report.status
+            } catch {$record.text='failed';throw}
+
           } finally { if ($old -ne [IntPtr]::Zero) { [void][ScreenCaptureStage2]::SetThreadDpiAwarenessContext($old) } }
+        } catch {
+          $record.error=$_.ToString()
+          Write-Warning "$lang/$name : $($record.error)"
         } finally {
-          if (-not $p.HasExited) { Stop-Process -Id $p.Id; $p.WaitForExit() }
+          if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; [void]$p.WaitForExit(5000) }
+          $records.Add([pscustomobject]$record)
         }
       }
     }
   }
 }
+
+$records | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 "$root/capture-status.json"
+$records | Export-Csv -NoTypeInformation -Encoding utf8 "$root/capture-status.csv"
+$allText=@(foreach($f in Get-ChildItem "$root/logs/*.text.json"){
+ $r=Get-Content $f.FullName -Raw|ConvertFrom-Json
+ if(!$r.results.Count){[pscustomobject]@{image=$f.BaseName;dpi=$r.dpi;label='';status=$r.status;dx=$null;dy=$null;dw=$null;dh=$null}}
+ foreach($e in $r.results){[pscustomobject]@{image=$f.BaseName;dpi=$r.dpi;label=$e.reference.label;status=$e.status;dx=$e.dx;dy=$e.dy;dw=$e.dw;dh=$e.dh}}
+})
+$allText | Export-Csv -NoTypeInformation -Encoding utf8 "$root/text-bounds.csv"
+if(!$records.Count -or @($records|Where-Object {$_.capture -ne 'success' -or $_.text -eq 'failed' -or $_.text -eq 'mismatch'}).Count){throw 'Capture or text bounds incomplete/mismatched; see capture-status.csv and text-bounds.csv. All attempted.'}
