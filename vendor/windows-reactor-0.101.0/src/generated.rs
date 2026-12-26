@@ -1793,6 +1793,10 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             id,
             value: ValueType::Bool,
         }),
+        (ObjectType::ToggleButton, PropertyId::Resources) => Some(PropertyContract {
+            id,
+            value: ValueType::ResourceOverrides,
+        }),
         (ObjectType::ToggleButton, PropertyId::IsChecked) => Some(PropertyContract {
             id,
             value: ValueType::OptionalBool,
@@ -2730,6 +2734,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::ToggleSwitch, PropertyId::IsOn) => 30,
         (ObjectType::ToggleSwitch, PropertyId::IsEnabled) => 31,
         (ObjectType::ToggleButton, PropertyId::IsChecked) => 30,
+        (ObjectType::ToggleButton, PropertyId::Resources) => 29,
         (ObjectType::ToggleButton, PropertyId::IsEnabled) => 31,
         (ObjectType::RadioButton, PropertyId::GroupName) => 30,
         (ObjectType::RadioButton, PropertyId::IsChecked) => 31,

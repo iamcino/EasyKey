@@ -42,6 +42,54 @@ impl windows_core::RuntimeName for OsCompositor {
     const NAME: &'static str = "Windows.UI.Composition.Compositor";
 }
 
+// Windows.UI.Composition uses the OS dispatcher queue, not WinUI's
+// Microsoft.UI.Dispatching queue. Retain a controller for the UI thread.
+windows_core::imp::define_winrt_interface!(
+    IOsQueueStatics, IOsQueueStatics_Vtbl,
+    0xa96d83d7_9371_4517_9245_d0824ac12c74
+);
+#[repr(C)]
+pub struct IOsQueueStatics_Vtbl {
+    base__: windows_core::IInspectable_Vtbl,
+    get_for_current_thread: unsafe extern "system" fn(Raw, *mut Raw) -> HRESULT,
+}
+struct OsQueue;
+impl windows_core::RuntimeName for OsQueue {
+    const NAME: &'static str = "Windows.System.DispatcherQueue";
+}
+#[repr(C)]
+struct QueueOptions {
+    size: u32,
+    thread_type: i32,
+    apartment_type: i32,
+}
+windows_core::link!("CoreMessaging.dll" "system" fn CreateDispatcherQueueController(options: QueueOptions, controller: *mut Raw) -> HRESULT);
+thread_local! {
+    static OS_QUEUE_CONTROLLER: std::cell::RefCell<Option<IInspectable>> =
+        const { std::cell::RefCell::new(None) };
+}
+fn ensure_os_queue() -> Result<()> {
+    OS_QUEUE_CONTROLLER.with(|slot| {
+        let factory = windows_core::factory::<OsQueue, IOsQueueStatics>()?;
+        let mut queue = core::ptr::null_mut();
+        unsafe { (factory.vtable().get_for_current_thread)(factory.as_raw(), &mut queue).ok()? };
+        if !queue.is_null() {
+            drop(unsafe { IInspectable::from_raw(queue) });
+            return Ok(());
+        }
+        let mut controller = core::ptr::null_mut();
+        unsafe {
+            CreateDispatcherQueueController(QueueOptions {
+                size: size_of::<QueueOptions>() as u32,
+                thread_type: 2, // DQTYPE_THREAD_CURRENT
+                apartment_type: 2, // DQTAT_COM_STA
+            }, &mut controller).ok()?;
+            *slot.borrow_mut() = Some(IInspectable::from_raw(controller));
+        }
+        Ok(())
+    })
+}
+
 #[repr(C)]
 struct BlurBehind {
     flags: u32,
@@ -145,6 +193,7 @@ pub(super) struct ClearBackdrop {
 }
 impl ClearBackdrop {
     pub(super) fn attach(window: &native::Window, hwnd: Raw) -> Result<Self> {
+        ensure_os_queue()?;
         let target = window.cast::<IBackdropTarget>()?;
         let factory = windows_core::factory::<OsCompositor, windows_core::imp::IGenericFactory>()?;
         let compositor = factory.ActivateInstance::<IOsCompositor>()?;

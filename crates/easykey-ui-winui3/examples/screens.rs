@@ -28,13 +28,49 @@ fn main() -> windows_core::Result<()> {
         text_scale: text_scale(),
         reduced_motion: has("still"),
         contrast: has("contrast").then_some([[32; 3], [255; 3], [142, 227, 240], [38, 59, 80]]),
-        switch_keys: "Ctrl + Shift".into(),
+        switch_keys: if has("reference") {
+            "Ctrl + Alt + Shift".into()
+        } else {
+            "Ctrl + Shift".into()
+        },
+        note: if has("note") {
+            "Windows Terminal chạy quyền Admin".into()
+        } else {
+            String::new()
+        },
+        version: if has("new") {
+            "2.0.1".into()
+        } else {
+            String::new()
+        },
+        version_size: if has("new") {
+            "8,4 MB".into()
+        } else {
+            String::new()
+        },
+        version_notes: if has("new") {
+            vec![
+                "Bốn chất liệu: Sứ, Kính, Giấy, Mực".into(),
+                "Gõ mượt hơn trong Edge".into(),
+            ]
+        } else {
+            vec![]
+        },
         convert_keys: "Ctrl + Shift + F6".into(),
-        pairs: (1..=1000)
-            .map(|i| (format!("ek{i}"), format!("EasyKey · {i}")))
-            .collect(),
+        pairs: if has("reference") {
+            vec![
+                ("ko".into(), "không".into()),
+                ("dc".into(), "được".into()),
+                ("vn".into(), "Việt Nam".into()),
+            ]
+        } else {
+            (1..=1000)
+                .map(|i| (format!("ek{i}"), format!("EasyKey · {i}")))
+                .collect()
+        },
         ..Default::default()
     };
+    let reference = has("reference");
     let port = Rc::new(RefCell::new(None::<Handle>));
     let dest = port.clone();
     let local = RefCell::new(state.clone());
@@ -65,6 +101,13 @@ fn main() -> windows_core::Result<()> {
                 }
                 Action::Remove(old) => s.pairs.retain(|p| p.0 != old),
                 a => eprintln!("Shell callback {a:?}"),
+            }
+            if reference {
+                s.shortcut_count = if s.english {
+                    "3 items".into()
+                } else {
+                    "3 mục".into()
+                };
             }
             if let Some(h) = port.borrow().as_ref() {
                 h.sync(s.clone());

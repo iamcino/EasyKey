@@ -74,6 +74,9 @@ fn snapshot(ui: &SettingsWindow, page: Page) -> State {
             .join(" + "),
         note: ui.get_typing_note().to_string(),
         version: ui.get_new_version().version.to_string(),
+        version_size: ui.get_new_version().size.to_string(),
+        version_notes: ui.get_new_version().notes.iter().map(|n| n.to_string()).collect(),
+        shortcut_count: ui.get_shortcut_count().to_string(),
         pairs: ui
             .get_shortcut_pairs()
             .iter()

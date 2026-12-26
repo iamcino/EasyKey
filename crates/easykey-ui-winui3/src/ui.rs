@@ -2,12 +2,14 @@ use crate::canvas::{Canvas, Paint, Renderer};
 use cino_ui::draw::material::{Kind, Part};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use windows_reactor::*;
+mod components;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Page {
     #[default]
     Home,
     Tray,
+    Settings,
     Appearance,
     Shortcuts,
 }
@@ -33,6 +35,9 @@ pub struct State {
     pub convert_keys: String,
     pub note: String,
     pub version: String,
+    pub version_size: String,
+    pub version_notes: Vec<String>,
+    pub shortcut_count: String,
     pub pairs: Vec<(String, String)>,
 }
 #[derive(Clone, Debug)]
@@ -53,6 +58,10 @@ pub enum Action {
 #[derive(Clone)]
 enum Msg {
     Page(Page),
+    Choice(Option<&'static str>),
+    Minimize,
+    Drag,
+    Hide,
     Event(Action),
     Field(usize, String),
     Select(String, String),
@@ -137,7 +146,7 @@ pub fn run(
 }
 fn size(page: Page) -> (u32, u32) {
     if page == Page::Tray {
-        (368, 312)
+        (368, 380)
     } else {
         (440, 528)
     }
@@ -163,6 +172,7 @@ struct Settings {
     pending_gpu: bool,
     gpu_failed: bool,
     render_tick: u64,
+    choice: Option<&'static str>,
 }
 impl Component for Settings {
     type Input = Input;
@@ -185,6 +195,7 @@ impl Component for Settings {
             pending_gpu: false,
             gpu_failed: false,
             render_tick: 0,
+            choice: None,
         }
     }
     fn update(&mut self, msg: Msg, cx: &ComponentContext<Self>) {
@@ -194,6 +205,9 @@ impl Component for Settings {
                 let ready = cx.input().0.ready.clone();
                 let handle = Handle(cx.completion());
                 let _ = cx.run_window(move |hwnd| {
+                    if page != Page::Tray {
+                        components::title_bar::prepare(hwnd.as_raw());
+                    }
                     ready(handle, page, hwnd.as_raw());
                     Msg::Window
                 });
@@ -212,7 +226,12 @@ impl Component for Settings {
             Msg::Scale(v) => self.scale = v.clamp(0.5, 4.),
             Msg::Pulse(rect, action) => {
                 self.update(*action, cx);
-                if !self.state.reduced_motion && self.state.contrast.is_none() {
+                if !cx.input().0.cpu
+                    && !self.gpu_failed
+                    && !self.pending_gpu
+                    && !self.state.reduced_motion
+                    && self.state.contrast.is_none()
+                {
                     self.pulse = Some((
                         rect,
                         (rect[2] as f32 / 2., rect[3] as f32 / 2.),
@@ -223,7 +242,12 @@ impl Component for Settings {
             }
             Msg::Press(rect, touch) => {
                 self.pressed = Some(rect);
-                if !self.state.reduced_motion && self.state.contrast.is_none() {
+                if !cx.input().0.cpu
+                    && !self.gpu_failed
+                    && !self.pending_gpu
+                    && !self.state.reduced_motion
+                    && self.state.contrast.is_none()
+                {
                     self.pulse = Some((rect, touch, std::time::Instant::now()));
                 }
             }
@@ -267,7 +291,48 @@ impl Component for Settings {
                         .title("EasyKey"),
                 );
             }
-            Msg::Page(p) => self.state.page = p,
+            Msg::Page(p) => {
+                self.state.page = p;
+                self.choice = None;
+            }
+            Msg::Choice(c) => self.choice = c,
+            Msg::Drag => {
+                let _ = cx.run_window(move |hwnd| {
+                    use windows::Win32::{
+                        Foundation::{HWND, LPARAM, WPARAM},
+                        UI::{
+                            Input::KeyboardAndMouse::ReleaseCapture,
+                            WindowsAndMessaging::{SendMessageW, HTCAPTION, WM_NCLBUTTONDOWN},
+                        },
+                    };
+                    unsafe {
+                        let _ = ReleaseCapture();
+                        let _ = SendMessageW(
+                            HWND(hwnd.as_raw()),
+                            WM_NCLBUTTONDOWN,
+                            Some(WPARAM(HTCAPTION as usize)),
+                            Some(LPARAM(0)),
+                        );
+                    }
+                    Msg::Window
+                });
+            }
+            Msg::Minimize | Msg::Hide => {
+                let minimize = matches!(msg, Msg::Minimize);
+                let _ = cx.run_window(move |hwnd| {
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
+                            windows::Win32::Foundation::HWND(hwnd.as_raw()),
+                            if minimize {
+                                windows::Win32::UI::WindowsAndMessaging::SW_MINIMIZE
+                            } else {
+                                windows::Win32::UI::WindowsAndMessaging::SW_HIDE
+                            },
+                        );
+                    }
+                    Msg::Window
+                });
+            }
             Msg::Sync(mut s) => {
                 s.page = self.state.page;
                 if s.reduced_motion || s.contrast.is_some() {
@@ -283,6 +348,7 @@ impl Component for Settings {
             Msg::Cpu(data, pending) => {
                 self.cpu = Some(EncodedImage::new(data));
                 self.pending_gpu = pending;
+                self.pulse = None;
                 if !pending && !cx.input().0.cpu {
                     self.gpu_failed = true;
                 }
@@ -304,6 +370,9 @@ impl Component for Settings {
                 self.fields[i] = v;
             }
             Msg::Event(a) => {
+                if matches!(a, Action::Int("input_method" | "encoding", _)) {
+                    self.choice = None;
+                }
                 if matches!(a, Action::Add(..) | Action::Edit(..) | Action::Remove(..)) {
                     self.reset();
                 }
@@ -313,14 +382,27 @@ impl Component for Settings {
     }
     fn view(&self, input: &Input, cx: &mut ViewContext<Self>) -> View {
         let s = &self.state;
-        let (base_width, base_height) = size(s.page);
+        let (base_width, mut base_height) = size(s.page);
+        if s.page == Page::Tray {
+            base_height = components::tray_panel::height(s);
+        }
         let text_scale = s.text_scale.max(1.).min(2.25);
         let width = (base_width as f32 * text_scale).round() as u32;
-        let height = (base_height as f32 * text_scale).round() as u32;
+        let content_height = base_height
+            + if s.page == Page::Home && self.choice.is_some() {
+                102
+            } else {
+                0
+            };
+        let height = (content_height as f32 * text_scale).round() as u32;
         let tray = s.page == Page::Tray;
         let clear = s.contrast.is_none()
             && !s.opaque
             && (tray || (!input.0.cpu && !self.gpu_failed && s.wants_glass()));
+        let pulse = self
+            .pulse
+            .filter(|_| !input.0.cpu && !self.gpu_failed && !self.pending_gpu)
+            .map(|(rect, touch, start)| (rect, touch, start.elapsed().as_secs_f32() * 1000.));
         let mut layout = Layout {
             canvas: Canvas {
                 scale: self.scale,
@@ -337,12 +419,16 @@ impl Component for Settings {
             controls: vec![],
             refs: &self.refs,
             page: s.page,
+            mode: s.mode,
+            two_modes: s.two_modes,
+            english: s.english,
+            pulse,
             cx,
         };
         self.content(&mut layout);
-        if let Some(([x, y, _, _], touch, start)) = self.pulse {
+        let settled_canvas = layout.canvas.clone();
+        if let Some(([x, y, _, _], touch, age)) = pulse {
             let [press, on, off, linger] = crate::theme::theme(layout.canvas.kind, s.dark).times;
-            let age = start.elapsed().as_secs_f32() * 1000.;
             let progress = |ms: u64| {
                 if ms == 0 {
                     1.
@@ -378,7 +464,8 @@ impl Component for Settings {
         let panel = self.panel.clone();
         let metrics = self.panel.clone();
         let notify = cx.sender();
-        let animate = self.pending_gpu || self.pulse.is_some();
+        let animate =
+            self.pending_gpu || (!input.0.cpu && !self.gpu_failed && self.pulse.is_some());
         let surface = self.panel.clone();
         let render_notify = notify.clone();
         cx.use_effect_guard("rendering", animate, move || {
@@ -406,7 +493,15 @@ impl Component for Settings {
         let pending = self.pending_gpu;
         cx.use_effect_guard(
             "background",
-            (canvas.clone(), self.render_tick, cpu),
+            (
+                if cpu {
+                    settled_canvas.clone()
+                } else {
+                    canvas.clone()
+                },
+                if cpu { 0 } else { self.render_tick },
+                cpu,
+            ),
             move || {
                 if !cpu {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -420,12 +515,12 @@ impl Component for Settings {
                         Ok(Ok(Paint::Pending)) => {
                             // The animation/pipeline observer polls readiness;
                             // only repaint CPU when the content really changes.
-                            if pending_cpu.borrow().as_ref() != Some(&canvas) {
+                            if pending_cpu.borrow().as_ref() != Some(&settled_canvas) {
                                 if !pending {
                                     let _ = panel.request_clear_swap_chain(|_| {});
                                 }
-                                *pending_cpu.borrow_mut() = Some(canvas.clone());
-                                send_cpu(&sender, &canvas, true);
+                                *pending_cpu.borrow_mut() = Some(settled_canvas.clone());
+                                send_cpu(&sender, &settled_canvas, true);
                             }
                             return;
                         }
@@ -440,7 +535,7 @@ impl Component for Settings {
                             pending_cpu.borrow_mut().take();
                             let fallback = sender.clone();
                             let clear_panel = panel.clone();
-                            let copy = canvas.clone();
+                            let copy = settled_canvas.clone();
                             if panel.request_set_swap_chain(frame.attach(), move |r| {
                                 if let Err(e) = r {
                                     eprintln!("panel {e:?}");
@@ -458,7 +553,10 @@ impl Component for Settings {
                     }
                 }
                 let _ = panel.request_clear_swap_chain(|_| {});
-                send_cpu(&sender, &canvas, false);
+                if pending || pending_cpu.borrow().as_ref() != Some(&settled_canvas) {
+                    *pending_cpu.borrow_mut() = Some(settled_canvas.clone());
+                    send_cpu(&sender, &settled_canvas, false);
+                }
             },
         );
         // Keep the panel mounted while the CPU image covers it: its Rendering
@@ -491,15 +589,7 @@ impl Component for Settings {
             );
             next += 1;
         }
-        if !tray {
-            controls.insert(
-                next,
-                TitleBar::new()
-                    .height(32.)
-                    .vertical_alignment(VerticalAlignment::Top)
-                    .into(),
-            );
-        }
+        let _ = next;
         cx.window_visuals(
             WindowVisuals::new()
                 .client_size(width as f64, base_height as f64)
@@ -523,9 +613,29 @@ impl Component for Settings {
             .children(controls);
         // Keep the title/control geometry and painter coordinates in the same
         // DIP system. TextBlock/TextBox also honour Windows text size natively.
+        let send = cx.sender();
+        let escape = if tray {
+            Msg::Hide
+        } else if self.choice.is_some() {
+            Msg::Choice(None)
+        } else if s.page != Page::Home {
+            Msg::Page(Page::Home)
+        } else {
+            Msg::Hide
+        };
+        let content = Border::new()
+            .on_preview_key_down(RoutedCallback::new(move |k: KeyEventInfo| {
+                if k.key == VirtualKey::ESCAPE {
+                    let _ = send.send(escape.clone());
+                    true
+                } else {
+                    false
+                }
+            }))
+            .content(content);
         ScrollViewer::new()
             .horizontal_scroll_bar_visibility(ScrollBarVisibility::Disabled)
-            .vertical_scroll_bar_visibility(if text_scale > 1. {
+            .vertical_scroll_bar_visibility(if text_scale > 1. || content_height > base_height {
                 ScrollBarVisibility::Auto
             } else {
                 ScrollBarVisibility::Disabled
@@ -547,6 +657,10 @@ struct Layout<'a> {
     controls: Vec<View>,
     refs: &'a RefCell<ButtonRefs>,
     page: Page,
+    pulse: Option<([i32; 4], (f32, f32), f32)>,
+    mode: i32,
+    two_modes: bool,
+    english: bool,
     cx: &'a mut ViewContext<Settings>,
 }
 fn at(x: i32, y: i32) -> Thickness {
@@ -562,12 +676,24 @@ fn ink(canvas: &Canvas, selected: bool) -> Color {
 }
 fn clear_button_resources(bg: Color) -> ResourceOverrides {
     let mut values = ResourceOverrides::new();
-    for prefix in ["ButtonBackground", "SubtleButtonBackground"] {
+    for prefix in [
+        "ButtonBackground",
+        "SubtleButtonBackground",
+        "ToggleButtonBackground",
+        "ToggleButtonBackgroundChecked",
+        "ToggleButtonBackgroundIndeterminate",
+    ] {
         for suffix in ["", "PointerOver", "Pressed", "Disabled"] {
             values = values.set(format!("{prefix}{suffix}"), bg);
         }
     }
-    for prefix in ["ButtonBorderBrush", "SubtleButtonBorderBrush"] {
+    for prefix in [
+        "ButtonBorderBrush",
+        "SubtleButtonBorderBrush",
+        "ToggleButtonBorderBrush",
+        "ToggleButtonBorderBrushChecked",
+        "ToggleButtonBorderBrushIndeterminate",
+    ] {
         for suffix in ["", "PointerOver", "Pressed", "Disabled"] {
             values = values.set(format!("{prefix}{suffix}"), Color::transparent());
         }
@@ -594,6 +720,7 @@ impl Layout<'_> {
             TextBlock::new()
                 .text(text)
                 .foreground(ink(&self.canvas, false))
+                .font_family(components::font(400))
                 .font_size(size)
                 .horizontal_alignment(HorizontalAlignment::Left)
                 .vertical_alignment(VerticalAlignment::Top)
@@ -604,7 +731,12 @@ impl Layout<'_> {
     fn button(&mut self, rect: [i32; 4], label: &str, msg: Msg, key: Option<bool>) {
         let [x, y, w, h] = rect;
         if let Some(on) = key {
-            self.canvas.layer(Part::Key, rect, on, false);
+            let latch = on
+                && matches!(
+                    self.canvas.kind,
+                    Kind::Porcelain | Kind::Paper | Kind::Christmas | Kind::Tet
+                );
+            self.canvas.layer(Part::Key, rect, on, latch);
         }
         let bg = self
             .canvas
@@ -614,8 +746,35 @@ impl Layout<'_> {
         let content = || {
             TextBlock::new()
                 .text(label)
-                .font_size(if h > 56 { 22. } else { 14. })
-                .foreground(ink(&self.canvas, key == Some(true)))
+                .font_family(components::font(500))
+                .font_weight(FontWeight::MEDIUM)
+                .font_size(if h == 47 && w == 48 {
+                    17.
+                } else if h == 32 && w == 36 {
+                    12.5
+                } else if h > 56 {
+                    22.
+                } else {
+                    14.
+                })
+                .foreground(ink(
+                    &self.canvas,
+                    key == Some(true)
+                        && self
+                            .pulse
+                            .filter(|(r, _, _)| *r == rect)
+                            .is_none_or(|(_, _, age)| {
+                                let ms = crate::theme::theme(self.canvas.kind, self.canvas.dark)
+                                    .times[1];
+                                ms == 0
+                                    || age / ms as f32
+                                        >= if self.canvas.kind == Kind::Ink {
+                                            0.53
+                                        } else {
+                                            0.45
+                                        }
+                            }),
+                ))
         };
         // Real ToggleButton for persistent choices, ordinary Button for an
         // action (save, navigate, open), even when the painter accents it.
@@ -632,6 +791,20 @@ impl Layout<'_> {
         } else {
             msg.clone()
         };
+        let mode_key = matches!(&msg, Msg::Event(Action::Mode(_) | Action::Int("mode", _)));
+        let automation_name = if mode_key {
+            match (label, self.english) {
+                ("V", false) => "Tiếng Việt",
+                ("EV", false) => "Anh-Việt",
+                ("E", false) => "Tiếng Anh",
+                ("V", true) => "Vietnamese",
+                ("EV", true) => "Mixed",
+                ("E", true) => "English",
+                _ => label,
+            }
+        } else {
+            label
+        };
         let focus: Rc<dyn Fn()>;
         let native: View = if toggle {
             let reference = self
@@ -646,11 +819,12 @@ impl Layout<'_> {
                 let _ = handle.request_focus();
             });
             ToggleButton::new()
+                .resource_overrides(clear_button_resources(bg))
                 .is_checked(key.unwrap_or(false))
                 .width(self.length(w))
                 .height(self.length(h))
                 .element_ref(&reference)
-                .automation_name(label)
+                .automation_name(automation_name)
                 .content(content())
                 .on_is_checked_changed(self.cx.callback(move |_: Option<bool>| keyboard.clone()))
                 .into()
@@ -674,7 +848,7 @@ impl Layout<'_> {
                 .width(self.length(w))
                 .height(self.length(h))
                 .element_ref(&reference)
-                .automation_name(label)
+                .automation_name(automation_name)
                 .content(content())
                 .on_click(self.cx.message(keyboard))
                 .into()
@@ -714,6 +888,34 @@ impl Layout<'_> {
                 }))
                 .on_pointer_canceled(self.cx.message(Msg::CancelPress));
             Grid::new().children((native, overlay)).into()
+        } else {
+            native
+        };
+        let native = if mode_key {
+            let sender = self.cx.sender();
+            let mode = self.mode;
+            let two = self.two_modes;
+            let tray = self.page == Page::Tray;
+            Border::new()
+                .on_preview_key_down(RoutedCallback::new(move |e: KeyEventInfo| {
+                    let index = match e.key {
+                        VirtualKey::LEFT | VirtualKey::UP => mode - if two { 2 } else { 1 },
+                        VirtualKey::RIGHT | VirtualKey::DOWN => mode + if two { 2 } else { 1 },
+                        VirtualKey::HOME => 0,
+                        VirtualKey::END => 2,
+                        _ => return false,
+                    };
+                    if (0..=2).contains(&index) && (!two || index != 1) && index != mode {
+                        let _ = sender.send(if tray {
+                            Msg::Event(Action::Mode(index))
+                        } else {
+                            int("mode", index)
+                        });
+                    }
+                    true
+                }))
+                .content(native)
+                .into()
         } else {
             native
         };
@@ -769,143 +971,48 @@ impl Settings {
         let tray = s.page == Page::Tray;
         let appearance = t("Giao diện", "Appearance");
         let shortcuts = t("Gõ tắt", "Shortcuts");
-        let convert = t("Chuyển mã", "Convert text");
-        if s.page == Page::Home || tray {
-            if tray {
-                l.canvas.layer(Part::Card, [24, 24, 320, 264], false, false);
-            } else {
-                l.canvas
-                    .layer(Part::Scene, [0, 335, 440, 193], s.mode == 1, s.mode == 2);
-                l.canvas
-                    .layer(Part::Card, [16, 144, 408, 252], false, false);
-            }
-            l.label(
-                if tray { 40 } else { 24 },
-                if tray { 26 } else { 6 },
-                21.,
+        let _convert = t("Chuyển mã", "Convert text");
+        if s.page == Page::Home {
+            components::home::draw(s, self.choice, l);
+            return;
+        }
+        if tray {
+            components::tray_panel::draw(s, l);
+            return;
+        }
+        components::title_bar::draw(s, l);
+        if s.page == Page::Settings {
+            // Stage 3 intentionally deferred pending review of home/tray.
+            l.button(
+                [16, 36, 100, 30],
                 "EasyKey",
+                Msg::Page(Page::Home),
+                Some(false),
             );
-            if !tray {
-                l.button(
-                    [244, 12, 124, 32],
-                    appearance,
-                    Msg::Page(Page::Appearance),
-                    None,
-                );
-            }
-            let modes = if tray && s.two_modes {
-                vec![0, 2]
-            } else {
-                vec![0, 1, 2]
-            };
-            let w = (if tray { 296 } else { 408 }) / modes.len() as i32;
-            for (n, i) in modes.into_iter().enumerate() {
-                l.button(
-                    [
-                        if tray { 40 } else { 20 } + n as i32 * w,
-                        if tray { 72 } else { 56 },
-                        w - 8,
-                        if tray { 56 } else { 72 },
-                    ],
-                    ["V", "EV", "E"][i as usize],
-                    if tray {
-                        Msg::Event(Action::Mode(i))
-                    } else {
-                        int("mode", i)
-                    },
-                    Some(s.mode == i),
-                );
-            }
-            if tray {
-                l.label(
-                    40,
-                    138,
-                    13.,
-                    &format!("{}   ·   {}", method(s.input_method), s.switch_keys),
-                );
-                l.label(40, 162, 13., &s.note);
-                l.button(
-                    [40, 193, 136, 36],
-                    convert,
-                    Msg::Event(Action::Convert),
-                    None,
-                );
-                l.button(
-                    [184, 193, 152, 36],
-                    t("Mở EasyKey", "Open EasyKey"),
-                    Msg::Event(Action::Open),
-                    Some(false),
-                );
-                if !s.version.is_empty() {
-                    l.button(
-                        [40, 240, 144, 32],
-                        &s.version,
-                        Msg::Event(Action::UpdateNow),
-                        None,
-                    );
-                    l.button(
-                        [192, 240, 120, 32],
-                        t("Để sau", "Later"),
-                        Msg::Event(Action::UpdateLater),
-                        None,
-                    );
-                }
-            } else {
-                let rows = [
-                    (
-                        t("Phím chuyển", "Switch keys"),
-                        s.switch_keys.clone(),
-                        Msg::Event(Action::SwitchKeys),
-                    ),
-                    (
-                        t("Kiểu gõ", "Input method"),
-                        method(s.input_method).into(),
-                        int("input_method", (s.input_method + 1) % 3),
-                    ),
-                    (
-                        t("Bảng mã", "Encoding"),
-                        ["Unicode", "TCVN3", "VNI Windows"][s.encoding.clamp(0, 2) as usize].into(),
-                        int("encoding", (s.encoding + 1) % 3),
-                    ),
-                    (
-                        shortcuts,
-                        s.pairs.len().to_string(),
-                        Msg::Page(Page::Shortcuts),
-                    ),
-                    (convert, s.convert_keys.clone(), Msg::Event(Action::Convert)),
-                ];
-                for (i, (label, value, event)) in rows.into_iter().enumerate() {
-                    let y = 152 + i as i32 * 48;
-                    l.canvas.layer(Part::Key, [32, y, 376, 38], false, false);
-                    l.label(36, y + 9, 15., label);
-                    l.label(220, y + 9, 14., &value);
-                    l.controls.push(
-                        Button::new()
-                            .style(ButtonStyle::Subtle)
-                            .resource_overrides(clear_button_resources(Color::transparent()))
-                            .background(Color::transparent())
-                            .width(l.length(376))
-                            .height(l.length(38))
-                            .margin(l.at(32, y))
-                            .horizontal_alignment(HorizontalAlignment::Left)
-                            .vertical_alignment(VerticalAlignment::Top)
-                            .automation_name(format!("{label}, {value}"))
-                            .on_click(l.cx.message(Msg::Pulse([32, y, 376, 38], Box::new(event))))
-                            .into(),
-                    );
-                }
-            }
+            l.label(140, 38, 14., t("Cài đặt", "Settings"));
+            l.button(
+                [24, 90, 392, 44],
+                appearance,
+                Msg::Page(Page::Appearance),
+                None,
+            );
+            l.button(
+                [24, 134, 392, 44],
+                shortcuts,
+                Msg::Page(Page::Shortcuts),
+                None,
+            );
             return;
         }
         l.button(
-            [16, 12, 100, 36],
+            [16, 36, 100, 30],
             "EasyKey",
             Msg::Page(Page::Home),
             Some(false),
         );
         l.label(
             140,
-            15,
+            38,
             20.,
             if s.page == Page::Appearance {
                 appearance

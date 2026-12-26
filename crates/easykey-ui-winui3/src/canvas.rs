@@ -110,6 +110,7 @@ pub struct Renderer {
     painter: Painter,
     chain: Option<(wgpu::Extent3d, super::IDXGISwapChain1)>,
     waiting: Option<(Kind, Instant)>,
+    warmed: bool,
 }
 impl Renderer {
     pub fn new() -> Result<Self, Box<dyn Error>> {
@@ -118,6 +119,7 @@ impl Renderer {
             painter: Painter::on(card.clone()),
             chain: None,
             waiting: None,
+            warmed: false,
             card,
         })
     }
@@ -125,6 +127,20 @@ impl Renderer {
         match self.painter.ready(canvas.kind) {
             Some(true) => {
                 self.waiting = None;
+                if !self.warmed {
+                    self.warmed = true;
+                    for kind in [
+                        Kind::Porcelain,
+                        Kind::Glass,
+                        Kind::Paper,
+                        Kind::Ink,
+                        Kind::Christmas,
+                        Kind::Tet,
+                        Kind::Cinder,
+                    ] {
+                        let _ = self.painter.ready(kind);
+                    }
+                }
             }
             Some(false) => return Err("material pipeline failed".into()),
             None => {

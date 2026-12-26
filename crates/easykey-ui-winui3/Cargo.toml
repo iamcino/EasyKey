@@ -16,10 +16,10 @@ required-features = ["winui3"]
 
 [dependencies]
 png = { version = "0.18", optional = true }
-cino-ui = { git = "https://github.com/iamcino/Cino-UI.git", rev = "34a6b39572a709a0e503c43a8433ad2f16590fdd", default-features = false, features = ["draw-gpu"], optional = true }
+cino-ui = { git = "https://github.com/iamcino/Cino-UI", rev = "f6829fc0cf037a420077da1151f62269eb184f03", default-features = false, features = ["draw-gpu"], optional = true }
 windows-reactor = { version = "=0.101.0", optional = true }
 windows-core = { version = "=0.101.0", optional = true }
-windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"], optional = true }
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Registry", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"], optional = true }
 wgpu = { version = "30", optional = true }
 pollster = { version = "0.4", optional = true }
 

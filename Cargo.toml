@@ -5,6 +5,7 @@ exclude = ["crates/easykey-ui-winui3", "crates/icu-segmenter-data", "vendor/wind
 
 # Asian word lists; see tools/trim_icu_data.py.
 [patch.crates-io]
+cino-ui = { git = "https://github.com/iamcino/Cino-UI", rev = "f6829fc0cf037a420077da1151f62269eb184f03" }
 windows-reactor = { path = "vendor/windows-reactor-0.101.0" }
 icu_segmenter_data = { path = "crates/icu-segmenter-data" }
 

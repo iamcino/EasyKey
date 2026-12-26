@@ -43,3 +43,7 @@ Mẫu `screens` nhận thêm `glass opaque`, `contrast` và `still` để thử 
 ## Lượt sửa PR 21 tiếp theo
 
 Xem [bảng trạng thái sửa](pr21-followup.md) và [ma trận kiểm nghiệm](pr21-real-machine-checks.md). Không đánh dấu đạt trước lượt thực nghiệm trên hai máy GPU thật. CI vẫn chỉ chạy job `winui3`.
+
+### Yêu cầu thay thế 26/12/2026
+
+Xem [checkpoint giai đoạn 2](pr21-stage2-review.md). Các bằng chứng cũ không xác nhận checkpoint này. Dừng trước các trang con cho tới khi duyệt ảnh thực tế.
