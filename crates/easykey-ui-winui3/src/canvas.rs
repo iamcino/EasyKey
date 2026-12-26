@@ -11,7 +11,9 @@ use std::{
 #[derive(Clone, PartialEq)]
 pub struct Canvas {
     pub scale: f32,
+    pub text_scale: f32,
     pub clear: bool,
+    pub tray: bool,
     pub contrast: Option<[[u8; 3]; 4]>,
     pub width: u32,
     pub height: u32,
@@ -21,6 +23,7 @@ pub struct Canvas {
 }
 impl Canvas {
     pub fn layer(&mut self, part: Part, [x, y, w, h]: [i32; 4], on: bool, press: bool) {
+        let [x, y, w, h] = [x, y, w, h].map(|v| (v as f32 * self.text_scale).round() as i32);
         let tokens = crate::theme::theme(self.kind, self.dark);
         self.layers.push((
             [x as f32, y as f32],
@@ -53,6 +56,9 @@ impl Canvas {
             self.dark,
             self.scale,
         );
+        if self.tray && self.clear {
+            pixels.data.fill([0; 4]);
+        }
         for ([x, y], shape) in &self.layers {
             let top: Pixels = material::surface(shape, self.scale);
             for (j, row) in top.data.chunks_exact(top.width as usize).enumerate() {
@@ -67,10 +73,19 @@ impl Canvas {
                     }
                     let dest = &mut pixels.data[dy as usize * pixels.width as usize + dx as usize];
                     let a = u32::from(src[3]);
-                    for c in 0..3 {
-                        dest[c] =
-                            ((src[c] as u32 * a + dest[c] as u32 * (255 - a) + 127) / 255) as u8;
+                    // The core's CPU pixels are straight alpha. Preserve the
+                    // coverage of the card/shadow when compositing onto a clear edge.
+                    let da = u32::from(dest[3]);
+                    let alpha = a * 255 + da * (255 - a);
+                    if alpha != 0 {
+                        for c in 0..3 {
+                            dest[c] = ((u32::from(src[c]) * a * 255
+                                + u32::from(dest[c]) * da * (255 - a)
+                                + alpha / 2)
+                                / alpha) as u8;
+                        }
                     }
+                    dest[3] = ((alpha + 127) / 255) as u8;
                 }
             }
         }
@@ -85,10 +100,16 @@ impl Canvas {
     }
 }
 
+pub enum Paint {
+    Pending,
+    Presented(Option<Frame>),
+}
+
 pub struct Renderer {
     card: Card,
     painter: Painter,
     chain: Option<(wgpu::Extent3d, super::IDXGISwapChain1)>,
+    waiting: Option<(Kind, Instant)>,
 }
 impl Renderer {
     pub fn new() -> Result<Self, Box<dyn Error>> {
@@ -96,19 +117,30 @@ impl Renderer {
         Ok(Self {
             painter: Painter::on(card.clone()),
             chain: None,
+            waiting: None,
             card,
         })
     }
-    pub fn paint(&mut self, canvas: &Canvas) -> Result<Option<Frame>, Box<dyn Error>> {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            match self.painter.ready(canvas.kind) {
-                Some(true) => break,
-                Some(false) => return Err("material pipeline failed".into()),
-                None if Instant::now() >= deadline => {
-                    return Err("material pipeline timeout".into())
+    pub fn paint(&mut self, canvas: &Canvas) -> Result<Paint, Box<dyn Error>> {
+        match self.painter.ready(canvas.kind) {
+            Some(true) => {
+                self.waiting = None;
+            }
+            Some(false) => return Err("material pipeline failed".into()),
+            None => {
+                if self.waiting.is_none_or(|(kind, _)| kind != canvas.kind) {
+                    self.waiting = Some((canvas.kind, Instant::now()));
+                    // The caller may detach the old composition chain while
+                    // showing the CPU picture. Return a fresh chain on readiness.
+                    self.chain = None;
                 }
-                None => std::thread::sleep(Duration::from_millis(5)),
+                if self
+                    .waiting
+                    .is_some_and(|(_, since)| since.elapsed() >= Duration::from_secs(30))
+                {
+                    return Err("material pipeline timeout (asynchronous)".into());
+                }
+                return Ok(Paint::Pending);
             }
         }
         let items: Vec<_> = canvas
@@ -128,7 +160,9 @@ impl Renderer {
                 width: canvas.width as f32,
                 height: canvas.height as f32,
                 scale: canvas.scale,
-                ground: if canvas.clear {
+                ground: if canvas.tray && canvas.clear {
+                    Ground::None
+                } else if canvas.clear {
                     Ground::Clear(0.5)
                 } else {
                     Ground::Solid
@@ -146,7 +180,7 @@ impl Renderer {
             .filter(|(size, _)| *size == texture.size())
         {
             present(&self.card, &texture, chain)?;
-            return Ok(None);
+            return Ok(Paint::Presented(None));
         }
         let chain = super::composition(&self.card, &texture)?;
         // Painter emits physical pixels. The panel applies its composition
@@ -166,10 +200,10 @@ impl Renderer {
         }
         present(&self.card, &texture, &chain)?;
         self.chain = Some((texture.size(), chain.clone()));
-        Ok(Some(Frame {
+        Ok(Paint::Presented(Some(Frame {
             chain,
             _card: self.card.clone(),
-        }))
+        })))
     }
 }
 

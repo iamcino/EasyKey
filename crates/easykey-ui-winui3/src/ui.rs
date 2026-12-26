@@ -1,9 +1,9 @@
-use crate::canvas::{Canvas, Renderer};
+use crate::canvas::{Canvas, Paint, Renderer};
 use cino_ui::draw::material::{Kind, Part};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use windows_reactor::*;
 
-#[derive(Default, Clone, Copy, PartialEq, Debug)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Page {
     #[default]
     Home,
@@ -25,6 +25,7 @@ pub struct State {
     pub season: bool,
     pub reduced_motion: bool,
     pub opaque: bool,
+    pub text_scale: f32,
     pub contrast: Option<[[u8; 3]; 4]>,
     pub two_modes: bool,
     pub enabled: bool,
@@ -57,12 +58,16 @@ enum Msg {
     Select(String, String),
     Reset,
     Sync(State),
-    Cpu(Vec<u8>),
+    Cpu(Vec<u8>, bool),
+    GpuReady,
     Mounted,
-    Window(usize),
-    Preferences(bool, bool, Option<[[u8; 3]; 4]>),
+    Window,
+    Preferences(bool, bool, Option<[[u8; 3]; 4]>, f32),
     Scale(f32),
     Pulse([i32; 4], Box<Msg>),
+    Press([i32; 4], (f32, f32)),
+    Release([i32; 4], Option<Box<Msg>>),
+    CancelPress,
     Tick,
     Another(State),
     Activate,
@@ -71,11 +76,17 @@ enum Msg {
 #[derive(Clone)]
 pub struct Handle(ComponentCompletion<Msg>);
 impl Handle {
-    pub fn preferences(&self, reduced: bool, opaque: bool, contrast: Option<[[u8; 3]; 4]>) {
+    pub fn preferences(
+        &self,
+        reduced: bool,
+        opaque: bool,
+        contrast: Option<[[u8; 3]; 4]>,
+        text_scale: f32,
+    ) {
         let _ = self
             .0
             .clone()
-            .complete(Msg::Preferences(reduced, opaque, contrast));
+            .complete(Msg::Preferences(reduced, opaque, contrast, text_scale));
     }
     pub fn sync(&self, state: State) -> bool {
         self.0.clone().complete(Msg::Sync(state))
@@ -131,19 +142,27 @@ fn size(page: Page) -> (u32, u32) {
         (440, 528)
     }
 }
+#[derive(Default)]
+struct ButtonRefs {
+    buttons: HashMap<(Page, [i32; 4]), ElementRef<Button>>,
+    toggles: HashMap<(Page, [i32; 4]), ElementRef<ToggleButton>>,
+}
 struct Settings {
-    hwnd: *mut std::ffi::c_void,
-    clear: bool,
     state: State,
     panel: ElementRef<SwapChainPanel>,
+    refs: RefCell<ButtonRefs>,
     renderer: Rc<RefCell<Option<Renderer>>>,
+    pending_cpu: Rc<RefCell<Option<Canvas>>>,
     fields: [String; 3],
     editing: Option<String>,
     cpu: Option<EncodedImage>,
     scale: f32,
     revision: u64,
-    pulse: Option<([i32; 4], std::time::Instant)>,
-    timer: Option<ComponentTimer>,
+    pulse: Option<([i32; 4], (f32, f32), std::time::Instant)>,
+    pressed: Option<[i32; 4]>,
+    pending_gpu: bool,
+    gpu_failed: bool,
+    render_tick: u64,
 }
 impl Component for Settings {
     type Input = Input;
@@ -151,18 +170,21 @@ impl Component for Settings {
     fn create(input: &Input, cx: &ComponentContext<Self>) -> Self {
         let _ = cx.sender().send(Msg::Mounted);
         Self {
-            hwnd: std::ptr::null_mut(),
-            clear: false,
             state: input.0.state.clone(),
             panel: ElementRef::new(),
+            refs: Default::default(),
             renderer: Default::default(),
+            pending_cpu: Default::default(),
             fields: Default::default(),
             editing: None,
             cpu: None,
             scale: 1.,
             revision: 0,
             pulse: None,
-            timer: None,
+            pressed: None,
+            pending_gpu: false,
+            gpu_failed: false,
+            render_tick: 0,
         }
     }
     fn update(&mut self, msg: Msg, cx: &ComponentContext<Self>) {
@@ -173,43 +195,59 @@ impl Component for Settings {
                 let handle = Handle(cx.completion());
                 let _ = cx.run_window(move |hwnd| {
                     ready(handle, page, hwnd.as_raw());
-                    Msg::Window(hwnd.as_raw() as usize)
+                    Msg::Window
                 });
             }
-            Msg::Window(hwnd) => self.hwnd = hwnd as _,
-            Msg::Preferences(reduced, opaque, contrast) => {
+            Msg::Window => {}
+            Msg::Preferences(reduced, opaque, contrast, text_scale) => {
                 self.state.reduced_motion = reduced;
                 self.state.opaque = opaque;
                 self.state.contrast = contrast;
+                self.state.text_scale = text_scale;
+                self.revision += 1;
                 if reduced || contrast.is_some() {
                     self.pulse = None;
-                    self.timer = None;
                 }
             }
             Msg::Scale(v) => self.scale = v.clamp(0.5, 4.),
             Msg::Pulse(rect, action) => {
                 self.update(*action, cx);
                 if !self.state.reduced_motion && self.state.contrast.is_none() {
-                    self.pulse = Some((rect, std::time::Instant::now()));
+                    self.pulse = Some((
+                        rect,
+                        (rect[2] as f32 / 2., rect[3] as f32 / 2.),
+                        std::time::Instant::now(),
+                    ));
                     self.update(Msg::Tick, cx);
                 }
             }
+            Msg::Press(rect, touch) => {
+                self.pressed = Some(rect);
+                if !self.state.reduced_motion && self.state.contrast.is_none() {
+                    self.pulse = Some((rect, touch, std::time::Instant::now()));
+                }
+            }
+            Msg::Release(rect, action) => {
+                if self.pressed.take() == Some(rect) {
+                    if let Some(action) = action {
+                        self.update(*action, cx);
+                    }
+                }
+            }
+            Msg::CancelPress => {
+                self.pressed = None;
+            }
             Msg::Tick => {
-                if let Some((_, start)) = self.pulse {
+                if self.pending_gpu {
+                    self.render_tick = self.render_tick.wrapping_add(1);
+                }
+                if let Some((_, _, start)) = self.pulse {
                     let times =
                         crate::theme::theme(Kind::from_index(self.state.material), self.state.dark)
                             .times;
                     if self.state.reduced_motion || start.elapsed().as_millis() >= times[3] as u128
                     {
                         self.pulse = None;
-                        self.timer = None;
-                    } else {
-                        // Only schedule frames during the theme's response interval.
-                        self.timer =
-                            Some(cx.set_timeout(
-                                std::time::Duration::from_secs_f64(1. / 120.),
-                                Msg::Tick,
-                            ));
                     }
                 }
             }
@@ -234,7 +272,6 @@ impl Component for Settings {
                 s.page = self.state.page;
                 if s.reduced_motion || s.contrast.is_some() {
                     self.pulse = None;
-                    self.timer = None;
                 }
                 self.state = s;
                 self.revision += 1;
@@ -243,7 +280,17 @@ impl Component for Settings {
             Msg::Close => {
                 let _ = cx.close_window();
             }
-            Msg::Cpu(data) => self.cpu = Some(EncodedImage::new(data)),
+            Msg::Cpu(data, pending) => {
+                self.cpu = Some(EncodedImage::new(data));
+                self.pending_gpu = pending;
+                if !pending && !cx.input().0.cpu {
+                    self.gpu_failed = true;
+                }
+            }
+            Msg::GpuReady => {
+                self.pending_gpu = false;
+                self.cpu = None;
+            }
             Msg::Select(t, f) => {
                 self.editing = Some(t.clone());
                 self.fields[0] = t;
@@ -263,18 +310,23 @@ impl Component for Settings {
                 (cx.input().0.emit)(a);
             }
         }
-        let wanted = !cx.input().0.cpu && self.cpu.is_none() && self.state.wants_glass();
-        if !self.hwnd.is_null() && wanted != self.clear {
-            self.clear = crate::glass::set_clear(self.hwnd, wanted);
-        }
     }
     fn view(&self, input: &Input, cx: &mut ViewContext<Self>) -> View {
         let s = &self.state;
-        let (width, height) = size(s.page);
+        let (base_width, base_height) = size(s.page);
+        let text_scale = s.text_scale.max(1.).min(2.25);
+        let width = (base_width as f32 * text_scale).round() as u32;
+        let height = (base_height as f32 * text_scale).round() as u32;
+        let tray = s.page == Page::Tray;
+        let clear = s.contrast.is_none()
+            && !s.opaque
+            && (tray || (!input.0.cpu && !self.gpu_failed && s.wants_glass()));
         let mut layout = Layout {
             canvas: Canvas {
                 scale: self.scale,
-                clear: self.clear,
+                text_scale,
+                clear,
+                tray,
                 contrast: s.contrast,
                 width,
                 height,
@@ -283,10 +335,12 @@ impl Component for Settings {
                 layers: vec![],
             },
             controls: vec![],
+            refs: &self.refs,
+            page: s.page,
             cx,
         };
         self.content(&mut layout);
-        if let Some(([x, y, _, _], start)) = self.pulse {
+        if let Some(([x, y, _, _], touch, start)) = self.pulse {
             let [press, on, off, linger] = crate::theme::theme(layout.canvas.kind, s.dark).times;
             let age = start.elapsed().as_secs_f32() * 1000.;
             let progress = |ms: u64| {
@@ -297,7 +351,14 @@ impl Component for Settings {
                 }
             };
             for (at, q) in &mut layout.canvas.layers {
-                if q.part == Part::Key && *at == [x as f32, y as f32] {
+                if q.part == Part::Key
+                    && *at
+                        == [
+                            (x as f32 * text_scale).round(),
+                            (y as f32 * text_scale).round(),
+                        ]
+                {
+                    q.touch = (touch.0 * text_scale, touch.1 * text_scale);
                     q.press = 1. - progress(press);
                     q.glow = 1. - progress(linger);
                     if q.on == 1. {
@@ -312,10 +373,23 @@ impl Component for Settings {
             canvas,
             mut controls,
             cx,
+            ..
         } = layout;
         let panel = self.panel.clone();
         let metrics = self.panel.clone();
         let notify = cx.sender();
+        let animate = self.pending_gpu || self.pulse.is_some();
+        let surface = self.panel.clone();
+        let render_notify = notify.clone();
+        cx.use_effect_guard("rendering", animate, move || {
+            animate.then(|| {
+                surface.observe_surface(move |event| {
+                    if event == SwapChainPanelEvent::Rendering {
+                        let _ = render_notify.send(Msg::Tick);
+                    }
+                })
+            })
+        });
         cx.use_effect_guard("dpi", (), move || {
             metrics.observe_surface_metrics(move |event| {
                 if let SwapChainPanelEvent::Metrics { scale_x, .. } = event {
@@ -326,63 +400,144 @@ impl Component for Settings {
             })
         });
         let renderer = self.renderer.clone();
+        let pending_cpu = self.pending_cpu.clone();
         let sender = cx.sender();
-        let cpu = input.0.cpu || self.cpu.is_some();
-        cx.use_effect_guard("background", canvas.clone(), move || {
-            if !cpu {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let mut slot = renderer.borrow_mut();
-                    if slot.is_none() {
-                        *slot = Some(Renderer::new()?);
-                    }
-                    slot.as_mut().unwrap().paint(&canvas)
-                }));
-                match result {
-                    Ok(Ok(None)) => return None,
-                    Ok(Ok(Some(frame))) => {
-                        let fallback = sender.clone();
-                        let copy = canvas.clone();
-                        if panel.request_set_swap_chain(frame.attach(), move |r| {
-                            if let Err(e) = r {
-                                eprintln!("panel {e:?}");
-                                send_cpu(&fallback, &copy);
-                            }
-                        }) {
-                            return Some(frame);
+        let cpu = input.0.cpu || self.gpu_failed;
+        let pending = self.pending_gpu;
+        cx.use_effect_guard(
+            "background",
+            (canvas.clone(), self.render_tick, cpu),
+            move || {
+                if !cpu {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let mut slot = renderer.borrow_mut();
+                        if slot.is_none() {
+                            *slot = Some(Renderer::new()?);
                         }
+                        slot.as_mut().unwrap().paint(&canvas)
+                    }));
+                    match result {
+                        Ok(Ok(Paint::Pending)) => {
+                            // The animation/pipeline observer polls readiness;
+                            // only repaint CPU when the content really changes.
+                            if pending_cpu.borrow().as_ref() != Some(&canvas) {
+                                if !pending {
+                                    let _ = panel.request_clear_swap_chain(|_| {});
+                                }
+                                *pending_cpu.borrow_mut() = Some(canvas.clone());
+                                send_cpu(&sender, &canvas, true);
+                            }
+                            return;
+                        }
+                        Ok(Ok(Paint::Presented(None))) => {
+                            pending_cpu.borrow_mut().take();
+                            if pending {
+                                let _ = sender.send(Msg::GpuReady);
+                            }
+                            return;
+                        }
+                        Ok(Ok(Paint::Presented(Some(frame)))) => {
+                            pending_cpu.borrow_mut().take();
+                            let fallback = sender.clone();
+                            let clear_panel = panel.clone();
+                            let copy = canvas.clone();
+                            if panel.request_set_swap_chain(frame.attach(), move |r| {
+                                if let Err(e) = r {
+                                    eprintln!("panel {e:?}");
+                                    let _ = clear_panel.request_clear_swap_chain(|_| {});
+                                    send_cpu(&fallback, &copy, false);
+                                } else if pending {
+                                    let _ = fallback.send(Msg::GpuReady);
+                                }
+                            }) {
+                                return;
+                            }
+                        }
+                        Ok(Err(e)) => eprintln!("DX12: {e}"),
+                        Err(_) => eprintln!("DX12 unavailable"),
                     }
-                    Ok(Err(e)) => eprintln!("DX12: {e}"),
-                    Err(_) => eprintln!("DX12 unavailable"),
                 }
-            }
-            send_cpu(&sender, &canvas);
-            None
-        });
-        let layer: View = match &self.cpu {
-            Some(data) => Image::new().source_data(data.clone()).into(),
-            None => SwapChainPanel::new().element_ref(&self.panel).into(),
-        };
-        controls.insert(0, layer);
-        if let Some([bg, ..]) = s.contrast {
-            controls.insert(1, Grid::new().background(rgb(bg)).into());
+                let _ = panel.request_clear_swap_chain(|_| {});
+                send_cpu(&sender, &canvas, false);
+            },
+        );
+        // Keep the panel mounted while the CPU image covers it: its Rendering
+        // observation can poll the asynchronous Painter initialization.
+        controls.insert(
+            0,
+            SwapChainPanel::new()
+                .element_ref(&self.panel)
+                .is_hit_test_visible(false)
+                .into(),
+        );
+        let mut next = 1;
+        if let Some(data) = &self.cpu {
+            controls.insert(
+                next,
+                Image::new()
+                    .source_data(data.clone())
+                    .is_hit_test_visible(false)
+                    .into(),
+            );
+            next += 1;
         }
-        cx.window_visuals(WindowVisuals::new().theme(if s.dark {
-            WindowTheme::Dark
-        } else {
-            WindowTheme::Light
-        }));
+        if let Some([bg, ..]) = s.contrast {
+            controls.insert(
+                next,
+                Grid::new()
+                    .background(rgb(bg))
+                    .is_hit_test_visible(false)
+                    .into(),
+            );
+            next += 1;
+        }
+        if !tray {
+            controls.insert(
+                next,
+                TitleBar::new()
+                    .height(32.)
+                    .vertical_alignment(VerticalAlignment::Top)
+                    .into(),
+            );
+        }
+        cx.window_visuals(
+            WindowVisuals::new()
+                .client_size(width as f64, base_height as f64)
+                .backdrop(if clear {
+                    SystemBackdrop::Clear
+                } else {
+                    SystemBackdrop::None
+                })
+                .minimizable(false)
+                .maximizable(false)
+                .theme(if s.dark {
+                    WindowTheme::Dark
+                } else {
+                    WindowTheme::Light
+                }),
+        );
         cx.window_title("EasyKey");
-        Grid::new()
+        let content = Grid::new()
             .width(width as f64)
             .height(height as f64)
-            .children(controls)
+            .children(controls);
+        // Keep the title/control geometry and painter coordinates in the same
+        // DIP system. TextBlock/TextBox also honour Windows text size natively.
+        ScrollViewer::new()
+            .horizontal_scroll_bar_visibility(ScrollBarVisibility::Disabled)
+            .vertical_scroll_bar_visibility(if text_scale > 1. {
+                ScrollBarVisibility::Auto
+            } else {
+                ScrollBarVisibility::Disabled
+            })
+            .content(content)
             .into()
     }
 }
-fn send_cpu(sender: &LocalSender<Msg>, canvas: &Canvas) {
+fn send_cpu(sender: &LocalSender<Msg>, canvas: &Canvas, pending: bool) {
     match canvas.cpu() {
         Ok(bytes) => {
-            let _ = sender.send(Msg::Cpu(bytes));
+            let _ = sender.send(Msg::Cpu(bytes, pending));
         }
         Err(e) => eprintln!("CPU: {e}"),
     }
@@ -390,6 +545,8 @@ fn send_cpu(sender: &LocalSender<Msg>, canvas: &Canvas) {
 struct Layout<'a> {
     canvas: Canvas,
     controls: Vec<View>,
+    refs: &'a RefCell<ButtonRefs>,
+    page: Page,
     cx: &'a mut ViewContext<Settings>,
 }
 fn at(x: i32, y: i32) -> Thickness {
@@ -403,6 +560,20 @@ fn ink(canvas: &Canvas, selected: bool) -> Color {
     let [r, g, b] = if selected { t.on_fill } else { t.ink };
     Color::rgb(r, g, b)
 }
+fn clear_button_resources(bg: Color) -> ResourceOverrides {
+    let mut values = ResourceOverrides::new();
+    for prefix in ["ButtonBackground", "SubtleButtonBackground"] {
+        for suffix in ["", "PointerOver", "Pressed", "Disabled"] {
+            values = values.set(format!("{prefix}{suffix}"), bg);
+        }
+    }
+    for prefix in ["ButtonBorderBrush", "SubtleButtonBorderBrush"] {
+        for suffix in ["", "PointerOver", "Pressed", "Disabled"] {
+            values = values.set(format!("{prefix}{suffix}"), Color::transparent());
+        }
+    }
+    values
+}
 fn rgb([r, g, b]: [u8; 3]) -> Color {
     Color::rgb(r, g, b)
 }
@@ -412,6 +583,12 @@ impl State {
     }
 }
 impl Layout<'_> {
+    fn length(&self, v: i32) -> f64 {
+        (v as f32 * self.canvas.text_scale).round() as f64
+    }
+    fn at(&self, x: i32, y: i32) -> Thickness {
+        at(self.length(x) as i32, self.length(y) as i32)
+    }
     fn label(&mut self, x: i32, y: i32, size: f64, text: &str) {
         self.controls.push(
             TextBlock::new()
@@ -420,7 +597,7 @@ impl Layout<'_> {
                 .font_size(size)
                 .horizontal_alignment(HorizontalAlignment::Left)
                 .vertical_alignment(VerticalAlignment::Top)
-                .margin(at(x, y))
+                .margin(self.at(x, y))
                 .into(),
         );
     }
@@ -429,33 +606,125 @@ impl Layout<'_> {
         if let Some(on) = key {
             self.canvas.layer(Part::Key, rect, on, false);
         }
-        self.controls.push(
+        let bg = self
+            .canvas
+            .contrast
+            .filter(|_| key == Some(true))
+            .map_or(Color::transparent(), |p| rgb(p[2]));
+        let content = || {
+            TextBlock::new()
+                .text(label)
+                .font_size(if h > 56 { 22. } else { 14. })
+                .foreground(ink(&self.canvas, key == Some(true)))
+        };
+        // Real ToggleButton for persistent choices, ordinary Button for an
+        // action (save, navigate, open), even when the painter accents it.
+        let toggle = matches!(
+            &msg,
+            Msg::Event(
+                Action::Mode(_)
+                    | Action::Bool("shortcuts_enabled", _)
+                    | Action::Int("mode" | "material" | "color_mode" | "ui_language", _)
+            )
+        );
+        let keyboard = if key.is_some() {
+            Msg::Pulse(rect, Box::new(msg.clone()))
+        } else {
+            msg.clone()
+        };
+        let focus: Rc<dyn Fn()>;
+        let native: View = if toggle {
+            let reference = self
+                .refs
+                .borrow_mut()
+                .toggles
+                .entry((self.page, rect))
+                .or_insert_with(ElementRef::new)
+                .clone();
+            let handle = reference.clone();
+            focus = Rc::new(move || {
+                let _ = handle.request_focus();
+            });
+            ToggleButton::new()
+                .is_checked(key.unwrap_or(false))
+                .width(self.length(w))
+                .height(self.length(h))
+                .element_ref(&reference)
+                .automation_name(label)
+                .content(content())
+                .on_is_checked_changed(self.cx.callback(move |_: Option<bool>| keyboard.clone()))
+                .into()
+        } else {
+            let reference = self
+                .refs
+                .borrow_mut()
+                .buttons
+                .entry((self.page, rect))
+                .or_insert_with(ElementRef::new)
+                .clone();
+            let handle = reference.clone();
+            focus = Rc::new(move || {
+                let _ = handle.request_focus();
+            });
             Button::new()
                 .style(ButtonStyle::Subtle)
-                .background(
-                    self.canvas
-                        .contrast
-                        .filter(|_| key == Some(true))
-                        .map_or(Color::transparent(), |p| rgb(p[2])),
-                )
+                .resource_overrides(clear_button_resources(bg))
+                .background(bg)
                 .padding(0.)
-                .width(w as f64)
-                .height(h as f64)
-                .margin(at(x, y))
+                .width(self.length(w))
+                .height(self.length(h))
+                .element_ref(&reference)
+                .automation_name(label)
+                .content(content())
+                .on_click(self.cx.message(keyboard))
+                .into()
+        };
+        let native = if key.is_some() {
+            // A hit-testable clear Border takes mouse/touch above the native
+            // control (which remains focusable for keyboard/UI Automation).
+            let width = self.length(w);
+            let height = self.length(h);
+            let scale = self.canvas.text_scale;
+            let press_focus = focus.clone();
+            let sender = self.cx.sender();
+            let press_sender = sender.clone();
+            let overlay = Border::new()
+                .background(Color::transparent())
+                .width(width)
+                .height(height)
+                .capture_pointer_on_press(true)
+                .on_pointer_pressed(RoutedCallback::new(move |p: PointerEventInfo| {
+                    if p.is_left_button_pressed {
+                        press_focus();
+                        let _ = press_sender.send(Msg::Press(
+                            rect,
+                            (
+                                (p.x / f64::from(scale)) as f32,
+                                (p.y / f64::from(scale)) as f32,
+                            ),
+                        ));
+                        true
+                    } else {
+                        false
+                    }
+                }))
+                .on_pointer_released(self.cx.callback(move |p: PointerEventInfo| {
+                    let inside = p.x >= 0. && p.x < width && p.y >= 0. && p.y < height;
+                    Msg::Release(rect, inside.then(|| Box::new(msg.clone())))
+                }))
+                .on_pointer_canceled(self.cx.message(Msg::CancelPress));
+            Grid::new().children((native, overlay)).into()
+        } else {
+            native
+        };
+        self.controls.push(
+            Grid::new()
+                .width(self.length(w))
+                .height(self.length(h))
+                .margin(self.at(x, y))
                 .horizontal_alignment(HorizontalAlignment::Left)
                 .vertical_alignment(VerticalAlignment::Top)
-                .automation_name(label)
-                .content(
-                    TextBlock::new()
-                        .text(label)
-                        .font_size(if h > 56 { 22. } else { 14. })
-                        .foreground(ink(&self.canvas, key == Some(true))),
-                )
-                .on_click(self.cx.message(if key.is_some() {
-                    Msg::Pulse(rect, Box::new(msg))
-                } else {
-                    msg
-                }))
+                .children(vec![native])
                 .into(),
         );
     }
@@ -463,9 +732,9 @@ impl Layout<'_> {
         self.canvas.layer(Part::Well, [x, y, w, 36], false, false);
         self.controls.push(
             TextBox::new()
-                .width(w as f64)
-                .height(36.)
-                .margin(at(x, y))
+                .width(self.length(w))
+                .height(self.length(36))
+                .margin(self.at(x, y))
                 .horizontal_alignment(HorizontalAlignment::Left)
                 .vertical_alignment(VerticalAlignment::Top)
                 .automation_name(label)
@@ -518,7 +787,7 @@ impl Settings {
             );
             if !tray {
                 l.button(
-                    [295, 12, 124, 32],
+                    [244, 12, 124, 32],
                     appearance,
                     Msg::Page(Page::Appearance),
                     None,
@@ -607,19 +876,21 @@ impl Settings {
                 ];
                 for (i, (label, value, event)) in rows.into_iter().enumerate() {
                     let y = 152 + i as i32 * 48;
+                    l.canvas.layer(Part::Key, [32, y, 376, 38], false, false);
                     l.label(36, y + 9, 15., label);
                     l.label(220, y + 9, 14., &value);
                     l.controls.push(
                         Button::new()
                             .style(ButtonStyle::Subtle)
+                            .resource_overrides(clear_button_resources(Color::transparent()))
                             .background(Color::transparent())
-                            .width(376.)
-                            .height(38.)
-                            .margin(at(32, y))
+                            .width(l.length(376))
+                            .height(l.length(38))
+                            .margin(l.at(32, y))
                             .horizontal_alignment(HorizontalAlignment::Left)
                             .vertical_alignment(VerticalAlignment::Top)
                             .automation_name(format!("{label}, {value}"))
-                            .on_click(l.cx.message(event))
+                            .on_click(l.cx.message(Msg::Pulse([32, y, 376, 38], Box::new(event))))
                             .into(),
                     );
                 }
@@ -758,6 +1029,8 @@ impl Settings {
             }
             let sender = l.cx.sender();
             let text_color = ink(&l.canvas, false);
+            let row_height = l.length(40);
+            let row_width = l.length(364);
             let source = VirtualSource::new(
                 self.revision,
                 rows.len(),
@@ -767,8 +1040,10 @@ impl Settings {
                     let label = format!("{a}    {b}");
                     Button::new()
                         .style(ButtonStyle::Subtle)
-                        .width(364.)
-                        .height(40.)
+                        .resource_overrides(clear_button_resources(Color::transparent()))
+                        .background(Color::transparent())
+                        .width(row_width)
+                        .height(row_height)
                         .horizontal_content_alignment(HorizontalAlignment::Left)
                         .automation_name(&label)
                         .content(TextBlock::new().text(label).foreground(text_color))
@@ -778,9 +1053,9 @@ impl Settings {
             l.controls.push(
                 ScrollViewer::new()
                     .automation_name(t("Danh sách gõ tắt", "Shortcut list"))
-                    .height(250.)
-                    .width(376.)
-                    .margin(at(32, 246))
+                    .height(l.length(250))
+                    .width(l.length(376))
+                    .margin(l.at(32, 246))
                     .horizontal_alignment(HorizontalAlignment::Left)
                     .vertical_alignment(VerticalAlignment::Top)
                     .content(ItemsRepeater::new().virtual_source(source))

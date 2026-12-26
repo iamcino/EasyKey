@@ -1,10 +1,11 @@
 [workspace]
 resolver = "2"
 members = ["crates/easykey-engine", "crates/easykey-install", "crates/easykey-setup", "crates/easykey-tip", "crates/easykey2"]
-exclude = ["crates/easykey-ui-winui3", "crates/icu-segmenter-data"]
+exclude = ["crates/easykey-ui-winui3", "crates/icu-segmenter-data", "vendor/windows-reactor-0.101.0"]
 
 # Asian word lists; see tools/trim_icu_data.py.
 [patch.crates-io]
+windows-reactor = { path = "vendor/windows-reactor-0.101.0" }
 icu_segmenter_data = { path = "crates/icu-segmenter-data" }
 
 [workspace.package]

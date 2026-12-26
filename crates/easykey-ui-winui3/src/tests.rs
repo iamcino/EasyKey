@@ -50,8 +50,10 @@ fn physical_size_matches_windows_scale() {
             kind: Kind::Porcelain,
             dark: false,
             clear: false,
+            tray: false,
             contrast: None,
             scale,
+            text_scale: 1.,
             width: 440,
             height: 528,
             layers: vec![],
@@ -77,7 +79,9 @@ fn cpu_clips_shadows_and_keeps_the_selected_state() {
         kind: Kind::Paper,
         dark: false,
         scale: 1.25,
+        text_scale: 1.,
         clear: false,
+        tray: false,
         contrast: None,
         width: 64,
         height: 40,
@@ -91,4 +95,54 @@ fn cpu_clips_shadows_and_keeps_the_selected_state() {
     let decoder = png::Decoder::new(std::io::Cursor::new(on));
     let info = decoder.read_info().unwrap();
     assert_eq!((info.info().width, info.info().height), (80, 50));
+}
+
+#[test]
+fn tray_cpu_has_zero_alpha_outside_the_card() {
+    for kind in [Kind::Porcelain, Kind::Glass, Kind::Paper, Kind::Ink] {
+        let mut c = Canvas {
+            kind,
+            dark: false,
+            scale: 1.,
+            text_scale: 1.,
+            clear: true,
+            tray: true,
+            contrast: None,
+            width: 368,
+            height: 312,
+            layers: vec![],
+        };
+        c.layer(Part::Card, [24, 24, 320, 264], false, false);
+        let bytes = c.cpu().unwrap();
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        let mut rgba = vec![0; decoder.output_buffer_size().unwrap()];
+        let info = decoder.next_frame(&mut rgba).unwrap();
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        // The core's shadow may reach the very edge; test the corner, not the
+        // edge alongside the card. The center must contain the card.
+        assert_eq!(rgba[3], 0, "{kind:?}");
+        assert!(rgba[((156 * 368 + 184) * 4 + 3) as usize] > 0, "{kind:?}");
+    }
+}
+
+#[test]
+fn text_geometry_and_core_surface_share_logical_scale() {
+    let mut canvas = Canvas {
+        scale: 1.25,
+        text_scale: 2.,
+        clear: false,
+        tray: false,
+        contrast: None,
+        width: 880,
+        height: 1056,
+        dark: false,
+        kind: Kind::Paper,
+        layers: vec![],
+    };
+    canvas.layer(Part::Well, [30, 150, 128, 36], false, false);
+    let (at, shape) = &canvas.layers[0];
+    assert_eq!(*at, [60., 300.]);
+    assert_eq!((shape.width, shape.height), (256., 72.));
 }

@@ -514,6 +514,10 @@ fn main() -> Result<(), slint::PlatformError> {
     if !smoke {
         let (shell, weak) = (shell.clone(), ui.as_weak());
         easykey2::system_win::rest_when_left_alone(move || {
+            #[cfg(feature = "winui3")]
+            if winui::is_open() {
+                return false;
+            }
             // Both would be told a second time.
             let nothing_new = weak
                 .upgrade()

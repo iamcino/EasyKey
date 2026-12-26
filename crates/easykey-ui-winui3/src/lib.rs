@@ -27,6 +27,36 @@ impl Frame {
         unsafe { <windows_core::IUnknown as windows_core::Interface>::from_raw(unknown.into_raw()) }
     }
 
+    /// Small Clear backdrop probe. Run before starting the XAML loop, so its
+    /// diagnostic initialization cannot stall foreground control updates.
+    pub fn render_glass(dark: bool) -> Result<Self, Box<dyn Error>> {
+        let card = open_card()?;
+        let mut painter = Painter::on(card.clone());
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match painter.ready(Kind::Glass) {
+                Some(true) => break,
+                Some(false) => return Err("core Glass pipeline failed".into()),
+                None if Instant::now() > deadline => return Err("Glass probe timeout".into()),
+                None => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        let texture = painter
+            .draw(&Window {
+                width: 440.,
+                height: 290.,
+                scale: 1.,
+                ground: Ground::Clear(0.5),
+                kind: Kind::Glass,
+                dark,
+                items: &[],
+            })
+            .ok_or("Glass probe texture unavailable")?;
+        let chain = composition(&card, &texture)?;
+        present(&card, &texture, &chain)?;
+        Ok(Self { chain, _card: card })
+    }
+
     pub fn render() -> Result<Self, Box<dyn Error>> {
         let card = open_card()?;
         let mut painter = Painter::on(card.clone());
@@ -138,12 +168,16 @@ fn present(card: &Card, texture: &Texture, chain: &IDXGISwapChain1) -> Result<()
         }),
     );
     card.queue.submit([commands.finish()]);
-    unsafe { chain.Present(1, DXGI_PRESENT(0)).ok()? };
-    eprintln!("Present OK");
+    unsafe { chain.Present(0, DXGI_PRESENT(0)).ok()? };
+    // Keep the old diagnostic marker opt-in only: logging every frame can
+    // itself perturb the UI thread and the measurements.
+    static LOG_PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *LOG_PRESENT.get_or_init(|| std::env::var_os("EASYKEY_LOG_PRESENT").is_some()) {
+        eprintln!("Present OK");
+    }
     Ok(())
 }
 mod canvas;
-mod glass;
 mod ui;
 pub use ui::{run, Action, Handle, Page, State};
 fn open_card() -> Result<Card, Box<dyn Error>> {

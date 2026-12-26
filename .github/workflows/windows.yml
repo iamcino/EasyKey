@@ -16,6 +16,7 @@ on:
   pull_request:
     paths:
       - "crates/easykey-ui-winui3/**"
+      - "vendor/windows-reactor-0.101.0/**"
       - "crates/easykey2/**"
       - "crates/easykey-tip/**"
       - "crates/easykey-engine/**"

@@ -334,11 +334,16 @@ pub fn rest_when_left_alone(may: impl Fn() -> bool + 'static) {
     }
 }
 
-fn wait_to_rest() {
+/// Start the shell-thread idle timer without opening a Slint window.
+pub fn wait_to_rest() {
     if !has_card() {
         return;
     }
     REST.with(|timer| {
+        #[cfg(feature = "winui3")]
+        if timer.running() {
+            return;
+        }
         timer.start(slint::TimerMode::Repeated, LEFT_ALONE / 4, || {
             let may = MAY_REST.with_borrow(|may| may.as_ref().is_some_and(|may| may()));
             if may && untouched_for() >= LEFT_ALONE && !is_a_window_open() {

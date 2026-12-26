@@ -2,7 +2,10 @@
 use super::{cursor, SettingsWindow, TrayAction};
 use easykey_ui_winui3::{Action, Handle, Page, State};
 use slint::{ComponentHandle, Model};
-use std::cell::RefCell;
+use std::{
+    cell::RefCell,
+    sync::atomic::{AtomicIsize, Ordering},
+};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::*,
@@ -21,6 +24,16 @@ struct Windows {
 thread_local! {static WINDOWS:RefCell<Windows>=RefCell::default();}
 // Only accessed on the XAML STA, independently of the Slint event loop.
 thread_local! {static LISTENERS:RefCell<[Option<Handle>; 2]>=const {RefCell::new([None, None])};}
+
+// The shell's idle check runs on a different thread from Reactor.
+static WINDOW_HANDLES: [AtomicIsize; 2] = [AtomicIsize::new(0), AtomicIsize::new(0)];
+
+pub fn is_open() -> bool {
+    WINDOW_HANDLES.iter().any(|slot| {
+        let hwnd = slot.load(Ordering::Acquire) as HWND;
+        !hwnd.is_null() && unsafe { IsWindowVisible(hwnd) != 0 }
+    })
+}
 
 fn palette() -> Option<[[u8; 3]; 4]> {
     cino_ui::windows::contrast_palette().map(|p| {
@@ -43,6 +56,7 @@ fn snapshot(ui: &SettingsWindow, page: Page) -> State {
         season: ui.get_season(),
         reduced_motion: easykey2::windows_reduced_motion(),
         opaque: cino_ui::windows::should_reduce_transparency(),
+        text_scale: cino_ui::windows::text_scale_factor(),
         contrast: palette(),
         two_modes: ui.get_only_two_modes(),
         enabled: ui.get_shortcuts_enabled(),
@@ -82,7 +96,10 @@ fn apply(ui: &SettingsWindow, event: Action) {
         Action::Add(a, b) => ui.invoke_shortcut_add(a.into(), b.into()),
         Action::Edit(old, a, b) => ui.invoke_shortcut_edit(old.into(), a.into(), b.into()),
         Action::Remove(a) => ui.invoke_shortcut_remove(a.into()),
-        Action::SwitchKeys => ui.invoke_change_switch_keys(),
+        Action::SwitchKeys => {
+            easykey2::system_win::make_windows();
+            ui.invoke_change_switch_keys();
+        }
         Action::Open => ui.invoke_tray_action(TrayAction::ShowSettings.as_i32()),
         Action::Convert => ui.invoke_open_convert(),
         Action::UpdateNow => ui.invoke_update_now(),
@@ -92,6 +109,7 @@ fn apply(ui: &SettingsWindow, event: Action) {
     sync(ui);
 }
 pub fn show(ui: &SettingsWindow, tray: bool) {
+    easykey2::system_win::wait_to_rest();
     let page = if tray { Page::Tray } else { Page::Home };
     WINDOWS.with_borrow_mut(|w| {
         if let Some(h) = &w.handles[tray as usize] {
@@ -127,6 +145,7 @@ pub fn show(ui: &SettingsWindow, tray: bool) {
                     move |handle, page, hwnd| {
                         let tray = page == Page::Tray;
                         LISTENERS.with_borrow_mut(|l| l[tray as usize] = Some(handle.clone()));
+                        WINDOW_HANDLES[tray as usize].store(hwnd as isize, Ordering::Release);
                         // Called on the owning dispatcher, never from the hook or shell.
                         unsafe {
                             present(hwnd, tray);
@@ -146,6 +165,9 @@ pub fn show(ui: &SettingsWindow, tray: bool) {
                         });
                     },
                 );
+                for slot in &WINDOW_HANDLES {
+                    slot.store(0, Ordering::Release);
+                }
                 if let Err(error) = result {
                     tracing::warn!(%error,"WinUI stopped");
                 }
@@ -174,11 +196,18 @@ unsafe extern "system" fn window_proc(
                     easykey2::windows_reduced_motion(),
                     cino_ui::windows::should_reduce_transparency(),
                     palette(),
+                    cino_ui::windows::text_scale_factor(),
                 );
             }
         });
     } else if msg == WM_NCDESTROY {
         LISTENERS.with_borrow_mut(|l| l[tray] = None);
+        let _ = WINDOW_HANDLES[tray].compare_exchange(
+            hwnd as isize,
+            0,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
     }
     if msg == WM_CLOSE || (tray != 0 && msg == WM_ACTIVATE && w & 0xffff == 0) {
         ShowWindow(hwnd, SW_HIDE);
@@ -191,6 +220,50 @@ unsafe extern "system" fn window_proc(
 unsafe fn present(hwnd: HWND, tray: bool) {
     SetWindowSubclass(hwnd, Some(window_proc), 1, tray as usize);
     if tray {
+        use windows_sys::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_NCRENDERING_POLICY,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        };
+        // Preserve the client size across removal of the native frame.
+        let mut client = RECT::default();
+        let has_size = GetClientRect(hwnd, &mut client) != 0;
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        let remove =
+            (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX) as i32;
+        SetWindowLongW(hwnd, GWL_STYLE, style & !remove);
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        SetWindowLongW(
+            hwnd,
+            GWL_EXSTYLE,
+            (ex | WS_EX_TOOLWINDOW as i32) & !(WS_EX_APPWINDOW as i32),
+        );
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            0,
+            0,
+            client.right - client.left,
+            client.bottom - client.top,
+            SWP_NOMOVE
+                | SWP_NOZORDER
+                | SWP_NOACTIVATE
+                | SWP_FRAMECHANGED
+                | if has_size { 0 } else { SWP_NOSIZE },
+        );
+        let corners = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&corners as *const i32).cast(),
+            std::mem::size_of_val(&corners) as u32,
+        );
+        let rendering = DWMNCRP_DISABLED;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY as u32,
+            (&rendering as *const i32).cast(),
+            std::mem::size_of_val(&rendering) as u32,
+        );
         if let Some((x, y)) = cursor() {
             let mut rect = RECT::default();
             let mut info = MONITORINFO {

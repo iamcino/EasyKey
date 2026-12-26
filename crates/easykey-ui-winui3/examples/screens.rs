@@ -25,6 +25,7 @@ fn main() -> windows_core::Result<()> {
         color_mode: if dark { 2 } else { 1 },
         enabled: true,
         opaque: has("opaque"),
+        text_scale: text_scale(),
         reduced_motion: has("still"),
         contrast: has("contrast").then_some([[32; 3], [255; 3], [142, 227, 240], [38, 59, 80]]),
         switch_keys: "Ctrl + Shift".into(),
@@ -71,4 +72,28 @@ fn main() -> windows_core::Result<()> {
         },
         move |h, _, _| *dest.borrow_mut() = Some(h),
     )
+}
+
+// The standalone sample must not enable Cino UI's Slint-backed windows feature.
+// Read the same real accessibility setting as the EasyKey host does.
+fn text_scale() -> f32 {
+    use windows::{core::w, Win32::System::Registry::*};
+    let mut percent = 100u32;
+    let mut size = 4u32;
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Accessibility"),
+            w!("TextScaleFactor"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut percent as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    if result.is_ok() {
+        (percent as f32 / 100.).clamp(1., 2.25)
+    } else {
+        1.
+    }
 }
