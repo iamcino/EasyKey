@@ -110,13 +110,17 @@ impl Keeper {
         self.wants_easykey(keyboard, english)
     }
 
-    /// The window in front uses `keyboard` now. True: it went from EasyKey
-    /// under one language to EasyKey under the other.
+    /// The window in front uses `keyboard` now. True: it went from
+    /// Vietnamese to English or back, with EasyKey on one side at least, so
+    /// the mode goes there too.
     pub fn uses(&mut self, thread: u32, keyboard: Keyboard) -> bool {
+        let is_known = |one: Keyboard| one.is_easykey() || one.language.is_english();
         let other_language = self.last.is_some_and(|(before, last)| {
             before == thread
-                && last.is_easykey()
-                && keyboard.is_easykey_for(!last.language.is_english())
+                && last.language.is_english() != keyboard.language.is_english()
+                && (last.is_easykey() || keyboard.is_easykey())
+                && is_known(last)
+                && is_known(keyboard)
         });
         if keyboard.is_easykey() {
             self.by_hand = false;
@@ -545,11 +549,25 @@ mod tests {
         assert!(keeper.came_to_front(2, false, |t| Some(if t == 1 { US } else { EN })));
         // The US keyboard, by hand.
         keeper.uses(2, EASYKEY);
-        keeper.uses(2, US);
+        assert!(!keeper.uses(2, US));
         assert!(!keeper.came_to_front(3, false, |t| Some(if t == 2 { US } else { EN })));
         // English needs no EasyKey, Vietnamese does.
         assert!(!keeper.switched(EN, true));
         assert!(keeper.switched(EN, false));
+    }
+
+    #[test]
+    fn the_mode_goes_with_the_us_keyboard_too() {
+        const US: Keyboard = keyboard(0x0409, Some(false));
+        let mut keeper = Keeper::default();
+        keeper.came_to_front(1, false, |_| Some(VI));
+        assert!(keeper.uses(1, US));
+        assert!(!keeper.uses(1, US));
+        assert!(keeper.uses(1, VI));
+        // Not with another Vietnamese keyboard, nor in another app.
+        assert!(!keeper.uses(1, TELEX_NOW));
+        assert!(!keeper.uses(1, US));
+        assert!(!keeper.uses(2, VI));
     }
 
     #[test]

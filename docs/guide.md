@@ -55,6 +55,7 @@ In Settings › Typing:
 
 - `Esc` puts back the keys you typed: **việt** becomes `vieetj`. It still works right after the space.
 - `Backspace` deletes one letter at a time. Go on typing and the marks land where they should.
+- After a wrong tone, type the right one: `caafns` gives **cấn**. This works in a finished word too: put the caret at its end and type another tone.
 - Type a mark key twice to take the mark away: `mass` gives **mas**.
 
 ## Shortcuts

@@ -110,8 +110,8 @@ pub enum SessionAction {
     Commit(String),
     /// The same, and the committed text just before the range changes too.
     CommitAndRevise(String, Revision),
-    /// Backspace took back the boundary after a word: compose that word
-    /// again. `before` is the text that must stand before the caret.
+    /// Backspace took back the boundary after a word, or a key changes the
+    /// marks of the word before the caret: compose that word again. `before` is the text that must stand before the caret.
     Reopen { before: String, word: String },
     /// Esc took back the word just finished: change the committed text
     /// before the caret, compose nothing.
@@ -240,11 +240,23 @@ impl Session {
         self.visible.is_empty() && self.engine.expects_capital()
     }
 
+    /// Does the text in front of the caret matter to the next key? For the
+    /// capital, or because a word there may get other marks.
+    pub fn asks_what_is_before(&self) -> bool {
+        self.expects_capital()
+            || self.engine.is_new()
+                && self.ctx.mode != Mode::E
+                && self.ctx.code_table == CodeTable::Unicode
+    }
+
     /// The app has `before` in front of the caret. A click may have moved it
     /// away from where this session typed.
     pub fn caret_is_after(&mut self, before: &str) {
-        if !easykey_engine::starts_sentence(before) {
+        if self.expects_capital() && !easykey_engine::starts_sentence(before) {
             self.reset();
+        }
+        if self.ctx.code_table == CodeTable::Unicode {
+            self.engine.caret_is_after(before);
         }
     }
 
@@ -418,6 +430,11 @@ impl Session {
             match key {
                 Key::Back => return self.reopen(),
                 Key::Esc => return self.take_back(),
+                Key::Char(c) => {
+                    if let Some(action) = self.retouch(c) {
+                        return action;
+                    }
+                }
                 _ => {}
             }
         }
@@ -463,6 +480,18 @@ impl Session {
             self.engine.feed(Key::Esc);
             self.restored = self.engine.take_restored().filter(|_| self.learn);
             SessionAction::Replace(revision)
+        });
+        self.dead = dead;
+        action
+    }
+
+    /// `c` changes a mark of the finished word before the caret.
+    fn retouch(&mut self, c: char) -> Option<SessionAction> {
+        let mut dead = self.dead;
+        let action = guard(&mut dead, None, || {
+            let (before, word) = self.engine.retouch(c)?;
+            self.visible = word.clone();
+            Some(SessionAction::Reopen { before, word })
         });
         self.dead = dead;
         action
@@ -557,6 +586,33 @@ mod tests {
             s.feed(Key::Char(' ')),
             SessionAction::Commit("tiếng ".into())
         );
+    }
+
+    #[test]
+    fn a_word_before_the_caret_gets_other_marks() {
+        let reopened = |before: &str, word: &str| SessionAction::Reopen {
+            before: before.into(),
+            word: word.into(),
+        };
+        let mut s = Session::new(Context::default(), false);
+        assert!(s.asks_what_is_before());
+        s.caret_is_after("Một tiếng");
+        assert_eq!(s.feed(Key::Char('f')), reopened("tiếng", "tiềng"));
+        assert_eq!(
+            s.feed(Key::Char(' ')),
+            SessionAction::Commit("tiềng ".into())
+        );
+        assert!(!s.asks_what_is_before());
+        // A letter that changes no mark starts a word of its own.
+        for (before, key) in [("tiếng", 'n'), ("car", 's'), ("tiếng ", 's'), ("", 's')] {
+            s.reset();
+            s.caret_is_after(before);
+            assert_eq!(
+                s.feed(Key::Char(key)),
+                SessionAction::Update(key.into()),
+                "{before}"
+            );
+        }
     }
 
     #[test]

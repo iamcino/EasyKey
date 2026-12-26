@@ -40,6 +40,9 @@ use crate::{
 
 pub const CLSID_TIP: GUID = GUID::from_u128(0xc79104b3_3d92_47d9_b892_b3e538ccf141);
 pub const PROFILE_VI: GUID = GUID::from_u128(0xc05e734b_711d_4c23_acd3_ea4a3789f197);
+/// Up to 2.0.2.
+const OLD_PROFILE_VI: u128 = 0x957a37a2_9335_4772_9085_22becb33efeb;
+const OLD_PROFILE_EN: u128 = 0xdea7702d_4fba_49c7_91df_ddfda257656b;
 pub const PROFILE_EN: GUID = GUID::from_u128(0x77e45599_c4e1_4d16_8b6b_12dd2006551f);
 
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
@@ -280,11 +283,11 @@ impl Tip_Impl {
             .is_ok_and(|s| s.visible().is_empty())
     }
 
-    /// The engine takes the next word for the first of a sentence. A click
-    /// may have put the caret into the middle of one since, and no host
-    /// tells of that.
-    fn check_sentence_start(&self, context: &ITfContext) {
-        if !self.session.borrow().expects_capital() {
+    /// The engine takes the next word for the first of a sentence, or knows
+    /// nothing of the text. A click may have put the caret into the middle of
+    /// a sentence or to the end of a word, and no host tells of that.
+    fn look_before_caret(&self, context: &ITfContext) {
+        if !self.session.borrow().asks_what_is_before() {
             return;
         }
         let session: ITfEditSession = BeforeSession {
@@ -854,7 +857,7 @@ impl Tip_Impl {
                     self.session.borrow_mut().hold(key);
                     return false;
                 }
-                self.check_sentence_start(context);
+                self.look_before_caret(context);
                 let shown = self.session.borrow().shown();
                 let untouched = self.session.borrow().is_let_go();
                 let looked_up = self.session.borrow().is_looked_up();
@@ -1279,6 +1282,14 @@ fn register_machine() -> Result<()> {
         profiles.Register(&CLSID_TIP)?;
         // Each user picks the keyboard up through the installer or Windows
         // settings, so neither profile turns itself on for everyone.
+        // Those of 2.0.2 and before would stand beside them, without a logo.
+        for (langid, old) in [
+            (LANGID_VI_VN, OLD_PROFILE_VI),
+            (LANGID_EN_US, OLD_PROFILE_EN),
+        ] {
+            let old = GUID::from_u128(old);
+            let _ = profiles.RemoveLanguageProfile(&CLSID_TIP, langid, &old);
+        }
         for (langid, profile) in [(LANGID_VI_VN, &PROFILE_VI), (LANGID_EN_US, &PROFILE_EN)] {
             add_profile(&profiles, langid, profile)?;
             profiles.EnableLanguageProfileByDefault(&CLSID_TIP, langid, profile, false)?;

@@ -44,7 +44,7 @@ fn the_windows_as_pictures() {
         )
         .unwrap();
     };
-    for index in 0..5 {
+    for index in 0..=look::CINDER {
         for dark in [false, true] {
             let look = format!("{index}-{}", if dark { "dark" } else { "light" });
             if !look.contains(&only) {
@@ -78,7 +78,7 @@ fn the_windows_as_pictures() {
                 save(ui.window(), format!("{look}-page{page}"), 440, 528);
             }
             ui.set_page(0);
-            ui.set_typing_note("Windows Terminal chạy quyền Admin".into());
+            ui.set_paused_note("Đang nhường EasyKey Legacy".into());
             save(ui.window(), format!("{look}-note"), 440, 528);
             ui.set_page(4);
             ui.set_new_version(NewVersion {
@@ -104,7 +104,7 @@ fn the_windows_as_pictures() {
             tray.set_switch_keys(ModelRc::new(VecModel::from(keys)));
             tray.show().unwrap();
             save(tray.window(), format!("{look}-tray"), 368, 380);
-            tray.set_note("Windows Terminal chạy quyền Admin".into());
+            tray.set_note("Ứng dụng này cần quyền Admin".into());
             save(tray.window(), format!("{look}-tray-note"), 368, 420);
             tray.set_note(Default::default());
             tray.set_looking(true);

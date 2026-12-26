@@ -55,6 +55,7 @@ Trong Cài đặt › Cách gõ:
 
 - `Esc` trả lại đúng các phím bạn đã gõ: **việt** thành `vieetj`. Vừa bấm phím cách xong vẫn trả lại được.
 - `Backspace` xoá từng chữ cái. Xoá xong gõ tiếp, dấu vẫn được đặt đúng.
+- Gõ sai dấu thì gõ tiếp dấu đúng: `caafns` ra **cấn**. Từ đã gõ xong cũng sửa được: đưa con trỏ về cuối từ, rồi gõ dấu khác.
 - Gõ phím dấu hai lần để bỏ dấu: `mass` ra **mas**.
 
 ## Gõ tắt

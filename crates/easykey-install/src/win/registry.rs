@@ -3,12 +3,13 @@
 use super::Wide;
 use std::ffi::c_void;
 use std::io;
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN32_ERROR};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegOpenKeyExW,
-    RegSetValueExW, HKEY, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE,
-    REG_SZ, RRF_RT_ANY, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW,
+    RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE,
+    REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RRF_SUBKEY_WOW6464KEY,
 };
 
 pub enum Value<'a> {
@@ -90,11 +91,63 @@ pub fn text(root: HKEY, key: &str, name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buffer[..units]))
 }
 
-/// Is there a value of this name, of any kind?
-pub fn has_value(root: HKEY, key: &str, name: &str) -> bool {
+pub fn number(root: HKEY, key: &str, name: &str) -> Option<u32> {
     let (key, name) = (Wide::new(key), Wide::new(name));
-    let flags = RRF_RT_ANY | RRF_SUBKEY_WOW6464KEY;
-    unsafe { RegGetValueW(root, key.ptr(), name.ptr(), flags, None, None, None) }.is_ok()
+    let (mut number, mut size) = (0u32, 4u32);
+    let flags = RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY;
+    let into = Some((&raw mut number).cast());
+    // SAFETY: four bytes for a value of four bytes.
+    unsafe {
+        RegGetValueW(
+            root,
+            key.ptr(),
+            name.ptr(),
+            flags,
+            None,
+            into,
+            Some(&mut size),
+        )
+    }
+    .is_ok()
+    .then_some(number)
+}
+
+/// The names of the keys in `key`.
+pub fn keys(root: HKEY, key: &str) -> Vec<String> {
+    names(root, key, |handle, index, buffer, len| unsafe {
+        RegEnumKeyExW(handle, index, Some(buffer), len, None, None, None, None)
+    })
+}
+
+/// The names of the values in `key`.
+pub fn values(root: HKEY, key: &str) -> Vec<String> {
+    names(root, key, |handle, index, buffer, len| unsafe {
+        RegEnumValueW(handle, index, Some(buffer), len, None, None, None, None)
+    })
+}
+
+fn names(
+    root: HKEY,
+    key: &str,
+    next: impl Fn(HKEY, u32, PWSTR, &mut u32) -> WIN32_ERROR,
+) -> Vec<String> {
+    let mut handle = HKEY::default();
+    let access = KEY_READ | KEY_WOW64_64KEY;
+    // SAFETY: the texts outlive the call, and the key is closed below.
+    if unsafe { RegOpenKeyExW(root, Wide::new(key).ptr(), None, access, &mut handle) }.is_err() {
+        return Vec::new();
+    }
+    let mut buffer = [0u16; 512];
+    let found = (0..)
+        .map_while(|index| {
+            let mut len = buffer.len() as u32;
+            next(handle, index, PWSTR(buffer.as_mut_ptr()), &mut len)
+                .is_ok()
+                .then(|| String::from_utf16_lossy(&buffer[..len as usize]))
+        })
+        .collect();
+    let _ = unsafe { RegCloseKey(handle) };
+    found
 }
 
 pub fn exists(root: HKEY, key: &str) -> bool {

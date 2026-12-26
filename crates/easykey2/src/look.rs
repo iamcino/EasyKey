@@ -36,8 +36,8 @@ where
         ColorMode::Windows => crate::windows_dark_mode().unwrap_or(true),
     });
     material.set_kind(shown(settings));
-    if let Some(season) = season_now() {
-        material.set_season(season);
+    if let Some(season) = seasons_now().first() {
+        material.set_season(*season);
     }
     material.set_notice_sounds(settings.sounds);
     material.set_touch_sounds(false);
@@ -103,13 +103,23 @@ pub const CHRISTMAS: i32 = 4;
 pub const TET: i32 = 5;
 pub const CINDER: i32 = 6;
 
-/// The season it is, one of the two, or none.
-pub fn season_now() -> Option<i32> {
-    let (year, month, day) = easykey_install::today::today();
-    cino_ui::season::on(year, month, day).map(|kind| match kind {
-        cino_ui::material::Kind::Tet => TET,
-        _ => CHRISTMAS,
-    })
+/// The seasons to choose from now: Christmas in its days, and Tết from the
+/// first of December until it is over.
+pub fn seasons_now() -> Vec<i32> {
+    seasons_on(easykey_install::today::today())
+}
+
+fn seasons_on((year, month, day): (i32, u32, u32)) -> Vec<i32> {
+    use cino_ui::{material::Kind, season::on};
+    let mut seasons = Vec::new();
+    if on(year, month, day) == Some(Kind::Christmas) {
+        seasons.push(CHRISTMAS);
+    }
+    let is_tet = |year, month, day| on(year, month, day) == Some(Kind::Tet);
+    if easykey_install::today::tet_ahead((year, month, day), is_tet) {
+        seasons.push(TET);
+    }
+    seasons
 }
 
 /// What the windows look like now: the material, or the season that the
@@ -121,7 +131,7 @@ pub fn shown(settings: &Settings) -> i32 {
         Season::Tet => Some(TET),
     };
     chosen
-        .filter(|_| chosen == season_now())
+        .filter(|season| seasons_now().contains(season))
         .unwrap_or_else(|| index_of(settings.material))
 }
 
@@ -181,8 +191,19 @@ mod tests {
         choose(&mut settings, CHRISTMAS);
         assert_eq!(shown(&settings), CHRISTMAS);
         choose(&mut settings, TET);
-        assert_eq!(shown(&settings), 2);
+        assert_eq!(shown(&settings), TET);
+        assert_eq!(settings.material, MaterialKind::Paper);
         choose(&mut settings, CINDER);
         assert_eq!(shown(&settings), CINDER);
+    }
+
+    #[test]
+    fn tet_can_be_chosen_from_december_until_it_is_over() {
+        assert!(seasons_on((2026, 11, 30)).is_empty());
+        assert_eq!(seasons_on((2026, 12, 1)), [CHRISTMAS, TET]);
+        assert_eq!(seasons_on((2027, 1, 6)), [CHRISTMAS, TET]);
+        assert_eq!(seasons_on((2027, 1, 7)), [TET]);
+        assert_eq!(seasons_on((2027, 2, 13)), [TET]);
+        assert!(seasons_on((2027, 2, 14)).is_empty());
     }
 }

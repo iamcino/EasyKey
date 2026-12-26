@@ -194,10 +194,12 @@ export component SettingsWindow inherits Window {
     in-out property <int> color-mode: 0;
     in-out property <int> material: 0;
     in property <bool> season;
+    in property <bool> two-seasons;
     in-out property <bool> start-with-windows: true;
     in-out property <bool> run-as-admin: false;
     in-out property <bool> warn-other-ime: true;
     in-out property <bool> choose-keyboard: true;
+    in-out property <bool> only-easykey;
     in-out property <bool> tray-icon: true;
     in-out property <bool> on-desktop: false;
     in-out property <bool> auto-update: true;
@@ -234,6 +236,8 @@ export component SettingsWindow inherits Window {
     in-out property <string> input-path;
     in-out property <string> input-path-reason;
     // Why nothing is typed in the app in front, or empty.
+    // Over the modes on the first page, and in the panel.
+    in property <string> paused-note;
     in property <string> typing-note;
 
     // Not on the first page, so under the title bar is the way back.
@@ -356,7 +360,7 @@ export component SettingsWindow inherits Window {
                                 root.page = page;
                             }
                             shortcut-count: root.shortcut-count;
-                            note: root.typing-note;
+                            note: root.paused-note;
                             new-version: root.new-version;
                             update-now => { root.update-now(); }
                             update-later => { root.update-later(); }
@@ -429,6 +433,7 @@ export component SettingsWindow inherits Window {
                             color-mode <=> root.color-mode;
                             material <=> root.material;
                             season: root.season;
+                            two-seasons: root.two-seasons;
                             int-setting-changed(k, v) => { root.int-setting-changed(k, v); }
                         }
                     }
@@ -441,6 +446,7 @@ export component SettingsWindow inherits Window {
                             run-as-admin <=> root.run-as-admin;
                             warn-other-ime <=> root.warn-other-ime;
                             choose-keyboard <=> root.choose-keyboard;
+                            only-easykey <=> root.only-easykey;
                             tray-icon <=> root.tray-icon;
                             on-desktop <=> root.on-desktop;
                             auto-update <=> root.auto-update;

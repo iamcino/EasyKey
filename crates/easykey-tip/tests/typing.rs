@@ -1533,6 +1533,9 @@ fn run_in_electron(path: &str) {
             ("gox xem <<<<<a", "gõa"),
             ("vieets<<<eets ", "vết "),
             ("tieengs vieetj ", "tiếng việt "),
+            // The wrong tone first, in the word and after it.
+            ("vieejts ", "viết "),
+            ("tieengs <f ", "tiềng "),
             // In the middle of a word: the chat must send all of it.
             ("xin chaof\ntooi teen", "xin chào/tôi tên"),
         ] {
@@ -1555,6 +1558,20 @@ fn run_in_electron(path: &str) {
                 println!("::warning::no EditContext in this Electron");
                 break;
             }
+        }
+    }
+    // The caret goes back to the end of a word, whose tone was wrong. Only the
+    // text service sees what stands there.
+    if path == "text service" {
+        for (field, key) in [("plain", VK_F1), ("chat", VK_F2)] {
+            score.judge(&format!("{path} Electron {field}, back to a word"), || {
+                back_to(front);
+                empty_electron_field(key);
+                type_keys("mootj tieengs {f");
+                // Until something ends the word it is in a composition.
+                let got = electron_text("một tiềng ");
+                (got == "một tiềng ", got)
+            });
         }
     }
     // No space at the end: the list must be there while the name is typed.
@@ -2009,6 +2026,12 @@ fn chooses_itself() {
     unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
     let mut score = Score::default();
     let mut check = |when: &str, by_text_service: bool| {
+        // The mode goes with the keyboard: under ENG it is English.
+        let expected = if by_text_service {
+            "việt "
+        } else {
+            "vieetj "
+        };
         score.judge(when, || {
             let (window, edit) = text_box(w!("RICHEDIT50W"), true);
             wait(Duration::from_millis(1500));
@@ -2018,7 +2041,7 @@ fn chooses_itself() {
             let got = text_of(edit);
             close(window);
             (
-                got == "việt " && composing == by_text_service,
+                got == expected && composing == by_text_service,
                 format!("{got:?}, text service: {composing}"),
             )
         });
@@ -2028,7 +2051,9 @@ fn chooses_itself() {
     follows_the_mode();
     // As Win+Space does while a window of ours is in front.
     let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    wait(Duration::from_millis(2500));
     select_us();
+    wait(Duration::from_millis(1000));
     close(window);
     check("after choosing the US keyboard", false);
     check("and in the next window", false);

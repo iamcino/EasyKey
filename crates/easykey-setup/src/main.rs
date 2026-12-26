@@ -70,14 +70,17 @@ mod app {
         THEMES.get(at).copied().unwrap_or(THEMES[0])
     }
 
-    /// The season it is, counted like that.
-    fn season_now() -> Option<usize> {
+    /// The seasons that EasyKey offers now, Christmas before Tết.
+    fn seasons_now() -> Vec<&'static str> {
+        use cino_ui::{material::Kind, season::on};
         let (year, month, day) = easykey_install::today::today();
-        let name = match cino_ui::season::on(year, month, day)? {
-            cino_ui::material::Kind::Tet => SEASONS[1],
-            _ => SEASONS[0],
-        };
-        THEMES.iter().position(|theme| *theme == name)
+        let is_tet = |year, month, day| on(year, month, day) == Some(Kind::Tet);
+        let christmas = on(year, month, day) == Some(Kind::Christmas);
+        let tet = easykey_install::today::tet_ahead((year, month, day), is_tet);
+        [(christmas, SEASONS[0]), (tet, SEASONS[1])]
+            .into_iter()
+            .filter_map(|(offered, name)| offered.then_some(name))
+            .collect()
     }
 
     pub fn run() -> u32 {
@@ -342,11 +345,17 @@ mod app {
         theme.set_dark(cino_ui::windows::windows_prefers_dark());
         theme.set_text_scale(cino_ui::windows::text_scale_factor());
         let upgrade = machine::installed_shell().is_some();
-        let season = season_now();
-        let material = user::material_in_use(season.map(material_name))
-            .and_then(|name| THEMES.iter().position(|theme| *theme == name))
-            .unwrap_or(0);
-        let season = season.filter(|_| !options.uninstall);
+        let seasons = seasons_now();
+        let in_use = user::material_in_use(&seasons);
+        let place = |name: &str| THEMES.iter().position(|theme| *theme == name);
+        let material = in_use.as_deref().and_then(place).unwrap_or(0);
+        // The window has room for one season: the one in use, or the next.
+        let season = seasons
+            .iter()
+            .find(|season| in_use.as_deref() == Some(**season))
+            .or(seasons.first())
+            .and_then(|season| place(season))
+            .filter(|_| !options.uninstall);
         // In the season an update is a present. What the person chooses after
         // it is the theme they get.
         let shown = season.filter(|_| options.update).unwrap_or(material);

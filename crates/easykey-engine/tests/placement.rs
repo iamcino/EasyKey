@@ -121,7 +121,7 @@ fn reedit(after: &[&str]) -> String {
 fn reedit_committed_word() {
     assert_eq!(reedit(&[]), "tiếng");
     assert_eq!(reedit(&["s"]), "tiêngs");
-    assert_eq!(reedit(&["s", " "]), "tieengs ");
+    assert_eq!(reedit(&["s", " "]), "tiêngs ");
     for (k, shown) in [
         ("f", "tiềng"),
         ("r", "tiểng"),
@@ -131,26 +131,36 @@ fn reedit_committed_word() {
         assert_eq!(reedit(&[k]), shown);
         assert_eq!(reedit(&[k, " "]), format!("{shown} "));
     }
-    for (k, shown, restored) in [
-        ("a", "tiếnga", "tieengsa "),
-        ("g", "tiếngg", "tieengsg "),
-        ("1", "tiếng1", "tieengs1 "),
-        ("2", "tiếng2", "tieengs2 "),
-    ] {
+    // Any other key goes on with the word, which stays as it is shown.
+    for (k, shown) in [("a", "tiếnga"), ("1", "tiếng1")] {
         assert_eq!(reedit(&[k]), shown);
-        assert_eq!(reedit(&[k, " "]), restored);
+        assert_eq!(reedit(&[k, " "]), format!("{shown} "));
     }
-    assert_eq!(reedit(&["k", "h", "o", "n", "g"]), "tiếngkhong");
-    assert_eq!(reedit(&["k", "h", "o", "n", "g", " "]), "tieengskhong ");
     assert_eq!(reedit(&["{BACK}"]), "tiến");
     assert_eq!(reedit(&["{BACK}", "s"]), "tiêns");
-    assert_eq!(reedit(&["{BACK}", "s", " "]), "tieeng ");
+    assert_eq!(reedit(&["{BACK}", "f", " "]), "tiền ");
+    // And once more, after the corrected word was finished.
+    assert_eq!(reedit(&["f", " ", "{BACK}", "r", " "]), "tiểng ");
+}
+
+#[test]
+fn reedit_changes_the_letters_too() {
+    for (keys, word) in [
+        (["m", "u", "o", "n", "s", " ", "{BACK}", "o", " "], "muốn "),
+        (["m", "u", "o", "n", "s", " ", "{BACK}", "w", " "], "mướn "),
+    ] {
+        let ctx = Context {
+            dictionary: true,
+            ..Context::default()
+        };
+        assert_eq!(replay(ctx, &tokens(&keys)), word);
+    }
 }
 
 #[test]
 fn reedit_after_period_behaves_like_space() {
-    let keys = tokens(&["t", "i", "e", "e", "n", "g", "s", ".", "{BACK}", "s", " "]);
-    assert_eq!(replay(Context::default(), &keys), "tieengs ");
+    let keys = tokens(&["t", "i", "e", "e", "n", "g", "s", ".", "{BACK}", "f", " "]);
+    assert_eq!(replay(Context::default(), &keys), "tiềng ");
 }
 
 #[test]
@@ -161,9 +171,8 @@ fn reedit_untoned_word_reopens_live() {
 }
 
 #[test]
-fn reedit_window_is_one_keystroke() {
-    // Backspace over a boundary that is not the one just typed only
-    // deletes it (Left moved the cursor: no re-open).
+fn a_finished_word_before_the_caret_gets_other_marks() {
+    // Left moved the caret, so Backspace only deletes the space.
     let mut e = Engine::new(Context::default());
     for c in "tieengs ".chars() {
         e.feed(Key::Char(c));
@@ -172,11 +181,11 @@ fn reedit_window_is_one_keystroke() {
     e.feed(Key::Right);
     e.feed(Key::Back);
     e.feed(Key::Char('f'));
-    assert_eq!(e.text(), "tiếngf");
+    assert_eq!(e.text(), "tiềng");
 }
 
 #[test]
-fn vni_reedit_unobserved_keeps_plain_backspace() {
+fn vni_reedit_replaces_the_tone() {
     let keys = chars("tie61ng ");
     let mut keys = keys;
     keys.push("{BACK}".to_string());
@@ -188,5 +197,39 @@ fn vni_reedit_unobserved_keeps_plain_backspace() {
         },
         &keys,
     );
-    assert_eq!(out, "tiếng2");
+    assert_eq!(out, "tiềng");
+}
+
+#[test]
+fn a_wrong_tone_gives_way_to_the_next_one_anywhere_in_the_word() {
+    let ctx = |mode| Context {
+        dictionary: true,
+        mode,
+        ..Context::default()
+    };
+    for mode in [easykey_engine::Mode::V, easykey_engine::Mode::Ev] {
+        for (keys, word) in [
+            ("caafns ", "cấn "),
+            ("vieejts ", "viết "),
+            ("vieejst ", "viết "),
+            ("tieesngf ", "tiềng "),
+            ("tieesnfg ", "tiềng "),
+            ("khoosngr ", "khổng "),
+            ("nguwowfis ", "ngưới "),
+            ("hojcs ", "hóc "),
+            ("toasnf ", "toàn "),
+            ("toasfn ", "toàn "),
+            ("toansfr ", "toản "),
+            ("tieesngs ", "tiếng "),
+            // Not Vietnamese.
+            ("cars ", "cars "),
+            ("tests ", "tests "),
+            ("horses ", "horses "),
+            ("users ", "users "),
+            ("offers ", "offers "),
+            ("laser ", "laser "),
+        ] {
+            assert_eq!(replay(ctx(mode), &chars(keys)), word, "{mode:?} {keys}");
+        }
+    }
 }

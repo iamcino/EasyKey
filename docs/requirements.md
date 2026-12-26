@@ -93,7 +93,7 @@ Not in 2.0.0. Design:
 | R-ARCH-3 | One **pure Rust engine crate** with no OS calls, shared by both shells. Corpus cases run against the engine directly. The shells are thin OS adapters. |
 | R-ARCH-4 | **Double-composition guard:** 2.0 refuses to compose while a Legacy process runs, detected by the name of its program, in any folder but those of our own versions. It shows a notice instead. |
 | R-ARCH-5 | Game mode, password-field detection and the mixed mode work on both paths. Their behavior is pinned in `spec.md` §3.9-3.11. |
-| R-ARCH-6 | **EasyKey chooses itself:** the text service only types while EasyKey is the keyboard chosen in Windows, so the shell chooses it, for apps that were open before too. It does so over the Vietnamese keyboards of Windows too. A keyboard the person chooses by hand stays, and so does one for Chinese, Japanese or Korean. A setting turns this off. |
+| R-ARCH-6 | **EasyKey chooses itself:** the text service only types while EasyKey is the keyboard chosen in Windows, so the shell chooses it, for apps that were open before too. It does so over the Vietnamese keyboards of Windows too. A keyboard the person chooses by hand stays, and the mode goes with it: English under ENG, Vietnamese under VIE. One for Chinese, Japanese or Korean stays too. The person can have EasyKey put the other keyboards under Vietnamese and English (US) away; they come back when the setting goes off or EasyKey is removed. A setting turns this off. |
 
 ## 7. Dictionaries (EN / VI / EN-VI, on-device)
 

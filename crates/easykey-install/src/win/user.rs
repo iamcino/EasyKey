@@ -106,16 +106,16 @@ pub fn take_choices() -> Choices {
 }
 
 /// The material that this user's settings name now, or the season if they
-/// chose the one it is.
-pub fn material_in_use(season: Option<&str>) -> Option<String> {
+/// chose one of these.
+pub fn material_in_use(seasons: &[&str]) -> Option<String> {
     let settings = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, SETTINGS_VALUE)?;
     let settings: serde_json::Value = serde_json::from_str(&settings).ok()?;
     let text = |key| settings.get(key).and_then(|value| value.as_str());
     // Up to 2.0.4 there was one season.
     let christmas = settings.get("christmas").and_then(|on| on.as_bool()) == Some(true);
     let chosen = text("season").or(christmas.then_some(SEASONS[0]));
-    if chosen.is_some() && chosen == season {
-        return chosen.map(str::to_owned);
+    if let Some(chosen) = chosen.filter(|season| seasons.contains(season)) {
+        return Some(chosen.to_owned());
     }
     text("material").map(str::to_owned)
 }
@@ -153,29 +153,77 @@ fn first_keyboard_icons() -> io::Result<()> {
     Ok(())
 }
 
-/// Is the keyboard in this user's list?
-fn has_keyboard(language: u16, profile: u128) -> bool {
-    let name = format!("{language:04X}:{}{}", guid(CLSID_TIP), guid(profile));
-    ["vi", "vi-VN", "en-US"].iter().any(|tag| {
-        let list = format!(r"Control Panel\International\User Profile\{tag}");
-        registry::has_value(HKEY_CURRENT_USER, &list, &name)
-    })
+/// The keyboards of this user by language, each as Windows writes it:
+/// `0409:00000409`, or `042A:{class}{profile}` for a text service.
+const KEYBOARD_LIST: &str = r"Control Panel\International\User Profile";
+
+/// The key and the name of each keyboard under Vietnamese and English (US).
+fn listed_keyboards() -> Vec<(String, String)> {
+    registry::keys(HKEY_CURRENT_USER, KEYBOARD_LIST)
+        .into_iter()
+        .map(|tag| format!(r"{KEYBOARD_LIST}\{tag}"))
+        .flat_map(|key| {
+            let names = registry::values(HKEY_CURRENT_USER, &key);
+            names.into_iter().map(move |name| (key.clone(), name))
+        })
+        .filter(|(_, name)| language_of(name).is_some())
+        .collect()
 }
 
-/// Puts the keyboards of now where the ones up to 2.0.2 were, and selects
-/// EasyKey again. Nothing happens where they are not.
+/// The language of a keyboard in that list, if EasyKey has one for it.
+fn language_of(name: &str) -> Option<u16> {
+    let (language, _) = name.split_once(':')?;
+    let language = u16::from_str_radix(language, 16).ok()?;
+    [LANGID_VI, LANGID_EN]
+        .contains(&language)
+        .then_some(language)
+}
+
+fn keyboard_name(language: u16, profile: u128) -> String {
+    format!("{language:04X}:{}{}", guid(CLSID_TIP), guid(profile))
+}
+
+fn is_current(name: &str) -> bool {
+    [(LANGID_VI, PROFILE_VI), (LANGID_EN, PROFILE_EN)]
+        .iter()
+        .any(|(language, profile)| keyboard_name(*language, *profile).eq_ignore_ascii_case(name))
+}
+
+fn is_easykey(name: &str) -> bool {
+    name.to_ascii_uppercase()
+        .contains(&guid(CLSID_TIP).to_ascii_uppercase())
+}
+
+/// Takes the keyboards of older versions (up to 2.0.2) out of this user's
+/// list, and puts the ones of now in their place. Nothing happens where there
+/// are none.
 pub fn replace_old_keyboards() -> io::Result<()> {
     let mut found = false;
-    for (language, old, new) in [
-        (LANGID_VI, OLD_PROFILE_VI, PROFILE_VI),
-        (LANGID_EN, OLD_PROFILE_EN, PROFILE_EN),
-    ] {
-        if has_keyboard(language, old) {
-            first_keyboard_icons()?;
-            install_profile(language, new, true)?;
-            install_profile(language, old, false)?;
-            found = true;
+    for (key, name) in listed_keyboards() {
+        if !is_easykey(&name) || is_current(&name) {
+            continue;
         }
+        let (language, new) = match language_of(&name) {
+            Some(LANGID_EN) => (LANGID_EN, PROFILE_EN),
+            _ => (LANGID_VI, PROFILE_VI),
+        };
+        first_keyboard_icons()?;
+        install_profile(language, new, true)?;
+        // Windows drops only what is still registered on this PC.
+        let _ = install_keyboard(&name, false);
+        registry::delete_value(HKEY_CURRENT_USER, &key, &name)?;
+        found = true;
+    }
+    for (language, old) in [(LANGID_VI, OLD_PROFILE_VI), (LANGID_EN, OLD_PROFILE_EN)] {
+        let key = format!(
+            r"Software\Microsoft\CTF\TIP\{}\LanguageProfile\0x{language:08x}\{}",
+            guid(CLSID_TIP),
+            guid(old)
+        );
+        registry::delete_key(HKEY_CURRENT_USER, &key)?;
+        forget_keyboard_order(language, |clsid, profile| {
+            clsid == guid(CLSID_TIP) && profile == guid(old)
+        })?;
     }
     if found {
         // SAFETY: a second time in one thread changes nothing.
@@ -183,6 +231,56 @@ pub fn replace_old_keyboards() -> io::Result<()> {
         select_keyboard(false)?;
     }
     Ok(())
+}
+
+/// Does the person want no other keyboard beside EasyKey?
+pub fn keeps_only_easykey() -> bool {
+    registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, PUT_AWAY).is_some()
+}
+
+/// Puts the other keyboards away that Windows has under Vietnamese and
+/// English (US), or brings back the ones it put away. A language where
+/// EasyKey is not in the list keeps its own. Windows may add one again, so the
+/// shell calls this at every start.
+pub fn keep_only_easykey(only: bool) -> io::Result<()> {
+    let away = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, PUT_AWAY);
+    let mut away: Vec<String> = away
+        .iter()
+        .flat_map(|names| names.split(';'))
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if !only {
+        for name in &away {
+            install_keyboard(name, true)?;
+        }
+        return registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, PUT_AWAY);
+    }
+    let listed = listed_keyboards();
+    let has_easykey = |language| {
+        listed
+            .iter()
+            .any(|(_, name)| is_current(name) && language_of(name) == language)
+    };
+    let others: Vec<&String> = listed
+        .iter()
+        .map(|(_, name)| name)
+        .filter(|name| !is_easykey(name) && has_easykey(language_of(name)))
+        .collect();
+    for name in &others {
+        if !away.contains(name) {
+            away.push(name.to_string());
+        }
+    }
+    // Written first: what is put away can always come back.
+    registry::set(
+        HKEY_CURRENT_USER,
+        SETTINGS_KEY,
+        &[(PUT_AWAY, registry::Value::Text(&away.join(";")))],
+    )?;
+    others
+        .iter()
+        .try_for_each(|name| install_keyboard(name, false))
 }
 
 /// Adds EasyKey to this user's keyboards, or removes it. It comes under
@@ -203,20 +301,35 @@ pub fn set_keyboard(enabled: bool) -> io::Result<()> {
         }
         return Ok(());
     }
+    if keeps_only_easykey() {
+        keep_only_easykey(false)?;
+    }
     // They may not be there, and then there is nothing to do.
     let _ = install_profile(LANGID_EN, OLD_PROFILE_EN, false);
     let _ = install_profile(LANGID_VI, OLD_PROFILE_VI, false);
     let _ = install_profile(LANGID_EN, PROFILE_EN, false);
     let _ = registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, ENGLISH_ADDED);
     install_profile(LANGID_VI, PROFILE_VI, false)?;
-    forget_keyboard_order(LANGID_EN)?;
-    forget_keyboard_order(LANGID_VI)
+    let ours = |clsid: &str, _: &str| clsid == guid(CLSID_TIP);
+    forget_keyboard_order(LANGID_EN, ours)?;
+    forget_keyboard_order(LANGID_VI, ours)
 }
 
 fn install_profile(language: u16, profile: u128, enabled: bool) -> io::Result<()> {
+    install_keyboard(&keyboard_name(language, profile), enabled)
+}
+
+/// `name` as Windows lists it.
+fn install_keyboard(name: &str, enabled: bool) -> io::Result<()> {
     type InstallLayoutOrTip = unsafe extern "system" fn(PCWSTR, u32) -> BOOL;
     const ILOT_UNINSTALL: u32 = 1;
-    let profile = format!("0x{language:04X}:{}{}", guid(CLSID_TIP), guid(profile));
+    // `0x042A:{class}{profile}`, or `0x0409:0x00000409`.
+    let name = match name.split_once(':') {
+        Some((language, layout)) if !layout.starts_with('{') => {
+            format!("0x{language}:0x{layout}")
+        }
+        _ => format!("0x{name}"),
+    };
     // SAFETY: input.dll has the function with this signature, and the text
     // ends with a NUL and outlives the call.
     unsafe {
@@ -225,7 +338,7 @@ fn install_profile(language: u16, profile: u128, enabled: bool) -> io::Result<()
             .ok_or_else(io::Error::last_os_error)?;
         let install: InstallLayoutOrTip = std::mem::transmute(function);
         let flags = if enabled { 0 } else { ILOT_UNINSTALL };
-        if !install(Wide::new(profile).ptr(), flags).as_bool() {
+        if !install(Wide::new(name).ptr(), flags).as_bool() {
             return Err(io::Error::other("InstallLayoutOrTip"));
         }
     }
@@ -293,25 +406,50 @@ pub fn leave_keyboard_for_a_moment(english: bool) -> bool {
 }
 
 /// Windows keeps the removed keyboard in its list order. The entries are
-/// numbered from 0 and read until the first gap, so only the last one can
-/// go without hiding others. One in the middle is left.
-fn forget_keyboard_order(language: u16) -> io::Result<()> {
+/// numbered from 0 and read until the first gap, so the others move up.
+/// `is_removed` gets the class and the profile of an entry.
+fn forget_keyboard_order(language: u16, is_removed: impl Fn(&str, &str) -> bool) -> io::Result<()> {
     let list = format!(
         r"Software\Microsoft\CTF\SortOrder\AssemblyItem\0x{language:08x}\{TIP_KEYBOARD_CATEGORY}"
     );
-    let item = |index: u32| format!(r"{list}\{index:08x}");
-    let count = (0..)
-        .take_while(|&index| registry::exists(HKEY_CURRENT_USER, &item(index)))
-        .count() as u32;
-    let Some(last) = count.checked_sub(1).map(item) else {
-        return Ok(());
+    let item = |index: usize| format!(r"{list}\{index:08x}");
+    let text = |key: &str, name| {
+        registry::text(HKEY_CURRENT_USER, key, name)
+            .unwrap_or_default()
+            .to_ascii_uppercase()
     };
-    match registry::text(HKEY_CURRENT_USER, &last, "CLSID") {
-        Some(clsid) if clsid.eq_ignore_ascii_case(&guid(CLSID_TIP)) => {
-            registry::delete_key(HKEY_CURRENT_USER, &last)
-        }
-        _ => Ok(()),
+    let items: Vec<(String, u32, String)> = (0..)
+        .map(item)
+        .take_while(|key| registry::exists(HKEY_CURRENT_USER, key))
+        .map(|key| {
+            let layout = registry::number(HKEY_CURRENT_USER, &key, "KeyboardLayout");
+            (
+                text(&key, "CLSID"),
+                layout.unwrap_or(0),
+                text(&key, "Profile"),
+            )
+        })
+        .collect();
+    let left: Vec<_> = items
+        .iter()
+        .filter(|(clsid, _, profile)| !is_removed(clsid, profile))
+        .collect();
+    if left.len() == items.len() {
+        return Ok(());
     }
+    for (index, (clsid, layout, profile)) in left.iter().enumerate() {
+        registry::set(
+            HKEY_CURRENT_USER,
+            &item(index),
+            &[
+                ("CLSID", registry::Value::Text(clsid)),
+                ("KeyboardLayout", registry::Value::Number(*layout)),
+                ("Profile", registry::Value::Text(profile)),
+            ],
+        )?;
+    }
+    (left.len()..items.len())
+        .try_for_each(|index| registry::delete_key(HKEY_CURRENT_USER, &item(index)))
 }
 
 /// After the keyboard is removed. The folder stays where it holds more.
