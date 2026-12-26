@@ -160,10 +160,15 @@ pub mod win {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, PostMessageW,
-        SM_SHUTTINGDOWN, WM_INPUTLANGCHANGEREQUEST,
+        GetForegroundWindow, GetShellWindow, GetSystemMetrics, GetWindowThreadProcessId,
+        PostMessageW, SM_SHUTTINGDOWN, WM_INPUTLANGCHANGEREQUEST,
     };
 
     thread_local! {
@@ -206,13 +211,56 @@ pub mod win {
         })
     }
 
+    /// How long ago the desktop of this person started. None: not yet.
+    fn desktop_age() -> Option<Duration> {
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(GetShellWindow(), &mut process) };
+        if process == 0 {
+            return None;
+        }
+        let mut times = [FILETIME::default(); 4];
+        let mut now = FILETIME::default();
+        let [started, ended, kernel, user] = &mut times;
+        let known = unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            let known =
+                !handle.is_null() && GetProcessTimes(handle, started, ended, kernel, user) != 0;
+            if !handle.is_null() {
+                CloseHandle(handle);
+            }
+            GetSystemTimeAsFileTime(&mut now);
+            known
+        };
+        // Not to be told: as if it had been there for long.
+        let age = if known {
+            ticks(now).saturating_sub(ticks(*started))
+        } else {
+            u64::MAX
+        };
+        Some(Duration::from_micros(age / 10))
+    }
+
+    fn ticks(time: FILETIME) -> u64 {
+        u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
+    }
+
+    /// Windows may take a few minutes before it starts the apps of its list.
+    fn is_new(desktop: Duration) -> bool {
+        desktop < Duration::from_secs(300)
+    }
+
     /// EasyKey started with Windows, which begins with the first keyboard of
     /// its list. The desktop is no app, so nothing else would choose EasyKey
     /// before the person opens one, and the taskbar would say ENG until then.
     /// `mode` says if the mode is English, and nothing where EasyKey does not
-    /// choose itself.
+    /// choose itself. Does nothing where the desktop has been there for long.
     pub fn started_with_windows(ipc: &Rc<ShellIpc>, mode: impl Fn() -> Option<bool> + 'static) {
         use easykey_install::win::user::selected_keyboard;
+        // After an update or a rest EasyKey starts in the tray too, and what
+        // changes then is the choice of the person.
+        if !desktop_age().is_none_or(is_new) {
+            return;
+        }
         KEEPER.with_borrow_mut(|keeper| keeper.set_starting(true));
         let mode = Rc::new(mode);
         // The text services of Windows may start after EasyKey.
