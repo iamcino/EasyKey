@@ -143,6 +143,8 @@ struct Tip {
     /// For the key being applied: see [`ApplySession::ends_at_once`].
     ends_at_once: Cell<bool>,
     /// The last Tab in a browser that has not told yet of another field.
+    /// The key that the last probe left to the host.
+    passed: Cell<Option<usize>>,
     tab: Cell<Option<Tab>>,
 }
 
@@ -187,6 +189,7 @@ impl Tip {
             hook_reaches: Cell::new(hook_reaches()),
             ends_at_once: Cell::new(false),
             tab: Cell::new(None),
+            passed: Cell::new(None),
         }
     }
 
@@ -301,15 +304,6 @@ impl Tip_Impl {
             let before: &BeforeSession = session.as_impl();
             before.text.take()
         };
-        crate::ipc::report_trouble(
-            "diag read",
-            found.as_ref().map_or(-1, |(text, in_word)| {
-                let spaces = text.chars().filter(|c| c.is_whitespace()).count();
-                let marks = text.chars().filter(|c| !c.is_ascii()).count();
-                let end = text.chars().last().map_or(0, |c| c.is_alphabetic() as usize + 1);
-                (text.chars().count() * 0x10000 + spaces * 0x1000 + marks * 0x100 + end * 0x10 + *in_word as usize) as i32
-            }),
-        );
         if let Some((text, in_word)) = found {
             self.session.borrow_mut().caret_is_after(&text, in_word);
         }
@@ -834,9 +828,10 @@ impl Tip_Impl {
         };
         match plan {
             KeyPlan::Pass => {
-                // Once per key: the probe may be all we see of it.
-                crate::ipc::report_trouble("diag pass", vk as i32 + ((probe as i32) << 8));
-                if probe {
+                // Once per key: some hosts only probe, some never do, and
+                // some do both.
+                let known = self.passed.replace(probe.then_some(vk)) == Some(vk);
+                if probe || !known {
                     if let Ok(mut session) = self.session.try_borrow_mut() {
                         session.pass(key);
                     }
@@ -875,22 +870,12 @@ impl Tip_Impl {
                     self.session.borrow_mut().hold(key);
                     return false;
                 }
-                if vk == b'F' as usize {
-                    let asks = self.session.borrow().asks_what_is_before();
-                    crate::ipc::report_trouble("diag asks", asks as i32);
-                }
                 self.look_before_caret(context);
                 let shown = self.session.borrow().shown();
                 let untouched = self.session.borrow().is_let_go();
                 let looked_up = self.session.borrow().is_looked_up();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().feed(key);
-                if vk == b'F' as usize {
-                    crate::ipc::report_trouble(
-                        "diag fed",
-                        matches!(action, SessionAction::Reopen { .. }) as i32,
-                    );
-                }
                 if let Some(word) = self.session.borrow_mut().take_restored() {
                     crate::ipc::report_restored(word);
                 }
