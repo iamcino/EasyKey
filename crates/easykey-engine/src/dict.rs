@@ -142,6 +142,44 @@ static VIETNAMESE_BEFORE_VIETNAMESE: &[&str] = &[
 
 pub fn is_vietnamese_before_vietnamese(keys: &str) -> bool {
     VIETNAMESE_BEFORE_VIETNAMESE.binary_search(&keys).is_ok()
+        || matches!(keys, "did" | "theme" | "there" | "these")
+}
+
+/// `theme này` is about a theme, while `theme vào` is `thêm vào`.
+pub fn is_borrowed_before(keys: &str, next: &str) -> bool {
+    const ABOUT_A_THEME: &[&str] = &[
+        "bị", "bạn", "cũ", "của", "gốc", "hiện", "khác", "kia", "kính", "là", "mặc", "nào", "này",
+        "noel", "nền", "sáng", "sứ", "tối", "tết", "đang", "đen", "đó", "đấy", "đẹp", "ấy",
+    ];
+    keys == "theme" && ABOUT_A_THEME.contains(&next)
+}
+
+/// Words of chats that look like no language, or like English, and yet tell
+/// that the sentence is Vietnamese: `em thêm`, `ko thêm`.
+pub fn is_vietnamese_cue(before: &str) -> bool {
+    matches!(before, "dc" | "em" | "k" | "ko" | "đc")
+}
+
+/// Words before `theme` that make it the look of a program.
+pub fn is_about_a_theme(before: &str) -> bool {
+    matches!(
+        before,
+        "css" | "custom" | "dark" | "default" | "diện" | "light" | "my" | "new" | "this" | "đổi"
+    )
+}
+
+/// English words that Vietnamese sentences use, and that `thêm` follows far
+/// more often than `theme` does where Vietnamese is typed: `add thêm`,
+/// `test thêm`. Not `dark`, `change` or `default`.
+pub fn takes_more(before: &str) -> bool {
+    const TAKE_MORE: &[&str] = &[
+        "add", "app", "ask", "backup", "book", "build", "buy", "call", "chat", "check", "code",
+        "comment", "copy", "file", "fix", "follow", "help", "import", "invite", "join", "like",
+        "list", "log", "mail", "mix", "note", "order", "paste", "ping", "post", "print", "review",
+        "save", "scan", "search", "send", "set", "share", "ship", "support", "tag", "team", "test",
+        "train", "try", "up", "update", "upload", "user", "view",
+    ];
+    TAKE_MORE.contains(&before)
 }
 
 /// English words with a doubled tone key that are far more common than the

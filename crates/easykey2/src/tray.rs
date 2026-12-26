@@ -1,12 +1,14 @@
 //! The tray icon, its tooltip and its menu.
 //!
 //! A click on the icon opens a small panel beside it, with the modes. The menu
-//! of the other button opens the window, or ends EasyKey.
+//! of the other button opens the window, looks for a new version or installs it,
+//! or ends EasyKey.
 
 use crate::settings::{Mode, Settings};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 pub const ID_OPEN: &str = "tray.open";
+pub const ID_UPDATE: &str = "tray.update";
 pub const ID_EXIT: &str = "tray.exit";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,16 +21,19 @@ pub enum TrayAction {
     /// Show the small panel beside the tray icon, or close it.
     TogglePanel,
     ConvertText,
+    /// Install the new version, or look for one.
+    Update,
     Exit,
 }
 
 impl TrayAction {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::None,
         Self::ShowSettings,
         Self::ShowByTray,
         Self::TogglePanel,
         Self::ConvertText,
+        Self::Update,
         Self::Exit,
     ];
 
@@ -47,18 +52,28 @@ impl TrayAction {
 pub fn action_for_menu_id(id: &str) -> TrayAction {
     match id {
         ID_OPEN => TrayAction::ShowByTray,
+        ID_UPDATE => TrayAction::Update,
         ID_EXIT => TrayAction::Exit,
         _ => TrayAction::None,
     }
 }
 
-/// The rows of the menu: open and exit.
-pub fn menu_labels(settings: &Settings) -> [&'static str; 2] {
-    if settings.in_english() {
+/// The rows of the menu: open, update and exit. `new_version` is the one that
+/// can be installed now, or empty.
+pub fn menu_labels(settings: &Settings, new_version: &str) -> [String; 3] {
+    let english = settings.in_english();
+    let update = match (new_version, english) {
+        ("", true) => "Check for updates".to_owned(),
+        ("", false) => "Kiểm tra cập nhật".to_owned(),
+        (version, true) => format!("Update to {version}"),
+        (version, false) => format!("Cập nhật lên {version}"),
+    };
+    let [open, exit] = if english {
         ["Open EasyKey", "Exit EasyKey"]
     } else {
         ["Mở EasyKey", "Thoát EasyKey"]
-    }
+    };
+    [open.to_owned(), update, exit.to_owned()]
 }
 
 /// Where a window goes that a click at `click` opens: its middle at the
@@ -177,14 +192,15 @@ pub mod native {
 
     pub struct NativeTrayMenu {
         pub menu: Menu,
-        items: [MenuItem; 2],
+        items: [MenuItem; 3],
     }
 
     impl NativeTrayMenu {
         pub fn build(settings: &Settings) -> Result<Self, Box<dyn Error>> {
-            let [open, exit] = menu_labels(settings);
+            let [open, update, exit] = menu_labels(settings, "");
             let items = [
                 MenuItem::with_id(ID_OPEN, open, true, None),
+                MenuItem::with_id(ID_UPDATE, update, true, None),
                 MenuItem::with_id(ID_EXIT, exit, true, None),
             ];
             let menu = Menu::new();
@@ -194,8 +210,8 @@ pub mod native {
             Ok(Self { menu, items })
         }
 
-        pub fn sync(&self, settings: &Settings) {
-            for (item, label) in self.items.iter().zip(menu_labels(settings)) {
+        pub fn sync(&self, settings: &Settings, new_version: &str) {
+            for (item, label) in self.items.iter().zip(menu_labels(settings, new_version)) {
                 if item.text() != label {
                     item.set_text(label);
                 }
@@ -283,14 +299,16 @@ pub mod native {
             }
         }
 
-        pub fn sync(&mut self, settings: &Settings, dark: bool, new_version: bool) {
+        /// `marked`: the icon says that a new version waits. `new_version` is
+        /// the one that can be installed now, or empty.
+        pub fn sync(&mut self, settings: &Settings, dark: bool, marked: bool, new_version: &str) {
             if dark != self.dark {
                 cino_ui::windows::set_menu_theme(dark);
                 self.dark = dark;
             }
-            self.native_menu.sync(settings);
+            self.native_menu.sync(settings, new_version);
 
-            let mark = mark_for(settings, new_version);
+            let mark = mark_for(settings, marked);
             if !settings.tray_icon {
                 self.tray = None;
                 self.mark = mark;
@@ -374,7 +392,21 @@ mod tests {
         }
         assert_eq!(TrayAction::from_i32(99), TrayAction::None);
         assert_eq!(action_for_menu_id(ID_OPEN), TrayAction::ShowByTray);
+        assert_eq!(action_for_menu_id(ID_UPDATE), TrayAction::Update);
         assert_eq!(action_for_menu_id(ID_EXIT), TrayAction::Exit);
+    }
+
+    #[test]
+    fn the_menu_updates_as_soon_as_there_is_a_new_version() {
+        let mut settings = Settings {
+            ui_language: crate::settings::UiLanguage::Vietnamese,
+            ..Settings::default()
+        };
+        assert_eq!(menu_labels(&settings, "")[1], "Kiểm tra cập nhật");
+        assert_eq!(menu_labels(&settings, "2.1.1")[1], "Cập nhật lên 2.1.1");
+        settings.ui_language = crate::settings::UiLanguage::English;
+        assert_eq!(menu_labels(&settings, "")[1], "Check for updates");
+        assert_eq!(menu_labels(&settings, "2.1.1")[1], "Update to 2.1.1");
     }
 
     #[test]

@@ -149,6 +149,7 @@ impl Updater {
         if let Some(ui) = self.ui.upgrade() {
             ui.set_update_status(if self.english() { en } else { vi }.into());
             ui.set_update_busy(self.busy.get());
+            ui.invoke_update_changed();
         }
     }
 
@@ -297,7 +298,7 @@ impl Updater {
     fn show(&self, news: NewVersion) {
         if let Some(ui) = self.ui.upgrade() {
             ui.set_new_version(news);
-            ui.invoke_settings_applied();
+            ui.invoke_update_changed();
         }
     }
 

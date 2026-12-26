@@ -21,6 +21,9 @@ export component TypingPage inherits VerticalLayout {
     callback int-setting-changed(string, int);
     callback open(int);
     callback change-switch-keys();
+    in property <NewVersion> new-version;
+    callback update-now();
+    callback update-later();
 
     spacing: 14px;
     alignment: start;
@@ -32,6 +35,14 @@ export component TypingPage inherits VerticalLayout {
     changed mode => { card.current = root.place(); }
     changed mixed-visible => { card.current = root.place(); }
     init => { card.current = root.place(); }
+
+    if root.new-version.version != "": Card {
+        NewVersionBlock {
+            news: root.new-version;
+            update => { root.update-now(); }
+            later => { root.update-later(); }
+        }
+    }
 
     card := ModeCard {
         // The window has the scene.

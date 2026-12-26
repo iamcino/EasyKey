@@ -71,6 +71,8 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   `masz → ma`. After circumflex, d-stroke or breve it is literal:
   `meez → mêz`, `ddiz → điz`, `mawz → măz`. After an unaccented vowel
   it is literal: `maz`, `mazz`.
+  With the dictionary the word then goes on as if the tone had never been
+  typed: `toanszf → toàn`. An English word keeps its `z`.
 - With free-mark OFF, the tone comes only after the complete syllable:
   `macs → mác` … `machs → mách`. Tone-before-final stays literal:
   `masc`, `mast`, `masm`, `masp`, `masng`, `masnh`.
@@ -163,8 +165,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
 ### 2.7 Simple Telex
 Simple Telex composes like Telex for everything observed: `tieengs →
 tiếng`, `maf → mà`, `hello`, all five tones, `maas mấ`, `maws mắ`,
-`vieets viết`, `dduowngf đường`, `hoais hoái`. How it differs from
-Telex is **UNOBSERVED** beyond this set, so in 2.0 the two are the same.
+`vieets viết`, `dduowngf đường`, `hoais hoái`. The one difference: `w`
+is a letter there unless a vowel comes before it. `w`, `tw` and `window`
+stay, `uw ow aw` still give `ư ơ ă`.
 
 ---
 
@@ -187,7 +190,8 @@ Telex is **UNOBSERVED** beyond this set, so in 2.0 the two are the same.
 - Tone replacement works, last digit wins: `ma12 → mà`,
   `ma1234512345 → mạ`.
 - `0` removes the tone (`ma10 → ma`). Elsewhere it is literal:
-  `ma60 → mâ0`, `d90i → đ0i`, `ma0`.
+  `ma60 → mâ0`, `d90i → đ0i`, `ma0`. With the dictionary the word goes on
+  after it: `toan102 → toàn`.
 - Mid-word digits compose when the word is valid: `a1b → áb`,
   `a1.5 → á.5`, `ma1b → máb`. Leading and pure numbers stay literal:
   `1`, `12`, `2024`, `1a`, `m1a`, `a01`.
@@ -220,8 +224,12 @@ Telex is **UNOBSERVED** beyond this set, so in 2.0 the two are the same.
 
 ### 3.4 Shortcuts / macro
 - The table is empty by default and persisted per user.
-- Expansion happens on space, Enter and `. , ! ? : ; ) "`. Tab, `(`, `-`,
-  `/` and an apostrophe (`it's`) do not trigger. Esc cancels the expansion.
+- Expansion happens on space, Enter and `. , ! ? : ; ) " } ] >`. Tab, `(`,
+  `-`, `/` and an apostrophe (`it's`) do not trigger. Esc cancels the
+  expansion.
+- Signs around the short form stay: `{ko} → {không}`, `_ko_ → _không_`,
+  `[ko]`, `<ko>`, `*ko*`, `~ko~`. Not `@ko`, `#ko` and `$ko`, which are names.
+- A short form may hold such signs itself: `k/c`, `a-b`, `:)`, `->`.
 - A shortcut matches only the exact lowercase whole word: `KO`, `Ko`,
   `kO` and `xko` stay literal.
 - Active in V and EV modes. In E mode it is active only when "Also use
@@ -258,6 +266,9 @@ One setting, default OFF.
 - Not after an abbreviation (`v.v.`, `tp.`, `ths.` and others in the
   engine), not in a word that has capitals of its own (`iPhone`),
   not where EasyKey has seen no text yet.
+- A click may lead into the middle of a sentence after Enter. The text
+  service reads the text before the caret first, the hook forgets the line
+  break with the click.
 - Deleting the capital and typing the letter again keeps it small, and
   Esc takes the capital back with the word.
 
@@ -434,7 +445,12 @@ smart typing is on, outside E mode and password fields.
     Vietnamese with no word before them too, and at once: `theme → thêm`,
     `these → thế`, `there → thể`, `did → đi`. With free mark placement on, V
     mode does so for the whole list at the word break. After an English word
-    they stay English: `change theme`.
+    they stay English: `change theme`. Two things hold for `theme` alone: in V
+    mode it is `thêm` after English words that Vietnamese sentences borrow
+    (`test thêm`, `add thêm`), unless the sentence is English before that, and
+    `dark theme` or `đổi theme` stays in every mode. In EV mode with no language settled
+    yet, chat shorthand (`ko`, `đc`, `k`, `em`) and a word that is Vietnamese
+    without doubt are enough: `ko theme → ko thêm`, `theme vaof → thêm vào`.
 - (d) A tone typed before the final (§2.2) is accepted for every
   syllable, including the clusters §2.2 leaves literal: `casc → các`,
   `phast → phát`, `nafy → này`.
@@ -557,8 +573,10 @@ and can be undone. Legacy itself is never changed:
   Windows, a silent install or an update. "Start typing" leaves EasyKey
   in the tray, "Settings" does the same and opens Settings, closing the
   window keeps EasyKey running and onboarding for the next start by hand.
-- **New version:** an arrow on the tray icon, and a block in the panel and
-  on the System page with what is new, "Update" and "Later". It never opens
+- **New version:** an arrow on the tray icon, and a block in the panel, on
+  the first page and on the System page with what is new, "Update" and
+  "Later". The menu of the icon has "Check for updates", which opens the panel
+  to say how it went, and "Update to x.y.z" once there is one. It never opens
   a window by itself. A file that is not genuine is named there and cannot
   be installed.
 - **Glass:** the desktop shows, blurred, through Settings and the welcome

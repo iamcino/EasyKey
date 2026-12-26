@@ -91,6 +91,9 @@ fn the_windows_as_pictures() {
             save(ui.window(), format!("{look}-refused"), 440, 528);
             ui.set_new_version(news());
             save(ui.window(), format!("{look}-new"), 440, 528);
+            ui.set_page(0);
+            save(ui.window(), format!("{look}-new-home"), 440, 528);
+            ui.set_page(4);
             ui.set_shortcut_sheet_open(true);
             save(ui.window(), format!("{look}-shortcuts"), 440, 528);
             ui.hide().unwrap();
@@ -104,6 +107,10 @@ fn the_windows_as_pictures() {
             tray.set_note("Windows Terminal chạy quyền Admin".into());
             save(tray.window(), format!("{look}-tray-note"), 368, 420);
             tray.set_note(Default::default());
+            tray.set_looking(true);
+            tray.set_app_version("2.1.0".into());
+            tray.set_update_status("Đang dùng bản mới nhất · kiểm tra lúc 14:05".into());
+            save(tray.window(), format!("{look}-tray-looked"), 368, 440);
             tray.set_new_version(news());
             save(tray.window(), format!("{look}-tray-new"), 368, 500);
             tray.hide().unwrap();
@@ -117,7 +124,16 @@ fn the_windows_as_pictures() {
             easykey2::apply_theme_to_component(&keys, &settings);
             keys.set_hotkey_text("Ctrl+Alt+Shift".into());
             keys.show().unwrap();
-            save(keys.window(), format!("{look}-keys"), 420, 250);
+            save(keys.window(), format!("{look}-keys"), 420, 274);
+            keys.set_for_convert(true);
+            keys.set_can_remove(true);
+            keys.set_conflict_text(
+                "Trùng với phím chuyển chế độ gõ. Hãy chọn một tổ hợp phím khác.".into(),
+            );
+            // The first drawing makes the line, and with it the height.
+            save(keys.window(), format!("{look}-keys-refused"), 420, 274);
+            let height = keys.get_wanted_height().ceil() as u32;
+            save(keys.window(), format!("{look}-keys-refused"), 420, height);
             keys.hide().unwrap();
             let welcome = easykey2::OnboardingWindow::new().unwrap();
             easykey2::apply_settings_to_onboarding(&welcome, &settings);

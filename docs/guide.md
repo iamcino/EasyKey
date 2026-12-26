@@ -59,7 +59,7 @@ In Settings › Typing:
 
 ## Shortcuts
 
-Add short forms in Settings › Shortcuts › **Shortcut list**, such as `ko` for **không**. Type the short form, then a space, Enter or a punctuation mark.
+Add short forms in Settings › Shortcuts › **Shortcut list**, such as `ko` for **không**. Type the short form, then a space, Enter or a punctuation mark. Brackets and underscores around it stay: `{ko}` gives **{không}**. A short form may hold signs itself, such as `k/c`.
 
 - **Save** and **Load** take the list to another computer. The file is plain text with one entry on each line: `ko:không`.
 - **Match the capitalization**: `Ko` gives **Không**, `KO` gives **KHÔNG**.
@@ -92,7 +92,7 @@ If you do this often, set **Convert keys** in Settings › Typing: copy, press t
 
 ## Update and remove
 
-EasyKey looks for a new version when it starts and every 6 hours. When there is one, the tray icon shows an arrow. Nothing is installed until you click **Update**. You can turn this off in Settings › System.
+EasyKey looks for a new version when it starts and every 6 hours. When there is one, the tray icon shows an arrow. Click **Update** in the main window, or right-click the tray icon and choose **Update to** that version. **Check for updates** in the same menu looks at once. Nothing is installed until you click. You can turn this off in Settings › System.
 
 To leave it all to EasyKey, turn on **Install updates automatically** there. Windows asks for permission once. After that, new versions install while you are not using the PC.
 

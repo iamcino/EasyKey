@@ -1490,6 +1490,56 @@ fn last_tone(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
     (toned && reads_as_syllable(&keys, ctx)).then_some(keys)
 }
 
+/// `z` in Telex and `0` in VNI take the tone back, and the word goes on:
+/// `toansz` is `toan`, and one more `f` makes it `toàn`.
+///
+/// Returns the keys without the tone and the key that took it back, or `None`
+/// if there was no tone to take.
+fn tone_taken_back(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
+    let vni = ctx.method == Method::Vni;
+    let takes_back = |c: &char| matches!((vni, c), (true, '0') | (false, 'z' | 'Z'));
+    // The first of several: what is left is read again.
+    let at = raw.iter().position(takes_back).filter(|at| *at > 0)?;
+    if ctx.dictionary && dict::is_english(&raw.iter().collect::<String>().to_lowercase()) {
+        return None;
+    }
+    let shown = compose_keys(&raw[..at], ctx, false);
+    let mut toned = false;
+    let plain: String = shown
+        .chars()
+        .map(|c| match split_tone(c) {
+            Some((base, _)) => {
+                toned = true;
+                base
+            }
+            None => c,
+        })
+        .collect();
+    if !toned {
+        return None;
+    }
+    let vowel = raw.iter().position(|c| is_vowel(c.to_ascii_lowercase()));
+    let mut keys: Vec<char> = raw[..at]
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| {
+            let tone = if vni {
+                vni_tone(**c).is_some()
+            } else {
+                tone_of(c.to_ascii_lowercase()).is_some()
+            };
+            // `was` has no other vowel than its `w`.
+            !(tone && *i > vowel.unwrap_or(0))
+        })
+        .map(|(_, c)| *c)
+        .collect();
+    if compose_keys(&keys, ctx, false) != plain {
+        return None;
+    }
+    keys.extend(&raw[at + 1..]);
+    Some(keys)
+}
+
 /// The digits of VNI for the shape of a letter, typed after the letters that
 /// follow it: `tieng61`, `nguoi72` and `duong972`.
 ///
@@ -1583,6 +1633,9 @@ fn compose_word_at(raw: &[char], ctx: &Context, at_break: bool) -> String {
 
 /// [`compose_word_at`] without the abbreviations.
 fn compose_keys(raw: &[char], ctx: &Context, at_break: bool) -> String {
+    if let Some(keys) = tone_taken_back(raw, ctx) {
+        return compose_keys(&keys, ctx, at_break);
+    }
     match ctx.method {
         Method::Vni => {
             if let [before @ .., last] = raw {
@@ -1594,7 +1647,6 @@ fn compose_keys(raw: &[char], ctx: &Context, at_break: bool) -> String {
             let moved = late_digits(raw, ctx);
             compose_vni_word_marks(moved.as_deref().unwrap_or(raw), ctx.modern_marks)
         }
-        // Simple Telex = Telex until a difference is observed (2.7).
         Method::Telex | Method::SimpleTelex => {
             let first_alpha = raw.iter().position(|c| c.is_ascii_alphabetic());
             let last_alpha = raw.iter().rposition(|c| c.is_ascii_alphabetic());
@@ -1604,6 +1656,13 @@ fn compose_keys(raw: &[char], ctx: &Context, at_break: bool) -> String {
             let core = &raw[f..=l];
             if core.iter().any(|c| !c.is_ascii_alphabetic()) {
                 return raw.iter().collect();
+            }
+            if ctx.method == Method::SimpleTelex {
+                // There `w` only marks a letter and is never `ư` (2.7).
+                let first = core.iter().map(|c| c.to_ascii_lowercase());
+                if first.into_iter().find(|&c| c == 'w' || is_vowel(c)) == Some('w') {
+                    return raw.iter().collect();
+                }
             }
             let mut out: String = raw[..f].iter().collect();
             if undoes_late_mark(core, ctx) {
@@ -1844,6 +1903,11 @@ fn compose_vni_word_marks(raw: &[char], modern: bool) -> String {
 
     render_units(&units, tone, &coda, modern)
 }
+
+/// Signs that may stand around a short form. Not `@`, `#`, `$` and the like:
+/// `@vn` and `#vn` are names.
+const OPENING_SIGNS: &[char] = &['{', '[', '<', '_', '*', '~'];
+const CLOSING_SIGNS: &[char] = &['}', ']', '>', '_', '*', '~'];
 
 fn is_boundary(c: char) -> bool {
     matches!(
@@ -2118,6 +2182,52 @@ pub struct Revision {
     pub after: String,
 }
 
+/// Does a sentence start after this text? Not after none at all.
+fn ends_sentence(before: &[char]) -> bool {
+    let opening = |c: &char| matches!(c, '"' | '\'' | '(' | '“' | '‘');
+    let end = before
+        .iter()
+        .rposition(|c| !opening(c))
+        .map_or(0, |i| i + 1);
+    let before = &before[..end];
+    let Some(end) = before.iter().rposition(|c| !matches!(c, ' ' | '\t')) else {
+        return false;
+    };
+    match before[end] {
+        '\r' | '\n' => true,
+        _ if end + 1 == before.len() => false,
+        '!' | '?' => true,
+        '.' => {
+            let word: String = before[..end]
+                .rsplit(|c| c.is_whitespace())
+                .next()
+                .unwrap_or_default()
+                .iter()
+                .collect();
+            // `rồi...` ends a sentence, `v.v.` and `TP.` do not.
+            let word = word.trim_end_matches('.').to_lowercase();
+            !word.contains('.') && !ABBREVIATIONS.contains(&word.as_str())
+        }
+        _ => false,
+    }
+}
+
+/// The same for text read from an app, which may be where the person has just
+/// clicked. Nothing at all before the caret is the start of a text.
+pub fn starts_sentence(before: &str) -> bool {
+    let before: Vec<char> = before
+        .chars()
+        .map(|c| match c {
+            '\u{a0}' => ' ',
+            // Paragraphs, line breaks and pictures, as apps write them.
+            '\u{2028}' | '\u{2029}' | '\u{fffc}' => '\n',
+            c if c.is_control() && c != '\t' => '\n',
+            c => c,
+        })
+        .collect();
+    before.iter().all(|c| matches!(c, ' ' | '\t')) || ends_sentence(&before)
+}
+
 impl Engine {
     pub fn new(ctx: Context) -> Self {
         Engine {
@@ -2156,33 +2266,18 @@ impl Engine {
     /// since the last caret move tells? The start of that text does not
     /// count: it may be the middle of a sentence.
     fn at_sentence_start(&self) -> bool {
-        let before = &self.doc[..self.word_start];
-        let opening = |c: &char| matches!(c, '"' | '\'' | '(' | '“' | '‘');
-        let end = before
-            .iter()
-            .rposition(|c| !opening(c))
-            .map_or(0, |i| i + 1);
-        let before = &before[..end];
-        let Some(end) = before.iter().rposition(|c| !matches!(c, ' ' | '\t')) else {
-            return false;
-        };
-        match before[end] {
-            '\r' | '\n' => true,
-            _ if end + 1 == before.len() => false,
-            '!' | '?' => true,
-            '.' => {
-                let word: String = before[..end]
-                    .rsplit(|c| c.is_whitespace())
-                    .next()
-                    .unwrap_or_default()
-                    .iter()
-                    .collect();
-                // `rồi...` ends a sentence, `v.v.` and `TP.` do not.
-                let word = word.trim_end_matches('.').to_lowercase();
-                !word.contains('.') && !ABBREVIATIONS.contains(&word.as_str())
-            }
-            _ => false,
-        }
+        ends_sentence(&self.doc[..self.word_start])
+    }
+
+    /// Will the next letter be a capital because a sentence starts here?
+    pub fn expects_capital(&self) -> bool {
+        self.ctx.sentence_caps
+            && self.ctx.mode != Mode::E
+            && !self.ctx.password
+            && self.raw.is_empty()
+            && self.reopened.is_none()
+            && !self.capital_refused
+            && self.at_sentence_start()
     }
 
     /// The word on screen, with the capital of a sentence start. A word
@@ -2243,15 +2338,47 @@ impl Engine {
         }
         if !matches!(
             trigger,
-            ' ' | '.' | ',' | '!' | '?' | ':' | ';' | ')' | '"' | '\r'
+            ' ' | '.' | ',' | '!' | '?' | ':' | ';' | ')' | '"' | '\r' | '}' | ']' | '>'
         ) {
             return None;
         }
         if self.ctx.mode == Mode::E && !self.ctx.shortcuts_in_english {
             return None;
         }
+        if matches!(trigger, '}' | ']' | '>') {
+            // Not if the sign belongs to a longer short form (`ko}`).
+            let keys: String = self.raw.iter().chain([&trigger]).collect();
+            let keys = keys.to_lowercase();
+            if self
+                .shortcuts
+                .iter()
+                .any(|(from, _)| from.starts_with(&keys))
+            {
+                return None;
+            }
+        }
         let raw: String = self.raw.iter().collect();
-        let (to, capitals) = self.shortcut_for(&raw)?;
+        if let Some(expanded) = self.expanded(&raw) {
+            return Some(expanded);
+        }
+        // `{ko}`, `_ko_`: the signs around the word stay.
+        let core = raw
+            .trim_start_matches(OPENING_SIGNS)
+            .trim_end_matches(CLOSING_SIGNS);
+        if core.is_empty() || core.len() == raw.len() {
+            return None;
+        }
+        let at = raw.find(core)?;
+        let expanded = self.expanded(core)?;
+        Some(format!(
+            "{}{expanded}{}",
+            &raw[..at],
+            &raw[at + core.len()..]
+        ))
+    }
+
+    fn expanded(&self, keys: &str) -> Option<String> {
+        let (to, capitals) = self.shortcut_for(keys)?;
         let capitals = if self.auto_capital && self.ctx.match_shortcut_case {
             capitals.max(Capitals::First)
         } else {
@@ -2262,6 +2389,51 @@ impl Engine {
             Capitals::First => capitalised(to),
             Capitals::All => to.to_uppercase(),
         })
+    }
+
+    /// A short form with a word break inside (`k/c`, `:)`, `dd-mm`). Its start is
+    /// committed text already, so this looks at what is shown since the last
+    /// space. Returns that start and the replacement.
+    fn split_shortcut(&self, trigger: char) -> Option<(String, String)> {
+        if !matches!(trigger, ' ' | '.' | ',' | '!' | '?' | ':' | ';' | '\r')
+            || self.frozen
+            || self.ctx.password
+            || (self.ctx.mode == Mode::E && !self.ctx.shortcuts_in_english)
+        {
+            return None;
+        }
+        let before = &self.doc[..self.word_start];
+        let start = before
+            .iter()
+            .rposition(|c| c.is_whitespace())
+            .map_or(0, |i| i + 1);
+        let before = &before[start..];
+        if before.is_empty() {
+            return None;
+        }
+        let word = &self.doc[self.word_start..self.cursor];
+        let shown = || before.iter().chain(word).copied();
+        let (_, to) = self.shortcuts.iter().find(|(from, _)| {
+            // Almost always false, and without composing anything.
+            from.chars()
+                .filter(|c| is_boundary(*c))
+                .eq(before.iter().copied().filter(|c| is_boundary(*c)))
+                && (from.chars().eq(shown()) || self.as_shown(from).chars().eq(shown()))
+        })?;
+        Some((before.iter().collect(), to.clone()))
+    }
+
+    /// `keys` as they look when they are typed: `dd-mm` shows `đ-mm`.
+    fn as_shown(&self, keys: &str) -> String {
+        let keys: Vec<char> = keys.chars().collect();
+        keys.split_inclusive(|c| is_boundary(*c))
+            .map(|part| match part {
+                [word @ .., last] if is_boundary(*last) => {
+                    compose_word_at(word, &self.ctx, true) + &last.to_string()
+                }
+                word => compose_word_at(word, &self.ctx, false),
+            })
+            .collect()
     }
 
     /// The replacement for a typed trigger, and the capitals to give it.
@@ -2514,17 +2686,40 @@ impl Engine {
         let name = first.is_some_and(|i| {
             self.raw[i].is_uppercase() && self.raw[i + 1..].iter().any(|c| c.is_lowercase())
         });
+        if keys == "theme" && dict::is_about_a_theme(&self.word_before()) {
+            return false;
+        }
         match self.previous {
             Some(Lang::Vi) => !name && dict::is_late_vietnamese(keys, &self.word_before()),
-            Some(Lang::En) => false,
+            Some(Lang::En) => {
+                self.ctx.mode == Mode::V
+                    && !name
+                    && keys == "theme"
+                    && dict::takes_more(&self.word_before())
+                    && !self.is_english_sentence()
+            }
             // Nothing tells the language yet. Who chose V means Vietnamese,
             // the more so when marks may stand anywhere.
+            None if self.ctx.mode == Mode::Ev => {
+                !name
+                    && dict::is_vietnamese_first(keys)
+                    && dict::is_vietnamese_cue(&self.word_before())
+            }
             None => {
                 self.ctx.mode == Mode::V
                     && (dict::is_vietnamese_first(keys)
                         || (self.ctx.free_mark && !name && dict::is_late_vietnamese(keys, "")))
             }
         }
+    }
+
+    /// Is there an English word before the word before this one?
+    fn is_english_sentence(&self) -> bool {
+        let text: String = self.doc[..self.word_start].iter().collect();
+        let mut words = text.split_whitespace().rev().skip(1);
+        words.next().is_some_and(|word| {
+            word.chars().all(char::is_alphabetic) && dict::is_english(&word.to_lowercase())
+        })
     }
 
     /// The word before this one in lower case, if one space is between them.
@@ -2735,7 +2930,8 @@ impl Engine {
                 .iter()
                 .copied()
                 .eq(doubt.shown.chars());
-        if !intact {
+        let word: String = self.doc[self.word_start..self.cursor].iter().collect();
+        if !intact || dict::is_borrowed_before(&doubt.shown.to_lowercase(), &word.to_lowercase()) {
             return None;
         }
         let old_len = end - doubt.start;
@@ -2922,8 +3118,28 @@ impl Engine {
     }
 
     fn feed_char(&mut self, c: char, force_boundary: bool) -> Edit {
-        if force_boundary || is_boundary(c) {
-            if let Some(expanded) = self.macro_expansion(c) {
+        let expansion = self.macro_expansion(c);
+        if force_boundary || is_boundary(c) || expansion.is_some() {
+            if let Some((before, to)) = self.split_shortcut(c).filter(|_| expansion.is_none()) {
+                let old_len = self.cursor - self.word_start + before.chars().count();
+                let start = self.cursor - old_len;
+                let new: Vec<char> = to.chars().chain([c]).collect();
+                self.doc.splice(start..self.cursor, new.iter().copied());
+                self.cursor = start + new.len();
+                self.commit_word();
+                self.previous = None;
+                self.drop_doubt();
+                self.revision = Some(Revision {
+                    before,
+                    after: to.clone(),
+                });
+                return Edit {
+                    replace: old_len,
+                    insert: format!("{to}{c}"),
+                    commit: true,
+                };
+            }
+            if let Some(expanded) = expansion {
                 let old_len = self.cursor - self.word_start;
                 let chars: Vec<char> = expanded.chars().collect();
                 self.doc

@@ -337,3 +337,34 @@ fn a_word_goes_on_after_backspace() {
     assert_eq!(typed(Method::Vni, "vie65n<t "), "việt ");
     assert_eq!(typed(Method::Vni, "d9uo7c5<<o7c5 "), "được ");
 }
+
+#[test]
+fn v_mode_reads_theme_as_vietnamese_after_borrowed_words_too() {
+    for (keys, want) in [
+        ("theme ", "thêm "),
+        ("test theme ", "test thêm "),
+        ("minhf add theme ddi ", "mình add thêm đi "),
+        ("check theme cais nayf ", "check thêm cái này "),
+        ("add Theme ", "add Theme "),
+        ("dark theme ", "dark theme "),
+        ("change theme ", "change theme "),
+        ("ddoori theme ", "đổi theme "),
+        ("please update theme ", "please update theme "),
+    ] {
+        assert_eq!(typed(Mode::V, keys), want, "{keys}");
+    }
+}
+
+#[test]
+fn theme_is_read_by_the_words_around_it_in_ev_mode() {
+    for (keys, want) in [
+        ("theme vaof ", "thêm vào "),
+        ("ko theme ", "ko thêm "),
+        ("em theme ", "em thêm "),
+        ("dark theme ", "dark theme "),
+        ("add theme ", "add theme "),
+        ("ddoori theme ", "đổi theme "),
+    ] {
+        assert_eq!(typed(Mode::Ev, keys), want, "{keys}");
+    }
+}

@@ -277,6 +277,29 @@ impl Tip_Impl {
             .is_ok_and(|s| s.visible().is_empty())
     }
 
+    /// The engine takes the next word for the first of a sentence. A click
+    /// may have put the caret into the middle of one since, and no host
+    /// tells of that.
+    fn check_sentence_start(&self, context: &ITfContext) {
+        if !self.session.borrow().expects_capital() {
+            return;
+        }
+        let session: ITfEditSession = BeforeSession {
+            context: context.clone(),
+            text: RefCell::new(None),
+        }
+        .into();
+        let text = unsafe {
+            let _ =
+                context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READ);
+            let before: &BeforeSession = session.as_impl();
+            before.text.take()
+        };
+        if let Some(text) = text {
+            self.session.borrow_mut().caret_is_after(&text);
+        }
+    }
+
     /// Is the caret in a password field (spec section 3.10)? Asked at the
     /// start of a word only: a composition never spans two fields. A word
     /// that lost its composition is asked about again. `None`
@@ -542,6 +565,33 @@ impl ITfEditSession_Impl for ScopeSession_Impl {
     }
 }
 
+/// Read-only edit session: the text just before the caret, as much of it as
+/// tells where a sentence starts. Stays `None` when the host never ran it.
+#[implement(ITfEditSession)]
+struct BeforeSession {
+    context: ITfContext,
+    text: RefCell<Option<String>>,
+}
+
+impl ITfEditSession_Impl for BeforeSession_Impl {
+    fn DoEditSession(&self, ec: u32) -> Result<()> {
+        *self.text.borrow_mut() = Some(unsafe { text_before(&self.context, ec) }?);
+        Ok(())
+    }
+}
+
+unsafe fn text_before(context: &ITfContext, ec: u32) -> Result<String> {
+    const ENOUGH: usize = 32;
+    let range = selection(context, ec)?;
+    range.Collapse(ec, TF_ANCHOR_START)?;
+    let mut moved = 0;
+    range.ShiftStart(ec, -(ENOUGH as i32), &mut moved, std::ptr::null())?;
+    let mut found = [0u16; ENOUGH];
+    let mut count = 0;
+    range.GetText(ec, 0, &mut found, &mut count)?;
+    Ok(String::from_utf16_lossy(&found[..count as usize]))
+}
+
 unsafe fn input_scopes(context: &ITfContext, ec: u32) -> Result<Vec<i32>> {
     let range = selection(context, ec)?;
     let property = context.GetAppProperty(&GUID_PROP_INPUTSCOPE)?;
@@ -799,6 +849,7 @@ impl Tip_Impl {
                     self.session.borrow_mut().hold(key);
                     return false;
                 }
+                self.check_sentence_start(context);
                 let shown = self.session.borrow().shown();
                 let untouched = self.session.borrow().is_let_go();
                 let over = self.session.borrow_mut().take_loose();
