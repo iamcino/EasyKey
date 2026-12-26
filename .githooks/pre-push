@@ -1,0 +1,16 @@
+#!/bin/sh
+# Pre-push author guard. Install: python3 tools/install-pre-push-hook.py
+# CI runs the same guard on every push/PR to main; this catches a foreign
+# author before the push leaves the machine. Fails closed on a new main
+# with no old tip. Bypass is deliberate only: git push --no-verify.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+PY="$(command -v python3 || command -v python)"
+while read -r _ new ref old; do
+    case "$ref" in refs/heads/main) ;; *) continue ;; esac
+    case "$new" in *[!0]*) ;; *) echo "author-guard: this push would delete $ref" >&2; exit 1 ;; esac
+    case "$old" in
+        *[!0]*) "$PY" tools/assert_main_authors.py "$old..$new" ;;
+        *) echo "author-guard: $ref has no commit to compare with; failing closed" >&2; exit 1 ;;
+    esac
+done
