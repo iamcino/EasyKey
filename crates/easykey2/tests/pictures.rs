@@ -124,7 +124,16 @@ fn the_windows_as_pictures() {
             easykey2::apply_theme_to_component(&keys, &settings);
             keys.set_hotkey_text("Ctrl+Alt+Shift".into());
             keys.show().unwrap();
-            save(keys.window(), format!("{look}-keys"), 420, 250);
+            save(keys.window(), format!("{look}-keys"), 420, 274);
+            keys.set_for_convert(true);
+            keys.set_can_remove(true);
+            keys.set_conflict_text(
+                "Trùng với phím chuyển chế độ gõ. Hãy chọn một tổ hợp phím khác.".into(),
+            );
+            // The first drawing makes the line, and with it the height.
+            save(keys.window(), format!("{look}-keys-refused"), 420, 274);
+            let height = keys.get_wanted_height().ceil() as u32;
+            save(keys.window(), format!("{look}-keys-refused"), 420, height);
             keys.hide().unwrap();
             let welcome = easykey2::OnboardingWindow::new().unwrap();
             easykey2::apply_settings_to_onboarding(&welcome, &settings);

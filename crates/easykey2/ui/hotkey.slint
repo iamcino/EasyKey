@@ -14,12 +14,14 @@ export component HotkeyCaptureWindow inherits Window {
     no-frame: true;
     background: transparent;
     default-font-family: Theme.font;
+    // Taller where the words need it: a reason why the keys were refused.
+    out property <length> wanted-height: max(274px, root.frame.caption-height + content.preferred-height);
     preferred-width: 420px;
-    preferred-height: 274px;
+    preferred-height: root.wanted-height;
     min-width: 420px;
-    min-height: 274px;
+    min-height: root.wanted-height;
     max-width: 420px;
-    max-height: 274px;
+    max-height: root.wanted-height;
 
     in property <WindowFrame> frame: {
         active: true, resizable: false, minimize: false, maximize: false,
@@ -114,7 +116,7 @@ export component HotkeyCaptureWindow inherits Window {
             show-maximize: false;
             close => { root.cancel(); }
             drag => { root.drag-window(); }
-            VerticalLayout {
+            content := VerticalLayout {
                 padding: 24px;
                 spacing: 14px;
                 alignment: start;
