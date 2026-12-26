@@ -19,8 +19,6 @@ export component NewVersionBlock inherits UpdateBlock {
     size: root.news.size;
     notes: root.news.notes;
     error: root.news.problem;
-    failed-title: Lang.t("Không dùng được file cập nhật", "The update file cannot be used");
-    // The same file would come again. EasyKey looks for a new one by itself.
-    can-retry: false;
+    failed-title: Lang.t("Chưa cập nhật được lên bản ", "Not updated to version ") + root.news.version;
     state: root.news.problem != "" ? UpdateState.failed : UpdateState.available;
 }

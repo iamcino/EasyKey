@@ -542,6 +542,7 @@ export component SystemPage inherits VerticalLayout {
     in property <NewVersion> new-version;
     callback update-now();
     callback update-later();
+    callback open-download();
     callback request-reset-settings();
     // EasyKey Legacy left its settings, or they were imported.
     in property <bool> legacy-found;
@@ -586,6 +587,13 @@ export component SystemPage inherits VerticalLayout {
             news: root.new-version;
             update => { root.update-now(); }
             later => { root.update-later(); }
+        }
+        if root.new-version.problem != "": EasyKeyRow {
+            title: Lang.t("Tải bằng trình duyệt", "Download with the browser");
+            MaterialButton {
+                text: Lang.t("Mở trang tải", "Open the page");
+                clicked => { root.open-download(); }
+            }
         }
         if root.new-version.version != "": RowLine { }
         EasyKeyRow {

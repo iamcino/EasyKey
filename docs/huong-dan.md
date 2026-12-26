@@ -106,6 +106,7 @@ Gỡ EasyKey trong phần ứng dụng của Windows. Cài đặt và bảng gõ
 | Không gõ được dấu trong một ứng dụng | Xem **Đang gõ trong** ở Cài đặt › Ứng dụng: dòng đó nói rõ lý do |
 | Không gõ được trong ứng dụng chạy quyền Admin | Bật **Chạy với quyền Admin** trong Cài đặt › Hệ thống |
 | Không gõ được ở đâu cả | Tắt EasyKey Legacy: EasyKey đứng yên khi Legacy đang chạy |
+| Cập nhật không được | Đọc lý do ở Cài đặt › Hệ thống rồi bấm **Thử lại**, hoặc **Mở trang tải** để tải bằng trình duyệt. Chi tiết nằm trong `%LOCALAPPDATA%\EasyKey\update.log` |
 | Chữ ra hai lần dấu | Tắt bộ gõ khác, như UniKey hay EVKey |
 | Chữ thành ký tự lạ trong phần mềm cũ | Chọn bảng mã đúng với phông chữ: TCVN3 cho `.VnTime`, VNI Windows cho `VNI-Times` |
 | Một từ tiếng Anh cứ bị bỏ dấu | Bấm `Esc` ngay sau từ đó, hoặc thêm vào từ riêng với **Giữ như gõ** |

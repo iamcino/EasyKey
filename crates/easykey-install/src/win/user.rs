@@ -39,6 +39,24 @@ pub fn user_data_dir() -> io::Result<PathBuf> {
     Ok(known_folder(&FOLDERID_LocalAppData)?.join(USER_DATA_DIR))
 }
 
+/// Adds a line to the log of the updater. `who` is the program that writes.
+pub fn log_update(who: &str, line: impl std::fmt::Display) {
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let line = format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} {who} {}: {line}",
+        now.wYear,
+        now.wMonth,
+        now.wDay,
+        now.wHour,
+        now.wMinute,
+        now.wSecond,
+        env!("CARGO_PKG_VERSION"),
+    );
+    if let Ok(folder) = user_data_dir() {
+        let _ = crate::journal::add(&folder.join(UPDATE_LOG), &line);
+    }
+}
+
 /// What EasyKey Legacy wrote for EasyKey to read, if it did.
 pub fn legacy_settings() -> Option<String> {
     let folder = known_folder(&FOLDERID_LocalAppData).ok()?;

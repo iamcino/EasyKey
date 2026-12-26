@@ -76,6 +76,12 @@ impl Net for WinHttp {
                 &mut size,
                 std::ptr::null_mut(),
             )?;
+            if matches!(status, 404 | 410) {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("HTTP {status}"),
+                ));
+            }
             if status != 200 {
                 return Err(io::Error::other(format!("HTTP {status}")));
             }

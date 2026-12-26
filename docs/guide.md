@@ -106,6 +106,7 @@ Remove EasyKey in the apps list of Windows. Your settings and shortcuts stay unl
 | No marks in one app | Look at **Typing in now** in Settings › Apps: it names the reason |
 | No marks in apps that run as administrator | Turn on **Run as administrator** in Settings › System |
 | No marks anywhere | Close EasyKey Legacy: EasyKey stands aside while Legacy runs |
+| An update does not work | Read the reason in Settings › System and choose **Try again**, or **Open the page** to download with the browser. Details are in `%LOCALAPPDATA%\EasyKey\update.log` |
 | Marks come out twice | Close other Vietnamese keyboards, such as UniKey or EVKey |
 | Strange letters in an old program | Choose the encoding of its font: TCVN3 for `.VnTime`, VNI Windows for `VNI-Times` |
 | An English word keeps getting marks | Press `Esc` right after it, or add it to your own words **As typed** |

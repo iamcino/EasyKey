@@ -25,6 +25,7 @@ pub mod shortcut_file;
 #[cfg(windows)]
 pub mod system_win;
 pub mod tray;
+pub mod update_reason;
 #[cfg(windows)]
 pub mod update_win;
 pub mod words;
@@ -1397,6 +1398,7 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     // not know it shows its first page.
     ui.on_open_spelling(|| open_address("ms-settings:typing"));
     ui.on_open_portal(|| open_address("https://app.cino.work/easykey"));
+    ui.on_open_download(|| open_address("https://github.com/iamcino/EasyKey/releases/latest"));
     ui.on_open_github(|| open_address("https://github.com/iamcino/EasyKey"));
     ui.on_open_gitlab(|| open_address("https://gitlab.com/cino-group/easykey"));
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());

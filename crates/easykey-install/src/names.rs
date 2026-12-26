@@ -49,6 +49,8 @@ pub const ENGLISH_ADDED: &str = "EnglishKeyboardAdded";
 pub const PUT_AWAY: &str = "KeyboardsPutAway";
 /// `%LOCALAPPDATA%\EasyKey`.
 pub const USER_DATA_DIR: &str = "EasyKey";
+/// What the updater did, in that folder.
+pub const UPDATE_LOG: &str = "update.log";
 /// The V and the E that the taskbar shows for the keyboard, in that folder.
 /// `easykey-tip` registers these paths. The shell draws them in the theme.
 pub const KEYBOARD_ICONS: [&str; 2] = ["keyboard-v.ico", "keyboard-e.ico"];

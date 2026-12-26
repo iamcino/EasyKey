@@ -7,10 +7,11 @@
 
 use crate::settings::registry::RegistrySettingsStore;
 use crate::settings::Settings;
+use crate::update_reason as reason;
 use crate::{NewVersion, SettingsWindow, ShellState};
 use easykey_install::manifest::{pinned_thumbprints, Manifest};
 use easykey_install::names::{QUIET_UPDATE_ARG, UPDATE_DIR};
-use easykey_install::package::{check, is_genuine, Check, CheckError, PackageError, Update};
+use easykey_install::package::{check, verify, Check, CheckError, PackageError, Update};
 use easykey_install::win::fetch::WinHttp;
 use easykey_install::win::signature::Authenticode;
 use easykey_install::win::{machine, user};
@@ -59,6 +60,9 @@ pub struct Updater {
     shell: Rc<ShellState<RegistrySettingsStore>>,
     /// Startup and 6-hour checks.
     timers: [Timer; 2],
+    /// The check after one that failed, and how many failed in a row.
+    again: Timer,
+    failures: Cell<usize>,
     busy: Cell<bool>,
     /// "Later" holds until the shell restarts or the person asks.
     postponed: RefCell<Option<String>>,
@@ -82,6 +86,8 @@ impl Updater {
             ui: ui.as_weak(),
             shell,
             timers: Default::default(),
+            again: Timer::default(),
+            failures: Cell::new(0),
             busy: Cell::new(false),
             postponed: RefCell::default(),
             offered: RefCell::default(),
@@ -119,8 +125,10 @@ impl Updater {
             let updater = Rc::downgrade(&updater);
             move || {
                 if let Some(updater) = updater.upgrade() {
-                    let version = updater.offered.take().map(|(m, _)| m.version.to_string());
-                    updater.postponed.replace(version);
+                    updater.offered.take();
+                    // Also one that could not be installed.
+                    let shown = updater.ui.upgrade().map(|ui| ui.get_new_version().version);
+                    updater.postponed.replace(shown.map(Into::into));
                     updater.show(NewVersion::default());
                 }
             }
@@ -139,6 +147,21 @@ impl Updater {
             });
         }
         updater
+    }
+
+    /// Not at once, and not for ever: the 6-hour check goes on anyway.
+    fn failed(&self) {
+        self.failures.set(self.failures.get() + 1);
+        let Some(wait) = reason::again_after(self.failures.get()) else {
+            return;
+        };
+        self.again.start(TimerMode::SingleShot, wait, || {
+            on_updater(|updater| {
+                if updater.shell.settings.borrow().auto_update {
+                    updater.check(false);
+                }
+            });
+        });
     }
 
     fn english(&self) -> bool {
@@ -182,11 +205,13 @@ impl Updater {
         let result = match result {
             Ok(result) => result,
             Err(error) => {
-                tracing::warn!(?error, "update check failed");
+                log(format!("check failed: {error:?}"));
+                let why = reason::of_check(&error, self.english());
                 self.status(
-                    &format!("Chưa kiểm tra được lúc {time}. Hãy thử lại sau."),
-                    &format!("Could not check at {time}. Try again later."),
+                    &format!("Chưa kiểm tra được lúc {time}. {why}"),
+                    &format!("Could not check at {time}. {why}"),
                 );
+                self.failed();
                 return;
             }
         };
@@ -197,6 +222,10 @@ impl Updater {
             crate::hook_win::set_pass_through_shared(true);
         } else if user::typing_stopped_for().is_some() {
             self.resume_typing();
+        }
+        if !matches!(result.update, Update::Failed(..)) {
+            self.failures.set(0);
+            self.again.stop();
         }
         match result.update {
             Update::None => {
@@ -209,6 +238,7 @@ impl Updater {
             }
             Update::Ready(manifest, path) => {
                 let version = manifest.version.to_string();
+                log(format!("{version} is downloaded and verified"));
                 if !asked && self.installs_itself(&version) {
                     self.status(
                         &format!("Có bản {version} · sẽ tự cài khi bạn không dùng máy"),
@@ -227,16 +257,17 @@ impl Updater {
             }
             Update::Failed(manifest, error) => {
                 let version = manifest.version.to_string();
-                tracing::warn!(?error, version, "update package was not accepted");
+                log(format!("{version} was not downloaded: {error:?}"));
+                let why = reason::of_package(&error, self.english());
                 self.status(
-                    &format!("Chưa tải được bản {version} lúc {time}"),
-                    &format!("Version {version} was not downloaded at {time}"),
+                    &format!("Chưa tải được bản {version} lúc {time}. {why}"),
+                    &format!("Version {version} was not downloaded at {time}. {why}"),
                 );
-                // The block is about a file that is not genuine (R-UPD-3).
-                // A lost connection only needs the status line.
-                if matches!(error, PackageError::NotGenuine) {
-                    self.report(&version);
+                let put_off = self.postponed.borrow().as_ref() == Some(&version);
+                if reason::needs_the_person(&error) && !put_off {
+                    self.report(&version, why);
                 }
+                self.failed();
             }
         }
     }
@@ -278,10 +309,20 @@ impl Updater {
         std::thread::spawn(move || {
             // It ends this shell and starts the new one.
             let result = Command::new(setup).arg(QUIET_UPDATE_ARG).status();
-            tracing::warn!(?result, "the update did not install by itself");
+            log(format!(
+                "{} did not install by itself: {result:?}",
+                manifest.version
+            ));
+            let code = result.ok().and_then(|status| status.code());
             on_updater(move |updater| {
                 updater.busy.set(false);
-                updater.refused.replace(Some(manifest.version.to_string()));
+                let version = manifest.version.to_string();
+                let why = reason::of_installer(code, updater.english());
+                updater.status(
+                    &format!("Chưa tự cài được bản {version}. {why}"),
+                    &format!("Version {version} did not install by itself. {why}"),
+                );
+                updater.refused.replace(Some(version));
                 updater.offer(manifest, path);
             });
         });
@@ -335,13 +376,8 @@ impl Updater {
         }
     }
 
-    fn report(&self, version: &str) {
+    fn report(&self, version: &str, problem: &str) {
         self.offered.take();
-        let problem = if self.english() {
-            "The signature of the file did not match, so EasyKey deleted it. Nothing was changed."
-        } else {
-            "Chữ ký của file tải về không khớp nên EasyKey đã xoá file. Chưa có gì bị thay đổi."
-        };
         self.show(NewVersion {
             version: version.into(),
             problem: problem.into(),
@@ -359,10 +395,15 @@ impl Updater {
             .share_mode(FILE_SHARE_READ)
             .open(&path);
         let version = manifest.version.to_string();
-        if guard.is_err() || !is_genuine(&Authenticode, &manifest, &path) {
+        let genuine = match &guard {
+            Ok(_) => verify(&Authenticode, &manifest, &path),
+            Err(error) => Err(PackageError::Blocked(error.kind().into())),
+        };
+        if let Err(error) = genuine {
+            log(format!("{version} was not started: {error:?}"));
             drop(guard);
             let _ = std::fs::remove_file(&path);
-            self.report(&version);
+            self.report(&version, reason::of_package(&error, self.english()));
             return;
         }
         let mut command = Command::new(&path);
@@ -375,7 +416,11 @@ impl Updater {
         match command.spawn() {
             Ok(mut installer) => {
                 std::thread::spawn(move || {
-                    let _ = installer.wait();
+                    let ended = installer.wait();
+                    log(format!(
+                        "the installer of {} ended: {ended:?}",
+                        manifest.version
+                    ));
                     drop(guard);
                     // Still here, so it was not installed: say no when
                     // Windows asks, for one.
@@ -383,11 +428,16 @@ impl Updater {
                 });
             }
             Err(error) => {
-                tracing::error!(%error, "installer did not start");
-                self.report(&version);
+                log(format!("the installer of {version} did not start: {error}"));
+                let error = PackageError::Blocked(error);
+                self.report(&version, reason::of_package(&error, self.english()));
             }
         }
     }
+}
+
+fn log(line: String) {
+    user::log_update("shell", line);
 }
 
 fn on_updater(act: impl FnOnce(&Updater) + Send + 'static) {

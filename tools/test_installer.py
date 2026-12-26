@@ -109,6 +109,21 @@ def run_update(program, new_shell):
     return setup.wait(60)
 
 
+def shell_ids():
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq EasyKey.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True)
+    return [int(line.split('","')[1]) for line in out.stdout.splitlines() if line.startswith('"EasyKey.exe"')]
+
+
+def suspend(process_id):
+    """The shell hangs from here on: it hears nobody."""
+    kernel32, ntdll = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("ntdll")
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    process = ctypes.c_void_p(kernel32.OpenProcess(0x0800, False, process_id))
+    status = ntdll.NtSuspendProcess(process)
+    kernel32.CloseHandle(process)
+    return status == 0
+
+
 def shell_running():
     handle = ctypes.windll.kernel32.OpenMutexW(0x00100000, False, r"Local\EasyKey2-Shell")
     if handle:
@@ -319,10 +334,20 @@ def main():
     check("the held file is parked", bool(parked))
     check("parked files go at restart", all(any(path in entry for entry in pending) for path in parked), pending)
 
+    print("\n== an update while EasyKey hangs")
+    before = shell_ids()
+    check("one shell runs and is made to hang", len(before) == 1 and suspend(before[0]), before)
+    check("exit code 0", run(second, "--silent") == 0)
+    after = shell_ids()
+    check("another shell runs in its place", len(after) == 1 and after != before, (before, after))
+    log = (DATA / "update.log").read_text(encoding="utf-8")
+    check("the log tells it", "hangs was ended" in log and "installation finished" in log, log)
+
     print("\n== an update that fails keeps the version in use")
     check("exit code says registration", run(broken, "--silent", "--no-start") == 4)
     expect_installed("2.0.1")
     check("the shell still runs", shell_running())
+    check("the log has the reason", "Registration" in (DATA / "update.log").read_text(encoding="utf-8"))
 
     print("\n== uninstall")
     DATA.mkdir(exist_ok=True)

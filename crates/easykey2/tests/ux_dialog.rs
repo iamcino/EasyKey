@@ -92,16 +92,25 @@ fn a_new_version_is_offered_in_the_panel_and_on_the_system_page() {
         named(&ui, "Cập nhật", AccessibleRole::Button).is_none(),
         "a file that is not genuine cannot be installed"
     );
-    assert!(named(&ui, "Thử lại", AccessibleRole::Button).is_none());
+    let opened = Rc::new(Cell::new(false));
+    ui.on_open_download({
+        let opened = opened.clone();
+        move || opened.set(true)
+    });
+    named(&ui, "Mở trang tải", AccessibleRole::Button)
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert!(opened.get());
+    named(&ui, "Thử lại", AccessibleRole::Button)
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert_eq!(updates.get(), 2);
     let closed = Rc::new(Cell::new(false));
     ui.on_update_later({
         let closed = closed.clone();
         move || closed.set(true)
     });
-    // The first "Đóng" is the window's own.
-    ElementHandle::find_by_accessible_label(&ui, "Đóng")
-        .filter(|item| item.accessible_role() == Some(AccessibleRole::Button))
-        .last()
+    named(&ui, "Để sau", AccessibleRole::Button)
         .unwrap()
         .invoke_accessible_default_action();
     assert!(closed.get());

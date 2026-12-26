@@ -29,7 +29,7 @@ mod app {
         QUIET_UPDATE_ARG, SEASONS, THEMES, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
     };
     use easykey_install::win::admin_start::{self, Task};
-    use easykey_install::win::instance::quit_shell;
+    use easykey_install::win::instance::{self, quit_shell};
     use easykey_install::win::machine::{self, Failure, Package};
     #[allow(unused_imports)] // Without a package there is nothing to unpack.
     use easykey_install::win::packed::Packed;
@@ -49,6 +49,9 @@ mod app {
 
     const WRONG_USE: u32 = 2;
     const CANCELLED: u32 = 1223;
+    /// For the old shell to end, and for the new one to be there.
+    const QUIT: Duration = Duration::from_secs(5);
+    const START: Duration = Duration::from_secs(30);
     const MACHINE_UNINSTALL: &str = "--machine-uninstall";
 
     #[derive(Clone, Copy, Default)]
@@ -97,11 +100,14 @@ mod app {
                     return code(machine_install(icon));
                 }
                 Some(MACHINE_UNINSTALL) => return code(machine::uninstall()),
-                Some(QUIET_UPDATE_ARG) => return code_of(quiet_update()),
+                Some(QUIET_UPDATE_ARG) => {
+                    let outcome = quiet_update();
+                    log_outcome("update without a window", &outcome);
+                    return code_of(outcome);
+                }
                 Some(UPDATE_BY_TASK_ARG) => {
-                    return machine::update(PACKAGE.map_or("", |package| package.version))
-                        .is_err()
-                        .into();
+                    let running = PACKAGE.map_or("", |package| package.version);
+                    return code(machine::update(running));
                 }
                 Some(switch @ (ADMIN_START_ARG | NORMAL_START_ARG | UPDATES_ON_ARG)) => {
                     let who = arguments.next().and_then(|who| who.into_string().ok());
@@ -186,10 +192,21 @@ mod app {
 
     fn perform(options: Options) -> Result<(), u32> {
         if options.uninstall {
-            remove(options)
-        } else {
-            install(options)
+            return remove(options);
         }
+        let outcome = install(options);
+        log_outcome("installation", &outcome);
+        outcome
+    }
+
+    fn log_outcome(what: &str, outcome: &Result<(), u32>) {
+        user::log_update(
+            "setup",
+            match outcome {
+                Ok(()) => format!("{what} finished"),
+                Err(code) => format!("{what} failed: {code} {:?}", Failure::from_code(*code)),
+            },
+        );
     }
 
     fn install(options: Options) -> Result<(), u32> {
@@ -206,7 +223,7 @@ mod app {
         if options.stop_legacy {
             let _ = user::stop_legacy_autostart();
         }
-        quit_shell(Duration::from_secs(5));
+        let ended = quit_shell(QUIT);
         let shell = machine::installed_shell().ok_or(Failure::UninstallEntry as u32)?;
         // The shell puts itself in the autostart list, or not, when it starts.
         let _ = user::leave_choices(&user::Choices {
@@ -218,8 +235,11 @@ mod app {
             // entry to the new folder.
             let _ = user::set_autostart(Some(&shell));
         }
-        if options.silent || options.update {
-            start_shell(options, true);
+        if !ended {
+            return Err(Failure::StillRunning as u32);
+        }
+        if (options.silent || options.update) && !start_shell(options, true, START) {
+            return Err(Failure::NotStarted as u32);
         }
         Ok(())
     }
@@ -228,27 +248,33 @@ mod app {
     /// EasyKey update itself. The new shell does the per-user steps.
     fn quiet_update() -> Result<(), u32> {
         let shell = machine::installed_shell().ok_or(Failure::UninstallEntry as u32)?;
-        if !admin_start::update(&shell, Duration::from_secs(20 * 60)).unwrap_or(false) {
-            return Err(Failure::Files as u32);
+        admin_start::update(&shell, Duration::from_secs(20 * 60))
+            .map_err(|failure| failure as u32)?;
+        if !quit_shell(QUIT) {
+            return Err(Failure::StillRunning as u32);
         }
-        quit_shell(Duration::from_secs(5));
-        start_shell(Options::default(), true);
+        if !start_shell(Options::default(), true, START) {
+            return Err(Failure::NotStarted as u32);
+        }
         Ok(())
     }
 
     /// In the window the last click decides: "Open EasyKey" shows it, closing
     /// the window leaves it in the tray.
-    fn start_shell(options: Options, in_tray: bool) {
+    ///
+    /// False when it is not there after `wait`.
+    fn start_shell(options: Options, in_tray: bool, wait: Duration) -> bool {
         if options.no_start {
-            return;
+            return true;
         }
-        if let Some(shell) = machine::installed_shell() {
-            let mut command = Command::new(shell);
-            if in_tray {
-                command.arg(easykey_install::names::SHELL_TRAY_ARG);
-            }
-            let _ = command.spawn();
+        let Some(shell) = machine::installed_shell() else {
+            return false;
+        };
+        let mut command = Command::new(shell);
+        if in_tray {
+            command.arg(easykey_install::names::SHELL_TRAY_ARG);
         }
+        instance::start_shell(&mut command, wait)
     }
 
     fn remove(options: Options) -> Result<(), u32> {
@@ -261,7 +287,7 @@ mod app {
             }
             return Err(code);
         }
-        quit_shell(Duration::from_secs(5));
+        quit_shell(QUIT);
         let _ = user::set_autostart(None);
         user::delete_keyboard_icons();
         let _ = user::set_on_desktop(None);
@@ -296,6 +322,14 @@ mod app {
             (_, Some(Failure::WrongProcessor)) => (
                 "Máy này cần bản EasyKey arm64.",
                 "This PC needs the arm64 version of EasyKey.",
+            ),
+            (_, Some(Failure::StillRunning)) => (
+                "Bản mới đã cài, nhưng bản cũ chưa đóng được. Hãy khởi động lại máy.",
+                "The new version is installed, but the old one did not close. Restart the PC.",
+            ),
+            (_, Some(Failure::NotStarted)) => (
+                "Bản mới đã cài nhưng chưa mở được. Hãy mở EasyKey từ menu Start.",
+                "The new version is installed but did not open. Open EasyKey from the Start menu.",
             ),
             _ if removal => (
                 "Hãy đóng các ứng dụng đang mở rồi thử lại.",
@@ -429,15 +463,16 @@ mod app {
                         return;
                     }
                     if !changes {
-                        return start_shell(options, false);
+                        start_shell(options, false, Duration::ZERO);
+                        return;
                     }
-                    quit_shell(Duration::from_secs(5));
+                    quit_shell(QUIT);
                     let _ = user::leave_choices(&user::Choices {
                         material: Some(material_name(chosen).to_owned()),
                         start_with_windows: None,
                     });
                 }
-                start_shell(options, in_tray);
+                start_shell(options, in_tray, Duration::ZERO);
             }
         });
         ui.on_open_app({

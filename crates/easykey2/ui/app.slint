@@ -146,6 +146,8 @@ export component SettingsWindow inherits Window {
     callback update-changed();
     callback update-now();
     callback update-later();
+    // The page of the newest version, for the browser.
+    callback open-download();
     callback reset-settings();
     in property <bool> legacy-found;
     in property <bool> legacy-imported;
@@ -459,6 +461,7 @@ export component SettingsWindow inherits Window {
                             new-version: root.new-version;
                             update-now => { root.update-now(); }
                             update-later => { root.update-later(); }
+                            open-download => { root.open-download(); }
                             request-reset-settings => { root.reset-confirm-open = true; }
                             legacy-found: root.legacy-found;
                             legacy-imported: root.legacy-imported;

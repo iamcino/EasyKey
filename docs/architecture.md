@@ -289,8 +289,11 @@ command line), `tools/package.py` (build and sign).
   only means signing again (R-PKG-5).
 
 ### 11.2 Updater
-- Polls the manifest 20 s after startup and every 6 h, GitHub first and
-  then GitLab.
+- Polls the manifest 20 s after startup and every 6 h, on GitHub and on
+  GitLab. The newer answer counts, as a host can be behind. After a failure
+  it looks again in 1, 5 and 30 minutes.
+- A package that is missing, broken or not genuine on one host is fetched from
+  the other; a lost connection gets three rounds.
 - Downloads a newer package, verifies it, then shows the notice. Installs
   on click, after verifying again with the file locked against
   changes until the installer ends.
@@ -308,7 +311,13 @@ command line), `tools/package.py` (build and sign).
 - Verifies sha256 and the signer. `WinVerifyTrust` answers "untrusted
   root" for an intact file with the house certificate; the signer's
   SHA-256 thumbprint must then be one compiled into the shell. On
-  mismatch: delete the file, show the error dialog, change nothing.
+  mismatch: delete the file, try the other host, then show why and change
+  nothing.
+- After the installation the setup program asks the old shell to quit, ends it
+  if it hangs (only `<install folder>\<version>\EasyKey.exe` of this
+  session), starts the new one and waits until it is there.
+- `%LOCALAPPDATA%\EasyKey\update.log` has a line for each step that counts,
+  256 KB at most.
 - If `bad_versions` contains the running version: set `PassThrough=1`,
   stop the hook too, and prompt for the update. The next version, or a
   manifest that no longer lists this one, clears it.
