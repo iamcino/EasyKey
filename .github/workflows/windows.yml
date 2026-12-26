@@ -105,8 +105,94 @@ jobs:
           Copy-Item winui3-trial/fixture/screens.exe winui3-evidence/ci-fixture/
           Copy-Item winui3-trial/fixture/fonts winui3-evidence/ci-fixture/ -Recurse
           Get-ChildItem target/trial -File | Where-Object { $_.Extension -in '.dll','.pri','.winmd','.json','.manifest' } | Copy-Item -Destination winui3-evidence/ci-fixture/
+          # Setup also stages XAML resources and locale folders; preserve their relative paths.
+          Get-ChildItem target/trial -Directory | Where-Object { $_.Name -eq 'Microsoft.UI.Xaml' -or $_.Name -match '^[a-z]{2,3}(-[a-z0-9]+){1,2}$' } | Copy-Item -Destination winui3-evidence/ci-fixture/ -Recurse
+          # The fixture is a Cargo example; setup only emits rustc-link-arg-bins.
+          # Embed the identical self-contained activation manifest from the bundled
+          # trial binary into the CI-only copy. Merely copying DLLs is insufficient.
+          $mt = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin" -Filter mt.exe -Recurse -File | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$mt) { throw 'Windows SDK manifest tool missing' }
+          $manifest = Join-Path (Resolve-Path winui3-evidence) 'fixture-manifest.xml'
+          $source = (Resolve-Path target/trial/easykey2.exe).Path
+          & $mt.FullName "-inputresource:$source;#1" "-out:$manifest"
+          if ($LASTEXITCODE -ne 0 -or (Get-Content $manifest -Raw) -notmatch 'windows-reactor-self-contained') { throw 'Bundled trial manifest missing' }
+          $fixture = (Resolve-Path winui3-evidence/ci-fixture/screens.exe).Path
+          & $mt.FullName "-manifest" $manifest "-outputresource:$fixture;#1"
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture manifest embedding failed' }
+          $verify = Join-Path (Resolve-Path winui3-evidence) 'fixture-manifest-verified.xml'
+          & $mt.FullName "-inputresource:$fixture;#1" "-out:$verify"
+          if ($LASTEXITCODE -ne 0 -or (Get-Content $verify -Raw) -notmatch 'windows-reactor-self-contained') { throw 'Fixture has no embedded self-contained manifest' }
           Get-ChildItem winui3-evidence/ci-fixture | Format-Table Name,Length
           if (!(Test-Path winui3-evidence/ci-fixture/Microsoft.WindowsAppRuntime.dll)) { throw "No self-contained runtime beside fixture" }
+      - name: Build actual release-profile WinUI binary for the performance gate
+        id: release_trial
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cargo build --locked -p easykey2 --features winui3-bundled --release *>&1 | Tee-Object winui3-evidence/release-build.log
+          if ($LASTEXITCODE -ne 0) { throw "Release build failed: $LASTEXITCODE" }
+          $dest='winui3-benchmark/winui'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item target/release/easykey2.exe "$dest/EasyKey.exe"
+          # Verify the release executable is genuinely self-contained too.
+          $mt = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin" -Filter mt.exe -Recurse -File | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$mt) { throw 'Windows SDK manifest tool missing' }
+          $manifest = Join-Path (Resolve-Path winui3-evidence) 'release-manifest.xml'
+          $exe = (Resolve-Path "$dest/EasyKey.exe").Path
+          & $mt.FullName "-inputresource:$exe;#1" "-out:$manifest"
+          if ($LASTEXITCODE -ne 0 -or (Get-Content $manifest -Raw) -notmatch 'windows-reactor-self-contained') { throw 'Bundled release manifest missing' }
+          Copy-Item crates/easykey-ui-winui3/fonts "$dest/fonts" -Recurse
+          Copy-Item crates/easykey-ui-winui3/tools/measure-gate.ps1,crates/easykey-ui-winui3/tools/measure-settings.ps1,crates/easykey-ui-winui3/tools/run-measure.ps1,crates/easykey-ui-winui3/tools/measure-README.md winui3-benchmark/
+          Get-Item "$dest/EasyKey.exe" | Select-Object Length | ConvertTo-Json | Set-Content winui3-evidence/release-size.json
+      - name: Prepare portable benchmark package from published 2.1.0 and release profile
+        id: benchmark
+        if: steps.release_trial.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $output='winui3-evidence/performance'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          if (Test-Path "$env:ProgramFiles/EasyKey") { throw 'Existing install: not a clean runner' }
+          gh release download v2.1.0 --repo iamcino/EasyKey --pattern 'EasyKey-Setup-2.1.0.exe' --pattern 'SHA256SUMS.txt' --dir $output
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch exact published baseline' }
+          $setup=Join-Path $output 'EasyKey-Setup-2.1.0.exe'
+          $checksum=(Get-Content "$output/SHA256SUMS.txt" | Where-Object {$_ -match 'EasyKey-Setup-2[.]1[.]0[.]exe$'}) -split '\s+'
+          if (!$checksum -or (Get-FileHash $setup).Hash -ne $checksum[0]) { throw 'Published baseline digest mismatch' }
+          $installer=Start-Process $setup -ArgumentList '--silent','--no-start' -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Released setup failed: $($installer.ExitCode)" }
+          $presentmon=Join-Path $output 'PresentMon.exe'
+          Invoke-WebRequest 'https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe' -OutFile $presentmon
+          if ((Get-FileHash $presentmon).Hash -ne '809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a') {throw 'PresentMon digest mismatch'}
+          $bundle='winui3-benchmark'
+          New-Item -ItemType Directory -Force "$bundle/baseline" | Out-Null
+          Copy-Item "$env:ProgramFiles/EasyKey/2.1.0/*" "$bundle/baseline/" -Recurse
+          if (!(Test-Path "$bundle/baseline/EasyKey.exe")) { throw 'Published baseline executable missing' }
+          Get-ChildItem target/release -File | Where-Object { $_.Extension -in '.dll','.pri','.winmd','.json','.manifest' } | Copy-Item -Destination "$bundle/winui/"
+          Get-ChildItem target/release -Directory | Where-Object { $_.Name -eq 'Microsoft.UI.Xaml' -or $_.Name -match '^[a-z]{2,3}(-[a-z0-9]+){1,2}$' } | Copy-Item -Destination "$bundle/winui/" -Recurse
+          if (!(Test-Path "$bundle/winui/Microsoft.WindowsAppRuntime.dll")) { throw 'Bundled release runtime missing' }
+          Copy-Item $presentmon "$bundle/PresentMon.exe"
+          @(
+            Get-FileHash "$bundle/baseline/EasyKey.exe"
+            Get-FileHash "$bundle/winui/EasyKey.exe"
+            Get-FileHash "$bundle/PresentMon.exe"
+          ) | Select-Object Hash,@{n='File';e={$_.Path.Substring((Resolve-Path $bundle).Path.Length+1)}} | ConvertTo-Json | Set-Content "$bundle/hashes.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.benchmark.outcome == 'success'
+        with:
+          name: EasyKey-WinUI3-review9-measure-${{ github.sha }}
+          path: winui3-benchmark/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Attempt comparative performance probe against released EasyKey 2.1.0
+        id: perf
+        if: steps.benchmark.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          & winui3-benchmark/run-measure.ps1 -OutputDir winui3-evidence/probe-results -Runs 1 -CiProbe
       - name: Capture actual WinUI windows on WARP (200% or 100% diagnostic)
         id: capture
         if: steps.runtime.outcome == 'success'
@@ -142,66 +228,6 @@ jobs:
             if ($code -ne 0) { $bad=$true }
           }
           if ($bad) { throw 'Reference comparison incomplete or >0.3 percent; review evidence' }
-      - name: Build actual release-profile WinUI binary for the performance gate
-        id: release_trial
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          cargo build --locked -p easykey2 --features winui3 --release *>&1 | Tee-Object winui3-evidence/release-build.log
-          if ($LASTEXITCODE -ne 0) { throw "Release build failed: $LASTEXITCODE" }
-          $dest='winui3-benchmark/winui'
-          New-Item -ItemType Directory -Force $dest | Out-Null
-          Copy-Item target/release/easykey2.exe "$dest/EasyKey.exe"
-          Copy-Item crates/easykey-ui-winui3/fonts "$dest/fonts" -Recurse
-          Copy-Item crates/easykey-ui-winui3/tools/measure-gate.ps1,crates/easykey-ui-winui3/tools/measure-settings.ps1,crates/easykey-ui-winui3/tools/run-measure.ps1,crates/easykey-ui-winui3/tools/measure-README.md winui3-benchmark/
-          Get-Item "$dest/EasyKey.exe" | Select-Object Length | ConvertTo-Json | Set-Content winui3-evidence/release-size.json
-      - name: Prepare portable benchmark package from published 2.1.0 and release profile
-        id: benchmark
-        if: steps.release_trial.outcome == 'success' && steps.runtime.outcome == 'success'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          $output='winui3-evidence/performance'
-          New-Item -ItemType Directory -Force $output | Out-Null
-          if (Test-Path "$env:ProgramFiles/EasyKey") { throw 'Existing install: not a clean runner' }
-          gh release download v2.1.0 --repo iamcino/EasyKey --pattern 'EasyKey-Setup-2.1.0.exe' --pattern 'SHA256SUMS.txt' --dir $output
-          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch exact published baseline' }
-          $setup=Join-Path $output 'EasyKey-Setup-2.1.0.exe'
-          $checksum=(Get-Content "$output/SHA256SUMS.txt" | Where-Object {$_ -match 'EasyKey-Setup-2[.]1[.]0[.]exe$'}) -split '\s+'
-          if (!$checksum -or (Get-FileHash $setup).Hash -ne $checksum[0]) { throw 'Published baseline digest mismatch' }
-          $installer=Start-Process $setup -ArgumentList '--silent','--no-start' -Wait -PassThru
-          if ($installer.ExitCode -ne 0) { throw "Released setup failed: $($installer.ExitCode)" }
-          $presentmon=Join-Path $output 'PresentMon.exe'
-          Invoke-WebRequest 'https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe' -OutFile $presentmon
-          if ((Get-FileHash $presentmon).Hash -ne '809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a') {throw 'PresentMon digest mismatch'}
-          $bundle='winui3-benchmark'
-          New-Item -ItemType Directory -Force "$bundle/baseline" | Out-Null
-          Copy-Item "$env:ProgramFiles/EasyKey/2.1.0/*" "$bundle/baseline/" -Recurse
-          if (!(Test-Path "$bundle/baseline/EasyKey.exe")) { throw 'Published baseline executable missing' }
-          Get-ChildItem winui3-evidence/ci-fixture -File | Where-Object {$_.Name -ne 'screens.exe'} | Copy-Item -Destination "$bundle/winui/"
-          Copy-Item $presentmon "$bundle/PresentMon.exe"
-          @(
-            Get-FileHash "$bundle/baseline/EasyKey.exe"
-            Get-FileHash "$bundle/winui/EasyKey.exe"
-            Get-FileHash "$bundle/PresentMon.exe"
-          ) | Select-Object Hash,@{n='File';e={$_.Path.Substring((Resolve-Path $bundle).Path.Length+1)}} | ConvertTo-Json | Set-Content "$bundle/hashes.json"
-      - uses: actions/upload-artifact@v4
-        if: steps.benchmark.outcome == 'success'
-        with:
-          name: EasyKey-WinUI3-review9-measure-${{ github.sha }}
-          path: winui3-benchmark/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Attempt comparative performance probe against released EasyKey 2.1.0
-        id: perf
-        if: steps.benchmark.outcome == 'success'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          & winui3-benchmark/run-measure.ps1 -OutputDir winui3-evidence/probe-results -Runs 1 -CiProbe
       - name: Save evidence status, without claiming visual or performance pass
         if: always()
         shell: pwsh

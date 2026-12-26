@@ -3,7 +3,7 @@
 Giải nén artifact EasyKey-WinUI3-review9-measure vào một thư mục riêng, không
 giải nén vào bộ EasyKey đang cài. Dùng Windows 11, phiên desktop thật, không RDP.
 Gói chứa EasyKey 2.1.0 phát hành (sao chép từ bộ cài xác minh SHA256 trong CI),
-WinUI release profile và PresentMon 2.6.1. Không dùng EXE trial để đo.
+WinUI release profile tự chứa Windows App Runtime 2.6.4 và PresentMon 2.6.1. Không dùng EXE trial để đo.
 
 Mở PowerShell trong thư mục đã giải nén, chạy:
 

@@ -38,6 +38,10 @@ public static class ScreenCaptureStage2 {
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder text,int max);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int max);
+  public static string Class(IntPtr h) { var t=new System.Text.StringBuilder(256); GetClassName(h,t,t.Capacity); return t.ToString(); }
+  public static string Title(IntPtr h) { var t=new System.Text.StringBuilder(256); GetWindowText(h,t,t.Capacity); return t.ToString(); }
 }
 "@
 $exe = (Resolve-Path $ScreensExe).Path
@@ -106,12 +110,23 @@ foreach ($lang in $Languages) {
           } until ($p.MainWindowHandle -ne [IntPtr]::Zero -or (Get-Date) -ge $deadline)
           $h = $p.MainWindowHandle
           if ($h -eq [IntPtr]::Zero) { throw "No sample window: $name" }
+          $class=[ScreenCaptureStage2]::Class($h)
+          $title=[ScreenCaptureStage2]::Title($h)
+          if($class -eq '#32770'){throw "Startup dialog, not a WinUI client: $title ($class)"}
           [void][ScreenCaptureStage2]::SetForegroundWindow($h)
           Start-Sleep -Seconds $SettleSeconds
           if ($RequireGpu) {
             $deadline=(Get-Date).AddSeconds(40)
-            do { $gpuLog=Get-Content $stderr -Raw -ErrorAction SilentlyContinue; if($gpuLog -match 'DX12 unavailable|pipeline failed|CPU:') {throw "GPU failed: $name; $gpuLog"}; if($gpuLog -match 'Present OK'){break}; Start-Sleep -Milliseconds 250 } until ((Get-Date) -gt $deadline)
-            if ($gpuLog -notmatch 'Present OK') {throw "No actual DX12 present: $name"}
+            $presentSeen=$false
+            do {
+              $gpuLog=[string](Get-Content $stderr -Raw -ErrorAction SilentlyContinue)
+              if($gpuLog -match 'DX12 unavailable|pipeline failed|CPU:') {throw "GPU failed: $name; $gpuLog"}
+              if($gpuLog -match 'Present OK'){$presentSeen=$true;break}
+              $p.Refresh()
+              if($p.HasExited){throw "Sample exited waiting for DX12 present: $name"}
+              Start-Sleep -Milliseconds 250
+            } until ((Get-Date) -gt $deadline)
+            if (!$presentSeen) {throw "No actual DX12 present: $name (window $title / $class)"}
           }
           $old = [ScreenCaptureStage2]::SetThreadDpiAwarenessContext([IntPtr](-4))
           try {
