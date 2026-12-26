@@ -2,45 +2,53 @@
 # SPDX-License-Identifier: MIT
 """Author guard: every commit in a push range must be authored by Cino.
 
-Every commit entering main is authored by the owner under OWNER_EMAIL. The committer is an owner identity or the
+Every commit entering main is authored by the owner under one of the house addresses. The committer is an owner identity or the
 GitHub web-flow committer of a squash merge whose author is the owner;
 an owner committer never cures a foreign author. Exit 0 only when the range is clean
 (an empty range prints its count and exits 0). Exit 1 names each
 offending commit. Exit 2 on usage/git errors, never exit 0 on error.
 Git output is captured as bytes and decoded UTF-8 explicitly.
 """
+import hashlib
 import subprocess
 import sys
 
-# House identity set (Cino rulings 2026-12-11): all six owner emails are
-# the owner, plus the GitHub noreply address web merges author with.
-# Commits in this public repo are authored Cino <noreply>; the guard
-# accepts the full house set so a house-identity commit never reddens
-# main or blocks a host sync. Bot/agent authors stay banned.
-OWNER_EMAILS = (
-    "duongtheson@proton.me",
-    "iamcino@yahoo.com",
-    "dtson.us@gmail.com",
-    "bmt.cino@gmail.com",
-    "techlab.cino@gmail.com",
-    "iamcino@live.com",
-)
+# The owner's name with each house address, and the name web merges write.
+# This repository is public, so the addresses stand here only as digests; a
+# commit is made with the noreply address. `digest` makes one for a new address.
 OWNER_NOREPLY = "3177672+iamcino@users.noreply.github.com"
-OWNER_IDENTITIES = {("Cino", email) for email in (*OWNER_EMAILS, OWNER_NOREPLY)} | {
-    ("iamcino", "iamcino@yahoo.com"),
-    ("iamcino", OWNER_NOREPLY),
+OWNER_IDENTITIES = {("Cino", OWNER_NOREPLY), ("iamcino", OWNER_NOREPLY)}
+OWNER_DIGESTS = {
+    "34c36e89d6e09d49ebf3ac748feb94d47a6b01aa7aa5586f106aa606db2e9ae1",
+    "a0d19e13e9f975be07be9d23753842cd4cdbce57ea1a5f0e5cb1b9775381023b",
+    "0c41defe83a49db7131f093178d62884350a02d4e66a05c41756306aa59c0f24",
+    "8b3ab58354e0a736bd3cde4615f0b35311ab07e9452df793bb61d59186806b05",
+    "b7e871ddfe688718892ca085dfeb67e6883c51d0fa68c100fcd18f6827abb663",
+    "f584c40b3fc6dd6b29c278ae1188f67b3e9bac050f94795ba91077f434d8e9b9",
+    "1bf0526f07a4c6e2f19007ec9fc4afc6854f14f4c52ff4af2a0e1d77d9a10a70",
 }
+
+
+def digest(name, email):
+    text = "easykey author guard\0%s\0%s" % (name, email)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def is_owner(name, email):
+    return (name, email) in OWNER_IDENTITIES or digest(name, email) in OWNER_DIGESTS
+
+
 # Committer of a GitHub web squash-merge; acceptable only because the
 # author check binds the commit to the owner first.
 WEB_FLOW_COMMITTER = ("GitHub", "noreply@github.com")
 
 
 def author_ok(name, email):
-    return (name, email) in OWNER_IDENTITIES
+    return is_owner(name, email)
 
 
 def committer_ok(name, email):
-    return (name, email) in OWNER_IDENTITIES or (name, email) == WEB_FLOW_COMMITTER
+    return is_owner(name, email) or (name, email) == WEB_FLOW_COMMITTER
 
 USAGE = "usage: assert_main_authors.py <old>..<new>"
 
