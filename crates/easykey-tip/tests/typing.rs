@@ -1567,7 +1567,11 @@ fn run_in_electron(path: &str) {
             score.judge(&format!("{path} Electron {field}, back to a word"), || {
                 back_to(front);
                 empty_electron_field(key);
-                type_keys("mootj tieengs {f");
+                type_keys("mootj tieengs {");
+                // The page tells where the caret is now a moment later, and
+                // nobody goes on typing before that.
+                pump(Duration::from_millis(400), &mut 0);
+                type_keys("f");
                 // Until something ends the word it is in a composition.
                 let got = electron_text("một tiềng ");
                 (got == "một tiềng ", got)
@@ -1791,6 +1795,17 @@ fn edge_through_the_hook() {
 fn through_the_text_service() {
     select_easykey();
     run_cases("text service");
+    // The caret goes back to the end of a word, whose tone was wrong. Only the
+    // text service sees what stands there, and only in a box with a text store.
+    let mut score = Score::default();
+    score.judge("text service RichEdit, back to a word", || {
+        let (window, edit) = text_box(w!("RICHEDIT50W"), true);
+        type_keys("mootj tieengs {f ");
+        let got = text_of(edit);
+        close(window);
+        (got.trim_end() == "một tiềng", format!("{got:?}"))
+    });
+    score.finish();
 }
 
 #[test]

@@ -250,12 +250,13 @@ impl Session {
     }
 
     /// The app has `before` in front of the caret. A click may have moved it
-    /// away from where this session typed.
-    pub fn caret_is_after(&mut self, before: &str) {
+    /// away from where this session typed. With a letter behind it, it stands
+    /// inside a word, where a key inserts and changes nothing.
+    pub fn caret_is_after(&mut self, before: &str, in_word: bool) {
         if self.expects_capital() && !easykey_engine::starts_sentence(before) {
             self.reset();
         }
-        if self.ctx.code_table == CodeTable::Unicode {
+        if self.ctx.code_table == CodeTable::Unicode && !in_word {
             self.engine.caret_is_after(before);
         }
     }
@@ -596,7 +597,7 @@ mod tests {
         };
         let mut s = Session::new(Context::default(), false);
         assert!(s.asks_what_is_before());
-        s.caret_is_after("Một tiếng");
+        s.caret_is_after("Một tiếng", false);
         assert_eq!(s.feed(Key::Char('f')), reopened("tiếng", "tiềng"));
         assert_eq!(
             s.feed(Key::Char(' ')),
@@ -606,13 +607,24 @@ mod tests {
         // A letter that changes no mark starts a word of its own.
         for (before, key) in [("tiếng", 'n'), ("car", 's'), ("tiếng ", 's'), ("", 's')] {
             s.reset();
-            s.caret_is_after(before);
+            s.caret_is_after(before, false);
             assert_eq!(
                 s.feed(Key::Char(key)),
                 SessionAction::Update(key.into()),
                 "{before}"
             );
         }
+        // Nor does one inside a word: `tiến|g`.
+        s.reset();
+        s.caret_is_after("tiến", true);
+        assert_eq!(s.feed(Key::Char('x')), SessionAction::Update("x".into()));
+        // The caret goes back by a key after the space.
+        s.reset();
+        type_str(&mut s, "mootj tieengs ");
+        s.pass(None);
+        assert!(s.asks_what_is_before());
+        s.caret_is_after("một tiếng", false);
+        assert_eq!(s.feed(Key::Char('f')), reopened("tiếng", "tiềng"));
     }
 
     #[test]
@@ -633,7 +645,7 @@ mod tests {
             type_str(&mut s, "mootj hai");
             s.finish(Some(Key::Enter));
             assert!(s.expects_capital());
-            s.caret_is_after(before);
+            s.caret_is_after(before, false);
             assert_eq!(
                 type_str(&mut s, "gox"),
                 SessionAction::Update(expected.into()),

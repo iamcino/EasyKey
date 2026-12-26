@@ -295,14 +295,14 @@ impl Tip_Impl {
             text: RefCell::new(None),
         }
         .into();
-        let text = unsafe {
+        let found = unsafe {
             let _ =
                 context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READ);
             let before: &BeforeSession = session.as_impl();
             before.text.take()
         };
-        if let Some(text) = text {
-            self.session.borrow_mut().caret_is_after(&text);
+        if let Some((text, in_word)) = found {
+            self.session.borrow_mut().caret_is_after(&text, in_word);
         }
     }
 
@@ -574,30 +574,38 @@ impl ITfEditSession_Impl for ScopeSession_Impl {
 }
 
 /// Read-only edit session: the text just before the caret, as much of it as
-/// tells where a sentence starts. Stays `None` when the host never ran it.
+/// tells where a sentence starts, and whether a letter follows it. Stays `None` when the host never ran it.
 #[implement(ITfEditSession)]
 struct BeforeSession {
     context: ITfContext,
-    text: RefCell<Option<String>>,
+    text: RefCell<Option<(String, bool)>>,
 }
 
 impl ITfEditSession_Impl for BeforeSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        *self.text.borrow_mut() = Some(unsafe { text_before(&self.context, ec) }?);
+        *self.text.borrow_mut() = Some(unsafe { text_at_caret(&self.context, ec) }?);
         Ok(())
     }
 }
 
-unsafe fn text_before(context: &ITfContext, ec: u32) -> Result<String> {
+unsafe fn text_at_caret(context: &ITfContext, ec: u32) -> Result<(String, bool)> {
     const ENOUGH: usize = 32;
     let range = selection(context, ec)?;
+    let next = range.Clone()?;
+    next.Collapse(ec, TF_ANCHOR_END)?;
+    let (mut moved, mut letter, mut count) = (0, [0u16; 1], 0);
+    // A host that says nothing here has nothing here.
+    let _ = next.ShiftEnd(ec, 1, &mut moved, std::ptr::null());
+    let _ = next.GetText(ec, 0, &mut letter, &mut count);
+    let in_word = count == 1 && char::from_u32(letter[0].into()).is_some_and(char::is_alphanumeric);
     range.Collapse(ec, TF_ANCHOR_START)?;
     let mut moved = 0;
     range.ShiftStart(ec, -(ENOUGH as i32), &mut moved, std::ptr::null())?;
     let mut found = [0u16; ENOUGH];
     let mut count = 0;
     range.GetText(ec, 0, &mut found, &mut count)?;
-    Ok(String::from_utf16_lossy(&found[..count as usize]))
+    let before = String::from_utf16_lossy(&found[..count as usize]);
+    Ok((before, in_word))
 }
 
 unsafe fn input_scopes(context: &ITfContext, ec: u32) -> Result<Vec<i32>> {
