@@ -273,6 +273,9 @@ command line), `tools/package.py` (build and sign).
 ## 11. Release pipeline and updater (R-UPD-*)
 
 ### 11.1 Release pipeline
+- The shell and the text service lie in the setup program, compressed with
+  LZMA2. It brings its own decompressor (`packed.rs`), so installing needs no
+  compression API of Windows; a damaged file has an error of its own.
 - Build → self-sign every PE with the pinned house identity →
   `SHA256SUMS.txt` → manifest.
 - The manifest has its own file name (never `version.json`), and the

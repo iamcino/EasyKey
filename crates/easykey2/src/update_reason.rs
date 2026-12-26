@@ -82,6 +82,7 @@ pub fn of_installer(code: Option<i32>, english: bool) -> &'static str {
             "Bản mới đã cài. Hãy khởi động lại máy để dùng.",
             "The new version is installed. Restart the PC to use it.",
         ),
+        Some(11) => ("File cài bị hỏng.", "The installer was damaged."),
         Some(10) => ("Không tải được bản mới.", "It could not be downloaded."),
         _ => (
             "Không ghi được file của EasyKey.",
