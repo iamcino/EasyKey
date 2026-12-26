@@ -136,7 +136,7 @@ export component SettingsList inherits VerticalLayout {
         MaterialRow {
             text: Lang.t("Giao diện", "Appearance");
             glyph: Glyphs.appearance;
-            value: Material.kind < 4 ? Material.names[Material.kind] : Material.kind == 6 ? Material.cinder-name : Material.season-name;
+            value: Material.kind < 4 ? Material.names[Material.kind] : Material.kind == 6 ? Material.cinder-name : Material.kind == 5 ? "Tết" : Lang.t("Noel", "Christmas");
             clicked => { root.open(3); }
         }
         MaterialRow {
@@ -424,15 +424,18 @@ export component AppearancePage inherits VerticalLayout {
     in-out property <int> material;
     // The season is among the choices: `Material.season`.
     in property <bool> season;
+    // Christmas and Tết both.
+    in property <bool> two-seasons;
     callback int-setting-changed(string, int);
 
     spacing: 14px;
     alignment: start;
 
     changed material => { picker.current = root.place(); }
-    // The fifth place is Cinder's and the sixth the season's.
-    pure function place() -> int { return root.material < 4 ? root.material : root.material == 6 ? 4 : 5; }
-    function pick(at: int) { root.int-setting-changed("material", at == 4 ? 6 : at == 5 ? Material.season : at); }
+    // The fifth place is Cinder's, the sixth the season's, the seventh Tết's
+    // while there are two.
+    pure function place() -> int { return root.material < 4 ? root.material : root.material == 6 ? 4 : root.two-seasons && root.material == 5 ? 6 : 5; }
+    function pick(at: int) { root.int-setting-changed("material", at == 4 ? 6 : at == 5 ? Material.season : at == 6 ? 5 : at); }
 
     // All of them in the width of the window.
     property <length> art-size: 42px;
@@ -444,7 +447,7 @@ export component AppearancePage inherits VerticalLayout {
             padding-top: 14px;
             padding-bottom: 10px;
             Rectangle {
-                property <length> cell: root.season ? 56px : 68px;
+                property <length> cell: root.two-seasons ? 48px : root.season ? 56px : 68px;
                 property <int> hovered: pointer.has-hover ? floor(pointer.mouse-x / (self.cell + 8px)) : -1;
                 property <bool> lit: self.hovered >= 0 && self.hovered != picker.current;
                 width: picker.width;
@@ -460,9 +463,17 @@ export component AppearancePage inherits VerticalLayout {
                 picker := MaterialPicker {
                     art-size: root.art-size;
                     cell: parent.cell;
-                    // Six have less room each: the long English name is a shorter one.
-                    choices: root.season ? [
-                        { name: Lang.t(Material.names[0], "Ceramic"), art: Logo.at(0, Theme.dark, true, root.art) },
+                    // Six or seven have less room each: the long English name is a shorter one.
+                    choices: root.two-seasons ? [
+                        { name: Lang.t(Material.names[0], "China"), art: Logo.at(0, Theme.dark, true, root.art) },
+                        { name: Material.names[1], art: Logo.at(1, Theme.dark, true, root.art) },
+                        { name: Material.names[2], art: Logo.at(2, Theme.dark, true, root.art) },
+                        { name: Material.names[3], art: Logo.at(3, Theme.dark, true, root.art) },
+                        { name: Material.cinder-name, art: Logo.at(6, Theme.dark, true, root.art) },
+                        { name: Lang.t("Noel", "Xmas"), art: Logo.at(4, Theme.dark, true, root.art) },
+                        { name: "Tết", art: Logo.at(5, Theme.dark, true, root.art) },
+                    ] : root.season ? [
+                        { name: Lang.t(Material.names[0], "China"), art: Logo.at(0, Theme.dark, true, root.art) },
                         { name: Material.names[1], art: Logo.at(1, Theme.dark, true, root.art) },
                         { name: Material.names[2], art: Logo.at(2, Theme.dark, true, root.art) },
                         { name: Material.names[3], art: Logo.at(3, Theme.dark, true, root.art) },
@@ -518,6 +529,7 @@ export component SystemPage inherits VerticalLayout {
     in-out property <bool> run-as-admin;
     in-out property <bool> warn-other-ime;
     in-out property <bool> choose-keyboard;
+    in-out property <bool> only-easykey;
     in-out property <bool> tray-icon;
     in-out property <bool> on-desktop;
     in-out property <bool> auto-update;
@@ -530,6 +542,7 @@ export component SystemPage inherits VerticalLayout {
     in property <NewVersion> new-version;
     callback update-now();
     callback update-later();
+    callback open-download();
     callback request-reset-settings();
     // EasyKey Legacy left its settings, or they were imported.
     in property <bool> legacy-found;
@@ -555,13 +568,6 @@ export component SystemPage inherits VerticalLayout {
         }
         RowLine { }
         EasyKeyToggleRow {
-            title: Lang.t("Tự chọn EasyKey làm bàn phím", "Choose EasyKey as the keyboard");
-            subtitle: Lang.t("ENG và VIE của Windows đi theo chế độ gõ", "ENG and VIE of Windows follow the mode");
-            checked <=> root.choose-keyboard;
-            toggled(v) => { root.bool-setting-changed("choose_keyboard", v); }
-        }
-        RowLine { }
-        EasyKeyToggleRow {
             title: Lang.t("Hiện icon EasyKey ở khay", "Show the EasyKey icon in the tray");
             subtitle: Lang.t("Khi tắt, mở EasyKey từ Start menu hoặc desktop", "When off, open EasyKey from the Start menu or the desktop");
             checked <=> root.tray-icon;
@@ -573,12 +579,6 @@ export component SystemPage inherits VerticalLayout {
             checked <=> root.on-desktop;
             toggled(v) => { root.bool-setting-changed("on_desktop", v); }
         }
-        RowLine { }
-        EasyKeyToggleRow {
-            title: Lang.t("Cảnh báo khi bộ gõ khác đang chạy", "Warn when another Vietnamese keyboard runs");
-            checked <=> root.warn-other-ime;
-            toggled(v) => { root.bool-setting-changed("warn_other_ime", v); }
-        }
     }
 
     Card {
@@ -587,6 +587,13 @@ export component SystemPage inherits VerticalLayout {
             news: root.new-version;
             update => { root.update-now(); }
             later => { root.update-later(); }
+        }
+        if root.new-version.problem != "": EasyKeyRow {
+            title: Lang.t("Tải bằng trình duyệt", "Download with the browser");
+            MaterialButton {
+                text: Lang.t("Mở trang tải", "Open the page");
+                clicked => { root.open-download(); }
+            }
         }
         if root.new-version.version != "": RowLine { }
         EasyKeyRow {
@@ -611,6 +618,29 @@ export component SystemPage inherits VerticalLayout {
             subtitle: Lang.t("Khi bạn không dùng máy", "While you are not using the PC");
             checked <=> root.install-updates;
             toggled(v) => { root.bool-setting-changed("install_updates", v); }
+        }
+    }
+
+    Card {
+        title: Lang.t("Bàn phím", "Keyboards");
+        EasyKeyToggleRow {
+            title: Lang.t("Tự chọn EasyKey làm bàn phím", "Choose EasyKey as the keyboard");
+            subtitle: Lang.t("ENG và VIE của Windows đi theo chế độ gõ", "ENG and VIE of Windows follow the mode");
+            checked <=> root.choose-keyboard;
+            toggled(v) => { root.bool-setting-changed("choose_keyboard", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Chỉ giữ bộ gõ EasyKey", "Keep only EasyKey");
+            subtitle: Lang.t("Ẩn bàn phím US và Vietnamese của Windows", "Hides the US and Vietnamese keyboards of Windows");
+            checked <=> root.only-easykey;
+            toggled(v) => { root.bool-setting-changed("only_easykey", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Cảnh báo khi bộ gõ khác đang chạy", "Warn when another Vietnamese keyboard runs");
+            checked <=> root.warn-other-ime;
+            toggled(v) => { root.bool-setting-changed("warn_other_ime", v); }
         }
     }
 

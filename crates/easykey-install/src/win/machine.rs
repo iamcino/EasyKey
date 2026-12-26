@@ -8,6 +8,7 @@
 use super::fetch::WinHttp;
 use super::packed::Packed;
 use super::signature::Authenticode;
+use super::user::log_update;
 use super::{admin_start, known_folder, link, quoted, registry, Wide};
 use crate::manifest::{package_file, pinned_thumbprints};
 use crate::names::*;
@@ -46,6 +47,12 @@ pub enum Failure {
     /// This is the package for x64 and the PC has an ARM64 processor. It
     /// would run, but no app there could load the text service.
     WrongProcessor = 7,
+    /// The new version is installed, and the old one does not end.
+    StillRunning = 8,
+    /// The new version is installed and does not start.
+    NotStarted = 9,
+    /// The update task got no package that it may run.
+    Download = 10,
 }
 
 impl Failure {
@@ -56,6 +63,9 @@ impl Failure {
             Self::UninstallEntry,
             Self::Unregistration,
             Self::WrongProcessor,
+            Self::StillRunning,
+            Self::NotStarted,
+            Self::Download,
         ]
         .into_iter()
         .find(|failure| *failure as u32 == code)
@@ -176,17 +186,26 @@ pub fn install(package: &Package, setup: &Path, icon: Option<u32>) -> Result<(),
 /// setup program for the per-machine steps. Whoever can start the task can
 /// only bring this about: the manifest comes from the release address, and
 /// the package is verified in a folder that only administrators can change.
-pub fn update(running: &str) -> io::Result<()> {
-    let running = running.parse().map_err(io::Error::other)?;
-    let refused = |error: String| io::Error::other(error);
+pub fn update(running: &str) -> Result<(), Failure> {
+    let refused = |reason: String| {
+        log_update("task", format!("no package: {reason}"));
+        Failure::Download
+    };
+    let files = |error: io::Error| {
+        log_update("task", format!("files: {error}"));
+        Failure::Files
+    };
+    let running = running
+        .parse()
+        .map_err(|error| refused(format!("{error}")))?;
     let manifest = package::latest(&WinHttp, &pinned_thumbprints())
         .map_err(|error| refused(format!("{error:?}")))?;
     if !manifest.is_newer_than(&running) {
-        return Err(refused("already the newest".into()));
+        return Err(refused(format!("{} is not newer", manifest.version)));
     }
-    let folder = install_root()?.join(UPDATE_DIR);
+    let folder = install_root().map_err(files)?.join(UPDATE_DIR);
     remove_tree(&folder);
-    std::fs::create_dir_all(&folder)?;
+    std::fs::create_dir_all(&folder).map_err(files)?;
     // The shell has it already. If that copy is not genuine it is fetched.
     let name = package_file(&manifest.version);
     if let Ok(data) = super::user::user_data_dir() {
@@ -194,7 +213,19 @@ pub fn update(running: &str) -> io::Result<()> {
     }
     let done = package::download(&WinHttp, &Authenticode, &manifest, &folder)
         .map_err(|error| refused(format!("{error:?}")))
-        .and_then(|setup| succeeded(Command::new(setup).arg(MACHINE_INSTALL_ARG)));
+        .and_then(|setup| {
+            let status = Command::new(setup)
+                .arg(MACHINE_INSTALL_ARG)
+                .status()
+                .map_err(files)?;
+            log_update("task", format!("{} ended: {status}", manifest.version));
+            match status.code() {
+                Some(0) => Ok(()),
+                code => Err(code
+                    .and_then(|code| Failure::from_code(code as u32))
+                    .unwrap_or(Failure::Files)),
+            }
+        });
     remove_tree(&folder);
     done
 }

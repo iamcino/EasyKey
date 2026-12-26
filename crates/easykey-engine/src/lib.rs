@@ -1461,9 +1461,10 @@ fn reads_as_syllable(keys: &[char], ctx: &Context) -> bool {
     dict::is_vietnamese(&word)
 }
 
-/// One tone key right after another corrects it: `toansf` is `toàn`.
+/// One tone key after another corrects it: `toansf`, `toasnf` and `toasfn`
+/// are `toàn`.
 ///
-/// Returns the keys with the last one alone. Only the dictionary can tell it
+/// Returns the keys with the last tone alone. Only the dictionary can tell it
 /// from a foreign word (`cars`), so nothing happens without it. With free mark
 /// placement on, the letter rules do this themselves.
 fn last_tone(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
@@ -1471,10 +1472,9 @@ fn last_tone(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
         return None;
     }
     let lower: Vec<char> = raw.iter().map(|c| c.to_ascii_lowercase()).collect();
-    let letters = lower.iter().rposition(|&c| tone_of(c).is_none())? + 1;
-    let tones = &lower[letters..];
-    // The same key twice takes the tone back instead.
-    if tones.len() < 2 || tones.windows(2).any(|pair| pair[0] == pair[1]) {
+    let vowel = lower.iter().position(|&c| is_vowel(c) || c == 'w')?;
+    let is_tone = |at: &usize| tone_of(lower[*at]).is_some();
+    if (vowel + 1..lower.len()).filter(is_tone).count() < 2 {
         return None;
     }
     let word: String = lower.iter().collect();
@@ -1482,12 +1482,37 @@ fn last_tone(raw: &[char], ctx: &Context) -> Option<Vec<char>> {
     if singular || dict::is_english(&word) {
         return None;
     }
-    let mut keys = raw[..letters].to_vec();
-    keys.push(*raw.last()?);
-    let toned = compose_word(&keys, ctx)
-        .chars()
-        .any(|c| split_tone(c).is_some());
-    (toned && reads_as_syllable(&keys, ctx)).then_some(keys)
+    let mut keys = raw.to_vec();
+    let mut corrected = false;
+    while let Some((from, to)) = two_tones(&keys, vowel) {
+        let again = keys[from].eq_ignore_ascii_case(&keys[to]);
+        // The same key twice in a row takes the tone back instead.
+        if again && from + 1 == to {
+            return None;
+        }
+        // A letter between them: what stood there was a word already.
+        if from + 1 != to && !reads_as_syllable(&keys[..to], ctx) {
+            return None;
+        }
+        let rest = keys.split_off(to + 1);
+        keys.remove(from);
+        let toned = compose_word(&keys, ctx)
+            .chars()
+            .any(|c| split_tone(c).is_some());
+        if !toned {
+            return None;
+        }
+        keys.extend(rest);
+        corrected = true;
+    }
+    (corrected && reads_as_syllable(&keys, ctx)).then_some(keys)
+}
+
+/// Where the first two tone keys after the first vowel are.
+fn two_tones(keys: &[char], vowel: usize) -> Option<(usize, usize)> {
+    let mut tones =
+        (vowel + 1..keys.len()).filter(|&at| tone_of(keys[at].to_ascii_lowercase()).is_some());
+    Some((tones.next()?, tones.next()?))
 }
 
 /// `z` in Telex and `0` in VNI take the tone back, and the word goes on:
@@ -1951,36 +1976,6 @@ fn split_tone(ch: char) -> Option<(char, Tone)> {
     None
 }
 
-/// Re-apply a tone to an untoned vowel produced by [`split_tone`].
-fn retone(plain: char, tone: Tone) -> char {
-    for (base, modifier) in [
-        ('a', Mod::None),
-        ('a', Mod::Breve),
-        ('a', Mod::Circumflex),
-        ('e', Mod::None),
-        ('e', Mod::Circumflex),
-        ('i', Mod::None),
-        ('o', Mod::None),
-        ('o', Mod::Circumflex),
-        ('o', Mod::Horn),
-        ('u', Mod::None),
-        ('u', Mod::Horn),
-        ('y', Mod::None),
-    ] {
-        for upper in [false, true] {
-            let v = Vowel {
-                base,
-                modifier,
-                upper,
-            };
-            if render_vowel(v, None) == plain {
-                return render_vowel(v, Some(tone));
-            }
-        }
-    }
-    plain
-}
-
 /// The word just committed by a boundary, kept for one keystroke so a
 /// Backspace over that boundary can re-open it (spec.md 2.4).
 #[derive(Clone, Debug)]
@@ -1991,62 +1986,6 @@ struct LastCommit {
     boundary_at: usize,
     /// EasyKey wrote its capital letter.
     capital: bool,
-}
-
-/// A committed toned word re-opened by Backspace over its boundary
-/// (spec.md 2.4 re-edit, gate C-REEDIT). `visible` is what is on
-/// screen; `keys` is the raw key history the word restores to.
-/// Observed Telex rules:
-/// - same tone key again: tone removed, one literal key shown
-///   (`tiêngs`), the key is not added to the history, restore on commit;
-/// - unlike tone key: tone replaced (`tiềng`), commits as shown;
-/// - any other key appends visibly (`tiếnga`, `tiếng1`), restore on commit;
-/// - Backspace removes one visible char and the last history key
-///   (`tiến`, history `tieeng`).
-#[derive(Clone, Debug)]
-struct Reopened {
-    keys: Vec<char>,
-    visible: Vec<char>,
-    restore: bool,
-}
-
-impl Reopened {
-    fn feed(&mut self, c: char) {
-        if let Some(t) = tone_of(c.to_ascii_lowercase()) {
-            let toned = self
-                .visible
-                .iter()
-                .enumerate()
-                .find_map(|(i, &ch)| split_tone(ch).map(|(plain, cur)| (i, plain, cur)));
-            if let Some((i, plain, cur)) = toned {
-                if cur == t {
-                    self.visible[i] = plain;
-                    self.visible.push(c);
-                    self.restore = true;
-                } else {
-                    self.visible[i] = retone(plain, t);
-                    self.keys.push(c);
-                }
-                return;
-            }
-        }
-        self.visible.push(c);
-        self.keys.push(c);
-        self.restore = true;
-    }
-
-    fn back(&mut self) {
-        self.visible.pop();
-        self.keys.pop();
-    }
-
-    fn committed(&self) -> String {
-        if self.restore {
-            self.keys.iter().collect()
-        } else {
-            self.visible.iter().collect()
-        }
-    }
 }
 
 /// Keys that type these letters, the tone last.
@@ -2112,7 +2051,6 @@ pub struct Engine {
     mended: bool,
     caps: bool,
     last_commit: Option<LastCommit>,
-    reopened: Option<Reopened>,
     /// Language of the words just before, while a sentence lasts.
     previous: Option<Lang>,
     /// The word just before, while the next one may still show that it was
@@ -2242,7 +2180,6 @@ impl Engine {
             mended: false,
             caps: false,
             last_commit: None,
-            reopened: None,
             previous: None,
             doubt: None,
             revision: None,
@@ -2275,7 +2212,6 @@ impl Engine {
             && self.ctx.mode != Mode::E
             && !self.ctx.password
             && self.raw.is_empty()
-            && self.reopened.is_none()
             && !self.capital_refused
             && self.at_sentence_start()
     }
@@ -2483,15 +2419,19 @@ impl Engine {
     }
 
     fn rendered_word_at(&self, at_break: bool) -> String {
-        if let Some(r) = &self.reopened {
-            r.visible.iter().collect()
-        } else if self.frozen {
+        if self.frozen {
             self.raw.iter().collect()
         } else if self.mended {
             compose_word(&self.raw, &self.mending())
         } else {
             compose_word_at(&self.raw, &self.ctx, at_break)
         }
+    }
+
+    /// Do the keys of the current word show just this?
+    fn rendered_word_as(&self, visible: &[char]) -> bool {
+        let shown = self.with_capital(self.rendered_word());
+        shown.chars().eq(visible.iter().copied())
     }
 
     fn mending(&self) -> Context {
@@ -2713,6 +2653,12 @@ impl Engine {
         }
     }
 
+    /// The character right before the current word, if it was typed here.
+    pub fn before_word(&self) -> Option<char> {
+        let at = self.word_start.checked_sub(1)?;
+        self.doc.get(at).copied()
+    }
+
     /// Is there an English word before the word before this one?
     fn is_english_sentence(&self) -> bool {
         let text: String = self.doc[..self.word_start].iter().collect();
@@ -2741,12 +2687,7 @@ impl Engine {
         if at_break && self.mended {
             let word = letters_core(&rendered).to_lowercase();
             self.previous = dict::is_vietnamese(&word).then_some(Lang::Vi);
-        } else if at_break
-            && !self.ctx.password
-            && self.ctx.mode != Mode::E
-            && self.reopened.is_none()
-            && !self.frozen
-        {
+        } else if at_break && !self.ctx.password && self.ctx.mode != Mode::E && !self.frozen {
             if let Some(settled) = self.private_rule(&rendered) {
                 self.ruled = true;
                 (rendered, self.previous) = settled;
@@ -2770,33 +2711,28 @@ impl Engine {
         self.mended = false;
         self.auto_capital = false;
         self.capital_refused = false;
-        self.reopened = None;
         self.word_start = self.cursor;
     }
 
-    /// Backspace over the boundary that just committed a word: delete
-    /// the boundary and re-open the word with its raw key history
-    /// (spec.md 2.4, 2.0 rule). A toned Telex word follows the observed
-    /// re-edit rules ([`Reopened`]); any other word becomes the live
-    /// word again so the normal rules apply. VNI re-edit is UNOBSERVED:
-    /// VNI only deletes the boundary, as before.
+    /// Backspace over the boundary that just committed a word: delete the
+    /// boundary and go on with the word (spec.md 2.4). Any tone or mark can
+    /// change then.
     fn try_reopen(&mut self, last: Option<LastCommit>) -> Option<Edit> {
         let last = last?;
         let start = self.reopen_start(&last)?;
         self.doc.remove(last.boundary_at);
         self.cursor = last.boundary_at;
         self.word_start = start;
-        if last.visible.iter().any(|&ch| split_tone(ch).is_some()) {
-            self.reopened = Some(Reopened {
-                keys: last.raw,
-                visible: last.visible,
-                restore: false,
-            });
-        } else {
-            // A capital from the sentence start stays with the word.
-            self.auto_capital = last.capital;
-            self.raw = last.raw;
-            self.frozen = false;
+        // A capital from the sentence start stays with the word.
+        self.auto_capital = last.capital;
+        self.raw = last.raw;
+        self.frozen = false;
+        if last.visible.iter().any(|c| !c.is_ascii()) {
+            // The person looked at the word: it is no longer guessed about.
+            self.mended = true;
+            if !self.rendered_word_as(&last.visible) {
+                self.mend(last.visible);
+            }
         }
         Some(Edit {
             replace: 1,
@@ -2805,10 +2741,66 @@ impl Engine {
         })
     }
 
+    /// The app has `before` in front of the caret, where nothing was typed
+    /// yet. If a word with marks ends there, its marks can still change.
+    pub fn caret_is_after(&mut self, before: &str) {
+        if !self.doc.is_empty() || !self.raw.is_empty() {
+            return;
+        }
+        let before: Vec<char> = before.chars().collect();
+        let start = before.iter().rposition(|c| !c.is_alphabetic());
+        let word = &before[start.map_or(0, |at| at + 1)..];
+        if word.iter().any(|c| !c.is_ascii()) {
+            self.doc = before[start.unwrap_or(0)..].to_vec();
+            self.cursor = self.doc.len();
+            self.word_start = self.cursor;
+        }
+    }
+
+    /// Nothing is known of what stands before the caret.
+    pub fn is_new(&self) -> bool {
+        self.doc.is_empty() && self.raw.is_empty()
+    }
+
+    /// `c` right after a finished word with marks changes one of them, as in
+    /// `tiêng|` and `s`. The word goes on from there. What stood there and
+    /// what does now; nothing where `c` would only stand after it.
+    pub fn retouch(&mut self, c: char) -> Option<(String, String)> {
+        const LONGEST: usize = 7;
+        if !self.raw.is_empty()
+            || self.cursor != self.word_start
+            || self.ctx.password
+            || self.ctx.mode == Mode::E
+        {
+            return None;
+        }
+        let typed = &self.doc[..self.cursor];
+        let start = typed.iter().rposition(|c| !c.is_alphabetic());
+        let start = start.map_or(0, |at| at + 1);
+        let word = typed[start..].to_vec();
+        if word.len() > LONGEST || word.iter().all(char::is_ascii) {
+            return None;
+        }
+        self.frozen = false;
+        self.mend(word.clone());
+        self.mended = true;
+        self.raw.push(c);
+        let shown: Vec<char> = self.rendered_word().chars().collect();
+        if self.frozen || shown.len() != word.len() || shown == word {
+            self.commit_word();
+            return None;
+        }
+        self.drop_doubt();
+        self.last_commit = None;
+        self.previous = None;
+        self.word_start = start;
+        self.sync_word();
+        Some((word.into_iter().collect(), shown.into_iter().collect()))
+    }
+
     /// Where the word would start that Backspace re-opens, if it can.
     fn reopen_start(&self, last: &LastCommit) -> Option<usize> {
-        if self.ctx.method == Method::Vni
-            || self.ctx.password
+        if self.ctx.password
             || self.ctx.mode == Mode::E
             || self.cursor != self.word_start
             || last.boundary_at + 1 != self.cursor
@@ -2859,9 +2851,6 @@ impl Engine {
     pub fn esc_restores(&self) -> bool {
         if self.takes_back().is_some() {
             return true;
-        }
-        if self.reopened.is_some() {
-            return self.ctx.esc_restore;
         }
         let raw: String = self.raw.iter().collect();
         self.ctx.esc_restore
@@ -2985,23 +2974,6 @@ impl Engine {
                     commit: true,
                 }
             }
-            Key::Esc if self.reopened.is_some() => {
-                // Esc on a re-opened word restores its key history.
-                let r = self.reopened.take().unwrap_or(Reopened {
-                    keys: Vec::new(),
-                    visible: Vec::new(),
-                    restore: false,
-                });
-                self.raw = r.keys;
-                self.frozen = true;
-                self.note_restored();
-                let (replace, insert) = self.sync_word();
-                Edit {
-                    replace,
-                    insert,
-                    commit: false,
-                }
-            }
             Key::Esc => {
                 self.stuck = None;
                 // Esc restores the raw keys of a composed word;
@@ -3032,19 +3004,6 @@ impl Engine {
                     return Edit::default();
                 }
                 self.previous = None;
-                if let Some(r) = self.reopened.as_mut() {
-                    r.back();
-                    let emptied = r.visible.is_empty();
-                    let (replace, insert) = self.sync_word();
-                    if emptied {
-                        self.commit_word();
-                    }
-                    return Edit {
-                        replace,
-                        insert,
-                        commit: false,
-                    };
-                }
                 if let Some(edit) = self.try_reopen(last_commit) {
                     return edit;
                 }
@@ -3118,6 +3077,13 @@ impl Engine {
     }
 
     fn feed_char(&mut self, c: char, force_boundary: bool) -> Edit {
+        if let Some((before, now)) = self.retouch(c) {
+            return Edit {
+                replace: before.chars().count(),
+                insert: now,
+                commit: false,
+            };
+        }
         let expansion = self.macro_expansion(c);
         if force_boundary || is_boundary(c) || expansion.is_some() {
             if let Some((before, to)) = self.split_shortcut(c).filter(|_| expansion.is_none()) {
@@ -3155,16 +3121,15 @@ impl Engine {
                     commit: true,
                 };
             }
-            if let Some(r) = self.reopened.as_mut() {
-                // A re-opened word commits as shown, or restores its
-                // key history once it was dirtied (spec.md 2.4).
-                let out: Vec<char> = r.committed().chars().collect();
-                r.visible = out;
-            }
-            let word_raw = match &self.reopened {
-                Some(r) => r.keys.clone(),
-                None if self.frozen || self.mended => Vec::new(),
-                None => self.raw.clone(),
+            let kept = if self.frozen {
+                Vec::new()
+            } else {
+                self.raw.clone()
+            };
+            let word_raw = if self.mended {
+                Vec::new()
+            } else {
+                kept.clone()
             };
             // `hasn't`: an apostrophe is a boundary but not a word end.
             let typed = !word_raw.is_empty();
@@ -3196,9 +3161,9 @@ impl Engine {
             let capital = self.auto_capital;
             self.commit_word();
             self.doc.insert(self.cursor, c);
-            if !word_raw.is_empty() {
+            if !kept.is_empty() {
                 self.last_commit = Some(LastCommit {
-                    raw: word_raw,
+                    raw: kept,
                     visible,
                     boundary_at: self.cursor,
                     capital,
@@ -3215,15 +3180,6 @@ impl Engine {
                 replace,
                 insert,
                 commit: true,
-            };
-        }
-        if let Some(r) = self.reopened.as_mut() {
-            r.feed(c);
-            let (replace, insert) = self.sync_word();
-            return Edit {
-                replace,
-                insert,
-                commit: false,
             };
         }
         if c.is_ascii_digit() && !self.raw.is_empty() && self.ctx.method != Method::Vni {

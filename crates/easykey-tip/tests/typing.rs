@@ -1393,22 +1393,25 @@ fn firefox_through_the_hook() {
 /// The kinds of text field that apps made with Electron use: a plain one, the
 /// message box of a chat (Enter sends), and the one of VS Code (EditContext,
 /// not in old versions). F1 to F3 empty one and put the caret there, F4 a page
-/// of notes. A click puts the caret after the fourth sign of these two. The title
+/// of notes, F5 a message box that looks for names as Discord does: of that one
+/// the title has the text it could look at, which is none of a composition. A click puts the caret after the fourth sign of these two. The title
 /// tells which, how often that was done, how many compositions there were
 /// since (only a text service has any), and the text. "/" is a new line.
 const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
 <style>
   body { margin: 0 }
-  textarea, div { display: block; box-sizing: border-box; width: 100%; height: 24vh; border: 1px solid; white-space: pre-wrap }
+  textarea, div { display: block; box-sizing: border-box; width: 100%; height: 19vh; border: 1px solid; white-space: pre-wrap }
 </style>
 <textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div><div id="notes" contenteditable></div>
+<div id="names" contenteditable></div>
 <script>
-  let field = 0, emptied = 0, composed = 0, sent = "";
+  let field = 0, emptied = 0, composed = 0, sent = "", seen = "";
   const context = "EditContext" in window ? new EditContext() : null;
-  const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText][field];
+  const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText, seen][field];
   const tell = () => document.title = ["form", field, emptied, composed,
     written().replaceAll("\u00a0", " ").replaceAll("\n", "/"), ""].join("|");
-  addEventListener("input", tell);
+  addEventListener("input", e => { if (!e.isComposing) seen = names.innerText; tell(); });
+  addEventListener("compositionend", () => { seen = names.innerText; tell(); });
   addEventListener("compositionstart", () => { composed++; tell(); });
   chat.addEventListener("keydown", e => {
     if (e.key != "Enter" || e.isComposing) return;
@@ -1436,14 +1439,14 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
     });
   }
   addEventListener("keydown", e => {
-    const chosen = ["F1", "F2", "F3", "F4"].indexOf(e.key);
+    const chosen = ["F1", "F2", "F3", "F4", "F5"].indexOf(e.key);
     if (chosen < 0) return;
     e.preventDefault();
     field = chosen;
-    plain.value = chat.textContent = code.textContent = notes.textContent = sent = "";
+    plain.value = chat.textContent = code.textContent = notes.textContent = names.textContent = seen = sent = "";
     context?.updateText(0, context.text.length, "");
     context?.updateSelection(0, 0);
-    [plain, chat, code, notes][field].focus();
+    [plain, chat, code, notes, names][field].focus();
     emptied++;
     composed = 0;
     tell();
@@ -1530,6 +1533,9 @@ fn run_in_electron(path: &str) {
             ("gox xem <<<<<a", "gõa"),
             ("vieets<<<eets ", "vết "),
             ("tieengs vieetj ", "tiếng việt "),
+            // The wrong tone first, in the word and after it.
+            ("vieejts ", "viết "),
+            ("tieengs <f ", "tiềng "),
             // In the middle of a word: the chat must send all of it.
             ("xin chaof\ntooi teen", "xin chào/tôi tên"),
         ] {
@@ -1553,6 +1559,46 @@ fn run_in_electron(path: &str) {
                 break;
             }
         }
+    }
+    // The caret goes back to the end of a word, whose tone was wrong. Only the
+    // text service sees what stands there.
+    if path == "text service" {
+        for (field, key) in [("plain", VK_F1), ("chat", VK_F2)] {
+            score.judge(&format!("{path} Electron {field}, back to a word"), || {
+                back_to(front);
+                empty_electron_field(key);
+                type_keys("mootj tieengs {");
+                // The page tells where the caret is now a moment later, and
+                // nobody goes on typing before that.
+                pump(Duration::from_millis(400), &mut 0);
+                type_keys("f");
+                // Until something ends the word it is in a composition.
+                let got = electron_text("một tiềng ");
+                (got == "một tiềng ", got)
+            });
+        }
+    }
+    // No space at the end: the list must be there while the name is typed.
+    for (keys, expected) in [
+        ("2", "@"),
+        ("2hieeu", "@hiêu"),
+        ("2hieeus<<n", "@hin"),
+        ("chaof 2nam ddi ", "chào @nam đi "),
+    ] {
+        score.judge(&format!("{path} Electron names {keys:?}"), || {
+            back_to(front);
+            empty_electron_field(VK_F5);
+            for (at, part) in keys.split('2').enumerate() {
+                if at > 0 {
+                    press(VK_SHIFT, false);
+                    type_key('2');
+                    press(VK_SHIFT, true);
+                }
+                type_keys(part);
+            }
+            let got = electron_text(expected);
+            (got == expected, format!("{got:?}"))
+        });
     }
     close_edge(app);
     score.finish();
@@ -1749,6 +1795,17 @@ fn edge_through_the_hook() {
 fn through_the_text_service() {
     select_easykey();
     run_cases("text service");
+    // The caret goes back to the end of a word, whose tone was wrong. Only the
+    // text service sees what stands there, and only in a box with a text store.
+    let mut score = Score::default();
+    score.judge("text service RichEdit, back to a word", || {
+        let (window, edit) = text_box(w!("RICHEDIT50W"), true);
+        type_keys("mootj tieengs {f ");
+        let got = text_of(edit);
+        close(window);
+        (got.trim_end() == "một tiềng", format!("{got:?}"))
+    });
+    score.finish();
 }
 
 #[test]
@@ -1984,6 +2041,12 @@ fn chooses_itself() {
     unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
     let mut score = Score::default();
     let mut check = |when: &str, by_text_service: bool| {
+        // The mode goes with the keyboard: under ENG it is English.
+        let expected = if by_text_service {
+            "việt "
+        } else {
+            "vieetj "
+        };
         score.judge(when, || {
             let (window, edit) = text_box(w!("RICHEDIT50W"), true);
             wait(Duration::from_millis(1500));
@@ -1993,7 +2056,7 @@ fn chooses_itself() {
             let got = text_of(edit);
             close(window);
             (
-                got == "việt " && composing == by_text_service,
+                got == expected && composing == by_text_service,
                 format!("{got:?}, text service: {composing}"),
             )
         });
@@ -2003,7 +2066,9 @@ fn chooses_itself() {
     follows_the_mode();
     // As Win+Space does while a window of ours is in front.
     let (window, _) = text_box(w!("RICHEDIT50W"), true);
+    wait(Duration::from_millis(2500));
     select_us();
+    wait(Duration::from_millis(1000));
     close(window);
     check("after choosing the US keyboard", false);
     check("and in the next window", false);

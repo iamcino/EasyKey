@@ -13,7 +13,7 @@ EasyKey đọc phím bạn gõ để đặt dấu, và chỉ để làm việc �
 
 ## Khi nào EasyKey dùng mạng
 
-Chỉ để tìm và tải bản mới, từ GitHub, hoặc GitLab nếu GitHub không trả lời. Yêu cầu đó không kèm thông tin nào về bạn hay máy của bạn, nhưng như mọi trang web, GitHub và GitLab thấy địa chỉ mạng của bạn. Tắt được ở Cài đặt › Hệ thống › **Tự kiểm tra bản mới**. Khi đó EasyKey chỉ dùng mạng lúc bạn bấm kiểm tra.
+Chỉ để tìm và tải bản mới, từ GitHub và GitLab. Yêu cầu đó không kèm thông tin nào về bạn hay máy của bạn, nhưng như mọi trang web, GitHub và GitLab thấy địa chỉ mạng của bạn. Tắt được ở Cài đặt › Hệ thống › **Tự kiểm tra bản mới**. Khi đó EasyKey chỉ dùng mạng lúc bạn bấm kiểm tra.
 
 ## Những gì nằm trên máy
 
@@ -24,6 +24,7 @@ Chỉ để tìm và tải bản mới, từ GitHub, hoặc GitLab nếu GitHub 
 | Từ trả lại bằng Esc, nếu bạn bật | `%LOCALAPPDATA%\EasyKey\learned-words.tsv` |
 | Nhật ký kỹ thuật: số của ứng dụng đang chạy, kiểu gõ, chế độ, lỗi. Không có chữ bạn gõ | `%LOCALAPPDATA%\EasyKey\tip-ipc.log`, tối đa khoảng 256 KB |
 | Bản cập nhật vừa tải | `%LOCALAPPDATA%\EasyKey\update` |
+| Nhật ký cập nhật: giờ, số phiên bản, lỗi | `%LOCALAPPDATA%\EasyKey\update.log`, tối đa 256 KB |
 
 Khi gỡ EasyKey, bạn chọn giữ hay xoá các dữ liệu này.
 
@@ -49,7 +50,7 @@ EasyKey reads your keys to put the marks in place, and for nothing else. Nothing
 
 ## When EasyKey uses the network
 
-Only to look for a new version and to download it, from GitHub, or from GitLab when GitHub does not answer. The request says nothing about you or your computer, but GitHub and GitLab see your network address, as every website does. You can turn this off in Settings › System › **Check for updates automatically**. EasyKey then uses the network only when you click to check.
+Only to look for a new version and to download it, from GitHub and GitLab. The request says nothing about you or your computer, but GitHub and GitLab see your network address, as every website does. You can turn this off in Settings › System › **Check for updates automatically**. EasyKey then uses the network only when you click to check.
 
 ## What stays on your computer
 
@@ -60,6 +61,7 @@ Only to look for a new version and to download it, from GitHub, or from GitLab w
 | Words taken back with Esc, if you turn that on | `%LOCALAPPDATA%\EasyKey\learned-words.tsv` |
 | A technical log: process numbers, input method, mode, errors. Nothing you typed | `%LOCALAPPDATA%\EasyKey\tip-ipc.log`, up to about 256 KB |
 | The update just downloaded | `%LOCALAPPDATA%\EasyKey\update` |
+| The update log: time, version numbers, errors | `%LOCALAPPDATA%\EasyKey\update.log`, up to 256 KB |
 
 When you remove EasyKey, you choose to keep or delete this data.
 

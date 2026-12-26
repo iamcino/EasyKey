@@ -13,6 +13,8 @@
 //! Only the elevated setup program creates or removes a task. Each starts a
 //! file under Program Files, which only administrators can change.
 
+use super::machine::{installed_shell, Failure};
+use super::user::log_update;
 use crate::names::*;
 use crate::task_xml;
 use std::io;
@@ -229,17 +231,27 @@ pub fn start(shell: &Path, argument: &str) -> bool {
     run().is_ok()
 }
 
-/// Runs the update task and waits for it. True when `shell` is no longer the
-/// installed one: that is the last thing an installation writes. That it
+/// Runs the update task and waits for it. It is done when `shell` is no longer
+/// the installed one: that is the last thing an installation writes. That it
 /// registers this task again on the way does not end the run.
-pub fn update(shell: &Path, limit: Duration) -> io::Result<bool> {
-    let running = unsafe { ready(Task::Update, shell)?.Run(&VARIANT::default())? };
+pub fn update(shell: &Path, limit: Duration) -> Result<(), Failure> {
+    let failed = |error: io::Error| {
+        log_update("setup", format!("the update task did not run: {error}"));
+        Failure::Files
+    };
+    let task = ready(Task::Update, shell).map_err(failed)?;
+    let running = unsafe { task.Run(&VARIANT::default()) }.map_err(|error| failed(error.into()))?;
     let end = Instant::now() + limit;
     // The task has ended when Windows no longer knows this run of it.
     while Instant::now() < end && unsafe { running.Refresh() }.is_ok() {
         std::thread::sleep(Duration::from_millis(500));
     }
-    Ok(super::machine::installed_shell().is_some_and(|now| now != shell))
+    if installed_shell().is_some_and(|now| now != shell) {
+        return Ok(());
+    }
+    let code = unsafe { task.LastTaskResult() }.unwrap_or_default() as u32;
+    log_update("setup", format!("the update task ended with {code:#x}"));
+    Err(Failure::from_code(code).unwrap_or(Failure::Files))
 }
 
 /// Start `program` without this process's administrator rights: Explorer,

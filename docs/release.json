@@ -2,20 +2,24 @@
   "bad_versions": [],
   "notes": {
     "vi": [
+      "Gõ sai dấu thì gõ tiếp dấu đúng, cả ở từ đã gõ xong.",
+      "Discord: gõ @ là danh sách tên hiện ngay.",
+      "Theme Tết.",
+      "Chỉ giữ bộ gõ EasyKey trong danh sách bàn phím của Windows.",
       "Gõ tắt chạy cả khi đứng cạnh ngoặc và gạch dưới: {ko}, _ko_.",
       "Bấm z xoá dấu rồi vẫn gõ được dấu khác.",
-      "Simple Telex: w đứng một mình không còn thành ư.",
-      "Chế độ Anh-Việt: ko theme ra ko thêm.",
-      "Không còn viết hoa nhầm khi bấm chuột vào giữa câu.",
-      "Kiểm tra và cập nhật ngay từ menu của biểu tượng ở khay."
+      "Kiểm tra và cập nhật ngay từ menu của biểu tượng ở khay.",
+      "Cập nhật chắc chắn hơn: tự thử lại, đổi nơi tải và nói rõ lý do khi lỗi."
     ],
     "en": [
+      "After a wrong tone type the right one, even in a finished word.",
+      "Discord: the list of names comes as soon as you type @.",
+      "A Tết theme.",
+      "Keep only EasyKey in the keyboard list of Windows.",
       "Shortcuts work beside brackets and underscores: {ko}, _ko_.",
       "After z takes a tone away you can type another one.",
-      "Simple Telex: a w on its own no longer becomes ư.",
-      "Mixed mode: ko theme gives ko thêm.",
-      "No wrong capital after a click into the middle of a sentence.",
-      "Look for a new version and install it from the menu of the tray icon."
+      "Look for a new version and install it from the menu of the tray icon.",
+      "Surer updates: EasyKey tries again, uses the other source and says why when one fails."
     ]
   }
 }

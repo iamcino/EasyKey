@@ -3,6 +3,7 @@
 //! names, paths and what counts as a genuine package.
 
 pub mod icon;
+pub mod journal;
 pub mod legacy;
 pub mod manifest;
 pub mod names;

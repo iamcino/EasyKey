@@ -25,6 +25,7 @@ pub mod shortcut_file;
 #[cfg(windows)]
 pub mod system_win;
 pub mod tray;
+pub mod update_reason;
 #[cfg(windows)]
 pub mod update_win;
 pub mod words;
@@ -274,49 +275,68 @@ pub fn legacy_running_text(settings: &Settings) -> String {
     )
 }
 
-/// The "Typing in now" row: which app, by which way, and why.
-/// Why EasyKey types nothing now, short enough to stand under the mode.
+/// The name of an app without what some files write after it: "Paint" for
+/// "Paint - A Program to Draw and to Change Pictures".
+fn short_name(title: &str) -> String {
+    const LONGEST: usize = 24;
+    let name = [" - ", " – ", " — ", " | ", ": "]
+        .iter()
+        .filter_map(|mark| title.find(mark))
+        .min()
+        .map_or(title, |end| &title[..end])
+        .trim();
+    let name = if name.is_empty() { title.trim() } else { name };
+    if name.chars().count() <= LONGEST {
+        return name.to_owned();
+    }
+    let cut: String = name.chars().take(LONGEST).collect();
+    let cut = cut
+        .rsplit_once(' ')
+        .map_or(cut.as_str(), |(words, _)| words);
+    format!("{}…", cut.trim_end())
+}
+
+/// Why EasyKey types nowhere now. Empty while it does.
+fn paused_note<S: SettingsStore>(settings: &Settings, shell: &ShellState<S>) -> String {
+    if !shell.legacy_running.get() {
+        return String::new();
+    }
+    localized(
+        settings,
+        "Đang nhường EasyKey Legacy",
+        "Paused for EasyKey Legacy",
+    )
+}
+
+/// Why EasyKey types nothing in the app in front, for the panel over it.
 /// Empty while it does.
 pub fn typing_note<S: SettingsStore>(settings: &Settings, shell: &ShellState<S>) -> String {
+    let paused = paused_note(settings, shell);
     let front = shell.front.borrow();
-    let Some(app) = front.as_ref() else {
-        return String::new();
+    let Some(app) = front.as_ref().filter(|_| paused.is_empty()) else {
+        return paused;
     };
-    let name = &app.title;
-    if shell.legacy_running.get() {
-        localized(
-            settings,
-            "Đang nhường EasyKey Legacy",
-            "Paused for EasyKey Legacy",
-        )
-    } else if settings.is_off(app) {
-        localized(
-            settings,
-            &format!("Đang tắt trong {name}"),
-            &format!("Off in {name}"),
-        )
+    if settings.is_off(app) {
+        localized(settings, "Đang tắt trong ứng dụng này", "Off in this app")
     } else if settings.is_game(app) {
-        localized(
-            settings,
-            &format!("Chế độ game trong {name}"),
-            &format!("Game mode in {name}"),
-        )
+        localized(settings, "Đang ở chế độ game", "Game mode")
     } else if !shell.front_by_tip.get() && app.out_of_reach {
         localized(
             settings,
-            &format!("{name} chạy quyền Admin"),
-            &format!("{name} runs as administrator"),
+            "Ứng dụng này cần quyền Admin",
+            "This app needs administrator rights",
         )
     } else {
         String::new()
     }
 }
 
+/// The "Typing in now" row: which app, by which way, and why.
 pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &ShellState<S>) {
     let settings = shell.settings.borrow();
     let front = shell.front.borrow();
     let title = match front.as_ref() {
-        Some(app) => app.title.clone(),
+        Some(app) => short_name(&app.title),
         None => localized(&settings, "Chưa có ứng dụng nào", "No app yet"),
     };
     let (path, reason) = if shell.legacy_running.get() {
@@ -377,6 +397,7 @@ pub fn apply_front_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &Shel
         }
         _ => reason,
     };
+    ui.set_paused_note(paused_note(&settings, shell).into());
     ui.set_typing_note(typing_note(&settings, shell).into());
     ui.set_app_known(front.is_some());
     ui.set_app_use(match front.as_ref().map(|app| settings.use_in(app)) {
@@ -829,7 +850,9 @@ pub fn apply_settings_to_window(ui: &SettingsWindow, settings: &Settings) {
         ColorMode::Dark => 2,
     });
     ui.set_material(look::shown(settings));
-    ui.set_season(look::season_now().is_some());
+    let seasons = look::seasons_now();
+    ui.set_season(!seasons.is_empty());
+    ui.set_two_seasons(seasons.len() > 1);
     ui.set_legacy_imported(settings.imported.is_some());
 
     let english = settings.in_english();
@@ -1040,6 +1063,27 @@ pub fn put_on_desktop(wanted: bool) -> bool {
     }
 }
 
+/// Puts the other Vietnamese and English keyboards of Windows away, or brings
+/// them back. Says whether EasyKey is to stay alone.
+pub fn keep_only_easykey(wanted: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use easykey_install::win::user;
+        if let Err(error) = user::keep_only_easykey(wanted) {
+            tracing::warn!(%error, "the keyboards of Windows were not changed");
+        }
+        // The one in use may be gone.
+        if wanted && user::selected_keyboard().is_none() {
+            let _ = user::select_keyboard(false);
+        }
+        user::keeps_only_easykey()
+    }
+    #[cfg(not(windows))]
+    {
+        wanted
+    }
+}
+
 /// Opens an address in the browser, or a page of Windows Settings.
 fn open_address(address: &'static str) {
     #[cfg(windows)]
@@ -1107,6 +1151,12 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                 return;
             }
             // The link itself is the setting.
+            if key == "only_easykey" {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_only_easykey(keep_only_easykey(value));
+                }
+                return;
+            }
             if key == "on_desktop" {
                 if let Some(ui) = weak.upgrade() {
                     ui.set_on_desktop(put_on_desktop(value));
@@ -1348,6 +1398,7 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
     // not know it shows its first page.
     ui.on_open_spelling(|| open_address("ms-settings:typing"));
     ui.on_open_portal(|| open_address("https://app.cino.work/easykey"));
+    ui.on_open_download(|| open_address("https://github.com/iamcino/EasyKey/releases/latest"));
     ui.on_open_github(|| open_address("https://github.com/iamcino/EasyKey"));
     ui.on_open_gitlab(|| open_address("https://gitlab.com/cino-group/easykey"));
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
@@ -1612,4 +1663,27 @@ pub fn wire_window_chrome(ui: &SettingsWindow) {
             cino_ui::window::minimize(ui.window());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_name;
+
+    #[test]
+    fn the_name_of_an_app_is_short() {
+        for (title, name) in [
+            ("Google Chrome", "Google Chrome"),
+            ("Paint - A Program to Draw and to Change Pictures", "Paint"),
+            ("7-Zip File Manager", "7-Zip File Manager"),
+            ("Paint: a program to draw", "Paint"),
+            (" - ", "-"),
+            ("Trình quản lý cửa sổ của máy tính", "Trình quản lý cửa sổ…"),
+            (
+                "Mộttêndàikhôngcókhoảngtrắngnàocả",
+                "Mộttêndàikhôngcókhoảngtr…",
+            ),
+        ] {
+            assert_eq!(short_name(title), name);
+        }
+    }
 }

@@ -79,6 +79,20 @@ def mentions(root, key, needle):
     return found
 
 
+LANGUAGES = r"Control Panel\International\User Profile"
+
+
+def keyboards():
+    """What Windows lists for this user under Vietnamese and English."""
+    found = []
+    with winreg.OpenKey(HKCU, LANGUAGES) as languages:
+        for index in range(winreg.QueryInfoKey(languages)[0]):
+            with winreg.OpenKey(languages, winreg.EnumKey(languages, index)) as language:
+                names = [winreg.EnumValue(language, at)[0].upper() for at in range(winreg.QueryInfoKey(language)[1])]
+                found += [name for name in names if name.startswith(("0409:", "042A:"))]
+    return found
+
+
 def run(program, *arguments):
     return subprocess.run([str(program), *arguments], timeout=180).returncode
 
@@ -93,6 +107,21 @@ def run_update(program, new_shell):
         print("the window waits for a theme")
         subprocess.run(["taskkill", "/PID", str(setup.pid)], check=True)
     return setup.wait(60)
+
+
+def shell_ids():
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq EasyKey.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True)
+    return [int(line.split('","')[1]) for line in out.stdout.splitlines() if line.startswith('"EasyKey.exe"')]
+
+
+def suspend(process_id):
+    """The shell hangs from here on: it hears nobody."""
+    kernel32, ntdll = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("ntdll")
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    process = ctypes.c_void_p(kernel32.OpenProcess(0x0800, False, process_id))
+    status = ntdll.NtSuspendProcess(process)
+    kernel32.CloseHandle(process)
+    return status == 0
 
 
 def shell_running():
@@ -273,6 +302,20 @@ def main():
     check("switched off", run(setup, "--machine-normal-start", user_sid()) == 0 and not admin_task())
     check("switched on again", run(setup, "--machine-admin-start", user_sid()) == 0)
 
+    # 2.0.2 and before had another keyboard, and an update could leave it.
+    old = "{957A37A2-9335-4772-9085-22BECB33EFEB}"
+    with winreg.CreateKeyEx(HKLM, rf"{CTF}\LanguageProfile\0x0000042a\{old}", 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as key:
+        winreg.SetValueEx(key, "Description", 0, winreg.REG_SZ, "EasyKey")
+        winreg.SetValueEx(key, "Enable", 0, winreg.REG_DWORD, 1)
+    tag = next(entry.split("\\")[3].split(":")[0] for entry in listed if entry.startswith(LANGUAGES) and "042A:" in entry.upper())
+    with winreg.OpenKey(HKCU, rf"{LANGUAGES}\{tag}", 0, winreg.KEY_WRITE) as key:
+        winreg.SetValueEx(key, f"042A:{CLSID}{old}", 0, winreg.REG_DWORD, 2)
+    # The person wants no keyboard of Windows beside EasyKey.
+    windows_own = [name for name in keyboards() if CLSID not in name]
+    check("Windows has a keyboard of its own", bool(windows_own), keyboards())
+    with winreg.OpenKey(HKCU, r"Software\EasyKey2", 0, winreg.KEY_WRITE) as key:
+        winreg.SetValueEx(key, "KeyboardsPutAway", 0, winreg.REG_SZ, "")
+
     print("\n== update while an app holds the old text service")
     held = ctypes.WinDLL(str(ROOT / "2.0.0" / "easykey-tip.dll"))
     new_shell = str(ROOT / "2.0.1" / "EasyKey.exe")
@@ -282,15 +325,29 @@ def main():
     wait_for(lambda: "2.0.1" in (value(HKCU, RUN, "EasyKey2") or ""))
     expect_installed("2.0.1")
     check("the administrator task starts the new version", new_shell in admin_task(), admin_task())
+    left = [m for root in (HKLM, HKCU) for m in mentions(root, r"Software\Microsoft\CTF", old[1:-1])] + [name for name in keyboards() if old in name]
+    check("the keyboard of 2.0.2 is gone", not left, left)
+    ours_alone = lambda: len(keyboards()) == 2 and all(CLSID in name for name in keyboards())
+    check("only EasyKey is left in the list", wait_for(ours_alone), keyboards())
     pending = value(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations") or []
     parked = [str(path) for path in ASIDE.iterdir()] if ASIDE.exists() else []
     check("the held file is parked", bool(parked))
     check("parked files go at restart", all(any(path in entry for entry in pending) for path in parked), pending)
 
+    print("\n== an update while EasyKey hangs")
+    before = shell_ids()
+    check("one shell runs and is made to hang", len(before) == 1 and suspend(before[0]), before)
+    check("exit code 0", run(second, "--silent") == 0)
+    after = shell_ids()
+    check("another shell runs in its place", len(after) == 1 and after != before, (before, after))
+    log = (DATA / "update.log").read_text(encoding="utf-8")
+    check("the log tells it", "hangs was ended" in log and "installation finished" in log, log)
+
     print("\n== an update that fails keeps the version in use")
     check("exit code says registration", run(broken, "--silent", "--no-start") == 4)
     expect_installed("2.0.1")
     check("the shell still runs", shell_running())
+    check("the log has the reason", "Registration" in (DATA / "update.log").read_text(encoding="utf-8"))
 
     print("\n== uninstall")
     DATA.mkdir(exist_ok=True)
@@ -307,6 +364,7 @@ def main():
     left = [m for key in (r"Control Panel\International", r"Software\Microsoft\CTF", r"Keyboard Layout") for m in mentions(HKCU, key, CLSID)]
     left += mentions(HKLM, r"Software\Microsoft\CTF", CLSID)
     check("nothing names the keyboard any more", not left, left)
+    check("the keyboards of Windows are back", set(windows_own) <= set(keyboards()), (windows_own, keyboards()))
     check("no loose files besides parked ones", all(path.suffix == ".tmp" for path in ASIDE.iterdir()) if ASIDE.exists() else True)
 
     print("\n== install again before a restart, then remove everything")

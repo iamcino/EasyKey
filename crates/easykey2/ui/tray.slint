@@ -51,6 +51,8 @@ export component TrayWindow inherits Window {
         title: panel.choices[panel.current].name;
         label: Lang.t("Chế độ gõ", "Typing mode");
         note: root.note;
+        // Its lines would run through the note.
+        scene: root.note == "";
         keys: root.switch-keys;
         cue: root.only-two-modes ? 4 : 8;
         choices: !root.only-two-modes ? [

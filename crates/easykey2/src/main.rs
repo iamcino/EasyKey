@@ -416,6 +416,12 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Err(error) = user::replace_old_keyboards() {
             tracing::warn!(%error, "the keyboards of an older version stay");
         }
+        // Windows may have added one again.
+        if user::keeps_only_easykey() {
+            if let Err(error) = user::keep_only_easykey(true) {
+                tracing::warn!(%error, "the other keyboards stay");
+            }
+        }
         let shell_path = std::env::current_exe();
         if let Err(error) = shell_path.and_then(|path| user::renew_desktop_link(&path)) {
             tracing::warn!(%error, "the link on the desktop starts an older version");
@@ -461,6 +467,7 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         #[cfg(windows)]
         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
+        ui.set_only_easykey(easykey_install::win::user::keeps_only_easykey());
         ui.set_legacy_found(easykey2::legacy_file().is_some());
         ui.show()?;
     }
@@ -658,6 +665,7 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
                     panel.close();
                     if let Some(ui) = weak.upgrade() {
                         ui.set_on_desktop(easykey_install::win::user::is_on_desktop());
+                        ui.set_only_easykey(easykey_install::win::user::keeps_only_easykey());
                         ui.set_legacy_found(easykey2::legacy_file().is_some());
                         // The first page, unless the window is open already.
                         if !ui.window().is_visible() {

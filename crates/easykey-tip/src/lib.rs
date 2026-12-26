@@ -110,8 +110,8 @@ pub enum SessionAction {
     Commit(String),
     /// The same, and the committed text just before the range changes too.
     CommitAndRevise(String, Revision),
-    /// Backspace took back the boundary after a word: compose that word
-    /// again. `before` is the text that must stand before the caret.
+    /// Backspace took back the boundary after a word, or a key changes the
+    /// marks of the word before the caret: compose that word again. `before` is the text that must stand before the caret.
     Reopen { before: String, word: String },
     /// Esc took back the word just finished: change the committed text
     /// before the caret, compose nothing.
@@ -240,11 +240,24 @@ impl Session {
         self.visible.is_empty() && self.engine.expects_capital()
     }
 
+    /// Does the text in front of the caret matter to the next key? For the
+    /// capital, or because a word there may get other marks.
+    pub fn asks_what_is_before(&self) -> bool {
+        self.expects_capital()
+            || self.engine.is_new()
+                && self.ctx.mode != Mode::E
+                && self.ctx.code_table == CodeTable::Unicode
+    }
+
     /// The app has `before` in front of the caret. A click may have moved it
-    /// away from where this session typed.
-    pub fn caret_is_after(&mut self, before: &str) {
-        if !easykey_engine::starts_sentence(before) {
+    /// away from where this session typed. With a letter behind it, it stands
+    /// inside a word, where a key inserts and changes nothing.
+    pub fn caret_is_after(&mut self, before: &str, in_word: bool) {
+        if self.expects_capital() && !easykey_engine::starts_sentence(before) {
             self.reset();
+        }
+        if self.ctx.code_table == CodeTable::Unicode && !in_word {
+            self.engine.caret_is_after(before);
         }
     }
 
@@ -288,6 +301,29 @@ impl Session {
             }
             _ => self.reset(),
         }
+    }
+
+    /// Does this word choose from a list that the page shows meanwhile: a
+    /// name after `@`, a channel after `#`, an emoji after `:`, a command
+    /// after `/`? Pages look only at finished text, not at a composition.
+    pub fn is_looked_up(&self) -> bool {
+        self.visible.starts_with(['@', '#'])
+            || !self.visible.is_empty() && matches!(self.engine.before_word(), Some(':' | '/'))
+    }
+
+    /// `action` only puts `key` after what is `shown`, as the host would do.
+    /// Then the host types it, and the word is followed all the same.
+    pub fn leave_to_host(&mut self, shown: &str, key: Key, action: &SessionAction) -> bool {
+        let (Key::Char(c), SessionAction::Update(text) | SessionAction::Commit(text)) =
+            (key, action)
+        else {
+            return false;
+        };
+        if text.strip_suffix(c) != Some(shown) {
+            return false;
+        }
+        self.let_go();
+        true
     }
 
     /// The host ended the composition, but the caret is still at the word.
@@ -395,6 +431,11 @@ impl Session {
             match key {
                 Key::Back => return self.reopen(),
                 Key::Esc => return self.take_back(),
+                Key::Char(c) => {
+                    if let Some(action) = self.retouch(c) {
+                        return action;
+                    }
+                }
                 _ => {}
             }
         }
@@ -445,6 +486,18 @@ impl Session {
         action
     }
 
+    /// `c` changes a mark of the finished word before the caret.
+    fn retouch(&mut self, c: char) -> Option<SessionAction> {
+        let mut dead = self.dead;
+        let action = guard(&mut dead, None, || {
+            let (before, word) = self.engine.retouch(c)?;
+            self.visible = word.clone();
+            Some(SessionAction::Reopen { before, word })
+        });
+        self.dead = dead;
+        action
+    }
+
     fn reopen(&mut self) -> SessionAction {
         let mut dead = self.dead;
         let action = guard(&mut dead, SessionAction::PassThrough, || {
@@ -486,6 +539,42 @@ mod tests {
         last
     }
 
+    /// What the page sees after each key, and which keys it types itself.
+    fn looked_up(keys: &str) -> Vec<(String, bool)> {
+        let mut s = Session::new(Context::default(), false);
+        let mut seen = Vec::new();
+        for c in keys.chars() {
+            let (shown, before) = (s.shown(), s.is_looked_up());
+            s.take_loose();
+            let action = s.feed(Key::Char(c));
+            if before || s.is_looked_up() {
+                let own = s.leave_to_host(&shown, Key::Char(c), &action);
+                s.let_go();
+                seen.push((s.shown(), own));
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn a_name_after_an_at_sign_is_never_held_back() {
+        let seen = looked_up("chaof @hieeu ");
+        let expected = [
+            ("@", true),
+            ("@h", true),
+            ("@hi", true),
+            ("@hie", true),
+            // Only the mark needs EasyKey.
+            ("@hiê", false),
+            ("@hiêu", true),
+            ("", true),
+        ];
+        assert_eq!(seen, expected.map(|(text, own)| (text.to_owned(), own)));
+        assert_eq!(looked_up(":smile").last().unwrap().0, "smile");
+        assert_eq!(looked_up("/play").last().unwrap().0, "play");
+        assert!(looked_up("vieetj a@b ").is_empty());
+    }
+
     #[test]
     fn compose_gate_tieengs() {
         let mut s = Session::new(Context::default(), false);
@@ -498,6 +587,44 @@ mod tests {
             s.feed(Key::Char(' ')),
             SessionAction::Commit("tiếng ".into())
         );
+    }
+
+    #[test]
+    fn a_word_before_the_caret_gets_other_marks() {
+        let reopened = |before: &str, word: &str| SessionAction::Reopen {
+            before: before.into(),
+            word: word.into(),
+        };
+        let mut s = Session::new(Context::default(), false);
+        assert!(s.asks_what_is_before());
+        s.caret_is_after("Một tiếng", false);
+        assert_eq!(s.feed(Key::Char('f')), reopened("tiếng", "tiềng"));
+        assert_eq!(
+            s.feed(Key::Char(' ')),
+            SessionAction::Commit("tiềng ".into())
+        );
+        assert!(!s.asks_what_is_before());
+        // A letter that changes no mark starts a word of its own.
+        for (before, key) in [("tiếng", 'n'), ("car", 's'), ("tiếng ", 's'), ("", 's')] {
+            s.reset();
+            s.caret_is_after(before, false);
+            assert_eq!(
+                s.feed(Key::Char(key)),
+                SessionAction::Update(key.into()),
+                "{before}"
+            );
+        }
+        // Nor does one inside a word: `tiến|g`.
+        s.reset();
+        s.caret_is_after("tiến", true);
+        assert_eq!(s.feed(Key::Char('x')), SessionAction::Update("x".into()));
+        // The caret goes back by a key after the space.
+        s.reset();
+        type_str(&mut s, "mootj tieengs ");
+        s.pass(None);
+        assert!(s.asks_what_is_before());
+        s.caret_is_after("một tiếng", false);
+        assert_eq!(s.feed(Key::Char('f')), reopened("tiếng", "tiềng"));
     }
 
     #[test]
@@ -518,7 +645,7 @@ mod tests {
             type_str(&mut s, "mootj hai");
             s.finish(Some(Key::Enter));
             assert!(s.expects_capital());
-            s.caret_is_after(before);
+            s.caret_is_after(before, false);
             assert_eq!(
                 type_str(&mut s, "gox"),
                 SessionAction::Update(expected.into()),

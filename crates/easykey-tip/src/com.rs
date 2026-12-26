@@ -40,6 +40,9 @@ use crate::{
 
 pub const CLSID_TIP: GUID = GUID::from_u128(0xc79104b3_3d92_47d9_b892_b3e538ccf141);
 pub const PROFILE_VI: GUID = GUID::from_u128(0xc05e734b_711d_4c23_acd3_ea4a3789f197);
+/// Up to 2.0.2.
+const OLD_PROFILE_VI: u128 = 0x957a37a2_9335_4772_9085_22becb33efeb;
+const OLD_PROFILE_EN: u128 = 0xdea7702d_4fba_49c7_91df_ddfda257656b;
 pub const PROFILE_EN: GUID = GUID::from_u128(0x77e45599_c4e1_4d16_8b6b_12dd2006551f);
 
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
@@ -137,7 +140,11 @@ struct Tip {
     context_flags: Cell<Option<u32>>,
     /// The shell's hook sees the keys typed into this process.
     hook_reaches: Cell<bool>,
+    /// For the key being applied: see [`ApplySession::ends_at_once`].
+    ends_at_once: Cell<bool>,
     /// The last Tab in a browser that has not told yet of another field.
+    /// The key that the last probe left to the host.
+    passed: Cell<Option<usize>>,
     tab: Cell<Option<Tab>>,
 }
 
@@ -180,7 +187,9 @@ impl Tip {
             has_text: Cell::new(false),
             context_flags: Cell::new(None),
             hook_reaches: Cell::new(hook_reaches()),
+            ends_at_once: Cell::new(false),
             tab: Cell::new(None),
+            passed: Cell::new(None),
         }
     }
 
@@ -277,11 +286,11 @@ impl Tip_Impl {
             .is_ok_and(|s| s.visible().is_empty())
     }
 
-    /// The engine takes the next word for the first of a sentence. A click
-    /// may have put the caret into the middle of one since, and no host
-    /// tells of that.
-    fn check_sentence_start(&self, context: &ITfContext) {
-        if !self.session.borrow().expects_capital() {
+    /// The engine takes the next word for the first of a sentence, or knows
+    /// nothing of the text. A click may have put the caret into the middle of
+    /// a sentence or to the end of a word, and no host tells of that.
+    fn look_before_caret(&self, context: &ITfContext) {
+        if !self.session.borrow().asks_what_is_before() {
             return;
         }
         let session: ITfEditSession = BeforeSession {
@@ -289,14 +298,14 @@ impl Tip_Impl {
             text: RefCell::new(None),
         }
         .into();
-        let text = unsafe {
+        let found = unsafe {
             let _ =
                 context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READ);
             let before: &BeforeSession = session.as_impl();
             before.text.take()
         };
-        if let Some(text) = text {
-            self.session.borrow_mut().caret_is_after(&text);
+        if let Some((text, in_word)) = found {
+            self.session.borrow_mut().caret_is_after(&text, in_word);
         }
     }
 
@@ -430,6 +439,8 @@ struct ApplySession {
     action: SessionAction,
     /// Text before the caret that belongs to the word already.
     over: Option<String>,
+    /// The word goes on, but the composition ends with this key.
+    ends_at_once: bool,
     /// Something else than `over` stands before the caret.
     elsewhere: Cell<bool>,
     composition: RefCell<Option<ITfComposition>>,
@@ -452,7 +463,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 // Nothing is left of the word. The next Backspace is for the
                 // host, and Firefox drops it while a composition is open,
                 // even an empty one.
-                SessionAction::Update(t) => (t.clone(), t.is_empty()),
+                SessionAction::Update(t) => (t.clone(), t.is_empty() || self.ends_at_once),
                 SessionAction::Commit(t) => (t.clone(), true),
                 SessionAction::CommitAndRevise(t, _) => (t.clone(), true),
                 SessionAction::Reopen { word, .. } => (word.clone(), false),
@@ -566,30 +577,38 @@ impl ITfEditSession_Impl for ScopeSession_Impl {
 }
 
 /// Read-only edit session: the text just before the caret, as much of it as
-/// tells where a sentence starts. Stays `None` when the host never ran it.
+/// tells where a sentence starts, and whether a letter follows it. Stays `None` when the host never ran it.
 #[implement(ITfEditSession)]
 struct BeforeSession {
     context: ITfContext,
-    text: RefCell<Option<String>>,
+    text: RefCell<Option<(String, bool)>>,
 }
 
 impl ITfEditSession_Impl for BeforeSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        *self.text.borrow_mut() = Some(unsafe { text_before(&self.context, ec) }?);
+        *self.text.borrow_mut() = Some(unsafe { text_at_caret(&self.context, ec) }?);
         Ok(())
     }
 }
 
-unsafe fn text_before(context: &ITfContext, ec: u32) -> Result<String> {
+unsafe fn text_at_caret(context: &ITfContext, ec: u32) -> Result<(String, bool)> {
     const ENOUGH: usize = 32;
     let range = selection(context, ec)?;
+    let next = range.Clone()?;
+    next.Collapse(ec, TF_ANCHOR_END)?;
+    let (mut moved, mut letter, mut count) = (0, [0u16; 1], 0);
+    // A host that says nothing here has nothing here.
+    let _ = next.ShiftEnd(ec, 1, &mut moved, std::ptr::null());
+    let _ = next.GetText(ec, 0, &mut letter, &mut count);
+    let in_word = count == 1 && char::from_u32(letter[0].into()).is_some_and(char::is_alphanumeric);
     range.Collapse(ec, TF_ANCHOR_START)?;
     let mut moved = 0;
     range.ShiftStart(ec, -(ENOUGH as i32), &mut moved, std::ptr::null())?;
     let mut found = [0u16; ENOUGH];
     let mut count = 0;
     range.GetText(ec, 0, &mut found, &mut count)?;
-    Ok(String::from_utf16_lossy(&found[..count as usize]))
+    let before = String::from_utf16_lossy(&found[..count as usize]);
+    Ok((before, in_word))
 }
 
 unsafe fn input_scopes(context: &ITfContext, ec: u32) -> Result<Vec<i32>> {
@@ -809,8 +828,10 @@ impl Tip_Impl {
         };
         match plan {
             KeyPlan::Pass => {
-                // Once per key: the probe may be all we see of it.
-                if probe {
+                // Once per key: some hosts only probe, some never do, and
+                // some do both.
+                let known = self.passed.replace(probe.then_some(vk)) == Some(vk);
+                if probe || !known {
                     if let Ok(mut session) = self.session.try_borrow_mut() {
                         session.pass(key);
                     }
@@ -849,9 +870,10 @@ impl Tip_Impl {
                     self.session.borrow_mut().hold(key);
                     return false;
                 }
-                self.check_sentence_start(context);
+                self.look_before_caret(context);
                 let shown = self.session.borrow().shown();
                 let untouched = self.session.borrow().is_let_go();
+                let looked_up = self.session.borrow().is_looked_up();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().feed(key);
                 if let Some(word) = self.session.borrow_mut().take_restored() {
@@ -860,8 +882,26 @@ impl Tip_Impl {
                 if action == SessionAction::PassThrough {
                     return false;
                 }
-                match self.apply(context, action.clone(), over) {
-                    Applied::Yes => true,
+                // Chats look for the name after `@` in finished text only.
+                let looked_up = (looked_up || self.session.borrow().is_looked_up())
+                    && self.composition.borrow().is_none()
+                    && is_browser(context);
+                if looked_up {
+                    let mut session = self.session.borrow_mut();
+                    if session.leave_to_host(&shown, key, &action) {
+                        return false;
+                    }
+                }
+                self.ends_at_once.set(looked_up);
+                let applied = self.apply(context, action.clone(), over);
+                self.ends_at_once.set(false);
+                match applied {
+                    Applied::Yes => {
+                        if looked_up {
+                            self.session.borrow_mut().let_go();
+                        }
+                        true
+                    }
                     // The word stayed behind: a slow host ends it long after
                     // the click that moved the caret. This key starts anew.
                     Applied::Elsewhere if untouched => {
@@ -897,6 +937,7 @@ impl Tip_Impl {
             sink: self.to_interface(),
             action,
             over,
+            ends_at_once: self.ends_at_once.get(),
             elsewhere: Cell::new(false),
             composition: RefCell::new(self.composition.borrow().clone()),
         }
@@ -1254,6 +1295,14 @@ fn register_machine() -> Result<()> {
         profiles.Register(&CLSID_TIP)?;
         // Each user picks the keyboard up through the installer or Windows
         // settings, so neither profile turns itself on for everyone.
+        // Those of 2.0.2 and before would stand beside them, without a logo.
+        for (langid, old) in [
+            (LANGID_VI_VN, OLD_PROFILE_VI),
+            (LANGID_EN_US, OLD_PROFILE_EN),
+        ] {
+            let old = GUID::from_u128(old);
+            let _ = profiles.RemoveLanguageProfile(&CLSID_TIP, langid, &old);
+        }
         for (langid, profile) in [(LANGID_VI_VN, &PROFILE_VI), (LANGID_EN_US, &PROFILE_EN)] {
             add_profile(&profiles, langid, profile)?;
             profiles.EnableLanguageProfileByDefault(&CLSID_TIP, langid, profile, false)?;

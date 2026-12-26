@@ -53,6 +53,11 @@ EasyKey-Setup.exe (install, update, uninstall)
   and the hook types there. The one exception is a program run as
   administrator while EasyKey is not: the hook cannot see its keys, so the
   TIP types as well as it can.
+- Chats and editors in a browser or Electron show a list of names after `@`,
+  channels after `#`, emoji after `:` and commands after `/`. They look at
+  finished text only, not at a composition. In such a word the host types
+  every key that changes nothing before it, and a mark is a composition that
+  ends with the same key.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
   fields).
@@ -284,8 +289,11 @@ command line), `tools/package.py` (build and sign).
   only means signing again (R-PKG-5).
 
 ### 11.2 Updater
-- Polls the manifest 20 s after startup and every 6 h, GitHub first and
-  then GitLab.
+- Polls the manifest 20 s after startup and every 6 h, on GitHub and on
+  GitLab. The newer answer counts, as a host can be behind. After a failure
+  it looks again in 1, 5 and 30 minutes.
+- A package that is missing, broken or not genuine on one host is fetched from
+  the other; a lost connection gets three rounds.
 - Downloads a newer package, verifies it, then shows the notice. Installs
   on click, after verifying again with the file locked against
   changes until the installer ends.
@@ -303,7 +311,13 @@ command line), `tools/package.py` (build and sign).
 - Verifies sha256 and the signer. `WinVerifyTrust` answers "untrusted
   root" for an intact file with the house certificate; the signer's
   SHA-256 thumbprint must then be one compiled into the shell. On
-  mismatch: delete the file, show the error dialog, change nothing.
+  mismatch: delete the file, try the other host, then show why and change
+  nothing.
+- After the installation the setup program asks the old shell to quit, ends it
+  if it hangs (only `<install folder>\<version>\EasyKey.exe` of this
+  session), starts the new one and waits until it is there.
+- `%LOCALAPPDATA%\EasyKey\update.log` has a line for each step that counts,
+  256 KB at most.
 - If `bad_versions` contains the running version: set `PassThrough=1`,
   stop the hook too, and prompt for the update. The next version, or a
   manifest that no longer lists this one, clears it.

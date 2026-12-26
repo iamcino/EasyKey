@@ -66,7 +66,8 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   `marx`, `maxj`, `majs`, `masfrxjsfrxj`.
   With the dictionary (§4) the last tone key counts, when that gives a
   Vietnamese syllable and the keys are no English word: `masf → mà`,
-  `toansf → toàn`; `cars` stays.
+  `toansf → toàn`; `cars` stays. The letters after the tone may stand
+  between the two: `caafns → cấn`, `vieejst → viết`.
 - `z` after a toned vowel removes the tone and is consumed:
   `masz → ma`. After circumflex, d-stroke or breve it is literal:
   `meez → mêz`, `ddiz → điz`, `mawz → măz`. After an unaccented vowel
@@ -123,21 +124,19 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   it is shown; only Enter and Tab count as a word break. Backspace right
   after `tiếng␠` deletes the space and opens the word again, provided
   the host still has that text before an empty selection.
-- **Re-edit after a committed boundary** (137 rows), starting from `tieengs␠⌫` (`tiếng`):
-  - `s` → `tiêngs`, then space → raw `tieengs ` (same tone repeated →
-    raw).
-  - `f/r/x/j` replace the tone and commit: `tiềng`, `tiểng`, `tiễng`,
-    `tiệng`.
-  - `a/g/1/2/khong` append visually, then space restores raw:
-    `tieengsa`, `tieengsg`, `tieengs1`, `tieengs2`, `tieengskhong`.
-  - A second ⌫ → `tiến`, then `s` → `tiêns`, then space → `tieeng `.
-  - A period boundary behaves the same as space.
-  - 2.0 rule: backspace into a committed word **re-opens** it with its
-    raw key history, and the normal rules then apply. The cases are in
-    `cases-probe.jsonl` (check C-REEDIT).
-  - The 1.x fast-injection rows `tsssss`/`ggggg` are artefacts and are
-    excluded.
-  - VNI re-edit is UNOBSERVED.
+- **Back into a finished word.** Backspace over the space or sign after a
+  word opens it again, with its keys, in Telex and VNI (check C-REEDIT).
+  From `tieengs␠⌫` (`tiếng`):
+  - `f/r/x/j` replace the tone: `tiềng`, `tiểng`, `tiễng`, `tiệng`. The next
+    space keeps that, and the word can be opened once more.
+  - `s` takes the tone away: `tiêngs`. The next space keeps that too.
+  - Other marks change as well: `muons␠⌫o` is `muốn`.
+  - A second ⌫ → `tiến`, then `f` → `tiền`.
+- **At the end of a word with marks** a key that changes one of them does so,
+  although the word was finished before: after a click or an arrow the text
+  service reads what stands before the caret. `tiếng|` and `f` is `tiềng`. A
+  key that would only stand after the word (`tiếng|` and `s`) starts anew,
+  and so does any key after a word without marks (`car|` and `s`).
 
 ### 2.5 Validity and English (smart typing ON)
 - Invalid syllables restore raw ASCII: `hojcs`, `masb/masd/mash/masl/masv`,
@@ -551,8 +550,7 @@ and can be undone. Legacy itself is never changed:
   glass, paper or ink, light or dark. The installer asks for it first, and
   Appearance changes it.
 - **Season:** from 1 December to 6 January a Christmas theme is one more
-  choice, and a Tết theme from two weeks before the lunar new year to a week
-  after it. Afterwards the material from before comes back. An update in the
+  choice, and a Tết theme from 1 December to a week after the lunar new year. Afterwards the material from before comes back. An update in the
   season shows it while it installs and then asks which theme to keep.
 - **Window:** 440 wide, no sidebar. The first page shows and changes the
   mode, the switch keys, the input method and the encoding, and leads to
