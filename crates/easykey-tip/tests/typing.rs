@@ -59,8 +59,12 @@ const CASES: &[(&str, &str, usize)] = &[
     ("%tieengs% a", "TIẾNG a", 0),
 ];
 
-/// WM_SYSTIMER, which Windows names in no header.
-const CARET_BLINK: u32 = 0x118;
+/// The caret blinks by a system timer, for ever. It is no sign that the
+/// box is still busy with the keys, so it must not put off the quiet.
+fn is_caret_blink(message: u32, w_param: usize) -> bool {
+    // WM_SYSTIMER, which Windows has no name for, with the caret's timer.
+    message == 0x0118 && w_param == 0xffff
+}
 
 /// Handles messages until none came for `quiet`. A box that never stops
 /// sending itself messages must not hold the test for ever.
@@ -104,8 +108,7 @@ fn pump_within(quiet: Duration, limit: Duration, escapes: &mut usize) {
             if start.elapsed() > Duration::from_secs(1) {
                 println!("message {:#x} took {:?}", msg.message, start.elapsed());
             }
-            // The caret blinks for as long as the box has the keyboard.
-            if msg.message == CARET_BLINK {
+            if is_caret_blink(msg.message, msg.wParam.0) {
                 continue;
             }
             end = Instant::now() + quiet;
@@ -117,6 +120,14 @@ fn pump_within(quiet: Duration, limit: Duration, escapes: &mut usize) {
         }
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+
+#[test]
+fn only_the_caret_blink_is_no_busy_input() {
+    assert!(is_caret_blink(0x0118, 0xffff));
+    // Another system timer, and a key: both still put off the quiet.
+    assert!(!is_caret_blink(0x0118, 0xfffa));
+    assert!(!is_caret_blink(WM_KEYDOWN, 0xffff));
 }
 
 /// Handles messages for as long as `time`, however many come: a caret that
