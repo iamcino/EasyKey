@@ -8,7 +8,8 @@
       "Chỉ giữ bộ gõ EasyKey trong danh sách bàn phím của Windows.",
       "Gõ tắt chạy cả khi đứng cạnh ngoặc và gạch dưới: {ko}, _ko_.",
       "Bấm z xoá dấu rồi vẫn gõ được dấu khác.",
-      "Kiểm tra và cập nhật ngay từ menu của biểu tượng ở khay."
+      "Kiểm tra và cập nhật ngay từ menu của biểu tượng ở khay.",
+      "Cập nhật chắc chắn hơn: tự thử lại, đổi nơi tải và nói rõ lý do khi lỗi."
     ],
     "en": [
       "After a wrong tone type the right one, even in a finished word.",
@@ -17,7 +18,8 @@
       "Keep only EasyKey in the keyboard list of Windows.",
       "Shortcuts work beside brackets and underscores: {ko}, _ko_.",
       "After z takes a tone away you can type another one.",
-      "Look for a new version and install it from the menu of the tray icon."
+      "Look for a new version and install it from the menu of the tray icon.",
+      "Surer updates: EasyKey tries again, uses the other source and says why when one fails."
     ]
   }
 }

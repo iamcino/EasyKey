@@ -19,6 +19,7 @@
 - Chọn bàn phím US trong Windows thì EasyKey cũng chuyển sang E, chọn lại VIE thì về tiếng Việt.
 - **Cập nhật từ biểu tượng ở khay:** bấm chuột phải, chọn **Kiểm tra cập nhật**. Có bản mới thì cập nhật ngay ở đó.
 - Cửa sổ chính có nút **Cập nhật** khi có bản mới.
+- **Cập nhật chắc chắn hơn:** mất mạng thì tự thử lại, một nơi tải hỏng thì lấy ở nơi kia, bản cũ bị treo thì được đóng hẳn. Lỗi nào cũng nói rõ lý do và có nút **Thử lại**.
 
 ### Về EasyKey
 
@@ -59,6 +60,7 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 - Choose the US keyboard in Windows and EasyKey goes to E as well; choose VIE and it is back in Vietnamese.
 - **Update from the tray icon:** right-click it and choose **Check for updates**. A new version installs from there.
 - The main window has an **Update** button when there is a new version.
+- **Surer updates:** EasyKey tries again after a lost connection, takes the file from the other source when one is broken, and closes an old version that hangs. Every failure says why and has a **Try again** button.
 
 ### About EasyKey
 
