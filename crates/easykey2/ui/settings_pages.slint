@@ -567,20 +567,6 @@ export component SystemPage inherits VerticalLayout {
         }
         RowLine { }
         EasyKeyToggleRow {
-            title: Lang.t("Tự chọn EasyKey làm bàn phím", "Choose EasyKey as the keyboard");
-            subtitle: Lang.t("ENG và VIE của Windows đi theo chế độ gõ", "ENG and VIE of Windows follow the mode");
-            checked <=> root.choose-keyboard;
-            toggled(v) => { root.bool-setting-changed("choose_keyboard", v); }
-        }
-        RowLine { }
-        EasyKeyToggleRow {
-            title: Lang.t("Chỉ giữ bộ gõ EasyKey", "Keep only EasyKey");
-            subtitle: Lang.t("Ẩn bàn phím US và Vietnamese của Windows", "Hides the US and Vietnamese keyboards of Windows");
-            checked <=> root.only-easykey;
-            toggled(v) => { root.bool-setting-changed("only_easykey", v); }
-        }
-        RowLine { }
-        EasyKeyToggleRow {
             title: Lang.t("Hiện icon EasyKey ở khay", "Show the EasyKey icon in the tray");
             subtitle: Lang.t("Khi tắt, mở EasyKey từ Start menu hoặc desktop", "When off, open EasyKey from the Start menu or the desktop");
             checked <=> root.tray-icon;
@@ -591,12 +577,6 @@ export component SystemPage inherits VerticalLayout {
             title: Lang.t("Shortcut trên desktop", "Shortcut on the desktop");
             checked <=> root.on-desktop;
             toggled(v) => { root.bool-setting-changed("on_desktop", v); }
-        }
-        RowLine { }
-        EasyKeyToggleRow {
-            title: Lang.t("Cảnh báo khi bộ gõ khác đang chạy", "Warn when another Vietnamese keyboard runs");
-            checked <=> root.warn-other-ime;
-            toggled(v) => { root.bool-setting-changed("warn_other_ime", v); }
         }
     }
 
@@ -630,6 +610,29 @@ export component SystemPage inherits VerticalLayout {
             subtitle: Lang.t("Khi bạn không dùng máy", "While you are not using the PC");
             checked <=> root.install-updates;
             toggled(v) => { root.bool-setting-changed("install_updates", v); }
+        }
+    }
+
+    Card {
+        title: Lang.t("Bàn phím", "Keyboards");
+        EasyKeyToggleRow {
+            title: Lang.t("Tự chọn EasyKey làm bàn phím", "Choose EasyKey as the keyboard");
+            subtitle: Lang.t("ENG và VIE của Windows đi theo chế độ gõ", "ENG and VIE of Windows follow the mode");
+            checked <=> root.choose-keyboard;
+            toggled(v) => { root.bool-setting-changed("choose_keyboard", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Chỉ giữ bộ gõ EasyKey", "Keep only EasyKey");
+            subtitle: Lang.t("Ẩn bàn phím US và Vietnamese của Windows", "Hides the US and Vietnamese keyboards of Windows");
+            checked <=> root.only-easykey;
+            toggled(v) => { root.bool-setting-changed("only_easykey", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Cảnh báo khi bộ gõ khác đang chạy", "Warn when another Vietnamese keyboard runs");
+            checked <=> root.warn-other-ime;
+            toggled(v) => { root.bool-setting-changed("warn_other_ime", v); }
         }
     }
 
