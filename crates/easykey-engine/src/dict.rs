@@ -142,6 +142,22 @@ static VIETNAMESE_BEFORE_VIETNAMESE: &[&str] = &[
 
 pub fn is_vietnamese_before_vietnamese(keys: &str) -> bool {
     VIETNAMESE_BEFORE_VIETNAMESE.binary_search(&keys).is_ok()
+        || matches!(keys, "did" | "theme" | "there" | "these")
+}
+
+/// `theme này` is about a theme, while `theme vào` is `thêm vào`.
+pub fn is_borrowed_before(keys: &str, next: &str) -> bool {
+    const ABOUT_A_THEME: &[&str] = &[
+        "bị", "bạn", "cũ", "của", "gốc", "hiện", "khác", "kia", "kính", "là", "mặc", "nào", "này",
+        "noel", "nền", "sáng", "sứ", "tối", "tết", "đang", "đen", "đó", "đấy", "đẹp", "ấy",
+    ];
+    keys == "theme" && ABOUT_A_THEME.contains(&next)
+}
+
+/// Words of chats that look like no language, or like English, and yet tell
+/// that the sentence is Vietnamese: `em thêm`, `ko thêm`.
+pub fn is_vietnamese_cue(before: &str) -> bool {
+    matches!(before, "dc" | "em" | "k" | "ko" | "đc")
 }
 
 /// English words with a doubled tone key that are far more common than the

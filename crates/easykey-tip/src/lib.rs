@@ -235,6 +235,19 @@ impl Session {
         self.loose = None;
     }
 
+    /// Will the next word get the capital of a sentence start?
+    pub fn expects_capital(&self) -> bool {
+        self.visible.is_empty() && self.engine.expects_capital()
+    }
+
+    /// The app has `before` in front of the caret. A click may have moved it
+    /// away from where this session typed.
+    pub fn caret_is_after(&mut self, before: &str) {
+        if !easykey_engine::starts_sentence(before) {
+            self.reset();
+        }
+    }
+
     pub fn is_loose(&self) -> bool {
         self.loose.is_some()
     }
@@ -484,6 +497,62 @@ mod tests {
         assert_eq!(
             s.feed(Key::Char(' ')),
             SessionAction::Commit("tiếng ".into())
+        );
+    }
+
+    #[test]
+    fn a_click_into_a_sentence_takes_the_capital_back() {
+        let ctx = Context {
+            sentence_caps: true,
+            ..Default::default()
+        };
+        for (before, expected) in [
+            ("một câu khác ", "gõ"),
+            ("Nhưng ", "gõ"),
+            ("một hai\n", "Gõ"),
+            ("một hai\r", "Gõ"),
+            ("Xong rồi. ", "Gõ"),
+            ("", "Gõ"),
+        ] {
+            let mut s = Session::new(ctx, false);
+            type_str(&mut s, "mootj hai");
+            s.finish(Some(Key::Enter));
+            assert!(s.expects_capital());
+            s.caret_is_after(before);
+            assert_eq!(
+                type_str(&mut s, "gox"),
+                SessionAction::Update(expected.into()),
+                "{before:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn signs_and_short_forms_around_a_word() {
+        let mut s = Session::new(Context::default(), false);
+        s.set_shortcuts(
+            vec![
+                ("ko".to_owned(), "không".to_owned()),
+                ("k/c".to_owned(), "khoảng cách".to_owned()),
+            ]
+            .into(),
+        );
+        type_str(&mut s, "{ko");
+        assert_eq!(
+            s.feed(Key::Char('}')),
+            SessionAction::Commit("{không}".into())
+        );
+        // The composition holds "c" only: what is before it changes apart.
+        type_str(&mut s, " k/c");
+        assert_eq!(
+            s.feed(Key::Char(' ')),
+            SessionAction::CommitAndRevise(
+                " ".into(),
+                Revision {
+                    before: "k/".into(),
+                    after: "khoảng cách".into()
+                }
+            )
         );
     }
 

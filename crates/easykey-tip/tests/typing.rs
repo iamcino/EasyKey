@@ -1392,19 +1392,20 @@ fn firefox_through_the_hook() {
 
 /// The kinds of text field that apps made with Electron use: a plain one, the
 /// message box of a chat (Enter sends), and the one of VS Code (EditContext,
-/// not in old versions). F1 to F3 empty one and put the caret there. The title
+/// not in old versions). F1 to F3 empty one and put the caret there, F4 a page
+/// of notes. A click puts the caret after the fourth sign of these two. The title
 /// tells which, how often that was done, how many compositions there were
 /// since (only a text service has any), and the text. "/" is a new line.
 const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
 <style>
   body { margin: 0 }
-  textarea, div { display: block; box-sizing: border-box; width: 100%; height: 30vh; border: 1px solid; white-space: pre-wrap }
+  textarea, div { display: block; box-sizing: border-box; width: 100%; height: 24vh; border: 1px solid; white-space: pre-wrap }
 </style>
-<textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div>
+<textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div><div id="notes" contenteditable></div>
 <script>
   let field = 0, emptied = 0, composed = 0, sent = "";
   const context = "EditContext" in window ? new EditContext() : null;
-  const written = () => [plain.value, sent + chat.innerText, context?.text ?? ""][field];
+  const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText][field];
   const tell = () => document.title = ["form", field, emptied, composed,
     written().replaceAll("\u00a0", " ").replaceAll("\n", "/")].join("|");
   addEventListener("input", tell);
@@ -1435,24 +1436,30 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
     });
   }
   addEventListener("keydown", e => {
-    const chosen = ["F1", "F2", "F3"].indexOf(e.key);
+    const chosen = ["F1", "F2", "F3", "F4"].indexOf(e.key);
     if (chosen < 0) return;
     e.preventDefault();
     field = chosen;
-    plain.value = chat.textContent = code.textContent = sent = "";
+    plain.value = chat.textContent = code.textContent = notes.textContent = sent = "";
     context?.updateText(0, context.text.length, "");
     context?.updateSelection(0, 0);
-    [plain, chat, code][field].focus();
+    [plain, chat, code, notes][field].focus();
     emptied++;
     composed = 0;
     tell();
+  });
+  addEventListener("click", () => {
+    if (field == 0) plain.setSelectionRange(4, 4);
+    if (field != 3) return;
+    const walk = document.createTreeWalker(notes, NodeFilter.SHOW_TEXT);
+    getSelection().collapse(walk.nextNode(), 4);
   });
   plain.focus();
   tell();
 </script>"#;
 
-/// Types into an app made with Electron, whose program `ELECTRON` names.
-fn run_in_electron(path: &str) {
+/// Starts an app made with Electron, whose program `ELECTRON` names.
+fn start_electron(path: &str) -> Edge {
     let program = std::env::var("ELECTRON").expect("ELECTRON: electron.exe");
     let folder = std::env::temp_dir().join(format!("easykey-electron-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -1478,6 +1485,40 @@ app.whenReady().then(() => new BrowserWindow({ width: 800, height: 600 }).loadFi
     // The first key wakes the text service of a new process.
     type_keys("a");
     pump(Duration::from_secs(3), &mut 0);
+    app
+}
+
+/// Part `at` of the title of the page.
+fn electron_says(at: usize) -> String {
+    let title = title_of(unsafe { GetForegroundWindow() });
+    title.splitn(5, '|').nth(at).unwrap_or("").to_owned()
+}
+
+fn empty_electron_field(key: VIRTUAL_KEY) {
+    let before = electron_says(2);
+    press(key, false);
+    press(key, true);
+    let limit = Instant::now() + Duration::from_secs(20);
+    while electron_says(2) == before && Instant::now() < limit {
+        pump(Duration::from_millis(100), &mut 0);
+    }
+    // On a busy machine the hook waits up to a second to hear what kind of
+    // field this is.
+    pump(Duration::from_millis(900), &mut 0);
+}
+
+/// The text of the field, once it is `expected` or no more is to come.
+fn electron_text(expected: &str) -> String {
+    let limit = Instant::now() + Duration::from_secs(5);
+    while electron_says(4) != expected && Instant::now() < limit {
+        pump(Duration::from_millis(100), &mut 0);
+    }
+    electron_says(4)
+}
+
+fn run_in_electron(path: &str) {
+    let app = start_electron(path);
+    let front = unsafe { GetForegroundWindow() };
     let mut score = Score::default();
     for (field, key) in [("plain", VK_F1), ("chat", VK_F2), ("code", VK_F3)] {
         for (keys, expected) in [
@@ -1489,27 +1530,13 @@ app.whenReady().then(() => new BrowserWindow({ width: 800, height: 600 }).loadFi
             // In the middle of a word: the chat must send all of it.
             ("xin chaof\ntooi teen", "xin chào/tôi tên"),
         ] {
-            let title = || title_of(unsafe { GetForegroundWindow() });
-            let part = |at: usize| title().splitn(5, '|').nth(at).unwrap_or("").to_owned();
             let mut absent = false;
             score.judge(&format!("{path} Electron {field} {keys:?}"), || {
                 back_to(front);
-                let before = part(2);
-                press(key, false);
-                press(key, true);
-                let limit = Instant::now() + Duration::from_secs(20);
-                while part(2) == before && Instant::now() < limit {
-                    pump(Duration::from_millis(100), &mut 0);
-                }
-                // On a busy machine the hook waits up to a second to hear
-                // what kind of field this is.
-                pump(Duration::from_millis(900), &mut 0);
+                empty_electron_field(key);
                 type_keys(keys);
-                let limit = Instant::now() + Duration::from_secs(5);
-                while part(4) != expected && Instant::now() < limit {
-                    pump(Duration::from_millis(100), &mut 0);
-                }
-                let (composed, got) = (part(3), part(4));
+                let got = electron_text(expected);
+                let composed = electron_says(3);
                 absent = field == "code" && got.is_empty();
                 // Only the text service composes; the hook sends letters.
                 let own_path = (composed != "0") == (path == "text service");
@@ -1540,6 +1567,39 @@ fn electron_through_the_text_service() {
 fn electron_through_the_hook() {
     select_us();
     run_in_electron("hook");
+}
+
+/// With capitals at sentence starts: a click after Enter may lead into the
+/// middle of a sentence.
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed, with capitals, and Electron"]
+fn electron_after_a_click() {
+    select_easykey();
+    let app = start_electron("text service");
+    let front = unsafe { GetForegroundWindow() };
+    let mut score = Score::default();
+    for (field, key) in [("plain", VK_F1), ("notes", VK_F4)] {
+        for (click, expected) in [(false, "một hai/Ba "), (true, "một ba hai/")] {
+            score.judge(&format!("Electron {field}, click: {click}"), || {
+                back_to(front);
+                empty_electron_field(key);
+                type_keys("mootj hai\n");
+                if click {
+                    click_into(front);
+                    pump(Duration::from_millis(500), &mut 0);
+                }
+                type_keys("ba ");
+                let got = electron_text(expected);
+                // An editable page may end in one more line.
+                (
+                    got.trim_end_matches('/') == expected.trim_end_matches('/'),
+                    got,
+                )
+            });
+        }
+    }
+    close_edge(app);
+    score.finish();
 }
 
 /// Types into a file in VS Code, whose program `VSCODE` names, and reads what

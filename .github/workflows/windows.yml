@@ -308,6 +308,26 @@ jobs:
         env:
           VSCODE: ${{ runner.temp }}\code\Code.exe
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact vs_code_through_the_text_service
+      - name: Start EasyKey with capitals at sentence starts
+        if: ${{ !cancelled() && contains(env.APPS, 'electron') }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shell = Get-Process EasyKey
+          $path = $shell.Path
+          $shell | Stop-Process
+          $shell | Wait-Process
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{"choose_keyboard":false,"sentence_caps":true}'
+          Start-Process $path -ArgumentList "--tray"
+          Start-Sleep 5
+          Get-Process EasyKey | Format-List Path
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson '{"choose_keyboard":false}'
+      - name: Click into a sentence in Electron
+        timeout-minutes: 4
+        if: ${{ !cancelled() && contains(env.APPS, 'electron') }}
+        env:
+          ELECTRON: ${{ runner.temp }}\new\electron.exe
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact electron_after_a_click
       - name: Type into a 32-bit app
         timeout-minutes: 10
         if: ${{ !cancelled() && contains(env.APPS, 'win32') }}

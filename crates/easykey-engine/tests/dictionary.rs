@@ -337,3 +337,17 @@ fn a_word_goes_on_after_backspace() {
     assert_eq!(typed(Method::Vni, "vie65n<t "), "việt ");
     assert_eq!(typed(Method::Vni, "d9uo7c5<<o7c5 "), "được ");
 }
+
+#[test]
+fn theme_is_read_by_the_words_around_it_in_ev_mode() {
+    for (keys, want) in [
+        ("theme vaof ", "thêm vào "),
+        ("ko theme ", "ko thêm "),
+        ("em theme ", "em thêm "),
+        ("dark theme ", "dark theme "),
+        ("add theme ", "add theme "),
+        ("ddoori theme ", "đổi theme "),
+    ] {
+        assert_eq!(typed(Mode::Ev, keys), want, "{keys}");
+    }
+}
