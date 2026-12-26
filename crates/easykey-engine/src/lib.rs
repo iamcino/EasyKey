@@ -2686,9 +2686,18 @@ impl Engine {
         let name = first.is_some_and(|i| {
             self.raw[i].is_uppercase() && self.raw[i + 1..].iter().any(|c| c.is_lowercase())
         });
+        if keys == "theme" && dict::is_about_a_theme(&self.word_before()) {
+            return false;
+        }
         match self.previous {
             Some(Lang::Vi) => !name && dict::is_late_vietnamese(keys, &self.word_before()),
-            Some(Lang::En) => false,
+            Some(Lang::En) => {
+                self.ctx.mode == Mode::V
+                    && !name
+                    && keys == "theme"
+                    && dict::takes_more(&self.word_before())
+                    && !self.is_english_sentence()
+            }
             // Nothing tells the language yet. Who chose V means Vietnamese,
             // the more so when marks may stand anywhere.
             None if self.ctx.mode == Mode::Ev => {
@@ -2702,6 +2711,15 @@ impl Engine {
                         || (self.ctx.free_mark && !name && dict::is_late_vietnamese(keys, "")))
             }
         }
+    }
+
+    /// Is there an English word before the word before this one?
+    fn is_english_sentence(&self) -> bool {
+        let text: String = self.doc[..self.word_start].iter().collect();
+        let mut words = text.split_whitespace().rev().skip(1);
+        words.next().is_some_and(|word| {
+            word.chars().all(char::is_alphabetic) && dict::is_english(&word.to_lowercase())
+        })
     }
 
     /// The word before this one in lower case, if one space is between them.

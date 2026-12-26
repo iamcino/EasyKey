@@ -160,6 +160,28 @@ pub fn is_vietnamese_cue(before: &str) -> bool {
     matches!(before, "dc" | "em" | "k" | "ko" | "đc")
 }
 
+/// Words before `theme` that make it the look of a program.
+pub fn is_about_a_theme(before: &str) -> bool {
+    matches!(
+        before,
+        "css" | "custom" | "dark" | "default" | "diện" | "light" | "my" | "new" | "this" | "đổi"
+    )
+}
+
+/// English words that Vietnamese sentences use, and that `thêm` follows far
+/// more often than `theme` does where Vietnamese is typed: `add thêm`,
+/// `test thêm`. Not `dark`, `change` or `default`.
+pub fn takes_more(before: &str) -> bool {
+    const TAKE_MORE: &[&str] = &[
+        "add", "app", "ask", "backup", "book", "build", "buy", "call", "chat", "check", "code",
+        "comment", "copy", "file", "fix", "follow", "help", "import", "invite", "join", "like",
+        "list", "log", "mail", "mix", "note", "order", "paste", "ping", "post", "print", "review",
+        "save", "scan", "search", "send", "set", "share", "ship", "support", "tag", "team", "test",
+        "train", "try", "up", "update", "upload", "user", "view",
+    ];
+    TAKE_MORE.contains(&before)
+}
+
 /// English words with a doubled tone key that are far more common than the
 /// word with one: `loss` is not meant as `los`.
 pub fn is_doubled(keys: &str) -> bool {

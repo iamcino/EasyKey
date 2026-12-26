@@ -445,7 +445,10 @@ smart typing is on, outside E mode and password fields.
     Vietnamese with no word before them too, and at once: `theme → thêm`,
     `these → thế`, `there → thể`, `did → đi`. With free mark placement on, V
     mode does so for the whole list at the word break. After an English word
-    they stay English: `change theme`. In EV mode with no language settled
+    they stay English: `change theme`. Two things hold for `theme` alone: in V
+    mode it is `thêm` after English words that Vietnamese sentences borrow
+    (`test thêm`, `add thêm`), unless the sentence is English before that, and
+    `dark theme` or `đổi theme` stays in every mode. In EV mode with no language settled
     yet, chat shorthand (`ko`, `đc`, `k`, `em`) and a word that is Vietnamese
     without doubt are enough: `ko theme → ko thêm`, `theme vaof → thêm vào`.
 - (d) A tone typed before the final (§2.2) is accepted for every
