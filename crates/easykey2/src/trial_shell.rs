@@ -10,8 +10,8 @@
 use crate::settings::{ColorMode, Encoding, InputMethod, Mode, Settings, SettingsStore, UiLanguage};
 use crate::{look, ShellState};
 use easykey_ui_slint::{
-    apply_glass_backdrop, apply_os_prefs, filter_pairs, press_key, set_colours, set_tray_colours,
-    snap_on, step_animation, windows_text_scale, ShortcutPair as TrialPair,
+    apply_glass_backdrop, apply_os_prefs, filter_pairs, press_key, press_row, set_colours,
+    set_tray_colours, snap_on, step_animation, windows_text_scale, ShortcutPair as TrialPair,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 pub use easykey_ui_slint::TrialPaint;
@@ -273,6 +273,17 @@ pub fn wire_trial_settings<S: SettingsStore + 'static>(
     convert: TrialConvertCell,
 ) {
     let anim: Rc<slint::Timer> = Rc::new(slint::Timer::default());
+    {
+        let (weak, draw, paint, anim) = (ui.as_weak(), draw.clone(), paint.clone(), anim.clone());
+        ui.on_row_pressed(move |index| {
+            press_row(&mut draw.borrow_mut(), index.max(0) as usize);
+            paint.mark_dirty();
+            if let Some(ui) = weak.upgrade() {
+                ui.window().request_redraw();
+                kick_animation(&anim, weak.clone(), draw.clone(), paint.clone());
+            }
+        });
+    }
     {
         let (shell, weak, draw, paint, applied, anim) = (shell.clone(), ui.as_weak(), draw.clone(), paint.clone(), on_applied.clone(), anim.clone());
         ui.on_int_setting_changed(move |key, value| {

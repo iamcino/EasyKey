@@ -80,7 +80,9 @@ component RowBtn inherits Rectangle {
     in property <color> ink;
     in property <color> ink2;
     in property <float> text-scale: 1.0;
+    in property <int> row-index: -1;
     callback picked();
+    callback pressed-down(int);
     height: 44px;
     accessible-role: button;
     accessible-label: root.label + " " + root.value;
@@ -106,7 +108,12 @@ component RowBtn inherits Rectangle {
         Text { text: root.value; color: root.ink2; font-size: 13px * root.text-scale; vertical-alignment: center; }
         Text { text: ">"; color: root.ink2; font-size: 14px * root.text-scale; vertical-alignment: center; }
     }
-    TouchArea { clicked => { root.picked(); } }
+    TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.pressed-down(root.row-index); }
+        }
+        clicked => { root.picked(); }
+    }
 }
 
 component ChoiceBtn inherits Rectangle {
@@ -173,6 +180,7 @@ export component SettingsWindow inherits Window {
     callback game-chat(bool);
     callback word-restored(string);
     callback tray-action(int);
+    callback row-pressed(int);
     callback open-convert();
     callback close-window();
     changed page => { root.page-changed(root.page); }
@@ -203,9 +211,9 @@ export component SettingsWindow inherits Window {
     // Header (text only; the card under it is core-drawn). On a sub-page
     // the Back control owns the left of the header, so the title starts
     // after it instead of under it.
-    Text { x: root.page != 0 ? 92px : 20px; y: 14px; text: "EasyKey"; color: root.ink; font-size: 18px; font-weight: 700; }
+    Text { x: root.page != 0 ? 92px : 20px; y: 14px; text: "EasyKey"; color: root.ink; font-size: 18px * root.text-scale; font-weight: 700; }
     Text {
-        x: root.page != 0 ? 92px : 20px; y: 38px; color: root.ink2; font-size: 12px;
+        x: root.page != 0 ? 92px : 20px; y: 14px + 24px * root.text-scale; color: root.ink2; font-size: 12px * root.text-scale;
         text: root.page == 1 ? (root.en ? "Shortcuts" : "Gõ tắt")
             : root.page == 3 ? (root.en ? "Appearance" : "Giao diện")
             : (root.en ? "Typing" : "Gõ tiếng Việt");
@@ -264,11 +272,11 @@ export component SettingsWindow inherits Window {
             KeyBtn { width: 128px; label: "EV"; sub: root.en ? "Mixed" : "Anh-Việt"; selected: root.mode == 1; ink: root.ink; ink2: root.ink2; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.mode = 1; root.int-setting-changed("mode", 1); } }
             KeyBtn { width: 128px; label: "E"; sub: root.en ? "English" : "Tiếng Anh"; selected: root.mode == 2; ink: root.ink; ink2: root.ink2; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.mode = 2; root.int-setting-changed("mode", 2); } }
         }
-        RowBtn { label: root.en ? "Input method" : "Kiểu gõ"; value: root.methods[root.input-method]; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; picked => { root.input-method = mod(root.input-method + 1, 3); root.int-setting-changed("input-method", root.input-method); } }
-        RowBtn { label: root.en ? "Encoding" : "Bảng mã"; value: root.encodings[root.encoding]; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; picked => { root.encoding = mod(root.encoding + 1, 3); root.int-setting-changed("encoding", root.encoding); } }
-        RowBtn { label: root.en ? "Shortcuts" : "Gõ tắt"; value: "" + root.shortcut-pairs.length; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; picked => { root.page = 1; } }
-        RowBtn { label: root.en ? "Convert text" : "Chuyển mã"; value: ""; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; picked => { root.open-convert(); } }
-        RowBtn { label: root.en ? "Appearance" : "Giao diện"; value: root.material-names[root.material]; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; picked => { root.page = 3; } }
+        RowBtn { label: root.en ? "Input method" : "Kiểu gõ"; value: root.methods[root.input-method]; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; row-index: 0; pressed-down(idx) => { root.row-pressed(idx); } picked => { root.input-method = mod(root.input-method + 1, 3); root.int-setting-changed("input-method", root.input-method); } }
+        RowBtn { label: root.en ? "Encoding" : "Bảng mã"; value: root.encodings[root.encoding]; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; row-index: 1; pressed-down(idx) => { root.row-pressed(idx); } picked => { root.encoding = mod(root.encoding + 1, 3); root.int-setting-changed("encoding", root.encoding); } }
+        RowBtn { label: root.en ? "Shortcuts" : "Gõ tắt"; value: "" + root.shortcut-pairs.length; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; row-index: 2; pressed-down(idx) => { root.row-pressed(idx); } picked => { root.page = 1; } }
+        RowBtn { label: root.en ? "Convert text" : "Chuyển mã"; value: ""; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; row-index: 3; pressed-down(idx) => { root.row-pressed(idx); } picked => { root.open-convert(); } }
+        RowBtn { label: root.en ? "Appearance" : "Giao diện"; value: root.material-names[root.material]; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; row-index: 4; pressed-down(idx) => { root.row-pressed(idx); } picked => { root.page = 3; } }
     }
 
     if root.page == 1: VerticalLayout {
@@ -406,6 +414,7 @@ export component TrayWindow inherits Window {
     in property <[string]> switch-keys: ["Alt", "Z"];
     in property <string> new-version: "";
     callback mode-chosen(int);
+    callback row-pressed(int);
     callback open-window();
     callback open-convert();
     callback dismissed();
@@ -422,14 +431,14 @@ export component TrayWindow inherits Window {
 
     Image { x: 0px; y: 0px; width: 368px; height: 300px; source: root.core-image; }
     // Fixed positions match the core-drawn items in ShellState::items().
-    Text { x: 40px; y: 40px; text: root.en ? "Typing mode" : "Chế độ gõ"; color: root.ink; font-size: 14px; font-weight: 600; }
+    Text { x: 40px; y: 40px; text: root.en ? "Typing mode" : "Chế độ gõ"; color: root.ink; font-size: 14px * root.text-scale; font-weight: 600; }
     KeyBtn { x: 40px; y: 88px; width: 88px; label: "V"; sub: " "; selected: root.mode == 0; ink: root.ink; ink2: root.ink2; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.mode-chosen(0); } }
     KeyBtn { x: 136px; y: 88px; width: 88px; label: "EV"; sub: " "; selected: root.mode == 1; ink: root.ink; ink2: root.ink2; on-ink: root.on-ink; text-scale: root.text-scale; visible: !root.only-two-modes; picked => { root.mode-chosen(1); } }
     KeyBtn { x: 232px; y: 88px; width: 88px; label: "E"; sub: " "; selected: root.mode == 2; ink: root.ink; ink2: root.ink2; on-ink: root.on-ink; text-scale: root.text-scale; picked => { root.mode-chosen(2); } }
-    if root.note != "": Text { x: 40px; y: 148px; width: 288px; text: root.note; color: root.ink2; font-size: 12px; wrap: word-wrap; }
-    if root.new-version != "": Rectangle { x: 40px; y: 148px; width: 288px; height: 28px; accessible-role: button; accessible-label: root.en ? "Update now" : "Cập nhật ngay"; TouchArea { clicked => { root.update-now(); } } Text { text: (root.en ? "Update: " : "Bản mới: ") + root.new-version; color: root.ink; font-size: 12px; vertical-alignment: center; } }
-    RowBtn { x: 40px; y: 160px; width: 288px; label: root.en ? "Convert text" : "Chuyển mã"; value: ""; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; picked => { root.open-convert(); } }
-    RowBtn { x: 40px; y: 212px; width: 288px; label: root.en ? "Open EasyKey" : "Mở EasyKey"; value: root.method; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; picked => { root.open-window(); } }
+    if root.note != "": Text { x: 40px; y: 148px; width: 288px; text: root.note; color: root.ink2; font-size: 12px * root.text-scale; wrap: word-wrap; }
+    if root.new-version != "": Rectangle { x: 40px; y: 148px; width: 288px; height: 28px; accessible-role: button; accessible-label: root.en ? "Update now" : "Cập nhật ngay"; TouchArea { clicked => { root.update-now(); } } Text { text: (root.en ? "Update: " : "Bản mới: ") + root.new-version; color: root.ink; font-size: 12px * root.text-scale; vertical-alignment: center; } }
+    RowBtn { x: 40px; y: 160px; width: 288px; label: root.en ? "Convert text" : "Chuyển mã"; value: ""; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; row-index: 0; pressed-down(idx) => { root.row-pressed(idx); } picked => { root.open-convert(); } }
+    RowBtn { x: 40px; y: 212px; width: 288px; label: root.en ? "Open EasyKey" : "Mở EasyKey"; value: root.method; ink: root.ink; ink2: root.ink2; text-scale: root.text-scale; row-index: 1; pressed-down(idx) => { root.row-pressed(idx); } picked => { root.open-window(); } }
 }
 
 

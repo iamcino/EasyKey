@@ -292,6 +292,11 @@ pub struct ShellState {
     pub on: [f32; 3],
     pub press: [f32; 3],
     pub glow: [f32; 3],
+    /// Touch reaction for the five settings rows (UX-STATE-01): press and
+    /// glow per row, stepped by `step_animation` like the mode keys. The
+    /// tray panel reuses rows 0..2 for its two rows.
+    pub row_press: [f32; 5],
+    pub row_glow: [f32; 5],
     /// Windows High Contrast is on, with its colours as RGB.
     pub high_contrast: bool,
     pub hc_highlight: [u8; 3],
@@ -302,7 +307,7 @@ pub struct ShellState {
 
 impl Default for ShellState {
     fn default() -> Self {
-        Self { mode: 0, material: 0, dark: false, color_mode: 0, ui_language: 0, text_scale: 1.0, page: 0, shortcut_rows: 0, tray: false, on: [1.0, 0.0, 0.0], press: [0.0; 3], glow: [0.0; 3], high_contrast: false, hc_highlight: [0; 3], hc_highlight_text: [0; 3], hc_text: [0; 3], hc_gray: [0; 3] }
+        Self { mode: 0, material: 0, dark: false, color_mode: 0, ui_language: 0, text_scale: 1.0, page: 0, shortcut_rows: 0, tray: false, on: [1.0, 0.0, 0.0], press: [0.0; 3], glow: [0.0; 3], row_press: [0.0; 5], row_glow: [0.0; 5], high_contrast: false, hc_highlight: [0; 3], hc_highlight_text: [0; 3], hc_text: [0; 3], hc_gray: [0; 3] }
     }
 }
 
@@ -370,8 +375,19 @@ impl ShellState {
                 k.glow = self.glow[i];
                 v.push(([40.0 + i as f32 * 96.0, 88.0], k));
             }
-            v.push(([40.0, 160.0], self.surf(Part::Card, 288.0, 44.0, 20)));
-            v.push(([40.0, 212.0], self.surf(Part::Card, 288.0, 44.0, 21)));
+            for (r, y) in [160.0, 212.0].iter().enumerate() {
+                // A pressed row sinks to a Well: Paper's card ignores
+                // press/glow/on, so the part change is its reaction.
+                let part = if self.row_press[r] > 0.001 { Part::Well } else { Part::Card };
+                let mut row = self.surf(part, 288.0, 44.0, 20 + r as u32);
+                // `on` carries the spread from the touch: Paper's card
+                // ignores press/glow, so the spread is what shows there.
+                row.on = self.row_press[r];
+                row.press = self.row_press[r];
+                row.glow = self.row_glow[r];
+                row.touch = (144.0, 22.0);
+                v.push(([40.0, *y], row));
+            }
             return v;
         }
         let mut v = vec![([20.0, 404.0], self.scene())];
@@ -431,7 +447,13 @@ impl ShellState {
                 v.push(([20.0 + i as f32 * 136.0, 64.0], k));
             }
             for r in 0..5 {
-                v.push(([20.0, 128.0 + r as f32 * 52.0], self.surf(Part::Card, 400.0, 44.0, 20 + r as u32)));
+                let part = if self.row_press[r] > 0.001 { Part::Well } else { Part::Card };
+                let mut row = self.surf(part, 400.0, 44.0, 20 + r as u32);
+                row.on = self.row_press[r];
+                row.press = self.row_press[r];
+                row.glow = self.row_glow[r];
+                row.touch = (200.0, 22.0);
+                v.push(([20.0, 128.0 + r as f32 * 52.0], row));
             }
         } else {
             v.push(([20.0, 64.0], self.surf(Part::Card, 400.0, 324.0, 30)));
@@ -512,6 +534,15 @@ pub fn press_key(state: &mut ShellState, index: usize) {
     }
 }
 
+/// Start the touch reaction on one settings row (0..5 on the main page,
+/// 0..2 on the tray panel). Out-of-range rows do nothing.
+pub fn press_row(state: &mut ShellState, index: usize) {
+    if index < state.row_press.len() {
+        state.row_press[index] = 1.0;
+        state.row_glow[index] = 1.0;
+    }
+}
+
 /// Advance `on`/`press`/`glow` by one tick, using the current material's
 /// theme times. Returns true when the lit key has settled on the mode.
 /// This is the one animation rule shared by the standalone shell and by
@@ -538,6 +569,21 @@ pub fn step_animation(state: &mut ShellState, tick_ms: f32, reduced: bool) -> bo
     if reduced {
         state.press = [0.0; 3];
         state.glow = [0.0; 3];
+    }
+    // Rows react with the same decay as the mode keys; the reaction is
+    // still running (not settled) while any row press/glow is visible.
+    let decay = tick_ms / 16.0;
+    for i in 0..state.row_press.len() {
+        if reduced {
+            state.row_press[i] = 0.0;
+            state.row_glow[i] = 0.0;
+        } else {
+            state.row_press[i] = (state.row_press[i] - 0.1 * decay).max(0.0);
+            state.row_glow[i] = (state.row_glow[i] - 0.02 * decay).max(0.0);
+            if state.row_press[i] > 0.001 || state.row_glow[i] > 0.001 {
+                settled = false;
+            }
+        }
     }
     settled
 }
@@ -586,6 +632,14 @@ pub fn pixels_to_image(pixels: &Pixels) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
+/// Whether the 16 ms CPU-fallback timer may run: only while the window
+/// is visible and there is something to paint (a dirty frame, or a GPU
+/// painter still being waited on). Hidden or settled means the timer
+/// stops; `TrialPaint::mark_dirty` starts it again on the next change.
+pub fn cpu_timer_should_run(visible: bool, dirty: bool, waiting_for_gpu: bool) -> bool {
+    visible && (dirty || waiting_for_gpu)
+}
+
 /// GPU painter for one SettingsWindow, with CPU fallback and rest state.
 ///
 /// Timing honesty: `started` must be the process-start instant held by the
@@ -606,7 +660,8 @@ pub struct TrialPaint {
     has_image: Rc<Cell<bool>>,
     gpu_waiting: Rc<Cell<bool>>,
     gpu_failed: Rc<Cell<bool>>,
-    fallback_timer: Rc<RefCell<Option<slint::Timer>>>,
+    fallback_timer: Rc<RefCell<Option<Rc<slint::Timer>>>>,
+    fallback_tick: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
 }
 
 impl TrialPaint {
@@ -622,10 +677,24 @@ impl TrialPaint {
             gpu_waiting: Rc::new(Cell::new(false)),
             gpu_failed: Rc::new(Cell::new(false)),
             fallback_timer: Rc::new(RefCell::new(None)),
+            fallback_tick: Rc::new(RefCell::new(None)),
         }
     }
     pub fn mark_dirty(&self) {
         self.dirty.set(true);
+        // Restart the CPU-fallback timer if it stopped at rest or while
+        // hidden; on the GPU path there is no fallback timer to start.
+        if let (Some(timer), Some(tick)) =
+            (self.fallback_timer.borrow().clone(), self.fallback_tick.borrow().clone())
+        {
+            if !timer.running() {
+                timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || tick());
+            }
+        }
+    }
+    /// True while the CPU-fallback timer is running (test/bench evidence).
+    pub fn fallback_running(&self) -> bool {
+        self.fallback_timer.borrow().as_ref().is_some_and(|t| t.running())
     }
     /// True while a GPU painter exists but its programs are not ready yet.
     pub fn waiting_for_gpu(&self) -> bool {
@@ -738,16 +807,26 @@ impl TrialPaint {
         if result.is_err() {
             // The software renderer has no rendering notifier: it reports
             // `Unsupported` and nothing would ever call `paint_now` again
-            // after the first frame. Poll `dirty` instead; `paint_now`
-            // returns at once when nothing changed, so at rest this timer
-            // paints nothing and counts no frames.
+            // after the first frame. Poll `dirty` instead, but stop the
+            // 16 ms timer when the window is hidden or nothing changed
+            // (`cpu_timer_should_run`); `mark_dirty` restarts it.
             let weak = ui.as_weak();
             let (me, st) = (self.clone(), state.clone());
-            let timer = slint::Timer::default();
-            timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
-                let Some(ui) = weak.upgrade() else { return };
+            let timer = Rc::new(slint::Timer::default());
+            let tick_timer = timer.clone();
+            let tick: Rc<dyn Fn()> = Rc::new(move || {
+                let Some(ui) = weak.upgrade() else {
+                    tick_timer.stop();
+                    return;
+                };
+                if !cpu_timer_should_run(ui.window().is_visible(), me.dirty.get(), me.gpu_waiting.get()) {
+                    tick_timer.stop();
+                    return;
+                }
                 me.paint_now(&ui, &st);
             });
+            *self.fallback_tick.borrow_mut() = Some(tick.clone());
+            timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || tick());
             *self.fallback_timer.borrow_mut() = Some(timer);
             if std::env::var_os("EK_TRIAL_FRAMES").is_some() {
                 println!("easykey-ui-slint: rendering notifier unsupported, CPU repaint timer started");
@@ -988,6 +1067,69 @@ mod tests {
         press_key(&mut s, 1);
         assert!(step_animation(&mut s, 16.0, reduced));
         assert_eq!(s.on, [0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn row_touch_reaction_changes_the_row_picture_and_decays() {
+        // UX-STATE-01: pressing a row must change its core-drawn card and
+        // then settle back to the resting picture, on every material.
+        for material in 0..4 {
+            let base = ShellState { material, ..ShellState::default() };
+            let resting = render_cpu(&base, 1.0);
+            let mut pressed = base;
+            press_row(&mut pressed, 1);
+            assert_eq!(pressed.row_press[1], 1.0);
+            assert_ne!(render_cpu(&pressed, 1.0).data, resting.data, "material {material}");
+            // Still running after one tick, settled well within 2 s.
+            assert!(!step_animation(&mut pressed, 16.0, false), "material {material}");
+            let mut settled = false;
+            for _ in 0..120 {
+                if step_animation(&mut pressed, 16.0, false) { settled = true; break; }
+            }
+            assert!(settled, "material {material}");
+            assert_eq!(pressed.row_press, [0.0; 5]);
+            assert_eq!(render_cpu(&pressed, 1.0).data, resting.data, "material {material}");
+            // Tray rows reuse rows 0..2 and react the same way.
+            let mut tray = ShellState { material, tray: true, ..ShellState::default() };
+            let tray_rest = render_cpu(&tray, 1.0);
+            press_row(&mut tray, 0);
+            assert_ne!(render_cpu(&tray, 1.0).data, tray_rest.data, "tray material {material}");
+        }
+        // Out-of-range rows are ignored, reduced motion clears at once.
+        let mut s = ShellState::default();
+        press_row(&mut s, 9);
+        assert_eq!(s.row_press, [0.0; 5]);
+        press_row(&mut s, 2);
+        assert!(step_animation(&mut s, 16.0, true));
+        assert_eq!(s.row_press, [0.0; 5]);
+    }
+
+    #[test]
+    fn cpu_timer_runs_only_when_visible_with_work_to_do() {
+        assert!(cpu_timer_should_run(true, true, false));
+        assert!(cpu_timer_should_run(true, false, true));
+        assert!(!cpu_timer_should_run(true, false, false), "idle: stop");
+        assert!(!cpu_timer_should_run(false, true, false), "hidden: stop");
+        assert!(!cpu_timer_should_run(false, false, true), "hidden: stop");
+    }
+
+    #[test]
+    fn text_scale_applies_outside_the_appearance_page() {
+        // 150% text is a Slint font-size contract: the header and tray
+        // texts (outside page 3) must scale with `text-scale` too.
+        let slint = include_str!("../ui/app.slint");
+        let line_with = |needle: &str| {
+            slint.lines().find(|l| l.contains(needle)).unwrap_or_else(|| panic!("missing {needle}"))
+        };
+        assert!(line_with("text: \"EasyKey\"").contains("18px * root.text-scale"));
+        assert!(line_with("\"Typing mode\"").contains("14px * root.text-scale"));
+        assert!(line_with("root.note").contains("12px * root.text-scale"));
+        // No fixed-size font is left anywhere in the file.
+        for line in slint.lines() {
+            if line.contains("font-size:") {
+                assert!(line.contains("text-scale"), "unscaled font: {line}");
+            }
+        }
     }
 
     #[test]

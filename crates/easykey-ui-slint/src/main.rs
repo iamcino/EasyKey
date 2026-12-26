@@ -3,9 +3,9 @@
 //! changes are only printed, so the shell can be measured on its own.
 
 use easykey_ui_slint::{
-    apply_glass_backdrop, apply_os_prefs, filter_pairs, pixels_to_image, press_key, reduced_motion,
-    render_cpu, set_colours, set_tray_colours, step_animation, windows_text_scale, write_png,
-    SettingsWindow, ShellState, ShortcutPair, TrayWindow, TrialPaint,
+    apply_glass_backdrop, apply_os_prefs, filter_pairs, pixels_to_image, press_key, press_row,
+    reduced_motion, render_cpu, set_colours, set_tray_colours, step_animation, windows_text_scale,
+    write_png, SettingsWindow, ShellState, ShortcutPair, TrayWindow, TrialPaint,
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -119,6 +119,17 @@ fn run_settings(
         }
     };
 
+    {
+        let st = state.clone();
+        let ui_w = ui.as_weak();
+        let kick2 = kick.clone();
+        ui.on_row_pressed(move |index| {
+            press_row(&mut st.borrow_mut(), index.max(0) as usize);
+            if let Some(ui) = ui_w.upgrade() {
+                kick2(&ui);
+            }
+        });
+    }
     {
         let (st, di) = (state.clone(), dirty.clone());
         let ui_w = ui.as_weak();
@@ -326,6 +337,28 @@ fn run_tray(
             easykey_ui_slint::snap_on(&mut s);
             drop(s);
             redraw();
+        });
+    }
+    {
+        let st = state.clone();
+        let redraw = redraw.clone();
+        let weak = panel.as_weak();
+        panel.on_row_pressed(move |index| {
+            press_row(&mut st.borrow_mut(), index.max(0) as usize);
+            // Step the reaction like the main window until it settles.
+            let timer = Rc::new(slint::Timer::default());
+            let tick = timer.clone();
+            let (st2, redraw2, weak2) = (st.clone(), redraw.clone(), weak.clone());
+            timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
+                let reduced = reduced_motion();
+                let settled = step_animation(&mut st2.borrow_mut(), 16.0, reduced);
+                redraw2();
+                if settled {
+                    tick.stop();
+                }
+                let _ = &weak2;
+            });
+            std::mem::forget(timer);
         });
     }
     panel.on_open_window(|| println!("open-window"));
