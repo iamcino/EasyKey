@@ -274,8 +274,8 @@ pub fn legacy_running_text(settings: &Settings) -> String {
     )
 }
 
-/// The name of an app without what some files write after it: "Yeager" for
-/// "Yeager - Modern Windows Network Optimization".
+/// The name of an app without what some files write after it: "Paint" for
+/// "Paint - A Program to Draw and to Change Pictures".
 fn short_name(title: &str) -> String {
     const LONGEST: usize = 24;
     let name = [" - ", " – ", " — ", " | ", ": "]
@@ -1671,10 +1671,7 @@ mod tests {
     fn the_name_of_an_app_is_short() {
         for (title, name) in [
             ("Google Chrome", "Google Chrome"),
-            (
-                "Yeager - Modern Windows Network Optimization & Transport Resilience Platform",
-                "Yeager",
-            ),
+            ("Paint - A Program to Draw and to Change Pictures", "Paint"),
             ("7-Zip File Manager", "7-Zip File Manager"),
             ("Paint: a program to draw", "Paint"),
             (" - ", "-"),
