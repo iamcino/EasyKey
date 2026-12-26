@@ -16,6 +16,8 @@ where
     let material = ui.global::<Material>();
     if !material.get_bound() {
         cino_ui::bind_materials!(ui.global::<Material>());
+        #[cfg(feature = "ui-slint-trial")]
+        crate::on_card::bind(ui);
         let logo = ui.global::<Logo>();
         let (marks, tiles) = (logo.get_marks(), logo.get_tiles());
         logo.on_at(move |kind, dark, tile, side| {

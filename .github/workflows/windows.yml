@@ -32,6 +32,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   changes:
+    # A trial of the windows changes nothing that types; `ui-trial` tests it.
+    if: ${{ !startsWith(github.head_ref, 'trial/') }}
     runs-on: ubuntu-latest
     outputs:
       apps: ${{ steps.look.outputs.apps }}
@@ -97,6 +99,8 @@ jobs:
           echo "installer=$there" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
   windows:
+    # A trial of the windows changes nothing that types; `ui-trial` tests it.
+    if: ${{ !startsWith(github.head_ref, 'trial/') }}
     runs-on: windows-latest
     timeout-minutes: 45
     env:

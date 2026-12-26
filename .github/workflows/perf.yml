@@ -17,6 +17,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   engine-perf:
+    # A trial of the windows changes nothing that types; `ui-trial` tests it.
+    if: ${{ !startsWith(github.head_ref, 'trial/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

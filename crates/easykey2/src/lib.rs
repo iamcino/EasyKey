@@ -16,6 +16,8 @@ pub mod marks;
 pub mod notice;
 #[cfg(windows)]
 pub mod notice_win;
+#[cfg(feature = "ui-slint-trial")]
+pub mod on_card;
 pub mod password;
 #[cfg(windows)]
 pub mod password_win;

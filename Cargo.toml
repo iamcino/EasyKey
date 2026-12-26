@@ -6,6 +6,8 @@ exclude = ["crates/icu-segmenter-data"]
 # Asian word lists; see tools/trim_icu_data.py.
 [patch.crates-io]
 icu_segmenter_data = { path = "crates/icu-segmenter-data" }
+# For the trial `ui-slint-trial` only; a release takes Cino UI from crates.io.
+cino-ui = { git = "https://github.com/iamcino/Cino-UI", rev = "f6829fc0cf037a420077da1151f62269eb184f03" }
 
 [workspace.package]
 version = "2.1.0"

@@ -1,0 +1,75 @@
+name: ui-trial
+# The windows drawn by the graphics card, on trial. Only what has to do with
+# the windows: nothing here types.
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "crates/easykey2/**"
+      - "Cargo.*"
+      - ".github/workflows/ui-trial.yml"
+permissions:
+  contents: read
+concurrency:
+  group: ui-trial-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    if: startsWith(github.head_ref, 'trial/')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        features: ["", "ui-slint-trial"]
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests of the app
+        run: cargo test --locked -p easykey2 --features "${{ matrix.features }}"
+  # What to run on a computer with a real card: the runner has none.
+  build:
+    if: startsWith(github.head_ref, 'trial/')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: as-released
+            features: ""
+          - name: trial
+            features: ui-slint-trial
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: The app
+        run: cargo build --locked --release -p easykey2 --bin easykey2 --features "${{ matrix.features }}"
+      - name: What measures
+        if: matrix.name == 'trial'
+        run: cargo build --locked --release -p easykey2 --example ui_trial --features ui-slint-trial
+      - name: Put together
+        shell: pwsh
+        run: |
+          $null = New-Item -ItemType Directory out
+          Copy-Item target/release/easykey2.exe out/
+          if (Test-Path target/release/examples/ui_trial.exe) { Copy-Item target/release/examples/ui_trial.exe out/ }
+          Get-ChildItem out | ForEach-Object { "{0}: {1:n0} bytes" -f $_.Name, $_.Length }
+      # The computed card of Windows: this says that it runs, not how fast.
+      - name: Try what measures
+        if: matrix.name == 'trial'
+        env:
+          WGPU_BACKEND: dx12
+        timeout-minutes: 5
+        run: out/ui_trial.exe paper 1 0
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: easykey-${{ matrix.name }}
+          path: out
