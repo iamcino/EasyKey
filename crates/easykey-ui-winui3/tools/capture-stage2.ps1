@@ -21,7 +21,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -100,7 +100,7 @@ foreach ($lang in $Languages) {
         $stdout = "$root/logs/$lang-$name.stdout.txt"
         $env:EASYKEY_LOG_PRESENT = '1'
         $p = $null
-        $record=[ordered]@{language=$lang;name=$name;dpi=$null;capture="failed";render="unknown";cardContrast=$null;cardEdgeContrast=$null;text="not run";error=$null}
+        $record=[ordered]@{language=$lang;name=$name;dpi=$null;capture="failed";render="unknown";cardContrast=$null;cardEdgeContrast=$null;focusVerified=$null;focusError=$null;text="not run";error=$null}
         try {
           $p = Start-Process -FilePath $exe -ArgumentList $fixtureArgs -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) -RedirectStandardError $stderr -RedirectStandardOutput $stdout -PassThru
           $deadline = (Get-Date).AddSeconds(45)
@@ -158,6 +158,33 @@ foreach ($lang in $Languages) {
             [uint32]$foregroundId=0
             [void][ScreenCaptureStage2]::GetWindowThreadProcessId([ScreenCaptureStage2]::GetForegroundWindow(),[ref]$foregroundId)
             if ($foregroundId -ne $p.Id) { throw "Sample is not foreground: $name" }
+            if ($variant -in @("keys","keys-convert")) {
+              # The reference is a focused hotkey field. Prove native focus,
+              # rather than asking the renderer to paint a cosmetic outline.
+              $record.focusVerified=$false
+              try {
+                $automation=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+                $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit)
+                $field=$automation.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+                if(!$field){throw "Hotkey Edit automation element absent"}
+                try {$field.SetFocus()} catch {Write-Warning "UIA SetFocus: $_"}
+                Start-Sleep -Milliseconds 150
+                if(!$field.Current.HasKeyboardFocus){
+                  $cursor=New-Object ScreenCaptureStage2+POINT
+                  if(![ScreenCaptureStage2]::GetCursorPos([ref]$cursor)){throw}
+                  try {
+                    $fieldY=if($variant -eq "keys"){166}else{148}
+                    [void][ScreenCaptureStage2]::SetCursorPos($pt.x+[int](60*$scale),$pt.y+[int]($fieldY*$scale))
+                    [ScreenCaptureStage2]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+                    [ScreenCaptureStage2]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+                  } finally {[void][ScreenCaptureStage2]::SetCursorPos($cursor.x,$cursor.y)}
+                }
+                Start-Sleep -Milliseconds 500
+                $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
+                $record.focusVerified=($field.Current.HasKeyboardFocus -and $focused.Current.ProcessId -eq $p.Id)
+                if(!$record.focusVerified){throw "Hotkey Edit did not acquire keyboard focus"}
+              } catch {$record.focusError=$_.ToString()}
+            }
             $point = switch ($variant) {
               "page0-hover" { @(200,221) }; "page0-open" { @(200,221) }; "welcome-open" { @(200,139) }
               "page1-hover" { @(150,70) }; "page3-hover" { @(190,150) }; "tray-hover" { @(180,170) }
@@ -239,6 +266,7 @@ foreach ($lang in $Languages) {
             } finally { $bmp.Dispose() }
             Write-Host "CAPTURED $lang/$name.png ($w x $height)"
             $record.capture='success'
+            if($record.focusVerified -eq $false){throw "Hotkey focus not verified: $name ($($record.focusError))"}
             if($RequireGpu -and $record.render -ne 'GPU'){throw "Image is not GPU-rendered: $name ($($record.render))"}
             if($GpuCheckpoint -and $null -ne $record.cardEdgeContrast){
               # Regression: 42 review10 visible cards had edge excess >=1.96;

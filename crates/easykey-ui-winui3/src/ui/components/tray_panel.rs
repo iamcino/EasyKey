@@ -127,7 +127,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         );
         text(
             l,
-            [40, y + 31, 88, 24],
+            [41, y + 29, 88, 24],
             &s.version_size,
             12.,
             400,
@@ -136,21 +136,21 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         );
         if !s.version_notes.is_empty() {
             let label = tr(s, "Có gì mới", "What is new");
-            let label_x = 40 + font_metrics::advance(&s.version_size, 12., 400).ceil() as i32 + 12;
+            let label_x = 40 + font_metrics::advance(&s.version_size, 12., 400).ceil() as i32 + 15;
             let label_w = font_metrics::advance(label, 12., 400).ceil() as i32 + 4;
             text_color(
                 l,
-                [label_x, y + 31, label_w, 24],
+                [label_x, y + 29, label_w, 24],
                 label,
                 12.,
                 400,
                 TextAlignment::Left,
                 words(l),
             );
-            chevron(l, [label_x + label_w + 5, y + 38, 10, 10], choice == Some("news"), words(l));
+            chevron(l, [label_x + label_w + 3, y + 36, 10, 10], choice == Some("news"), words(l));
             hit(
                 l,
-                [label_x - 4, y + 31, label_w + 23, 24],
+                [label_x - 4, y + 29, label_w + 23, 24],
                 label,
                 Msg::Choice(if choice == Some("news") {
                     None

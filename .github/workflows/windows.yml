@@ -43,6 +43,7 @@ jobs:
       - run: cargo test --locked --manifest-path crates/easykey-ui-winui3/Cargo.toml --features winui3 --all-targets
       - run: cargo check --locked -p easykey2 --features winui3
       - run: cargo check --locked -p easykey2
+      - run: cargo test --locked -p easykey-install --lib package_path_tests
       - run: cargo test --locked -p easykey2 --features winui3 --lib convert::tests::window_projection_matches_detected_and_explicit_encodings
       - name: Build framework-dependent WinUI trial
         run: cargo build --locked -p easykey2 --features winui3 --profile trial
@@ -182,7 +183,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.benchmark.outcome == 'success'
         with:
-          name: EasyKey-WinUI3-review10-interim-measure-${{ github.sha }}
+          name: EasyKey-WinUI3-review10-measure-${{ github.sha }}
           path: winui3-benchmark/
           if-no-files-found: error
           retention-days: 14
@@ -196,14 +197,6 @@ jobs:
           & crates/easykey-ui-winui3/tools/capture-stage2.ps1 -ScreensExe winui3-evidence/ci-fixture/screens.exe -OutputDir winui3-evidence/gpu-cards -Variants page0,reset,file -Languages vi -RequireGpu -CiFallback -GpuCheckpoint *>&1 | Tee-Object winui3-evidence/gpu-cards.log
           $rows=@(Import-Csv winui3-evidence/gpu-cards/capture-status.csv)
           if ($rows.Count -ne 42 -or @($rows|Where-Object {$_.capture -ne 'success' -or $_.render -ne 'GPU' -or $_.error}).Count) { throw 'GPU card checkpoint failed' }
-      - name: Attempt comparative performance probe against released EasyKey 2.1.0
-        id: perf
-        # Review 10 step 1 only: resume the probe after GPU cards and position corrections.
-        if: ${{ false }}
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          & winui3-benchmark/run-measure.ps1 -OutputDir winui3-evidence/probe-results -Runs 1 -CiProbe
       - name: Capture actual WinUI windows on WARP (200% or 100% diagnostic)
         id: capture
         if: steps.gpu_cards.outcome == 'success'
@@ -212,6 +205,83 @@ jobs:
         run: |
           $env:EASYKEY_TEST_WARP='1'
           & crates/easykey-ui-winui3/tools/capture-stage2.ps1 -ScreensExe winui3-evidence/ci-fixture/screens.exe -OutputDir winui3-evidence/captures -ReferenceDir crates/easykey-ui-winui3/tools/reference-checkpoint -RequireGpu -CiFallback *>&1 | Tee-Object winui3-evidence/capture.log
+      - name: Measure targeted review 10 positions from real image ink
+        id: target_ink
+        if: always() && steps.gpu_cards.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python crates/easykey-ui-winui3/tools/measure-target-ink.py crates/easykey-ui-winui3/tools/reference-checkpoint winui3-evidence/captures winui3-evidence/target-ink.csv
+          if ($LASTEXITCODE -ne 0) { throw 'Targeted ink diagnostic failed' }
+      - name: Attempt comparative performance probe against released EasyKey 2.1.0
+        id: perf
+        if: always() && steps.gpu_cards.outcome == 'success' && steps.benchmark.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # Position screenshots must have been taken before exercising F2.
+          # UIA mismatch or missing 200% on the runner is not a GPU failure;
+          # leave the visual gate red, but collect the CI-only F2 diagnostic.
+          $rows=@(Import-Csv winui3-evidence/captures/capture-status.csv)
+          if ($rows.Count -ne 132 -or @($rows|Where-Object {$_.capture -ne 'success' -or $_.render -ne 'GPU'}).Count) { throw 'Position capture checkpoint incomplete' }
+          & winui3-benchmark/run-measure.ps1 -OutputDir winui3-evidence/probe-results -Runs 1 -CiProbe
+      - name: Build compressed x64 trial installer with bundled runtime (measurement only)
+        id: trial_installer_size
+        if: always() && steps.benchmark.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $payload=Join-Path $env:RUNNER_TEMP 'review10-winui-install-payload'
+          if (Test-Path $payload) { throw 'Expected fresh trial payload' }
+          New-Item -ItemType Directory $payload | Out-Null
+          Copy-Item winui3-benchmark/winui/* $payload -Recurse
+          rustup target add i686-pc-windows-msvc
+          cargo build --locked -p easykey-tip --release
+          cargo build --locked -p easykey-tip --target i686-pc-windows-msvc --release
+          Copy-Item target/release/easykey2_tip.dll "$payload/easykey-tip.dll"
+          Copy-Item target/i686-pc-windows-msvc/release/easykey2_tip.dll "$payload/easykey-tip32.dll"
+          # Real compressed Setup, with the same Windows compression as the
+          # published release. A CI-only certificate never goes to a release.
+          $cert=New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=EasyKey WinUI3 trial measurement' -KeyAlgorithm RSA -KeyLength 3072 -CertStoreLocation Cert:\CurrentUser\My
+          foreach($name in 'EasyKey.exe','easykey-tip.dll','easykey-tip32.dll') {
+            $signed=Set-AuthenticodeSignature -FilePath "$payload/$name" -Certificate $cert -HashAlgorithm SHA256
+            if(!$signed.SignerCertificate){throw "Trial signing failed: $name"}
+          }
+          $env:EASYKEY_PAYLOAD_DIR=$payload
+          $env:EASYKEY_PACKAGE_VERSION='2.1.0'
+          try { cargo build --locked -p easykey-setup --release }
+          finally { Remove-Item Env:EASYKEY_PAYLOAD_DIR,Env:EASYKEY_PACKAGE_VERSION }
+          $setup=Join-Path $env:RUNNER_TEMP 'EasyKey-WinUI3-TRIAL-Setup-x64.exe'
+          Copy-Item target/release/easykey2-setup.exe $setup
+          $signed=Set-AuthenticodeSignature -FilePath $setup -Certificate $cert -HashAlgorithm SHA256
+          if(!$signed.SignerCertificate){throw 'Trial setup signing failed'}
+          $base=(Resolve-Path winui3-evidence/performance/EasyKey-Setup-2.1.0.exe).Path
+          $manifest=@(Get-ChildItem $payload -Recurse -File | ForEach-Object {
+            [pscustomobject]@{relativePath=[IO.Path]::GetRelativePath($payload,$_.FullName);bytes=$_.Length;sha256=(Get-FileHash $_.FullName).Hash}
+          })
+          $manifest | ConvertTo-Json -Depth 4 | Set-Content winui3-evidence/trial-installer-payload.json
+          $baselineBytes=(Get-Item $base).Length
+          $trialBytes=(Get-Item $setup).Length
+          [pscustomobject]@{
+            baselineName=[IO.Path]::GetFileName($base);baselineBytes=$baselineBytes;baselineSha256=(Get-FileHash $base).Hash
+            trialName=[IO.Path]::GetFileName($setup);trialBytes=$trialBytes;trialSha256=(Get-FileHash $setup).Hash
+            deltaBytes=$trialBytes-$baselineBytes;deltaPercent=100.0*($trialBytes-$baselineBytes)/$baselineBytes
+            payloadFiles=$manifest.Count;payloadBytes=($manifest|Measure-Object bytes -Sum).Sum
+            note='Real compressed x64 setup with CI test signature; not a release or release certificate.'
+          } | ConvertTo-Json | Set-Content winui3-evidence/installer-size.json
+          # Verify all embedded files via the real installer on the disposable
+          # GitHub-hosted runner only, after baseline measurement is complete.
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Trial install requires a disposable GitHub-hosted runner'}
+          $install=Start-Process $setup -ArgumentList '--silent','--no-start' -Wait -PassThru
+          if($install.ExitCode -ne 0){throw "Trial setup install exit $($install.ExitCode)"}
+          $installed=Join-Path $env:ProgramFiles 'EasyKey/2.1.0'
+          foreach($file in $manifest){
+            $path=Join-Path $installed $file.relativePath
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path).Hash -ne $file.sha256){throw "Installed payload mismatch: $($file.relativePath)"}
+          }
+          "All $($manifest.Count) payload files verified after real trial setup." | Set-Content winui3-evidence/trial-installer-verified.txt
       - name: Compare requested reference pixels (only actual 200 percent)
         id: compare
         if: always()
@@ -248,16 +318,18 @@ jobs:
           runtime: ${{ steps.runtime.outcome }}
           GPU card checkpoint: ${{ steps.gpu_cards.outcome }}
           capture: ${{ steps.capture.outcome }}
+          target ink diagnostics: ${{ steps.target_ink.outcome }}
           compare: ${{ steps.compare.outcome }}
           trial release build: ${{ steps.release_trial.outcome }}
           portable benchmark package: ${{ steps.benchmark.outcome }}
           comparative CI probe: ${{ steps.perf.outcome }}
+          compressed actual x64 trial installer: ${{ steps.trial_installer_size.outcome }}
           Physical 60/120Hz, first complete frame, visual per-image and all TextBlock checks still require valid results.
           "@ | Set-Content winui3-evidence/status.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: EasyKey-WinUI3-review10-position-evidence-${{ github.sha }}
+          name: EasyKey-WinUI3-review10-F2-evidence-${{ github.sha }}
           path: |
             winui3-evidence/
             !winui3-evidence/ci-fixture/
@@ -269,8 +341,8 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          if ('${{ steps.gpu_cards.outcome }}' -ne 'success' -or '${{ steps.capture.outcome }}' -ne 'success' -or '${{ steps.compare.outcome }}' -ne 'success' -or '${{ steps.perf.outcome }}' -ne 'success' -or '${{ steps.benchmark.outcome }}' -ne 'success') {
-            throw 'Review 9 evidence checkpoint not established; inspect artifact logs. Do not implement C or merge.'
+          if ('${{ steps.gpu_cards.outcome }}' -ne 'success' -or '${{ steps.capture.outcome }}' -ne 'success' -or '${{ steps.compare.outcome }}' -ne 'success' -or '${{ steps.perf.outcome }}' -ne 'success' -or '${{ steps.benchmark.outcome }}' -ne 'success' -or '${{ steps.target_ink.outcome }}' -ne 'success' -or '${{ steps.trial_installer_size.outcome }}' -ne 'success') {
+            throw 'Review 10 evidence checkpoint not established; inspect artifact logs. Do not implement C or merge.'
           }
   changes:
     if: github.event_name != 'pull_request' || github.head_ref != 'trial/ui-winui3' || github.event.pull_request.head.repo.full_name != github.repository

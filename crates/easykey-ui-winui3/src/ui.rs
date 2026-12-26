@@ -446,7 +446,13 @@ impl Component for Settings {
                     Msg::Window
                 });
             }
-            Msg::Window => {}
+            Msg::Window => {
+                // The first focus request can precede HWND activation. Retry
+                // once the actual hotkey window is mounted.
+                if matches!(self.state.page, Page::HotkeySwitch | Page::HotkeyConvert) {
+                    self.want_focus(0);
+                }
+            }
             Msg::Preferences(reduced, opaque, contrast, text_scale) => {
                 self.state.reduced_motion = reduced;
                 self.state.opaque = opaque;

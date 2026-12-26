@@ -14,6 +14,7 @@ use crate::names::*;
 use crate::package;
 use registry::Value;
 use std::io;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -65,7 +66,7 @@ impl Failure {
 #[derive(Clone, Copy)]
 pub struct Package<'a> {
     pub version: &'a str,
-    /// Name in the install folder and content. [`SHELL_EXE`] and
+    /// Relative name in the install folder (including runtime resources) and content. [`SHELL_EXE`] and
     /// [`TIP_DLL`] are always there.
     pub files: &'a [(&'a str, Packed<'a>)],
 }
@@ -116,19 +117,24 @@ pub fn install(package: &Package, setup: &Path, icon: Option<u32>) -> Result<(),
         .map(|(name, file)| Ok((*name, file.unpack()?)))
         .collect::<io::Result<Vec<_>>>()
         .map_err(files)?;
+    // Validate all embedded names before any machine write.
+    for (name, _) in &unpacked {
+        package_name(name).map_err(files)?;
+    }
+    let setup_bytes = std::fs::read(setup).map_err(files)?;
     let root = install_root().map_err(files)?;
+    checked_package_directory(&root).map_err(files)?;
     sweep_leftovers();
     let folder = root.join(package.version);
     let previous = registered_tip().filter(|dll| dll.exists());
     let fresh = !folder.exists();
 
-    let setup_bytes = std::fs::read(setup).map_err(files)?;
-    let written = std::fs::create_dir_all(&folder)
+    let written = checked_package_directory(&folder)
         .and_then(|()| {
             let mut files = unpacked.iter();
-            files.try_for_each(|(name, bytes)| put(&folder.join(name), bytes))
+            files.try_for_each(|(name, bytes)| put_package_file(&folder, name, bytes))
         })
-        .and_then(|()| put(&folder.join(SETUP_EXE), &setup_bytes));
+        .and_then(|()| put_package_file(&folder, SETUP_EXE, &setup_bytes));
     if written.is_err() {
         if fresh {
             remove_tree(&folder);
@@ -321,6 +327,92 @@ fn succeeded(command: &mut Command) -> io::Result<()> {
 }
 
 // ------------------------------------------------------------------ files
+
+/// Build-time resource paths are slash-separated. Do not follow junctions
+/// or allow a package name to escape the protected version directory.
+fn package_name(name: &str) -> io::Result<Vec<&str>> {
+    let parts: Vec<_> = name.split('/').collect();
+    if parts.iter().any(|part| {
+        let base = part.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+        let device = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || ["COM", "LPT"].iter().any(|prefix| {
+                base.strip_prefix(*prefix)
+                    .is_some_and(|digit| matches!(digit, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+            });
+        device || part.is_empty()
+            || part.ends_with(['.', ' '])
+            || part.chars().any(|c| c.is_control() || matches!(c, ':' | '\\' | '<' | '>' | '"' | '|' | '?' | '*'))
+    }) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid package path"));
+    }
+    Ok(parts)
+}
+
+fn checked_package_directory(path: &Path) -> io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => std::fs::create_dir(path)?,
+        Err(error) => return Err(error),
+        Ok(_) => {}
+    }
+    let metadata = std::fs::symlink_metadata(path)?;
+    // FILE_ATTRIBUTE_REPARSE_POINT includes directory junctions.
+    if !metadata.is_dir() || metadata.file_attributes() & 0x400 != 0 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "unsafe package directory"));
+    }
+    Ok(())
+}
+
+fn put_package_file(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    let parts = package_name(name)?;
+    let (file, directories) = parts.split_last().ok_or_else(|| io::Error::other("empty package name"))?;
+    let mut target = folder.to_path_buf();
+    for part in directories {
+        target.push(*part);
+        checked_package_directory(&target)?;
+    }
+    target.push(*file);
+    match std::fs::symlink_metadata(&target) {
+        Ok(metadata) if !metadata.is_file() || metadata.file_attributes() & 0x400 != 0 => {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "unsafe package file"));
+        }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    put(&target, bytes)
+}
+
+#[cfg(test)]
+mod package_path_tests {
+    use super::{checked_package_directory, package_name, put_package_file};
+
+    #[test]
+    fn nested_resource_is_written_inside_package() {
+        let temp = std::env::temp_dir().join(format!(
+            "easykey-package-path-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+        ));
+        checked_package_directory(&temp).unwrap();
+        let result = (|| {
+            put_package_file(&temp, "Microsoft.UI.Xaml/en-US/resources.pri", b"runtime")?;
+            assert_eq!(std::fs::read(temp.join("Microsoft.UI.Xaml/en-US/resources.pri"))?.as_slice(), b"runtime");
+            assert!(put_package_file(&temp, "../outside", b"refuse").is_err());
+            assert!(put_package_file(&temp, "Microsoft.UI.Xaml", b"refuse").is_err());
+            Ok::<(), std::io::Error>(())
+        })();
+        std::fs::remove_dir_all(&temp).unwrap();
+        result.unwrap();
+    }
+
+    #[test]
+    fn runtime_resource_names_are_relative() {
+        assert_eq!(package_name("EasyKey.exe").unwrap(), ["EasyKey.exe"]);
+        assert_eq!(package_name("Microsoft.UI.Xaml/en-US/resources.pri").unwrap(), ["Microsoft.UI.Xaml", "en-US", "resources.pri"]);
+        for bad in ["", "/abc", "../outside", "a/../outside", "a//b", "a/./b", "a/", "C:/root", "a:stream", "a\\b", "a. ", "a?b", "NUL.txt", "a/COM1", "LPT²"] {
+            assert!(package_name(bad).is_err(), "{bad}");
+        }
+    }
+}
 
 fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if path.exists() {

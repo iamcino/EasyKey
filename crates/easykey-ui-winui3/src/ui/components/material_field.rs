@@ -78,6 +78,12 @@ fn draw_impl(
             overrides = overrides.set(format!("{prefix}{suffix}"), Color::transparent());
         }
     }
+    // Let the native TextBox focused visual state draw its own accent even
+    // when a read-only hotkey field's routed focus event is not yet delivered.
+    // Do not paint the accent on an unfocused field.
+    if hotkey && l.canvas.contrast.is_none() && l.canvas.kind != Kind::Ink {
+        overrides = overrides.set("TextControlBorderBrushFocused", rgb(t.fill));
+    }
     let color = ink(&l.canvas, false);
     let placeholder_color = if l.canvas.contrast.is_some() {
         color
@@ -115,6 +121,8 @@ fn draw_impl(
         .background(Color::transparent())
         .border_thickness(if !bare && l.canvas.contrast.is_some() {
             1.
+        } else if hotkey && l.canvas.kind != Kind::Ink {
+            1.5
         } else {
             0.
         })
@@ -139,6 +147,7 @@ fn draw_impl(
         .is_read_only(readonly)
         .text(value)
         .on_text_changed(l.cx.callback(move |v: Rc<str>| Msg::Field(i, v.to_string())));
+    let field = if hotkey { field.corner_radius(f64::from(t.small)) } else { field };
     l.controls.push(
         Border::new()
             .margin(l.at(x, y))

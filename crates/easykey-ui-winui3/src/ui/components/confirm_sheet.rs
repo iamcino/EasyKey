@@ -130,7 +130,7 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout, first: bool) {
     );
     text(
         l,
-        [44, y + 20, 352, heading_h],
+        [44, y + 22, 352, heading_h],
         heading,
         18.,
         600,
@@ -140,7 +140,7 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout, first: bool) {
     if body_h > 0 {
         text_color(
             l,
-            [44, y + 30 + heading_h, 352, body_h],
+            [44, y + 34 + heading_h, 352, body_h],
             body,
             14.,
             400,
@@ -148,7 +148,7 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout, first: bool) {
             muted_ink(l),
         );
     }
-    let w1 = (font_metrics::advance(yes, 14., 500).ceil() as i32 + 36).max(60);
+    let w1 = (font_metrics::advance(yes, 14., 500).ceil() as i32 + 36).max(60) + 4;
     let w2 = (font_metrics::advance(no, 14., 500).ceil() as i32 + 36).max(60);
     let refs = l.refs.borrow().confirm.clone();
     for (i, (label, msg, x, w)) in [

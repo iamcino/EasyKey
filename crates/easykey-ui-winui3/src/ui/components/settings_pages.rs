@@ -412,7 +412,7 @@ pub(in crate::ui) fn draw(s: &State, selected: Option<&'static str>, l: &mut Lay
         ),
         Page::Shortcuts => {
             let count = if s.shortcut_count.is_empty() {
-                s.pairs.len().to_string()
+                format!("{} {}", s.pairs.len(), tr(s, "mục", if s.pairs.len() == 1 { "item" } else { "items" }))
             } else {
                 s.shortcut_count.clone()
             };

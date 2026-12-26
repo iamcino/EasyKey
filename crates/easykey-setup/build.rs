@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
@@ -32,19 +32,20 @@ fn write_package() {
     let package = match std::env::var_os("EASYKEY_PAYLOAD_DIR") {
         Some(dir) => {
             let dir = PathBuf::from(dir);
-            let mut names: Vec<String> = std::fs::read_dir(&dir)
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-                .collect();
+            println!("cargo:rerun-if-changed={}", dir.display());
+            let mut names = Vec::new();
+            collect_package_files(&dir, &dir, &mut names);
             names.sort();
             let files: String = names
                 .iter()
-                .map(|name| {
-                    let path = dir.join(name);
+                .enumerate()
+                .map(|(index, (name, path))| {
                     println!("cargo:rerun-if-changed={}", path.display());
-                    let file = std::fs::read(&path)
+                    let file = std::fs::read(path)
                         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-                    let packed = out.join(format!("{name}.packed"));
+                    // A numeric build-output name avoids collisions across
+                    // nested runtime resource folders.
+                    let packed = out.join(format!("{index:05}.packed"));
                     std::fs::write(&packed, pack(&file)).unwrap();
                     let size = file.len();
                     format!(
@@ -61,6 +62,29 @@ fn write_package() {
         format!("const PACKAGE: Option<Package<'static>> = {package};\n"),
     )
     .unwrap();
+}
+
+/// The self-contained Windows App Runtime needs its relative resource
+/// directories intact. The older three-file package remains flat.
+fn collect_package_files(root: &Path, dir: &Path, entries: &mut Vec<(String, PathBuf)>) {
+    for item in std::fs::read_dir(dir).expect("package directory") {
+        let item = item.expect("package entry");
+        let path = item.path();
+        let kind = item.file_type().expect("package file type");
+        if kind.is_dir() {
+            collect_package_files(root, &path, entries);
+        } else if kind.is_file() {
+            let relative = path.strip_prefix(root).expect("inside package directory");
+            let name = relative
+                .components()
+                .map(|component| component.as_os_str().to_str().expect("UTF-8 package name"))
+                .collect::<Vec<_>>()
+                .join("/");
+            entries.push((name, path));
+        } else {
+            panic!("unexpected package entry: {}", path.display());
+        }
+    }
 }
 
 #[cfg(windows)]
