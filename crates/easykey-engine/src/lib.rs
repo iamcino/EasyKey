@@ -2713,6 +2713,12 @@ impl Engine {
         }
     }
 
+    /// The character right before the current word, if it was typed here.
+    pub fn before_word(&self) -> Option<char> {
+        let at = self.word_start.checked_sub(1)?;
+        self.doc.get(at).copied()
+    }
+
     /// Is there an English word before the word before this one?
     fn is_english_sentence(&self) -> bool {
         let text: String = self.doc[..self.word_start].iter().collect();

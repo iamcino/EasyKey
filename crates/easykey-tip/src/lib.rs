@@ -290,6 +290,29 @@ impl Session {
         }
     }
 
+    /// Does this word choose from a list that the page shows meanwhile: a
+    /// name after `@`, a channel after `#`, an emoji after `:`, a command
+    /// after `/`? Pages look only at finished text, not at a composition.
+    pub fn is_looked_up(&self) -> bool {
+        self.visible.starts_with(['@', '#'])
+            || !self.visible.is_empty() && matches!(self.engine.before_word(), Some(':' | '/'))
+    }
+
+    /// `action` only puts `key` after what is `shown`, as the host would do.
+    /// Then the host types it, and the word is followed all the same.
+    pub fn leave_to_host(&mut self, shown: &str, key: Key, action: &SessionAction) -> bool {
+        let (Key::Char(c), SessionAction::Update(text) | SessionAction::Commit(text)) =
+            (key, action)
+        else {
+            return false;
+        };
+        if text.strip_suffix(c) != Some(shown) {
+            return false;
+        }
+        self.let_go();
+        true
+    }
+
     /// The host ended the composition, but the caret is still at the word.
     pub fn let_go(&mut self) {
         if !self.visible.is_empty() {
@@ -484,6 +507,42 @@ mod tests {
             last = s.feed(Key::Char(c));
         }
         last
+    }
+
+    /// What the page sees after each key, and which keys it types itself.
+    fn looked_up(keys: &str) -> Vec<(String, bool)> {
+        let mut s = Session::new(Context::default(), false);
+        let mut seen = Vec::new();
+        for c in keys.chars() {
+            let (shown, before) = (s.shown(), s.is_looked_up());
+            s.take_loose();
+            let action = s.feed(Key::Char(c));
+            if before || s.is_looked_up() {
+                let own = s.leave_to_host(&shown, Key::Char(c), &action);
+                s.let_go();
+                seen.push((s.shown(), own));
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn a_name_after_an_at_sign_is_never_held_back() {
+        let seen = looked_up("chaof @hieeu ");
+        let expected = [
+            ("@", true),
+            ("@h", true),
+            ("@hi", true),
+            ("@hie", true),
+            // Only the mark needs EasyKey.
+            ("@hiê", false),
+            ("@hiêu", true),
+            ("", true),
+        ];
+        assert_eq!(seen, expected.map(|(text, own)| (text.to_owned(), own)));
+        assert_eq!(looked_up(":smile").last().unwrap().0, "smile");
+        assert_eq!(looked_up("/play").last().unwrap().0, "play");
+        assert!(looked_up("vieetj a@b ").is_empty());
     }
 
     #[test]

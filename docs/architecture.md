@@ -53,6 +53,11 @@ EasyKey-Setup.exe (install, update, uninstall)
   and the hook types there. The one exception is a program run as
   administrator while EasyKey is not: the hook cannot see its keys, so the
   TIP types as well as it can.
+- Chats and editors in a browser or Electron show a list of names after `@`,
+  channels after `#`, emoji after `:` and commands after `/`. They look at
+  finished text only, not at a composition. In such a word the host types
+  every key that changes nothing before it, and a mark is a composition that
+  ends with the same key.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
   fields).

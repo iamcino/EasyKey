@@ -137,6 +137,8 @@ struct Tip {
     context_flags: Cell<Option<u32>>,
     /// The shell's hook sees the keys typed into this process.
     hook_reaches: Cell<bool>,
+    /// For the key being applied: see [`ApplySession::ends_at_once`].
+    ends_at_once: Cell<bool>,
     /// The last Tab in a browser that has not told yet of another field.
     tab: Cell<Option<Tab>>,
 }
@@ -180,6 +182,7 @@ impl Tip {
             has_text: Cell::new(false),
             context_flags: Cell::new(None),
             hook_reaches: Cell::new(hook_reaches()),
+            ends_at_once: Cell::new(false),
             tab: Cell::new(None),
         }
     }
@@ -430,6 +433,8 @@ struct ApplySession {
     action: SessionAction,
     /// Text before the caret that belongs to the word already.
     over: Option<String>,
+    /// The word goes on, but the composition ends with this key.
+    ends_at_once: bool,
     /// Something else than `over` stands before the caret.
     elsewhere: Cell<bool>,
     composition: RefCell<Option<ITfComposition>>,
@@ -452,7 +457,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 // Nothing is left of the word. The next Backspace is for the
                 // host, and Firefox drops it while a composition is open,
                 // even an empty one.
-                SessionAction::Update(t) => (t.clone(), t.is_empty()),
+                SessionAction::Update(t) => (t.clone(), t.is_empty() || self.ends_at_once),
                 SessionAction::Commit(t) => (t.clone(), true),
                 SessionAction::CommitAndRevise(t, _) => (t.clone(), true),
                 SessionAction::Reopen { word, .. } => (word.clone(), false),
@@ -852,6 +857,7 @@ impl Tip_Impl {
                 self.check_sentence_start(context);
                 let shown = self.session.borrow().shown();
                 let untouched = self.session.borrow().is_let_go();
+                let looked_up = self.session.borrow().is_looked_up();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().feed(key);
                 if let Some(word) = self.session.borrow_mut().take_restored() {
@@ -860,8 +866,26 @@ impl Tip_Impl {
                 if action == SessionAction::PassThrough {
                     return false;
                 }
-                match self.apply(context, action.clone(), over) {
-                    Applied::Yes => true,
+                // Chats look for the name after `@` in finished text only.
+                let looked_up = (looked_up || self.session.borrow().is_looked_up())
+                    && self.composition.borrow().is_none()
+                    && is_browser(context);
+                if looked_up {
+                    let mut session = self.session.borrow_mut();
+                    if session.leave_to_host(&shown, key, &action) {
+                        return false;
+                    }
+                }
+                self.ends_at_once.set(looked_up);
+                let applied = self.apply(context, action.clone(), over);
+                self.ends_at_once.set(false);
+                match applied {
+                    Applied::Yes => {
+                        if looked_up {
+                            self.session.borrow_mut().let_go();
+                        }
+                        true
+                    }
                     // The word stayed behind: a slow host ends it long after
                     // the click that moved the caret. This key starts anew.
                     Applied::Elsewhere if untouched => {
@@ -897,6 +921,7 @@ impl Tip_Impl {
             sink: self.to_interface(),
             action,
             over,
+            ends_at_once: self.ends_at_once.get(),
             elsewhere: Cell::new(false),
             composition: RefCell::new(self.composition.borrow().clone()),
         }
