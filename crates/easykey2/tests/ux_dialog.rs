@@ -70,6 +70,19 @@ fn a_new_version_is_offered_in_the_panel_and_on_the_system_page() {
 
     let ui = easykey2::SettingsWindow::new().unwrap();
     ui.show().unwrap();
+    // The first page has the button as well.
+    ui.set_page(0);
+    assert!(named(&ui, "Cập nhật", AccessibleRole::Button).is_none());
+    ui.set_new_version(news.clone());
+    let updates = Rc::new(Cell::new(0));
+    ui.on_update_now({
+        let updates = updates.clone();
+        move || updates.set(updates.get() + 1)
+    });
+    named(&ui, "Cập nhật", AccessibleRole::Button)
+        .unwrap()
+        .invoke_accessible_default_action();
+    assert_eq!(updates.get(), 1);
     ui.set_page(4);
     ui.set_new_version(NewVersion {
         problem: "Chữ ký không khớp.".into(),
@@ -92,6 +105,32 @@ fn a_new_version_is_offered_in_the_panel_and_on_the_system_page() {
         .unwrap()
         .invoke_accessible_default_action();
     assert!(closed.get());
+}
+
+#[test]
+fn the_panel_tells_how_a_search_from_the_menu_went() {
+    i_slint_backend_testing::init_no_event_loop();
+    let panel = TrayWindow::new().unwrap();
+    panel.show().unwrap();
+    let height = panel.get_wanted_height();
+    let says = |text: &str| {
+        ElementHandle::find_by_accessible_label(&panel, text)
+            .next()
+            .is_some()
+    };
+    panel.set_app_version("2.1.0".into());
+    panel.set_update_status("Đang kiểm tra…".into());
+    assert_eq!(panel.get_wanted_height(), height, "nobody asked");
+    panel.set_looking(true);
+    settle();
+    assert!(panel.get_wanted_height() > height);
+    assert!(says("Phiên bản 2.1.0"));
+    panel.set_new_version(NewVersion {
+        version: "2.1.1".into(),
+        ..Default::default()
+    });
+    assert!(!says("Phiên bản 2.1.0"), "the new one is there instead");
+    assert!(named(&panel, "Cập nhật", AccessibleRole::Button).is_some());
 }
 
 #[test]

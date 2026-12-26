@@ -1,7 +1,7 @@
 // The panel that a click on the tray icon opens: the mode, and the ways on.
 
 import { Theme, Lang, Fluent, Material, MaterialRow, TrayPanel } from "@cino-ui";
-import { RowLine } from "controls.slint";
+import { EasyKeyRow, RowLine } from "controls.slint";
 import { NewVersion, NewVersionBlock } from "updates.slint";
 
 export component TrayWindow inherits Window {
@@ -21,6 +21,12 @@ export component TrayWindow inherits Window {
     in property <string> method;
     in property <[string]> switch-keys;
     in property <NewVersion> new-version;
+    // Someone asked for a new version in the menu of the icon.
+    in property <bool> looking;
+    in property <string> app-version;
+    in property <string> update-status;
+    // What is shown may change while the panel is open.
+    out property <length> wanted-height: panel.height + 2 * root.margin;
     callback update-now();
     callback update-later();
     callback mode-chosen(int);
@@ -63,6 +69,11 @@ export component TrayWindow inherits Window {
             later => { root.update-later(); }
         }
         if root.new-version.version != "": RowLine { }
+        if root.looking && root.new-version.version == "": EasyKeyRow {
+            title: Lang.t("Phiên bản ", "Version ") + root.app-version;
+            subtitle: root.update-status;
+        }
+        if root.looking && root.new-version.version == "": RowLine { }
         MaterialRow {
             text: Lang.t("Chuyển mã", "Convert text");
             rule: false;

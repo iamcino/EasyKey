@@ -142,6 +142,8 @@ export component SettingsWindow inherits Window {
     callback open-gitlab();
     callback check-updates();
     in property <NewVersion> new-version;
+    // The status or the new version is another one now.
+    callback update-changed();
     callback update-now();
     callback update-later();
     callback reset-settings();
@@ -355,6 +357,9 @@ export component SettingsWindow inherits Window {
                             }
                             shortcut-count: root.shortcut-count;
                             note: root.typing-note;
+                            new-version: root.new-version;
+                            update-now => { root.update-now(); }
+                            update-later => { root.update-later(); }
                             switch-keys: root.switch-keys;
                             change-switch-keys => { root.change-switch-keys(); }
                         }

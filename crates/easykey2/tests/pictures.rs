@@ -91,6 +91,9 @@ fn the_windows_as_pictures() {
             save(ui.window(), format!("{look}-refused"), 440, 528);
             ui.set_new_version(news());
             save(ui.window(), format!("{look}-new"), 440, 528);
+            ui.set_page(0);
+            save(ui.window(), format!("{look}-new-home"), 440, 528);
+            ui.set_page(4);
             ui.set_shortcut_sheet_open(true);
             save(ui.window(), format!("{look}-shortcuts"), 440, 528);
             ui.hide().unwrap();
@@ -104,6 +107,10 @@ fn the_windows_as_pictures() {
             tray.set_note("Windows Terminal chạy quyền Admin".into());
             save(tray.window(), format!("{look}-tray-note"), 368, 420);
             tray.set_note(Default::default());
+            tray.set_looking(true);
+            tray.set_app_version("2.1.0".into());
+            tray.set_update_status("Đang dùng bản mới nhất · kiểm tra lúc 14:05".into());
+            save(tray.window(), format!("{look}-tray-looked"), 368, 440);
             tray.set_new_version(news());
             save(tray.window(), format!("{look}-tray-new"), 368, 500);
             tray.hide().unwrap();

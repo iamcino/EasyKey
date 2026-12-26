@@ -874,6 +874,16 @@ pub fn mode_from_index(index: i32) -> Mode {
     }
 }
 
+/// The new version that a click installs now, or nothing.
+pub fn installable_version(ui: &SettingsWindow) -> slint::SharedString {
+    let news = ui.get_new_version();
+    if news.problem.is_empty() {
+        news.version
+    } else {
+        slint::SharedString::default()
+    }
+}
+
 /// The panel by the tray icon shows what the window shows.
 pub fn apply_to_panel(panel: &TrayWindow, ui: &SettingsWindow, settings: &Settings) {
     let english = settings.in_english();
@@ -885,6 +895,8 @@ pub fn apply_to_panel(panel: &TrayWindow, ui: &SettingsWindow, settings: &Settin
     panel.set_method(notice::method_text(settings).into());
     panel.set_switch_keys(ui.get_switch_keys());
     panel.set_new_version(ui.get_new_version());
+    panel.set_app_version(ui.get_app_version());
+    panel.set_update_status(ui.get_update_status());
 }
 
 #[cfg(windows)]

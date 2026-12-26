@@ -563,7 +563,8 @@ fn sync_tray(
     if let Some(tray) = tray_cell.borrow_mut().as_mut() {
         let new_version = !ui.get_new_version().version.is_empty();
         let dark = ui.global::<easykey2::Theme>().get_dark();
-        tray.sync(&shell.settings.borrow(), dark, new_version);
+        let installable = easykey2::installable_version(ui);
+        tray.sync(&shell.settings.borrow(), dark, new_version, &installable);
         // Not in a game: showing the new logo changes the keyboard for a moment.
         if easykey2::update_win::is_installed()
             && shell.reach() == easykey2::apps::Reach::Everything
@@ -636,6 +637,15 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
         let weak = ui.as_weak();
         let convert_cell = Rc::new(RefCell::new(None));
         let panel = Rc::new(TrayPanel::default());
+        ui.on_update_changed({
+            let (shell, panel, weak) = (shell.clone(), panel.clone(), ui.as_weak());
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    sync_tray(&tray_cell, &shell, &ui);
+                    panel.refresh(&ui, &shell);
+                }
+            }
+        });
         ui.on_tray_action(move |raw| {
             let action = TrayAction::from_i32(raw);
             // Every window of a shell in the tray opens from here.
@@ -665,6 +675,17 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
                         panel.toggle(&ui, &shell);
                     }
                 }
+                TrayAction::Update => {
+                    let Some(ui) = weak.upgrade() else { return };
+                    if easykey2::installable_version(&ui).is_empty() {
+                        // It shows how the search goes and what it finds.
+                        panel.close();
+                        panel.open(&ui, &shell, true);
+                        ui.invoke_check_updates();
+                    } else {
+                        ui.invoke_update_now();
+                    }
+                }
                 TrayAction::ConvertText => open_convert(&shell, &convert_cell),
                 TrayAction::Exit => {
                     let _ = slint::quit_event_loop();
@@ -690,6 +711,8 @@ fn wire_tray(ui: &SettingsWindow, shell: Rc<Shell>, tray_cell: TrayCell) {
 #[derive(Default)]
 struct TrayPanel {
     held: RefCell<Option<(easykey2::TrayWindow, slint::Timer)>>,
+    /// Where the pointer was when it opened.
+    click: std::cell::Cell<Option<(i32, i32)>>,
     closed: std::cell::Cell<Option<std::time::Instant>>,
 }
 
@@ -706,8 +729,33 @@ impl TrayPanel {
         if self.held.borrow().is_some() {
             self.close();
         } else if !just_closed {
-            self.open(ui, shell);
+            self.open(ui, shell, false);
         }
+    }
+
+    /// The search for a new version goes on, or has found one.
+    fn refresh(&self, ui: &SettingsWindow, shell: &Shell) {
+        let window = self.held.borrow().as_ref().map(|held| held.0.as_weak());
+        let Some(window) = window.and_then(|window| window.upgrade()) else {
+            return;
+        };
+        easykey2::apply_to_panel(&window, ui, &shell.settings.borrow());
+        let click = self.click.get();
+        // The layout is known after this turn of the event loop.
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            let now = window
+                .window()
+                .size()
+                .to_logical(window.window().scale_factor());
+            let height = window.get_wanted_height();
+            if (now.height - height).abs() < 1.0 {
+                return;
+            }
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(now.width, height));
+            place_by_tray(&window, click, 12.0 - window.get_margin());
+        });
     }
 
     fn close(self: &Rc<Self>) {
@@ -722,7 +770,8 @@ impl TrayPanel {
         });
     }
 
-    fn open(self: &Rc<Self>, ui: &SettingsWindow, shell: &Rc<Shell>) {
+    /// `looking`: for a new version, which the panel then tells about.
+    fn open(self: &Rc<Self>, ui: &SettingsWindow, shell: &Rc<Shell>, looking: bool) {
         use slint::winit_030::winit::event::WindowEvent;
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
         use slint::winit_030::{EventResult, WinitWindowAccessor};
@@ -734,6 +783,8 @@ impl TrayPanel {
         };
         easykey2::apply_windows_motion_preference(&window);
         easykey2::apply_to_panel(&window, ui, &shell.settings.borrow());
+        window.set_looking(looking);
+        self.click.set(cursor());
 
         // What closes the panel, before it acts.
         let closing = |act: fn(&SettingsWindow)| {
@@ -799,12 +850,8 @@ fn show_by_tray<C: ComponentHandle + 'static>(
 
     let click = cursor();
     let place = move |ui: &C| {
-        ui.window().with_winit_window(|window| {
-            if let Some(position) = click.and_then(|click| beside_tray(window, click, gap)) {
-                window.set_outer_position(position);
-            }
-            also(window);
-        });
+        place_by_tray(ui, click, gap);
+        ui.window().with_winit_window(also);
     };
     // A window that was shown before moves before it is seen.
     place(ui);
@@ -818,6 +865,17 @@ fn show_by_tray<C: ComponentHandle + 'static>(
         if ui.window().winit_window().await.is_ok() && ui.window().is_visible() {
             place(&ui);
             cino_ui::window::bring_to_front(ui.window());
+        }
+    });
+}
+
+#[cfg(windows)]
+fn place_by_tray<C: ComponentHandle>(ui: &C, click: Option<(i32, i32)>, gap: f32) {
+    use slint::winit_030::WinitWindowAccessor;
+
+    ui.window().with_winit_window(|window| {
+        if let Some(position) = click.and_then(|click| beside_tray(window, click, gap)) {
+            window.set_outer_position(position);
         }
     });
 }
