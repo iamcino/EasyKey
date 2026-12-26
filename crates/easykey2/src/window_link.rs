@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 
-const PROTOCOL: u32 = 1;
+const PROTOCOL: u32 = 2;
 const MAX_LINE: usize = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -83,7 +83,7 @@ impl Which {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum ToWindow {
-    Hello { version: u32, parent: u32, serial: u64, state: HomeState, at: Option<(i32, i32)> },
+    Hello { version: u32, parent: u32, serial: u64, state: HomeState, show: bool, at: Option<(i32, i32)> },
     Patch { changed: HomePatch },
     Show { serial: u64, at: Option<(i32, i32)> },
     Quit,
@@ -265,6 +265,7 @@ mod win {
         ui: slint::Weak<SettingsWindow>,
         process: Option<WindowProcess>,
         wanted: bool,
+        prewarm_only: bool,
         snapshot_pending: bool,
         keep: Timer,
         location: Option<(i32, i32)>,
@@ -273,7 +274,7 @@ mod win {
 
     pub(crate) fn install(ui: &SettingsWindow) {
         HOST.with(|slot| *slot.borrow_mut() = Some(Host {
-            ui: ui.as_weak(), process: None, wanted: false,
+            ui: ui.as_weak(), process: None, wanted: false, prewarm_only: false,
             snapshot_pending: false, keep: Timer::default(), location: None, serial: 0,
         }));
     }
@@ -294,6 +295,7 @@ mod win {
             host.location = at;
             host.serial = host.serial.wrapping_add(1);
             host.wanted = true;
+            host.prewarm_only = false;
             host.keep.stop();
             easykey2::system_win::set_remote_window_open(true);
             if host.process.is_none() {
@@ -310,6 +312,28 @@ mod win {
             }
         });
     }
+    /// Stage-one experiment only: prepare the renderer while the tray panel
+    /// is visible. An unused preparation is killed when the panel closes,
+    /// rather than increasing the shell's idle memory or timer lifetime.
+    pub(crate) fn prepare_for_panel() {
+        if std::env::var_os("EASYKEY_TRIAL_PREWARM").as_deref() != Some(std::ffi::OsStr::new("1")) {
+            return;
+        }
+        with_host(|host| {
+            if host.wanted || host.process.is_some() { return; }
+            host.prewarm_only = true;
+            if host.spawn(false).is_err() {
+                host.release();
+            }
+        });
+    }
+
+    pub(crate) fn release_unused_preparation() {
+        with_host(|host| {
+            if host.prewarm_only && !host.wanted { host.release(); }
+        });
+    }
+
     pub(crate) fn changed() {
         with_host(|host| {
             if host.process.is_none() || host.snapshot_pending { return; }
@@ -324,6 +348,7 @@ mod win {
         fn release(&mut self) {
             self.keep.stop();
             self.wanted = false;
+            self.prewarm_only = false;
             easykey2::system_win::set_remote_window_open(false);
             easykey2::focus_win::set_window_process(0);
             if let Some(p) = self.process.take() {
@@ -360,7 +385,7 @@ mod win {
             unsafe { AllowSetForegroundWindow(pid); }
             // No packet (and no window) before the child belongs to the job.
             sender.try_send(ToWindow::Hello { version: PROTOCOL,
-                parent: std::process::id(), serial: self.serial, state: last.clone(), at: self.location })
+                parent: std::process::id(), serial: self.serial, state: last.clone(), show: self.wanted, at: self.location })
                 .map_err(|_| io::Error::other("window hello"))?;
             self.process = Some(WindowProcess { pid, _job: job, sender, last, cpu });
             std::thread::spawn(move || {
@@ -481,7 +506,7 @@ mod win {
                 std::process::exit(0);
             }
         });
-        let Ok(Frame::Packet(ToWindow::Hello { version: PROTOCOL, parent, serial, state, at })) = receive(&mut reader) else { return Ok(()); };
+        let Ok(Frame::Packet(ToWindow::Hello { version: PROTOCOL, parent, serial, state, show, at })) = receive(&mut reader) else { return Ok(()); };
         if !correct_parent(parent) { return Ok(()); }
         let _ = handshake.send(());
         if cpu { easykey2::system_win::select_cpu_backend(false); }
@@ -552,8 +577,12 @@ mod win {
         });
         let motion = easykey2::watch_windows_motion_preference(&ui);
         let _timers = easykey2::WindowTimers::new(&ui, vec![easykey2::bind_native_frame(&ui), motion]);
-        present(&ui, at);
-        tell(&sender, ToShell::Shown { serial });
+        // The backend creates hidden windows as the event loop resumes. A
+        // prewarm must not show or request focus before a real Open command.
+        if show {
+            present(&ui, at);
+            tell(&sender, ToShell::Shown { serial });
+        }
         let result = slint::run_event_loop_until_quit();
         easykey2::system_win::leave(result.is_err());
         result
@@ -566,7 +595,7 @@ mod win {
 }
 
 #[cfg(windows)]
-pub(crate) use win::{child_main, changed, enabled, install, open, shutdown};
+pub(crate) use win::{child_main, changed, enabled, install, open, prepare_for_panel, release_unused_preparation, shutdown};
 
 #[cfg(test)]
 mod tests {
@@ -585,6 +614,28 @@ mod tests {
         assert!(matches!(receive::<ToShell>(&mut reader).unwrap(), Frame::Packet(ToShell::Choose { which: Which::Mode, value: 2 })));
         assert!(matches!(receive::<ToShell>(&mut reader).unwrap(), Frame::End));
     }
+    #[test]
+    fn preparation_hello_does_not_request_a_window() {
+        let state = HomeState {
+            mode: 0, input_method: 0, encoding: 0, only_two_modes: false,
+            shortcut_count: String::new(), paused_note: String::new(),
+            switch_keys: vec![], english: false, dark: false, material: 0,
+            sounds: false, app_version: String::new(),
+            new_version: VersionNotice {
+                version: String::new(), size: String::new(), notes: vec![],
+                problem: String::new(),
+            },
+        };
+        let mut wire = Vec::new();
+        send(&mut wire, &ToWindow::Hello {
+            version: PROTOCOL, parent: 7, serial: 0, state, show: false, at: None,
+        }).unwrap();
+        assert!(matches!(
+            receive::<ToWindow>(&mut Cursor::new(wire)).unwrap(),
+            Frame::Packet(ToWindow::Hello { version: PROTOCOL, show: false, .. })
+        ));
+    }
+
     #[test]
     fn truncated_packet_and_unknown_commands_are_rejected() {
         for bytes in [b"{\"type\":\"shown\"}".as_slice(), b"{\"type\":\"anything\"}\n".as_slice()] {

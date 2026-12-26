@@ -797,8 +797,14 @@ impl TrayPanel {
         self.closed.set(Some(std::time::Instant::now()));
         let _ = window.hide();
         // Not from inside the window's own callback.
+        let panel = self.clone();
         slint::Timer::single_shot(std::time::Duration::from_millis(1), move || {
             drop((window, motion));
+            // The Open button invokes ShowByTray synchronously after close.
+            // Give it the opportunity to claim the already-prepared child.
+            if panel.held.borrow().is_none() {
+                window_link::release_unused_preparation();
+            }
         });
     }
 
@@ -867,6 +873,9 @@ impl TrayPanel {
         show_by_tray(&window, gap, |window| window.set_skip_taskbar(true));
         let motion = easykey2::watch_windows_motion_preference(&window);
         *self.held.borrow_mut() = Some((window, motion));
+        if !looking {
+            window_link::prepare_for_panel();
+        }
     }
 }
 

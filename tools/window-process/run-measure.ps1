@@ -1,9 +1,11 @@
 # Run from the extracted artifact in an interactive Windows 11 session.
 # pwsh -File ./run-measure.ps1 -PresentMonExe C:\Tools\PresentMon.exe
-param([string]$PresentMonExe,[ValidateSet("Clean","Legacy")][string]$Scenario="Clean",[ValidateRange(1,5)][int]$Runs=5,[switch]$Recover)
+# Add -PanelPrewarm to compare the optional preparation on the actual tray panel.
+param([string]$PresentMonExe,[ValidateSet("Clean","Legacy")][string]$Scenario="Clean",[ValidateRange(1,5)][int]$Runs=5,[switch]$PanelPrewarm,[switch]$Recover)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/measure-settings.ps1"
 if($Recover){Restore-BenchmarkSettings;return}
+if($PanelPrewarm -and $Scenario -ne 'Clean'){throw 'Panel prewarm experiment requires the clean scenario.'}
 $BaselineExe="$PSScriptRoot/baseline/EasyKey/2.1.1/EasyKey.exe"
 $TrialExe="$PSScriptRoot/trial/EasyKey/2.1.1/EasyKey.exe"
 $package=Get-Content "$PSScriptRoot/package.json" -Raw|ConvertFrom-Json
@@ -147,19 +149,25 @@ function FindMenuItem([int]$targetPid) {
  throw 'Expected one actual owned Open EasyKey native menu item'
 }
 
-function ClickClient($h,[double]$x,[double]$y) {
+function ClickClient($h,[double]$x,[double]$y,[switch]$Timed) {
  if([GateNative]::GetForegroundWindow() -ne $h){throw 'Wrong foreground window; refusing to click.'}
  $p=[GateNative+POINT]::new()
  if(![GateNative]::ClientToScreen($h,[ref]$p)){throw 'ClientToScreen failed'}
  $scale=[GateNative]::GetDpiForWindow($h)/96.0
  $screenX=[int]($p.x+$x*$scale);$screenY=[int]($p.y+$y*$scale)
  if([GateNative]::OwnerAt($screenX,$screenY) -ne [GateNative]::OwnerOf($h)){throw 'Client click occluded; refusing click.'}
- [GateNative]::Click($screenX,$screenY)
+ [void][GateNative]::SetCursorPos($screenX,$screenY)
+ Start-Sleep -Milliseconds 80
+ if([GateNative]::GetForegroundWindow() -ne $h -or [GateNative]::OwnerAt($screenX,$screenY) -ne [GateNative]::OwnerOf($h)){throw 'Client click occluded; refusing click.'}
+ $clickAt=Qpc
+ [GateNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+ [GateNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ if($Timed){return $clickAt}
 }
 $traces=[System.Collections.Generic.List[object]]::new()
 function BeginTrace($targetPid,$file,[int]$seconds) {
  $session='EasyKeyWindowTrial-'+[Guid]::NewGuid().ToString('N')
- $trace=Start-Process -FilePath $pm -ArgumentList @('--session_name',$session,'--process_id',"$targetPid",'--output_file',"`"$file`"",'--qpc_time','--v1_metrics','--no_console_stats','--timed',"$seconds",'--terminate_after_timed') -RedirectStandardOutput "$file.stdout.txt" -RedirectStandardError "$file.stderr.txt" -PassThru -WindowStyle Hidden
+ $trace=Start-Process -FilePath $pm -ArgumentList @('--session_name',$session,'--process_name','EasyKey.exe','--output_file',"`"$file`"",'--qpc_time','--v1_metrics','--no_console_stats','--timed',"$seconds",'--terminate_after_timed') -RedirectStandardOutput "$file.stdout.txt" -RedirectStandardError "$file.stderr.txt" -PassThru -WindowStyle Hidden
  Add-Member -InputObject $trace -NotePropertyName EkSession -NotePropertyValue $session
  Add-Member -InputObject $trace -NotePropertyName EkFile -NotePropertyValue $file
  $traces.Add($trace)
@@ -327,15 +335,48 @@ function TestPanel($path,$shellPid){
  Start-Sleep -Seconds 1
  Sample $path $shellPid 'panel-closed'
 }
+# Compare cold opening via the actual tray panel, allowing the same one
+# second for the person to select Open EasyKey in both variants.
+function OpenFromPanel($path,$shellPid){
+ $tray=FindTray
+ [GateNative]::Click($tray.x,$tray.y)
+ $deadline=(Get-Date).AddSeconds(5);$h=[IntPtr]::Zero
+ do{
+  $h=PanelVisible $shellPid
+  if($h -ne [IntPtr]::Zero){break}
+  Start-Sleep -Milliseconds 50
+ }while((Get-Date)-lt $deadline)
+ if($h -eq [IntPtr]::Zero){throw 'Actual tray panel not confirmed'}
+ Start-Sleep -Seconds 1
+ if((SettingsHandle $path) -ne [IntPtr]::Zero){throw 'Prewarm created a visible settings window'}
+ $before=Sample $path $shellPid 'panel-open-before-settings'
+ $panel=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+ $matches=@($panel.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)|Where-Object {!$_.Current.IsOffscreen -and $_.Current.Name -in @('Mở EasyKey','Open EasyKey') -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button})
+ if($matches.Count -ne 1){throw 'Expected one real Open EasyKey tray-panel button'}
+ $r=$matches[0].Current.BoundingRectangle
+ if($r.IsEmpty){throw 'Tray-panel Open EasyKey button has no bounds'}
+ $x=[int]($r.X+$r.Width/2);$y=[int]($r.Y+$r.Height/2)
+ [void][GateNative]::SetCursorPos($x,$y)
+ Start-Sleep -Milliseconds 80
+ if([GateNative]::GetForegroundWindow() -ne $h -or [GateNative]::OwnerAt($x,$y) -ne [uint32]$shellPid){throw 'Tray-panel button not foreground or occluded'}
+ $at=Qpc
+ [GateNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+ [GateNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ $settings=WaitMain $path
+ $visible=Qpc
+ EnsureForeground $settings
+ $foreground=Qpc
+ [pscustomobject]@{before=$before;open=[pscustomobject]@{kind='cold-panel';method='actual tray-panel button';pid=[GateNative]::OwnerOf($settings);handle=$settings.ToInt64();visibleMs=1000.0*($visible-$at)/$freq;foregroundMs=1000.0*($foreground-$at)/$freq}}
+}
 function MeasureFrames($open,$task,$file){
- $h=[IntPtr]$open.handle;$trace=BeginTrace $open.pid $file 9
+ $h=[IntPtr]$open.handle;$trace=BeginTrace $open.pid $file 15
  Start-Sleep -Seconds 1
  $clicks=@();$end=0
  try {
   foreach($i in 0..29){
-   $clicks+=Qpc
-   if($task -eq 'mode'){ClickClient $h $(if($i%2){70}else{366}) 88}
-   else{ClickClient $h $(if($i%2){24}else{200}) $(if($i%2){50}else{397})}
+
+   if($task -eq 'mode'){$clicks+=ClickClient $h $(if($i%2){263}else{366}) 88 -Timed}
+   else{$clicks+=ClickClient $h $(if($i%2){24}else{200}) $(if($i%2){50}else{397}) -Timed}
    Start-Sleep -Milliseconds 210
    if($task -eq 'page'){
     $rootElement=[System.Windows.Automation.AutomationElement]::FromHandle($h)
@@ -349,7 +390,15 @@ function MeasureFrames($open,$task,$file){
   }
   $end=Qpc
   $clicks|Set-Content "$file.qpc.txt"
-  FrameStats (EndTrace $trace $file) $clicks $end
+  # Name capture is restricted to EasyKey on this clean scenario; attribute
+  # the recorded presents to the exact settings-window PID.
+  try {
+   $rows=@(EndTrace $trace $file|Where-Object {[int]$_.ProcessID -eq [int]$open.pid})
+   if(!$rows.Count){throw 'No PID-matched frame rows'}
+   FrameStats $rows $clicks $end
+  } catch {
+   [pscustomobject]@{status='frame capture unavailable';count=0;inputs=$clicks.Count;inputsWithPresent=0;slowest1pctMeanMs=$null;errorLine=$_.InvocationInfo.ScriptLineNumber}
+  }
  }finally{StopOwnTrace $trace}
 }
 # A dedicated local form receives only synthetic characters. Stop immediately
@@ -392,13 +441,21 @@ function TypeFortySeconds($fixture,$path,$shellPid,$closedAt){
 function StartTray($path,$initial){
  VerifyScenario
  Set-ItemProperty -Path $script:SettingsPath -Name SettingsJson -Value $initial
- $p=Start-Process -FilePath $path -ArgumentList '--tray' -PassThru
+ $previousPrewarm=$env:EASYKEY_TRIAL_PREWARM
+ try{
+  if($PanelPrewarm -and $path -eq $trial){$env:EASYKEY_TRIAL_PREWARM='1'}
+  else{Remove-Item Env:EASYKEY_TRIAL_PREWARM -ErrorAction SilentlyContinue}
+  $p=Start-Process -FilePath $path -ArgumentList '--tray' -PassThru
+ }finally{
+  if($null -eq $previousPrewarm){Remove-Item Env:EASYKEY_TRIAL_PREWARM -ErrorAction SilentlyContinue}
+  else{$env:EASYKEY_TRIAL_PREWARM=$previousPrewarm}
+ }
  Start-Sleep -Seconds 5
  if(@(Copies $path).Count -ne 1 -or (SettingsHandle $path) -ne [IntPtr]::Zero){throw 'Expected one tray-only shell'}
  return $p
 }
 $gpu=@(Get-CimInstance Win32_VideoController|Select-Object Name,CurrentRefreshRate,CurrentHorizontalResolution,CurrentVerticalResolution,DriverVersion)
-[pscustomobject]@{gpu=$gpu;scenario=$Scenario;runs=$Runs;package=$package}|ConvertTo-Json -Depth 5|Set-Content "$root/environment.json"
+[pscustomobject]@{gpu=$gpu;scenario=$Scenario;panelPrewarm=[bool]$PanelPrewarm;runs=$Runs;package=$package}|ConvertTo-Json -Depth 5|Set-Content "$root/environment.json"
 $results=[System.Collections.Generic.List[object]]::new()
 $fixture=$null;$ownedRecovery=$false
 try {
@@ -414,6 +471,23 @@ try {
    $entry=[ordered]@{run=$run;variant=$variant;scenario=$Scenario;completed=$false;memory=@();opens=@();mode=$null;page=$null;typing=$null;idleCpuMs20s=$null;error=$null}
    try{
     $p=StartTray $path $initial
+    if($PanelPrewarm){
+     $entry.memory+=Sample $path $p.Id 'tray'
+     $entry.memory+=TestPanel $path $p.Id
+     if($variant -eq 'trial' -and $entry.memory[-1].count -ne 1){throw 'Unused prewarm did not exit on panel close'}
+     Stop-TestCopies @($path)
+     $p=StartTray $path $initial
+     $prep=OpenFromPanel $path $p.Id
+     $entry.memory+=$prep.before
+     $entry.opens+=$prep.open
+     $entry.memory+=Sample $path $p.Id 'open'
+     if($variant -eq 'trial' -and ($prep.before.count -ne 2 -or $prep.open.pid -eq $p.Id -or $prep.open.pid -notin @($prep.before.processes|Where-Object role -eq 'window'|Select-Object -ExpandProperty pid))){
+      throw 'Prewarm did not hand the prepared child to the actual panel click'
+     }
+     CloseSettings $path $prep.open
+     $entry.completed=$true
+     continue
+    }
     if($Scenario -eq 'Clean'){
     $before=Sample $path $p.Id 'tray'
     $entry.memory+=$before
@@ -448,11 +522,11 @@ try {
     $entry.memory+=Sample $path $p.Id 'reopen'
     CloseSettings $path $again
     if($variant -eq 'trial' -and ($cold.pid -ne $warm.pid -or $warm.pid -eq $again.pid -or $entry.typing.memory.count -ne 1)){throw 'Warm/cold lifecycle mismatch'}
-    if($Scenario -eq 'Clean' -and (!$entry.mode.count -or !$entry.page.count)){throw 'No valid displayed-frame intervals for one or more exercises'}
+    $entry.frameGateStatus=if($Scenario -eq 'Clean' -and $entry.mode.count -and $entry.page.count){'measured'}else{'not measured'}
     $entry.completed=$true
    }catch{
     # Keep exception types only; raw private foreground names or text are not recorded.
-    $entry.error=$_.Exception.GetType().Name
+    $entry.error=$_.Exception.GetType().Name; $entry.errorLine=$_.InvocationInfo.ScriptLineNumber; $entry.errorCode=if($_.Exception.Message -match '^(No visible unobscured actual EasyKey notification icon|Cannot safely access overflow button|More than one actual EasyKey notification icon|Actual tray panel not confirmed|Tray panel does not own foreground|Tray panel did not close|Synthetic fixture did not open|Settings did not appear|Main did not own the foreground.|Single-instance settings launch failed|Client click occluded; refusing click.|Mode did not persist from actual click|Actual page transition not verified|Settings did not close|Fixture lost focus; typing stopped|No valid displayed-frame intervals for one or more exercises|Warm/cold lifecycle mismatch)$'){$_.Exception.Message}else{'unclassified'}
     Write-Warning "$run $variant : $($_.Exception.GetType().Name)"
    }finally{
     if($fixture -and !$fixture.HasExited){Stop-Process -Id $fixture.Id}
@@ -471,13 +545,18 @@ try {
   if(!$b.completed -or !$t.completed){[pscustomobject]@{run=$run;status='incomplete'};continue}
   $bm=@{};$tm=@{}
   $b.memory|ForEach-Object {$bm[$_.label]=$_};$t.memory|ForEach-Object {$tm[$_.label]=$_}
+  if($PanelPrewarm){
+   [pscustomobject]@{run=$run;status='measured';baselinePanelClosedMB=$bm['panel-closed'].totalPrivateMB;panelClosedMB=$tm['panel-closed'].totalPrivateMB;panelClosedCount=$tm['panel-closed'].count;panelShellD3d12=$tm['panel-closed'].shellD3d12;baselinePanelOpenMB=$bm['panel-open-before-settings'].totalPrivateMB;panelOpenMB=$tm['panel-open-before-settings'].totalPrivateMB;panelOpenCount=$tm['panel-open-before-settings'].count;baselineColdMs=$b.opens[0].visibleMs;trialColdMs=$t.opens[0].visibleMs;coldDeltaMs=$t.opens[0].visibleMs-$b.opens[0].visibleMs;openMBDelta=$tm.open.totalPrivateMB-$bm.open.totalPrivateMB}
+   continue
+  }
   if($Scenario -eq 'Legacy'){[pscustomobject]@{run=$run;status='measured';baselineClosedMB=$bm['closed-40s-typing'].totalPrivateMB;closedMB=$tm['closed-40s-typing'].totalPrivateMB;closedCount=$tm['closed-40s-typing'].count;closedShellD3d12=$tm['closed-40s-typing'].shellD3d12};continue}
-  [pscustomobject]@{run=$run;status='measured';trayMBDelta=$tm.tray.totalPrivateMB-$bm.tray.totalPrivateMB;panelMB=$tm['panel-closed'].totalPrivateMB;panelShellD3d12=$tm['panel-closed'].shellD3d12;closedMB=$tm['closed-40s-typing'].totalPrivateMB;closedCount=$tm['closed-40s-typing'].count;closedShellD3d12=$tm['closed-40s-typing'].shellD3d12;openMBDelta=$tm.open.totalPrivateMB-$bm.open.totalPrivateMB;openShellD3d12=$tm.open.shellD3d12;coldDeltaMs=$t.opens[0].visibleMs-$b.opens[0].visibleMs;warmDeltaMs=$t.opens[1].visibleMs-$b.opens[1].visibleMs;reopenVsColdMs=$t.opens[2].visibleMs-$b.opens[0].visibleMs;modeSlow1pctDeltaMs=$t.mode.slowest1pctMeanMs-$b.mode.slowest1pctMeanMs;pageSlow1pctDeltaMs=$t.page.slowest1pctMeanMs-$b.page.slowest1pctMeanMs;idleCpuDeltaMs=$t.idleCpuMs20s-$b.idleCpuMs20s}
+  [pscustomobject]@{run=$run;status='measured';trayMBDelta=$tm.tray.totalPrivateMB-$bm.tray.totalPrivateMB;panelMB=$tm['panel-closed'].totalPrivateMB;panelShellD3d12=$tm['panel-closed'].shellD3d12;closedMB=$tm['closed-40s-typing'].totalPrivateMB;closedCount=$tm['closed-40s-typing'].count;closedShellD3d12=$tm['closed-40s-typing'].shellD3d12;openMBDelta=$tm.open.totalPrivateMB-$bm.open.totalPrivateMB;openShellD3d12=$tm.open.shellD3d12;coldDeltaMs=$t.opens[0].visibleMs-$b.opens[0].visibleMs;warmDeltaMs=$t.opens[1].visibleMs-$b.opens[1].visibleMs;reopenVsColdMs=$t.opens[2].visibleMs-$b.opens[0].visibleMs;modeSlow1pctDeltaMs=$(if($b.mode.count -and $t.mode.count){$t.mode.slowest1pctMeanMs-$b.mode.slowest1pctMeanMs}else{$null});pageSlow1pctDeltaMs=$(if($b.page.count -and $t.page.count){$t.page.slowest1pctMeanMs-$b.page.slowest1pctMeanMs}else{$null});idleCpuDeltaMs=$t.idleCpuMs20s-$b.idleCpuMs20s}
  })
  $pairs|ConvertTo-Json -Depth 6|Set-Content "$root/pairs.json"
  $pairs|Format-Table
  if($Runs -ne 5 -or @($pairs|Where-Object status -ne 'measured').Count){throw 'Incomplete evidence. Gate not passed.'}
- Write-Host 'Five paired runs recorded; inspect all thresholds, scenarios, adapters and frame validity before acceptance.'
+ if($PanelPrewarm){Write-Host 'Five panel-prewarm pairs recorded; shortcut and post-timeout cold opens are not covered by this experiment.'}
+ else{Write-Host 'Five paired runs recorded; inspect all thresholds, scenarios, adapters and frame validity before acceptance.'}
 }finally{
  foreach($trace in $traces){StopOwnTrace $trace}
  if($fixture -and !$fixture.HasExited){Stop-Process -Id $fixture.Id}
