@@ -12,6 +12,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+
+import assert_main_authors
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "assert_main_authors.py")
@@ -122,6 +125,14 @@ class TestAssertMainAuthors(unittest.TestCase):
         proc = guard(repo, "not-a-range")
         self.assertEqual(proc.returncode, 2)
 
+    def test_range_with_a_missing_end_exits_2(self):
+        # git would read the missing end as HEAD, check nothing and pass.
+        repo = make_repo()
+        commit_as(repo, "Agent", "agent@example.com", "agent work")
+        for range_expr in ("..HEAD", "HEAD..", "..", "HEAD~1...HEAD", "--since=1..2"):
+            with self.subTest(range_expr=range_expr):
+                self.assertEqual(guard(repo, range_expr).returncode, 2)
+
     def test_empty_range_exits_0(self):
         repo = make_repo()
         head = sha_of(repo, "HEAD")
@@ -156,14 +167,17 @@ class TestAssertMainAuthors(unittest.TestCase):
         self.assertIn(bad.encode("utf-8"), proc.stdout)
 
 
-    def test_each_house_email_exits_0(self):
-        for email in ("duongtheson@proton.me", "iamcino@yahoo.com",
-                      "dtson.us@gmail.com", "bmt.cino@gmail.com",
-                      "techlab.cino@gmail.com", "iamcino@live.com"):
-            repo = make_repo()
-            commit_as(repo, "Cino", email, "house identity")
-            proc = guard(repo, "%s..HEAD" % sha_of(repo, "HEAD~1"))
-            self.assertEqual(proc.returncode, 0, email)
+    def test_house_addresses_are_known_by_digest(self):
+        # The real addresses are not written here: six for Cino, one for the
+        # name of the account.
+        self.assertEqual(len(assert_main_authors.OWNER_DIGESTS), 7)
+        name, email = "Cino", "house@example.org"
+        self.assertFalse(assert_main_authors.author_ok(name, email))
+        known = {assert_main_authors.digest(name, email)}
+        with mock.patch.object(assert_main_authors, "OWNER_DIGESTS", known):
+            self.assertTrue(assert_main_authors.author_ok(name, email))
+            self.assertTrue(assert_main_authors.committer_ok(name, email))
+            self.assertFalse(assert_main_authors.author_ok("Agent", email))
 
 
 if __name__ == "__main__":
