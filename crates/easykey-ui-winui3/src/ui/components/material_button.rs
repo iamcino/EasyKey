@@ -48,8 +48,8 @@ impl Layout<'_> {
             .filter(|_| key == Some(true))
             .map_or(Color::transparent(), |p| rgb(p[2]));
         let word_kind = matches!(&msg, Msg::SetWordKind(_));
-        let content = || {
-            TextBlock::new()
+        let content = || -> View {
+            let text = TextBlock::new()
                 .text(label)
                 .opacity(if enabled { 1. } else { 0.45 })
                 .font_family(components::font(500))
@@ -81,7 +81,12 @@ impl Layout<'_> {
                                             0.45
                                         }
                             }),
-                ))
+                ));
+            if h == 47 && w == 48 {
+                Border::new().translation(0., 1.5).content(text).into()
+            } else {
+                text.into()
+            }
         };
         // Real ToggleButton for persistent choices, ordinary Button for an
         // action (save, navigate, open), even when the painter accents it.

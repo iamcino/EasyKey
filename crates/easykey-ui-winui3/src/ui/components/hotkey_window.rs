@@ -81,7 +81,7 @@ pub(in crate::ui) fn draw(s: &State, m: &HotkeyModel, l: &mut Layout) {
     let convert = s.page == Page::HotkeyConvert;
     text(
         l,
-        [24, 57, 372, 36],
+        [24, 64, 372, 36],
         if convert {
             t("Phím chuyển mã nhanh", "Convert keys")
         } else {
@@ -94,7 +94,7 @@ pub(in crate::ui) fn draw(s: &State, m: &HotkeyModel, l: &mut Layout) {
     );
     text(
         l,
-        [24, 96, 372, 48],
+        [24, if convert { 83 } else { 92 }, 372, 48],
         if convert {
             t(
                 "Bấm tổ hợp mới rồi Lưu, ví dụ Ctrl + Alt + U.",

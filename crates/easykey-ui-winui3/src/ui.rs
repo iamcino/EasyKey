@@ -53,7 +53,7 @@ impl Page {
         )
     }
     fn takes_input(self) -> bool {
-        self.is_list() || matches!(self, Self::Convert | Self::Welcome)
+        self.is_list() || matches!(self, Self::Convert | Self::Welcome | Self::HotkeySwitch | Self::HotkeyConvert)
     }
     fn parent(self) -> Self {
         match self {

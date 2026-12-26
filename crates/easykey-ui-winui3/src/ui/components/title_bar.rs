@@ -86,7 +86,7 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout) {
                 "EasyKey"
             },
             14.,
-            500,
+            600,
             TextAlignment::Center,
             false,
             2.5,

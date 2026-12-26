@@ -76,7 +76,7 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout, first: bool) {
 
     let heading_h = 25 * font_metrics::wrap_lines(heading, 18., 600, 352.).max(1);
     let body_h = 20 * font_metrics::wrap_lines(body, 14., 400, 352.);
-    let h = 40 + heading_h + if body_h > 0 { 10 + body_h } else { 0 } + 16 + 36;
+    let h = 46 + heading_h + if body_h > 0 { 10 + body_h } else { 0 } + 16 + 36;
     let y = (528 - h) / 2;
     let theme = crate::theme::theme(l.canvas.kind, l.canvas.dark);
     let [r, g, b] = theme.ink;
@@ -183,12 +183,12 @@ pub(in crate::ui) fn draw(s: &State, l: &mut Layout, first: bool) {
             .background(bg)
             .resource_overrides(clear_button_resources(bg))
             .content(
-                TextBlock::new()
+                Border::new().translation(0., 2.).content(TextBlock::new()
                     .text(label)
                     .font_family(font(500))
                     .font_weight(FontWeight::MEDIUM)
                     .font_size(14.)
-                    .foreground(color),
+                    .foreground(color)),
             )
             .automation_name(label)
             .on_click(l.cx.message(msg));

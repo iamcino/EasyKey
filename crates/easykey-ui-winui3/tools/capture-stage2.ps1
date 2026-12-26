@@ -100,7 +100,7 @@ foreach ($lang in $Languages) {
         $stdout = "$root/logs/$lang-$name.stdout.txt"
         $env:EASYKEY_LOG_PRESENT = '1'
         $p = $null
-        $record=[ordered]@{language=$lang;name=$name;dpi=$null;capture="failed";render="unknown";cardContrast=$null;text="not run";error=$null}
+        $record=[ordered]@{language=$lang;name=$name;dpi=$null;capture="failed";render="unknown";cardContrast=$null;cardEdgeContrast=$null;text="not run";error=$null}
         try {
           $p = Start-Process -FilePath $exe -ArgumentList $fixtureArgs -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) -RedirectStandardError $stderr -RedirectStandardOutput $stdout -PassThru
           $deadline = (Get-Date).AddSeconds(45)
@@ -215,15 +215,35 @@ foreach ($lang in $Languages) {
                   }
                 }
                 $record.cardContrast=[math]::Round($sum/$n,3)
+                # Locate a coherent vertical edge at the known 24-DIP card
+                # boundary. Subtract the strongest nearby backdrop gradient.
+                # Unlike the interior mean this still detects dimmed Tết cards.
+                $edgeMax=0.;$groundMax=0.
+                foreach($band in @(@(20,29),@(8,17))){
+                  $peak=0.
+                  foreach($x in $band[0]..$band[1]){
+                    $rowSum=0.;$rowN=0
+                    foreach($y in $y0..$y1){
+                      $a=$bmp.GetPixel([int]($x*$scale),[int]($y*$scale))
+                      $b=$bmp.GetPixel([int](($x+1)*$scale),[int]($y*$scale))
+                      $rowSum+=([math]::Abs([int]$a.R-[int]$b.R)+[math]::Abs([int]$a.G-[int]$b.G)+[math]::Abs([int]$a.B-[int]$b.B))/3.
+                      $rowN++
+                    }
+                    $peak=[math]::Max($peak,$rowSum/$rowN)
+                  }
+                  if($band[0] -eq 20){$edgeMax=$peak}else{$groundMax=$peak}
+                }
+                $record.cardEdgeContrast=[math]::Round($edgeMax-$groundMax,3)
               }
               $bmp.Save("$dest/$name.png",[Drawing.Imaging.ImageFormat]::Png)
             } finally { $bmp.Dispose() }
             Write-Host "CAPTURED $lang/$name.png ($w x $height)"
             $record.capture='success'
             if($RequireGpu -and $record.render -ne 'GPU'){throw "Image is not GPU-rendered: $name ($($record.render))"}
-            if($GpuCheckpoint -and $null -ne $record.cardContrast){
-              $minimum=if($i -eq 1){0.4}else{2.0}
-              if($record.cardContrast -lt $minimum){throw "Card contrast below threshold: $name ($($record.cardContrast) < $minimum)"}
+            if($GpuCheckpoint -and $null -ne $record.cardEdgeContrast){
+              # Regression: 42 review10 visible cards had edge excess >=1.96;
+              # all 12 known missing glass/paper cards in review9 <=0.11.
+              if($record.cardEdgeContrast -lt 1.5){throw "Card edge contrast below threshold: $name ($($record.cardEdgeContrast) < 1.5)"}
             }
             try {
               $ref=if($ReferenceDir){"$ReferenceDir/vi-tri/$lang-$variant.json"}else{''}
@@ -253,8 +273,8 @@ $records | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 "$root/capture-s
 $records | Export-Csv -NoTypeInformation -Encoding utf8 "$root/capture-status.csv"
 $allText=@(foreach($f in Get-ChildItem "$root/logs/*.text.json"){
  $r=Get-Content $f.FullName -Raw|ConvertFrom-Json
- if(!$r.results.Count){[pscustomobject]@{image=$f.BaseName;dpi=$r.dpi;label='';status=$r.status;dx=$null;dy=$null;dw=$null;dh=$null}}
- foreach($e in $r.results){[pscustomobject]@{image=$f.BaseName;dpi=$r.dpi;label=$e.reference.label;status=$e.status;dx=$e.dx;dy=$e.dy;dw=$e.dw;dh=$e.dh}}
+ if(!$r.results.Count){[pscustomobject]@{image=$f.BaseName;dpi=$r.dpi;label='';status=$r.status;dx=$null;dy=$null;dw=$null;dh=$null;anchor='';method=$r.method}}
+ foreach($e in $r.results){[pscustomobject]@{image=$f.BaseName;dpi=$r.dpi;label=$e.reference.label;status=$e.status;dx=$e.dx;dy=$e.dy;dw=$e.dw;dh=$e.dh;anchor=$e.anchor;method=$e.method}}
 })
 $allText | Export-Csv -NoTypeInformation -Encoding utf8 "$root/text-bounds.csv"
 if(!$records.Count -or @($records|Where-Object {$_.capture -ne 'success' -or $_.error -or $_.text -eq 'failed' -or $_.text -eq 'mismatch'}).Count){throw 'Capture or text bounds incomplete/mismatched; see capture-status.csv and text-bounds.csv. All attempted.'}

@@ -113,6 +113,7 @@ fn card_rows(
                 0
             }
         }
+        KindRow::Toggle("on_desktop") if s.page == Page::System => easykey_row::height(r.title, r.sub, 304) + 12,
         KindRow::Toggle(_) => easykey_row::height(r.title, r.sub, 304) + 1,
         KindRow::Button("convert_keys", _) if !s.convert_keys.is_empty() => {
             easykey_row::height(r.title, r.sub, 156) + 1
@@ -139,14 +140,12 @@ fn card_rows(
             j + 1 < count && !matches!(rows.get(j + 1).map(|r| &r.kind), Some(KindRow::Problem));
         let area = [24, ry, 392, h];
         match &r.kind {
-            KindRow::Toggle(key) => easykey_row::toggle(
-                l,
-                area,
-                r.title,
-                r.sub,
-                s.flag(key),
-                Msg::Event(Action::Bool(key, !s.flag(key))),
-            ),
+            KindRow::Toggle(key) => {
+                let mut content_area = area;
+                if s.page == Page::System && *key == "warn_other_ime" { content_area[1] += 2; }
+                if s.page == Page::System && *key == "on_desktop" { content_area[3] -= 11; }
+                easykey_row::toggle(l, content_area, r.title, r.sub, s.flag(key), Msg::Event(Action::Bool(key, !s.flag(key))));
+            },
             KindRow::Nav(page, glyph) => material_row::draw(
                 l,
                 [24, ry, 392, 44],
@@ -413,9 +412,9 @@ pub(in crate::ui) fn draw(s: &State, selected: Option<&'static str>, l: &mut Lay
         ),
         Page::Shortcuts => {
             let count = if s.shortcut_count.is_empty() {
-                "0"
+                s.pairs.len().to_string()
             } else {
-                &s.shortcut_count
+                s.shortcut_count.clone()
             };
             let file_status = if s.value("shortcut_file_status").is_empty() {
                 t(
@@ -439,7 +438,7 @@ pub(in crate::ui) fn draw(s: &State, selected: Option<&'static str>, l: &mut Lay
                     ),
                     nav(
                         t("Bảng gõ tắt", "Shortcut list"),
-                        count,
+                        &count,
                         Page::ShortcutList,
                         None,
                     ),

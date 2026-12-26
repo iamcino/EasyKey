@@ -49,7 +49,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     card::draw(l, [454, 52, 378, 387]);
     text(
         l,
-        [36, 57, 160, 28],
+        [36, 62, 160, 28],
         t("Từ", "From"),
         14.,
         600,
@@ -58,7 +58,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     text(
         l,
-        [466, 57, 160, 28],
+        [466, 62, 160, 28],
         t("Sang", "To"),
         14.,
         600,
@@ -173,7 +173,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     text(
         l,
-        [24, 453, 73, 41],
+        [24, 455, 73, 41],
         t("Kiểu chữ", "Letters"),
         14.,
         500,
@@ -195,7 +195,7 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
     );
     text(
         l,
-        [670, 453, 107, 41],
+        [670, 455, 107, 41],
         t("Bỏ dấu", "Remove marks"),
         14.,
         500,

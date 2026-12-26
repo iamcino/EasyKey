@@ -182,7 +182,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.benchmark.outcome == 'success'
         with:
-          name: EasyKey-WinUI3-review9-measure-${{ github.sha }}
+          name: EasyKey-WinUI3-review10-interim-measure-${{ github.sha }}
           path: winui3-benchmark/
           if-no-files-found: error
           retention-days: 14
@@ -206,8 +206,7 @@ jobs:
           & winui3-benchmark/run-measure.ps1 -OutputDir winui3-evidence/probe-results -Runs 1 -CiProbe
       - name: Capture actual WinUI windows on WARP (200% or 100% diagnostic)
         id: capture
-        # Full matrix follows review 10 position corrections.
-        if: ${{ false }}
+        if: steps.gpu_cards.outcome == 'success'
         continue-on-error: true
         shell: pwsh
         run: |
@@ -258,7 +257,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: EasyKey-WinUI3-review9-evidence-${{ github.sha }}
+          name: EasyKey-WinUI3-review10-position-evidence-${{ github.sha }}
           path: |
             winui3-evidence/
             !winui3-evidence/ci-fixture/

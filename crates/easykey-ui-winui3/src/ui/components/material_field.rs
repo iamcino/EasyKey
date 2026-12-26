@@ -34,7 +34,8 @@ fn draw_impl(
 ) {
     let [x, y, w, h] = r;
     let t = crate::theme::theme(l.canvas.kind, l.canvas.dark);
-    let active = l.focused_field == Some(i) && !readonly;
+    let hotkey = matches!(l.page, Page::HotkeySwitch | Page::HotkeyConvert);
+    let active = l.focused_field == Some(i) && (!readonly || hotkey);
     if bare {
         // Convert TextBox sits directly on its Side card; no well, border or Ink rule.
     } else if l.canvas.kind == Kind::Ink {
@@ -53,7 +54,7 @@ fn draw_impl(
         layer(l, Part::Well, r, false, false, 8, Some(t.small));
         let [rr, g, b] = t.ink2;
         let stroke = if active {
-            rgb(t.words)
+            rgb(if hotkey { t.fill } else { t.words })
         } else {
             Color::argb(184, rr, g, b)
         };

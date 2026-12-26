@@ -96,7 +96,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
             if s.mode == i { 500 } else { 400 },
             TextAlignment::Left,
             false,
-            2.5,
+            if i == 0 { 2.5 } else { 0.5 },
         );
         if s.mode == i {
             material_row::icon(l, [304, y + 14, 16, 16], "check");
@@ -127,7 +127,7 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         );
         text(
             l,
-            [40, y + 35, 88, 24],
+            [40, y + 31, 88, 24],
             &s.version_size,
             12.,
             400,
@@ -136,19 +136,21 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
         );
         if !s.version_notes.is_empty() {
             let label = tr(s, "Có gì mới", "What is new");
+            let label_x = 40 + font_metrics::advance(&s.version_size, 12., 400).ceil() as i32 + 12;
+            let label_w = font_metrics::advance(label, 12., 400).ceil() as i32 + 4;
             text_color(
                 l,
-                [128, y + 35, 140, 24],
+                [label_x, y + 31, label_w, 24],
                 label,
                 12.,
                 400,
                 TextAlignment::Left,
                 words(l),
             );
-            chevron(l, [246, y + 42, 10, 10], choice == Some("news"), words(l));
+            chevron(l, [label_x + label_w + 5, y + 38, 10, 10], choice == Some("news"), words(l));
             hit(
                 l,
-                [122, y + 35, 150, 24],
+                [label_x - 4, y + 31, label_w + 23, 24],
                 label,
                 Msg::Choice(if choice == Some("news") {
                     None
@@ -176,13 +178,13 @@ pub(in crate::ui) fn draw(s: &State, choice: Option<&'static str>, l: &mut Layou
             }
         }
         l.button(
-            [112, y + 72 + ex, 92, 36],
+            [120, y + 68 + ex, 84, 36],
             tr(s, "Để sau", "Later"),
             Msg::Event(Action::UpdateLater),
             Some(false),
         );
         l.button(
-            [212, y + 72 + ex, 116, 36],
+            [212, y + 68 + ex, 116, 36],
             tr(s, "Cập nhật", "Update"),
             Msg::Event(Action::UpdateNow),
             Some(true),

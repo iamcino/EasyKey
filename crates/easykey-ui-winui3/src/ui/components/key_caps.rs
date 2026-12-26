@@ -25,7 +25,7 @@ pub(super) fn draw(l: &mut Layout, right: i32, y: i32, keys: &str) {
             9 + i as u32,
             Some(crate::theme::theme(l.canvas.kind, l.canvas.dark).small),
         );
-        text(
+        text_offset(
             l,
             [x, y, w, 27],
             key,
@@ -33,6 +33,7 @@ pub(super) fn draw(l: &mut Layout, right: i32, y: i32, keys: &str) {
             500,
             TextAlignment::Center,
             false,
+            3.,
         );
         x += w + 3;
     }

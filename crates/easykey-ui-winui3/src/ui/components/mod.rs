@@ -214,7 +214,7 @@ fn title(l: &mut Layout, s: &State, name: &str) {
         false,
     );
     hit(l, [14, 36, 400, 36], name, Msg::Back);
-    material_row::icon(l, [16, 46, 18, 18], "left");
+    text_color(l, [14, 38, 22, 32], "←", 20., 500, TextAlignment::Center, ink(&l.canvas, false));
     if l.split {
         l.fixed_controls.append(&mut l.controls);
         l.offset = 72;
