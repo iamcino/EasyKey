@@ -6,7 +6,7 @@ fn main() -> windows_core::Result<()> {
     let dark = has("dark");
     let english = has("en");
     let state = State {
-        page: if has("tray"){Page::Tray}else if has("page9"){Page::Settings}else if has("page1"){Page::Shortcuts}else if has("page2"){Page::Apps}else if has("appearance")||has("page3"){Page::Appearance}else if has("page4")||has("new")||has("refused"){Page::System}else if has("page5"){Page::Advanced}else if has("page6"){Page::About}else if has("page7"){Page::Words}else if has("shortcuts"){Page::ShortcutList}else if has("convert"){Page::Convert}else if has("keys"){Page::HotkeySwitch}else if has("welcome"){Page::Welcome}else{Page::Home},
+        page: if has("tray"){Page::Tray}else if has("page9"){Page::Settings}else if has("page1"){Page::Shortcuts}else if has("page2"){Page::Apps}else if has("appearance")||has("page3"){Page::Appearance}else if has("page4")||has("new")||has("refused"){Page::System}else if has("page5"){Page::Advanced}else if has("page6"){Page::About}else if has("page7"){Page::Words}else if has("shortcuts")||has("shortcuts-empty")||has("shortcuts-edit"){Page::ShortcutList}else if has("word-list"){Page::WordList}else if has("convert"){Page::Convert}else if has("keys"){Page::HotkeySwitch}else if has("welcome"){Page::Welcome}else{Page::Home},
         material: ["porcelain", "glass", "paper", "ink"]
             .iter()
             .position(|n| has(n))
@@ -49,7 +49,7 @@ fn main() -> windows_core::Result<()> {
             vec![]
         },
         convert_keys: "Ctrl + Shift + F6".into(),
-        pairs: if has("reference") {
+        pairs: if has("shortcuts-empty") {vec![]} else if has("reference") || has("shortcuts-edit") {
             vec![
                 ("ko".into(), "không".into()),
                 ("dc".into(), "được".into()),
@@ -60,6 +60,7 @@ fn main() -> windows_core::Result<()> {
                 .map(|i| (format!("ek{i}"), format!("EasyKey · {i}")))
                 .collect()
         },
+        lists: if has("word-list") { [("word_items", ["iphone","mask","its","hello","chrome","github","windows","fluent","keyboard","easykey","cino","linux"].into_iter().map(|word|format!("{word} › {}",if english {"as typed"} else {"giữ như gõ"})).collect())].into_iter().collect() } else { Default::default() },
         season:has("reference"),
         season_kind:4,
         flags:[("app_known",true),("tray_icon",true),("start_with_windows",true),("choose_keyboard",true),("warn_other_ime",true),("auto_update",true),("per_app_mode",true),("switch_notice",true),("correct_previous",true),("smart_typing",true),("esc_restore",true)].into_iter().collect(),

@@ -67,6 +67,7 @@ jobs:
           Copy-Item crates/easykey-ui-winui3/tools/capture-stage2.ps1 "winui3-trial/fixture/"
           Copy-Item crates/easykey-ui-winui3/pr21-review.md "winui3-trial/"
           Copy-Item crates/easykey-ui-winui3/pr21-review4.md "winui3-trial/"
+          Copy-Item crates/easykey-ui-winui3/pr21-review5.md "winui3-trial/"
       - uses: actions/upload-artifact@v4
         with:
           name: EasyKey-WinUI3-trial-${{ github.sha }}

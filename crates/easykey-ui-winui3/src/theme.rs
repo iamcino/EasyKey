@@ -144,7 +144,7 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
         },
         (Kind::Cinder, true) => Theme {
             fill: [240, 128, 42],
-            words: [240, 128, 42],
+            words: [244, 150, 72],
             ink: [241, 235, 229],
             ink2: [191, 180, 171],
             on_fill: [23, 8, 2],
@@ -152,5 +152,14 @@ pub fn theme(kind: Kind, dark: bool) -> Theme {
             radii: [12.0, 10.0, 8.0],
             small: 7.0,
         },
+    }
+}
+
+/// Theme.danger-text from #ff3b30 with OKLCH lightness clamped at .45/.83.
+pub fn danger_text(dark: bool) -> [u8; 3] {
+    if dark {
+        [255, 125, 106]
+    } else {
+        [180, 0, 0]
     }
 }

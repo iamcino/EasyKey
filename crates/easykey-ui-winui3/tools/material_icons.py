@@ -14,7 +14,7 @@ kit = pathlib.Path(sys.argv[1])
 dest = pathlib.Path(__file__).resolve().parents[1] / "src/ui/components"
 out = dest / "icons"
 out.mkdir(exist_ok=True)
-names = ["keyboard", "edit", "letters", "bolt", "convert", "settings", "words", "apps", "appearance", "power", "info", "trash", "chevron-left", "chevron-right", "chevron-down", "checkmark", "minimize", "close"]
+names = ["keyboard", "edit", "letters", "bolt", "convert", "settings", "words", "apps", "appearance", "power", "info", "trash", "chevron-left", "chevron-right", "chevron-down", "checkmark", "minimize", "close", "list-delete", "list-delete-danger"]
 materials = ["porcelain", "glass", "paper", "ink", "christmas", "tet", "cinder"]
 glyphs = (kit / "ui/glyphs.slint").read_text()
 fluent = (kit / "ui/fluent.slint").read_text()
@@ -35,6 +35,11 @@ for kind in materials:
                         f'opacity="{opacity}" stroke-linejoin="round" stroke-linecap="round" transform="{transform}"/>') if d else ""
             if name in caption_paths:
                 p = path(caption_paths[name], stroke=ink, width=1, transform="translate(5 5)")
+            elif name in ("list-delete", "list-delete-danger"):
+                # List rows use Fluent.delete, not the decorative material trash glyph.
+                line = next(x for x in fluent.splitlines() if "> delete:" in x)
+                danger = "#ff7d6a" if dark else "#b40000" # OKLCH danger lightness clamp
+                p = path(re.search(r'glyph: "([^"]*)"', line)[1], fill=danger if name.endswith("danger") else ink2)
             elif name.startswith("chevron") or name == "checkmark":
                 line = next(x for x in fluent.splitlines() if f"> {name}:" in x)
                 p = path(re.search(r'glyph: "([^"]*)"', line)[1], fill=words if name == "checkmark" else ink2)

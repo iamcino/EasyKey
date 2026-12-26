@@ -8,10 +8,36 @@ pub(super) fn draw(
     multiline: bool,
     readonly: bool,
 ) {
+    draw_impl(l, r, label, label, value, i, multiline, readonly, false);
+}
+pub(super) fn draw_bare(
+    l: &mut Layout,
+    r: [i32; 4],
+    label: &str,
+    placeholder: &str,
+    value: &str,
+    i: usize,
+    readonly: bool,
+) {
+    draw_impl(l, r, label, placeholder, value, i, true, readonly, true);
+}
+fn draw_impl(
+    l: &mut Layout,
+    r: [i32; 4],
+    label: &str,
+    placeholder: &str,
+    value: &str,
+    i: usize,
+    multiline: bool,
+    readonly: bool,
+    bare: bool,
+) {
     let [x, y, w, h] = r;
     let t = crate::theme::theme(l.canvas.kind, l.canvas.dark);
     let active = l.focused_field == Some(i) && !readonly;
-    if l.canvas.kind == Kind::Ink {
+    if bare {
+        // Convert TextBox sits directly on its Side card; no well, border or Ink rule.
+    } else if l.canvas.kind == Kind::Ink {
         rect(l, [x, y + h - 2, w, 1], rgb(t.ink2), 0.);
         rect(
             l,
@@ -52,6 +78,17 @@ pub(super) fn draw(
         }
     }
     let color = ink(&l.canvas, false);
+    let placeholder_color = if l.canvas.contrast.is_some() {
+        color
+    } else {
+        rgb(t.ink2)
+    };
+    for suffix in ["", "PointerOver", "Focused", "Disabled"] {
+        overrides = overrides.set(
+            format!("TextControlPlaceholderForeground{suffix}"),
+            placeholder_color,
+        );
+    }
     let reference = l
         .refs
         .borrow_mut()
@@ -73,10 +110,25 @@ pub(super) fn draw(
         .horizontal_alignment(HorizontalAlignment::Left)
         .vertical_alignment(VerticalAlignment::Top)
         .automation_name(label)
-        .placeholder_text(label)
+        .placeholder_text(placeholder)
         .background(Color::transparent())
-        .border_thickness(if l.canvas.contrast.is_some() { 1. } else { 0. })
-        .padding(8.)
+        .border_thickness(if !bare && l.canvas.contrast.is_some() {
+            1.
+        } else {
+            0.
+        })
+        .padding(if bare {
+            Thickness::new(2., 2., 14., 2.)
+        } else if !multiline {
+            Thickness::new(
+                10.,
+                (h as f64 - 20.).max(0.) / 2.,
+                10.,
+                (h as f64 - 20.).max(0.) / 2.,
+            )
+        } else {
+            Thickness::uniform(10.)
+        })
         .accepts_return(multiline)
         .text_wrapping(if multiline {
             TextWrapping::Wrap
@@ -98,7 +150,7 @@ pub(super) fn draw(
             .on_preview_key_down(RoutedCallback::new(move |k: KeyEventInfo| {
                 if submit && k.key == VirtualKey::ENTER {
                     let _ = sender.send(if next_field {
-                        Msg::FocusField(1)
+                        Msg::SubmitFirst
                     } else {
                         Msg::SubmitList
                     });

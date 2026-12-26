@@ -191,9 +191,11 @@ enum Msg {
     Hide,
     Event(Action),
     Field(usize, String),
-    FocusField(usize),
     FieldFocus(usize, bool),
     SubmitList,
+    SubmitFirst,
+    ListInteraction(ListInteraction, String, bool),
+    ListFocusOnly,
     Select(String, String),
     Sync(State),
     Cpu(Vec<u8>, bool),
@@ -309,6 +311,32 @@ fn size(page: Page) -> (u32, u32) {
         _ => (440, 528),
     }
 }
+#[derive(Clone, Copy)]
+enum ListInteraction {
+    Hover,
+    Focus,
+    Trash,
+}
+#[derive(Default)]
+struct ListFeedback {
+    hover: Option<String>,
+    focus: Option<String>,
+    trash: Option<String>,
+}
+impl ListFeedback {
+    fn change(&mut self, kind: ListInteraction, id: String, active: bool) {
+        let slot = match kind {
+            ListInteraction::Hover => &mut self.hover,
+            ListInteraction::Focus => &mut self.focus,
+            ListInteraction::Trash => &mut self.trash,
+        };
+        if active {
+            *slot = Some(id);
+        } else if slot.as_deref() == Some(id.as_str()) {
+            *slot = None;
+        }
+    }
+}
 #[derive(Default)]
 struct ButtonRefs {
     buttons: HashMap<(Page, [i32; 4]), ElementRef<Button>>,
@@ -334,6 +362,7 @@ struct Settings {
     pending_cpu: Rc<RefCell<Option<Canvas>>>,
     fields: [String; 3],
     focused_field: Option<usize>,
+    list_feedback: ListFeedback,
     wanted_field: Option<usize>,
     focus_generation: u64,
     editing: Option<String>,
@@ -375,6 +404,7 @@ impl Component for Settings {
             pending_cpu: Default::default(),
             fields: Default::default(),
             focused_field: None,
+            list_feedback: Default::default(),
             wanted_field: input.0.state.page.takes_input().then_some(0),
             focus_generation: 0,
             editing: None,
@@ -513,6 +543,7 @@ impl Component for Settings {
                 self.state.page = p;
                 self.fields[2].clear();
                 self.focused_field = None;
+                self.list_feedback = Default::default();
                 self.wanted_field = None;
                 if p.takes_input() {
                     self.want_focus(0);
@@ -727,12 +758,20 @@ impl Component for Settings {
                 self.fields[1] = f;
                 self.want_focus(1);
             }
-            Msg::FocusField(i) => self.want_focus(i),
             Msg::FieldFocus(i, active) => {
                 if active {
                     self.focused_field = Some(i);
                 } else if self.focused_field == Some(i) {
                     self.focused_field = None;
+                }
+            }
+            Msg::ListFocusOnly => {}
+            Msg::ListInteraction(kind, row, active) => self.list_feedback.change(kind, row, active),
+            Msg::SubmitFirst => {
+                if self.state.page == Page::ShortcutList && self.fields[1].is_empty() {
+                    self.want_focus(1);
+                } else {
+                    self.update(Msg::SubmitList, cx);
                 }
             }
             Msg::SubmitList => {
@@ -867,6 +906,7 @@ impl Component for Settings {
             split,
             refs: &self.refs,
             focused_field: self.focused_field,
+            list_feedback: &self.list_feedback,
             scroll: &self.scroll,
             scroll_metrics: self.scroll_metrics,
             scroll_hover: self.scroll_hover,
@@ -1330,6 +1370,7 @@ struct Layout<'a> {
     split: bool,
     refs: &'a RefCell<ButtonRefs>,
     focused_field: Option<usize>,
+    list_feedback: &'a ListFeedback,
     scroll: &'a ElementRef<ScrollView>,
     scroll_metrics: ScrollViewMetrics,
     scroll_hover: bool,

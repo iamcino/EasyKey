@@ -102,14 +102,11 @@ impl Canvas {
     // The tray's Frame is just its shadow. Paint the material within the rounded
     // frame, including the scene and its opacity, then the one-DIP outline.
     fn framed_ground(&self, shape: &Surface) -> Pixels {
-        let mut p: Pixels =
-            material::ground(self.kind, shape.width, shape.height, self.dark, self.scale);
-        if self.kind == Kind::Glass && self.clear {
-            let cover = if self.dark { 0.70 } else { 0.66 };
-            for pixel in &mut p.data {
-                pixel[3] = (pixel[3] as f32 * cover).round() as u8;
-            }
-        }
+        let mut p: Pixels = if self.kind == Kind::Glass && self.clear {
+            glass_veil(shape.width, shape.height, self.scale, self.dark)
+        } else {
+            material::ground(self.kind, shape.width, shape.height, self.dark, self.scale)
+        };
         if let Some((_, scene)) = self.layers.iter().find(|(_, q)| q.part == Part::Scene) {
             let art: Pixels = material::surface(scene, self.scale);
             composite(
@@ -158,6 +155,38 @@ impl Canvas {
     }
 }
 
+// MaterialGround at default clarity .5: flat OKLCH veil and a white
+// 155-degree linear gradient whose alpha reaches zero at 42%.
+fn glass_veil(width: f32, height: f32, scale: f32, dark: bool) -> Pixels {
+    let scale = scale.clamp(0.5, 4.);
+    let w = (width * scale).round() as u32;
+    let h = (height * scale).round() as u32;
+    // sRGB conversion of oklch(.17,.025,265) / oklch(.985,.006,262).
+    let mut pixels = Pixels {
+        width: w,
+        height: h,
+        data: vec![
+            if dark {
+                [10, 15, 26, 179]
+            } else {
+                [248, 250, 254, 168]
+            };
+            w as usize * h as usize
+        ],
+    };
+    let angle = 155_f32.to_radians();
+    let (dx, dy) = (angle.sin(), -angle.cos());
+    let span = (dx * w as f32 + dy * h as f32).max(1.);
+    for (i, p) in pixels.data.iter_mut().enumerate() {
+        let x = (i % w as usize) as f32 + 0.5;
+        let y = (i / w as usize) as f32 + 0.5;
+        let t = (x * dx + y * dy) / span;
+        let alpha = (1. - t / 0.42).clamp(0., 1.) * if dark { 0.09 } else { 0.32 };
+        blend(p, [255, 255, 255, (alpha * 255.).round() as u8], 1.);
+    }
+    pixels
+}
+
 fn blend(dest: &mut [u8; 4], src: [u8; 4], opacity: f32) {
     let a = (src[3] as f32 * opacity).round() as u32;
     let da = u32::from(dest[3]);
@@ -195,6 +224,20 @@ fn composite(dest: &mut Pixels, src: &Pixels, at: [f32; 2], opacity: f32) {
 #[cfg(test)]
 mod frame_tests {
     use super::*;
+    #[test]
+    fn translucent_veil_uses_fixed_ink_and_white_gradient() {
+        for dark in [false, true] {
+            let p = glass_veil(320., 316., 2., dark);
+            let base = if dark {
+                [10, 15, 26, 179]
+            } else {
+                [248, 250, 254, 168]
+            };
+            assert_eq!(*p.data.last().unwrap(), base);
+            assert!(p.data[0][3] > base[3]);
+            assert!(p.data[0][0] > base[0]);
+        }
+    }
     #[test]
     fn rounded_tray_ground_and_scene_opacity() {
         for kind in [Kind::Ink, Kind::Glass] {

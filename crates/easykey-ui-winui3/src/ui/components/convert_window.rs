@@ -113,22 +113,22 @@ pub(in crate::ui) fn draw(s: &State, m: &ConvertModel, l: &mut Layout) {
         m.to,
         1,
     );
-    material_field::draw(
+    material_field::draw_bare(
         l,
         [36, 144, 354, 254],
+        t("Văn bản cần chuyển", "Text to convert"),
         t("Dán văn bản vào đây", "Paste text here"),
         &m.source,
         0,
-        true,
         false,
     );
-    material_field::draw(
+    material_field::draw_bare(
         l,
         [466, 144, 354, 254],
+        t("Kết quả", "Result"),
         t("Kết quả hiện ở đây", "The result appears here"),
         &m.result,
         1,
-        true,
         true,
     );
     if !m.source.is_empty() {
