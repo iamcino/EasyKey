@@ -1411,6 +1411,14 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
   const tell = () => document.title = ["form", field, emptied, composed,
     written().replaceAll("\u00a0", " ").replaceAll("\n", "/"), ""].join("|");
   addEventListener("input", e => { if (!e.isComposing) seen = names.innerText; tell(); });
+  // As a list of names opens, the focus may go away from the box and back.
+  names.addEventListener("input", () => {
+    if (!/(^|\s)@$/.test(names.innerText)) return;
+    names.blur();
+    names.focus();
+    getSelection().selectAllChildren(names);
+    getSelection().collapseToEnd();
+  });
   addEventListener("compositionend", () => { seen = names.innerText; tell(); });
   addEventListener("compositionstart", () => { composed++; tell(); });
   chat.addEventListener("keydown", e => {
@@ -1584,6 +1592,8 @@ fn run_in_electron(path: &str) {
         ("2hieeu", "@hiêu"),
         ("2hieeus<<n", "@hin"),
         ("chaof 2nam ddi ", "chào @nam đi "),
+        ("chaof 2nam", "chào @nam"),
+        ("2nguyeexn vawn an", "@nguyễn văn an"),
     ] {
         score.judge(&format!("{path} Electron names {keys:?}"), || {
             back_to(front);

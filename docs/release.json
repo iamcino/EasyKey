@@ -2,6 +2,7 @@
   "bad_versions": [],
   "notes": {
     "vi": [
+      "Discord: gõ @tên là danh sách lọc ngay theo từng chữ.",
       "Tiếng Anh có dấu nháy giữ nguyên: won't, didn't, what's.",
       "Tên riêng như Haskell không còn bị đảo chữ.",
       "/gif, /theme và các lệnh trong app chat giữ nguyên.",
@@ -9,6 +10,7 @@
       "Lưu danh sách từ riêng ra file và nạp ở máy khác."
     ],
     "en": [
+      "Discord: the list after @ follows every letter.",
       "English with an apostrophe stays as typed: won't, didn't, what's.",
       "Names such as Haskell keep their letters in order.",
       "/gif, /theme and other chat commands stay as typed.",

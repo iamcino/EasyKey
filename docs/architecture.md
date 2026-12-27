@@ -57,7 +57,9 @@ EasyKey-Setup.exe (install, update, uninstall)
   channels after `#`, emoji after `:` and commands after `/`. They look at
   finished text only, not at a composition. In such a word the host types
   every key that changes nothing before it, and a mark is a composition that
-  ends with the same key.
+  ends with the same key. The two words after `@name` count too, as names have
+  spaces. The page may move the focus when its list opens; then the text before
+  the caret tells that a name is typed.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
   fields).

@@ -2,6 +2,7 @@
 
 ### Sửa lỗi gõ
 
+- **Discord:** gõ `@tên` là danh sách hiện và lọc theo từng chữ, cả tên có nhiều từ, không cần bấm phím cách hay mũi tên.
 - **Tiếng Anh có dấu nháy:** `won't`, `didn't`, `what's`, `we're`, `week's` giữ nguyên như bạn gõ, không còn thành ưon't hay đin't.
 - Tên riêng như `Haskell` không còn bị đảo chữ.
 - `/gif`, `/theme` và các lệnh sau dấu `/` trong app chat giữ nguyên.
@@ -35,6 +36,7 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ### Typing fixes
 
+- **Discord:** the list after `@` follows every letter, for names of several words too, with no need for a space or an arrow key.
 - **English with an apostrophe:** `won't`, `didn't`, `what's`, `we're`, `week's` stay as you type them and no longer become ưon't or đin't.
 - Names such as `Haskell` keep their letters in order.
 - `/gif`, `/theme` and other commands after a `/` in chats stay as typed.
