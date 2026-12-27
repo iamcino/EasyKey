@@ -157,7 +157,8 @@ export component HotkeyCaptureWindow inherits Window {
                     alignment: end;
                     save-button := MaterialButton {
                         text: Lang.t("Lưu", "Save");
-                        primary: true;
+                        // Nothing leads on until other keys are pressed.
+                        primary: root.conflict-text == "";
                         clicked => { root.save-hotkey(root.hotkey-text); }
                     }
                     if root.can-remove: MaterialButton {

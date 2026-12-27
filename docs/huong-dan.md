@@ -68,12 +68,14 @@ Thêm chữ tắt trong Cài đặt › Gõ tắt › **Bảng gõ tắt**, ví 
 
 ## Từ riêng
 
-EasyKey không biết tên riêng hay thuật ngữ của bạn. Bật **Dùng danh sách từ riêng**, rồi chọn cho từng từ:
+EasyKey không biết tên riêng hay thuật ngữ của bạn. Mở **Danh sách từ riêng**, rồi chọn cho từng từ:
 
 - **Giữ như gõ**: luôn để nguyên, như `iphone`.
 - **Tiếng Việt**: luôn nhận là tiếng Việt, như **đắk**.
 
-**Nhớ từ bạn trả lại bằng Esc** để EasyKey lần sau ưu tiên tiếng Anh cho từ đó. Cả hai tắt sẵn, và danh sách chỉ nằm trên máy bạn.
+**Nhớ từ bạn trả lại bằng Esc** để EasyKey lần sau ưu tiên tiếng Anh cho từ đó. Mục này tắt sẵn, và danh sách chỉ nằm trên máy bạn.
+
+Muốn mang từ riêng sang máy khác, bấm **Lưu** trong Cài đặt › Từ riêng, rồi **Nạp** file đó ở máy kia. File chữ thường, mỗi dòng một từ, cũng nạp được.
 
 ## Từng ứng dụng
 

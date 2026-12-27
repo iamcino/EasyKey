@@ -52,7 +52,6 @@ export component OnboardingWindow inherits Window {
     in property <[string]> switch-keys: ["Alt", "Z"];
     in-out property <bool> on-desktop;
     in-out property <bool> tray-icon: true;
-    in property <string> app-version: "2.0.0";
     out property <bool> try-composition-active: try-field.composition-active;
     out property <bool> start-has-focus: start-button.has-focus;
 
@@ -163,14 +162,7 @@ export component OnboardingWindow inherits Window {
                 HorizontalLayout {
                     height: 36px;
                     spacing: Theme.sp-2;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: Lang.t("Phiên bản ", "Version ") + root.app-version + " · © 2026 Cino";
-                        color: Material.clear ? Material.ink : Material.ink2;
-                        font-size: Theme.fs-sub;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
+                    alignment: end;
                     MaterialButton {
                         text: Lang.t("Cài đặt", "Settings");
                         clicked => { root.open-settings(); }

@@ -115,13 +115,13 @@ Design:
 
 | ID | Requirement |
 |---|---|
-| R-PDICT-1 | An optional, user-owned word list with kinds `keep` (always as typed), `vi` (accept as Vietnamese) and `en` (English in EV). It is **off by default**. While it is off, no file exists and behavior equals the bundled dictionaries alone. |
+| R-PDICT-1 | An optional, user-owned word list with kinds `keep` (always as typed), `vi` (accept as Vietnamese) and `en` (English in EV). It is **off by default**; the first word the user enters, or a file they load, turns it on. While it is off, no file exists and behavior equals the bundled dictionaries alone. |
 | R-PDICT-2 | **On-device only.** It is stored in `%LOCALAPPDATA%` (never Roaming), never synced, uploaded or sent in any request, and never included in telemetry, which does not exist (R-PRIV-1). |
 | R-PDICT-3 | **User-owned:** a plain UTF-8 v1 text file the user can read, edit, copy and delete. EasyKey writes it atomically and keeps one backup generation. A bad file keeps the last good snapshot and never disables typing. |
 | R-PDICT-4 | Entries are added **only by the user**, in Settings or in the file. The only thing EasyKey records by itself is R-PDICT-9, in a file of its own. |
 | R-PDICT-5 | **Privacy boundary:** plaintext lives only in the file and the shell process. TIPs in host processes receive a keyed-hash snapshot, so host crash dumps carry no word list. No word or entry appears in any EasyKey log. |
 | R-PDICT-6 | **Precedence:** password-field raw and E mode come first, then the private dictionary, then the bundled dictionaries, then the syllable gate. Matching is whole-word, NFC and case-insensitive. It is full on the TSF path and best-effort on the hook fallback (named). |
-| R-PDICT-7 | *Planned.* **Import/export** in the v1 format through the standard file dialogs, with a preview, Merge (default) or Replace all (confirmed, backed up), and invalid lines reported. |
+| R-PDICT-7 | **Import/export** in the v1 format through the standard file dialogs. A plain list with one word on each line can be loaded too. If the list has words already, EasyKey says how many the file has and asks: Add, where what is there wins, or Replace all, with the old list kept as the backup. Lines that cannot be read are counted and left out. |
 | R-PDICT-8 | The lookup is once per word boundary, allocation-free, and within the C-PERF bar at 50 000 entries. |
 | R-PDICT-9 | **Words taken back with Esc.** With the setting on (**off by default**), a word the user returns to its keys with Esc is remembered: the word and a count, on this computer only, never from a password field. Next time EasyKey leans to English for it, unless the word before is Vietnamese. The user can see and remove every remembered word. |
 
@@ -135,7 +135,7 @@ resource use**, in that order. **No size budget.**
 | R-PERF-1 | Speed first. Per-keystroke engine work is bounded and allocation-free on the hot path. Composition latency is measured in CI (`spec.md` §7, C-PERF). Dictionary lookups are in-memory, with no disk I/O per keystroke. |
 | R-PERF-2 | Memory safety second. The engine and the shell logic are safe Rust. `unsafe` is confined to the thin Win32/COM FFI boundary, and each block carries a safety comment. A panic must never cross FFI into a host process: the TIP catches it and goes pass-through, and so do the keyboard and mouse hooks. The engine forbids `unsafe`, and `random_keys.rs` types nonsense at it in every setting. |
 | R-PERF-3 | Low resource third. No polling loops (event-driven only). The idle tray process wakes zero times per second while idle. The one exception is the wait to give back the memory of the graphics card, a look every 30 s after a window was open (`spec.md` §6.1). The TIP holds no per-host memory beyond composition state and a shared read-only dictionary mapping. |
-| R-PERF-4 | **No size budget.** Binary, installer and dictionary size are never traded against R-PERF-1..3. A size reduction that costs speed, safety or resource use is rejected. What costs none of them is taken: the Asian word lists of a text library are left out (`tools/trim_icu_data.py`), and the installer holds its files compressed with what Windows has built in. |
+| R-PERF-4 | **No size budget.** Binary, installer and dictionary size are never traded against R-PERF-1..3. A size reduction that costs speed, safety or resource use is rejected. What costs none of them is taken: the Asian word lists of a text library are left out (`tools/trim_icu_data.py`), and the installer holds its files compressed with LZMA2 and its own decompressor. |
 
 ## 9. Behavior compatibility
 

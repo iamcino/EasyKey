@@ -60,6 +60,7 @@ pub struct ShellState<S: SettingsStore> {
     before_english: Cell<Mode>,
     /// Read from a file, while the person is asked what to do with it.
     shortcut_file: RefCell<Vec<settings::ShortcutEntry>>,
+    word_file: RefCell<Option<words::WordFile>>,
     /// EasyKey Legacy runs, so EasyKey types nowhere (R-ARCH-4).
     pub legacy_running: Cell<bool>,
     /// Another Vietnamese keyboard that runs next to EasyKey.
@@ -91,6 +92,7 @@ impl<S: SettingsStore> ShellState<S> {
             chat_open: Cell::new(false),
             before_english: Cell::new(Mode::Vietnamese),
             shortcut_file: RefCell::default(),
+            word_file: RefCell::default(),
             legacy_running: Cell::new(false),
             other_keyboard: Cell::new(None),
         };
@@ -574,21 +576,15 @@ pub fn convert_copied(settings: &Settings, copied: Option<&str>) -> (Option<Stri
     (Some(converted), message)
 }
 
-fn word_display(word: &str, rule: WordRule, vi: bool) -> String {
-    let rule = match (rule, vi) {
-        (WordRule::Keep, true) => "giữ như gõ",
-        (WordRule::Keep, false) => "as typed",
-        (WordRule::Vi, true) => "tiếng Việt",
+fn rule_name(rule: WordRule, vi: bool) -> &'static str {
+    match (rule, vi) {
+        (WordRule::Keep, true) => "Giữ như gõ",
+        (WordRule::Keep, false) => "As typed",
+        (WordRule::Vi, true) => "Tiếng Việt",
         (WordRule::Vi, false) => "Vietnamese",
-        (_, true) => "tiếng Anh",
+        (_, true) => "Tiếng Anh",
         (_, false) => "English",
-    };
-    shortcut_display(word, rule)
-}
-
-/// The word of a list row made by [`word_display`].
-fn displayed_word(row: &str) -> &str {
-    row.split_once(" › ").map_or(row, |(word, _)| word)
+    }
 }
 
 fn words_message(settings: &Settings, error: &WordsError) -> String {
@@ -606,12 +602,12 @@ fn words_message(settings: &Settings, error: &WordsError) -> String {
         WordsError::Full => localized(settings, "Danh sách đã đầy.", "The list is full."),
         WordsError::BadLine(line) => localized(
             settings,
-            &format!("Dòng {line} của tệp danh sách không đọc được. Sửa dòng đó rồi mở lại trang này. EasyKey vẫn dùng danh sách trước đó."),
+            &format!("Dòng {line} của file danh sách không đọc được. Sửa dòng đó rồi mở lại trang này. EasyKey vẫn dùng danh sách trước đó."),
             &format!("Line {line} of the list file cannot be read. Fix it and open this page again. EasyKey keeps using the list from before."),
         ),
         WordsError::Io(_) => localized(
             settings,
-            "Không đọc hoặc ghi được tệp danh sách.",
+            "Không đọc hoặc ghi được file danh sách.",
             "The list file could not be read or written.",
         ),
     }
@@ -625,16 +621,134 @@ pub fn apply_words_to_window<S: SettingsStore>(ui: &SettingsWindow, shell: &Shel
     ui.set_word_count(count_text(words.entries().len(), vi, "từ", "word").into());
     ui.set_learned_count(count_text(words.learned().len(), vi, "từ", "word").into());
     ui.set_word_items(shared_string_model(
+        words.entries().iter().map(|entry| entry.word.clone()),
+    ));
+    ui.set_word_notes(shared_string_model(
         words
             .entries()
             .iter()
-            .map(|entry| word_display(&entry.word, entry.rule, vi)),
+            .map(|entry| rule_name(entry.rule, vi).to_owned()),
     ));
-    ui.set_learned_items(shared_string_model(words.learned().iter().map(
-        |(word, times)| shortcut_display(word, &count_text(*times as usize, vi, "lần", "time")),
-    )));
+    ui.set_learned_items(shared_string_model(
+        words.learned().iter().map(|(word, _)| word.clone()),
+    ));
+    ui.set_learned_notes(shared_string_model(
+        words
+            .learned()
+            .iter()
+            .map(|(_, times)| count_text(*times as usize, vi, "lần", "time")),
+    ));
     let problem = words.problem().map(|error| words_message(&settings, error));
     ui.set_word_problem(problem.unwrap_or_default().into());
+}
+
+/// Words that were just put in the list are meant to be used.
+fn use_own_words(ui: &SettingsWindow, shell: &ShellState<impl SettingsStore + 'static>) {
+    if shell.settings.borrow().private_words {
+        return;
+    }
+    shell.settings.borrow_mut().private_words = true;
+    shell.save_and_publish();
+    ui.set_private_words(true);
+}
+
+/// A file with words was read. A list that has some already is not touched
+/// before the person has said how.
+pub fn offer_word_file(
+    ui: &SettingsWindow,
+    shell: &ShellState<impl SettingsStore + 'static>,
+    bytes: &[u8],
+) {
+    let Some(file) = words::read_file(bytes) else {
+        let message = localized(
+            &shell.settings.borrow(),
+            "File này không có từ nào. Mỗi dòng cần có một từ",
+            "This file has no words. Each line has to hold one word",
+        );
+        ui.set_word_file_status(message.into());
+        return;
+    };
+    let count = shell.words.borrow().entries().len();
+    if count == 0 {
+        put_word_file(ui, shell, file, false);
+        return;
+    }
+    let settings = shell.settings.borrow();
+    let mut question = localized(
+        &settings,
+        &format!(
+            "File có {} từ, danh sách đang có {count} từ.",
+            file.entries.len()
+        ),
+        &format!(
+            "The file has {} words and your list has {count}.",
+            file.entries.len()
+        ),
+    );
+    question.push_str(&unread_lines(&settings, file.unread, " ", "."));
+    question.push_str(&localized(
+        &settings,
+        " Khi thêm vào, từ đã có giữ cách cũ.",
+        " Adding keeps the words you already have as they are.",
+    ));
+    shell.word_file.replace(Some(file));
+    ui.set_word_file_question(question.into());
+}
+
+fn unread_lines(settings: &Settings, count: usize, before: &str, after: &str) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    let text = localized(
+        settings,
+        &format!("{count} dòng không đọc được"),
+        &format!("{} could not be read", count_text(count, false, "", "line")),
+    );
+    format!("{before}{text}{after}")
+}
+
+fn put_word_file(
+    ui: &SettingsWindow,
+    shell: &ShellState<impl SettingsStore + 'static>,
+    file: words::WordFile,
+    replace: bool,
+) {
+    let total = file.entries.len();
+    let result = shell.words.borrow_mut().put(file.entries, replace);
+    let message = {
+        let settings = shell.settings.borrow();
+        match &result {
+            Err(error) => words_message(&settings, error),
+            Ok(added) => {
+                let mut message = localized(
+                    &settings,
+                    &format!("Đã nạp {added} từ"),
+                    &format!("{} added", count_text(*added, false, "", "word")),
+                );
+                if total > *added {
+                    let known = total - added;
+                    message.push_str(&localized(
+                        &settings,
+                        &format!(", {known} từ đã có sẵn"),
+                        &format!(", {known} were there already"),
+                    ));
+                }
+                message + &unread_lines(&settings, file.unread, ", ", "")
+            }
+        }
+    };
+    ui.set_word_file_status(message.into());
+    if result.is_ok() {
+        shell.publish_words();
+        use_own_words(ui, shell);
+    }
+    apply_words_to_window(ui, shell);
+}
+
+/// The own words as a file, and how many there are.
+pub fn words_to_save(shell: &ShellState<impl SettingsStore>) -> (String, usize) {
+    let words = shell.words.borrow();
+    (words::write_file(words.entries()), words.entries().len())
 }
 
 fn wire_words<S: SettingsStore + 'static>(ui: &SettingsWindow, shell: &Rc<ShellState<S>>) {
@@ -670,27 +784,29 @@ fn wire_words<S: SettingsStore + 'static>(ui: &SettingsWindow, shell: &Rc<ShellS
             } else {
                 WordRule::Keep
             };
+            let first = kind != 2 && shell.words.borrow().entries().is_empty();
             let added = change(&|words| match kind {
                 2 => words.learn(&word),
                 _ => words.add(&word, rule),
             });
             if let (true, true, Some(ui)) = (added, kind != 2, weak.upgrade()) {
-                let vi = !shell.settings.borrow().in_english();
-                let row = word_display(&word.trim().to_lowercase(), rule, vi);
-                ui.set_word_highlight(row.into());
+                ui.set_word_highlight(word.trim().to_lowercase().into());
+                if first {
+                    use_own_words(&ui, &shell);
+                }
             }
         }
     });
     ui.on_word_remove({
         let change = change.clone();
-        move |row| {
-            change(&|words| words.remove(displayed_word(&row)));
+        move |word| {
+            change(&|words| words.remove(&word));
         }
     });
     ui.on_learned_remove({
         let change = change.clone();
-        move |row| {
-            change(&|words| words.forget(displayed_word(&row)));
+        move |word| {
+            change(&|words| words.forget(&word));
         }
     });
     ui.on_reload_words(move || {
@@ -706,6 +822,15 @@ fn wire_words<S: SettingsStore + 'static>(ui: &SettingsWindow, shell: &Rc<ShellS
             shell.remember_restored(&word);
             if let Some(ui) = weak.upgrade() {
                 apply_words_to_window(&ui, &shell);
+            }
+        }
+    });
+    ui.on_word_file_answered({
+        let shell = shell.clone();
+        let weak = ui.as_weak();
+        move |replace| {
+            if let (Some(file), Some(ui)) = (shell.word_file.take(), weak.upgrade()) {
+                put_word_file(&ui, &shell, file, replace);
             }
         }
     });
@@ -1476,7 +1601,6 @@ where
 }
 
 pub fn apply_settings_to_onboarding(ui: &OnboardingWindow, settings: &Settings) {
-    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.set_switch_keys(switch_key_names(settings));
     ui.set_input_method(match settings.input_method {
         InputMethod::Telex => 0,

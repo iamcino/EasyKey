@@ -284,15 +284,49 @@ fn own_words_are_added_checked_and_removed_through_settings() {
     ui.invoke_word_add(" IPhone ".into(), 0);
     ui.invoke_word_add("đắk".into(), 1);
     assert_eq!(shell.words.borrow().entries().len(), 2);
-    assert_eq!(ui.get_word_highlight(), "đắk › tiếng Việt");
+    assert_eq!(ui.get_word_highlight(), "đắk");
     ui.invoke_word_add("iphone".into(), 1);
     assert!(!ui.get_word_error().is_empty(), "a second entry is refused");
-    // The list is off until the user turns it on.
-    assert!(shell.words_snapshot().is_empty());
-    ui.invoke_bool_setting_changed("private_words".into(), true);
+    // The first word turns the list on: it is there to be used.
+    assert!(ui.get_private_words());
     assert_eq!(shell.words_snapshot().entries().len(), 2);
-    ui.invoke_word_remove("iphone › giữ như gõ".into());
+    ui.invoke_word_remove("iphone".into());
     assert_eq!(shell.words_snapshot().entries().len(), 1);
+    // Who turned it off keeps it off.
+    ui.invoke_bool_setting_changed("private_words".into(), false);
+    ui.invoke_word_add("mask".into(), 0);
+    assert!(shell.words_snapshot().is_empty());
+}
+
+#[test]
+fn a_file_with_words_is_offered_and_put_in_the_list() {
+    let (ui, shell, _store) = shell_with_memory_store();
+    easykey2::offer_word_file(&ui, &shell, b"");
+    assert!(ui.get_word_file_status().contains("không có từ nào"));
+    // Nothing to lose: no question.
+    easykey2::offer_word_file(&ui, &shell, "mask\nđắk\nhai từ\n".as_bytes());
+    assert!(ui.get_word_file_question().is_empty());
+    assert_eq!(
+        ui.get_word_file_status(),
+        "Đã nạp 2 từ, 1 dòng không đọc được"
+    );
+    assert!(ui.get_private_words());
+    assert_eq!(shell.words_snapshot().entries().len(), 2);
+
+    let (saved, count) = easykey2::words_to_save(&shell);
+    assert_eq!(count, 2);
+    ui.invoke_word_add("iphone".into(), 0);
+    easykey2::offer_word_file(&ui, &shell, saved.as_bytes());
+    let question = ui.get_word_file_question();
+    assert!(
+        question.contains("File có 2 từ, danh sách đang có 3 từ."),
+        "{question}"
+    );
+    ui.invoke_word_file_answered(false);
+    assert_eq!(ui.get_word_file_status(), "Đã nạp 0 từ, 2 từ đã có sẵn");
+    easykey2::offer_word_file(&ui, &shell, saved.as_bytes());
+    ui.invoke_word_file_answered(true);
+    assert_eq!(shell.words.borrow().entries().len(), 2);
 }
 
 #[test]
@@ -307,7 +341,7 @@ fn words_taken_back_are_remembered_only_when_allowed() {
     assert_eq!(shell.words_snapshot().entries().len(), 1);
     ui.invoke_bool_setting_changed("learn_corrections".into(), false);
     assert!(shell.words_snapshot().is_empty());
-    ui.invoke_learned_remove("its › 2 lần".into());
+    ui.invoke_learned_remove("its".into());
     assert!(shell.words.borrow().learned().is_empty());
 }
 
