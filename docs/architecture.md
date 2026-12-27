@@ -285,8 +285,8 @@ command line), `tools/package.py` (build and sign).
   `docs/release.json`. `url` must be the exact release path for that
   version on GitHub or GitLab, else the package is refused. These fields are the x64 package; `arm64`
   holds `{url, sha256, size}` of the other.
-- `.github/workflows/release.yml` does this for a `v2.*` tag, adds a build
-  attestation and leaves a draft release. The steps for a person are in
+- `.github/workflows/release.yml` does this for a `v2.*` tag and leaves a
+  draft release. The steps for a person are in
   [`development.md`](development.md#release).
 - Signing is self-signed. The key can be RSA, so a paid certificate
   only means signing again (R-PKG-5).
