@@ -25,13 +25,17 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, GetSystemTimes, OpenProcessToken};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, HKL, VIRTUAL_KEY, VK_BACK,
+    GetAsyncKeyState, GetKeyState, GetKeyboardState, SendInput, ToUnicode, HKL, INPUT, INPUT_0,
+    INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_BACK,
     VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
     VK_MBUTTON, VK_MEDIA_PLAY_PAUSE, VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN,
     VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB, VK_VOLUME_MUTE,
 };
 use windows::Win32::UI::TextServices::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetQueueStatus, GetWindowLongW, PeekMessageW, GWL_STYLE, MSG, PM_NOREMOVE,
+    QS_KEY, WM_KEYDOWN,
+};
 
 use crate::{
     guard, is_password_scope, is_told_after_tab, kill_switch_active, KeyPlan, Session,
@@ -647,6 +651,42 @@ fn class_of_view(context: &ITfContext) -> String {
     String::from_utf16_lossy(&class[..len as usize])
 }
 
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(key.0.into()) < 0 }
+}
+
+/// Has a key been pressed that the app did not get to yet? One sent now
+/// would come after it.
+fn another_key_waits() -> bool {
+    let mut message = MSG::default();
+    // SAFETY: only looks, and only where a key is known to wait.
+    unsafe {
+        GetQueueStatus(QS_KEY) >> 16 != 0
+            && PeekMessageW(&mut message, None, WM_KEYDOWN, WM_KEYDOWN, PM_NOREMOVE).as_bool()
+    }
+}
+
+/// Press Enter for the app. False where Windows does not let it through.
+fn press_enter() -> bool {
+    /// The hook of EasyKey leaves keys with this mark alone.
+    const INJECTED_MAGIC: usize = 0xE45_AFE_002;
+    const SCAN_ENTER: u16 = 0x1C;
+    let enter = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_RETURN,
+                wScan: SCAN_ENTER,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: INJECTED_MAGIC,
+            },
+        },
+    };
+    let keys = [enter(KEYBD_EVENT_FLAGS(0)), enter(KEYEVENTF_KEYUP)];
+    unsafe { SendInput(&keys, std::mem::size_of::<INPUT>() as i32) != 0 }
+}
+
 /// Chrome, Edge, Firefox and the apps made from them.
 fn is_browser(context: &ITfContext) -> bool {
     let class = class_of_view(context);
@@ -844,12 +884,24 @@ impl Tip_Impl {
                     self.session.borrow_mut().pass(key);
                     return false;
                 }
+                // Many chats leave out an Enter that comes with the end of a
+                // composition, and the person has to press it twice. So the
+                // word ends first, and Enter follows as a key of its own.
+                let enter_follows = key == Some(easykey_engine::Key::Enter)
+                    && self.composition.borrow().is_some()
+                    && is_browser(context)
+                    && !is_down(VK_SHIFT)
+                    && !another_key_waits();
+                if enter_follows && probe {
+                    return true;
+                }
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().finish(key);
                 if self.apply(context, action, over) != Applied::Yes {
                     self.session.borrow_mut().reset();
+                    return false;
                 }
-                false
+                enter_follows && press_enter()
             }
             // The web page, not a text field, has the focus: "j" and "k"
             // are its shortcuts.

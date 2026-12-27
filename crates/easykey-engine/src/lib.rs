@@ -2059,6 +2059,12 @@ pub struct Engine {
     /// Backspace took a letter out of a word with marks: `raw` holds keys for
     /// what is left, which stays as shown and takes marks at once.
     mended: bool,
+    /// How many keys `mend` wrote for a word with a tone, whose key is the
+    /// last of them.
+    toned_at: Option<usize>,
+    /// The last key was a Backspace outside a word: a word that ends at the
+    /// caret now goes on with the next letter.
+    went_back: bool,
     caps: bool,
     last_commit: Option<LastCommit>,
     /// Language of the words just before, while a sentence lasts.
@@ -2190,6 +2196,8 @@ impl Engine {
             mended: false,
             caps: false,
             last_commit: None,
+            toned_at: None,
+            went_back: false,
             previous: None,
             doubt: None,
             revision: None,
@@ -2454,6 +2462,7 @@ impl Engine {
     /// After Backspace the word goes on from what is left of it. It freezes
     /// when no keys would show just that, or the person took the keys back.
     fn mend(&mut self, left: Vec<char>) {
+        self.toned_at = None;
         let taken_back = self.frozen && self.stuck.is_none();
         if taken_back || self.ctx.password || self.ctx.mode == Mode::E {
             self.raw = left;
@@ -2462,6 +2471,8 @@ impl Engine {
         }
         let keys = keys_for(&left, self.ctx.method);
         let mended = keys != left;
+        let toned = left.iter().any(|c| split_tone(*c).is_some());
+        self.toned_at = toned.then_some(keys.len());
         let context = if mended { self.mending() } else { self.ctx };
         let shown = compose_word(&keys, &context);
         self.frozen = !shown.chars().eq(left.iter().copied());
@@ -2785,6 +2796,7 @@ impl Engine {
         self.frozen = false;
         self.stuck = None;
         self.mended = false;
+        self.toned_at = None;
         self.auto_capital = false;
         self.capital_refused = false;
         self.word_start = self.cursor;
@@ -2826,11 +2838,17 @@ impl Engine {
         let before: Vec<char> = before.chars().collect();
         let start = before.iter().rposition(|c| !c.is_alphabetic());
         let word = &before[start.map_or(0, |at| at + 1)..];
-        if word.iter().any(|c| !c.is_ascii()) {
-            self.doc = before[start.unwrap_or(0)..].to_vec();
+        if self.went_back || word.iter().any(|c| !c.is_ascii()) {
+            let from = if self.went_back { None } else { start };
+            self.doc = before[from.unwrap_or(0)..].to_vec();
             self.cursor = self.doc.len();
             self.word_start = self.cursor;
         }
+    }
+
+    /// Was the last key a Backspace outside a word?
+    pub fn went_back(&self) -> bool {
+        self.went_back
     }
 
     /// Nothing is known of what stands before the caret.
@@ -2854,7 +2872,21 @@ impl Engine {
         let start = typed.iter().rposition(|c| !c.is_alphabetic());
         let start = start.map_or(0, |at| at + 1);
         let word = typed[start..].to_vec();
-        if word.len() > LONGEST || word.iter().all(char::is_ascii) {
+        if word.len() > LONGEST {
+            return None;
+        }
+        if self.went_back && self.goes_on(&word, start, c) {
+            self.commit_word();
+            self.drop_doubt();
+            self.last_commit = None;
+            self.previous = None;
+            self.word_start = start;
+            self.mend(word.clone());
+            self.feed_char(c, false);
+            let shown = self.doc[start..self.cursor].iter().collect();
+            return Some((word.into_iter().collect(), shown));
+        }
+        if word.iter().all(char::is_ascii) {
             return None;
         }
         self.frozen = false;
@@ -2872,6 +2904,58 @@ impl Engine {
         self.word_start = start;
         self.sync_word();
         Some((word.into_iter().collect(), shown.into_iter().collect()))
+    }
+
+    /// Backspace left `word` before the caret. Does `c` go on with it, as in
+    /// a word never left? English text stays as it is.
+    fn goes_on(&self, word: &[char], start: usize, c: char) -> bool {
+        let vni = self.ctx.method == Method::Vni;
+        if word.is_empty() || !(c.is_alphabetic() || vni && c.is_ascii_digit()) {
+            return false;
+        }
+        if word.iter().any(|c| !c.is_ascii()) {
+            return true;
+        }
+        if !compose_word(word, &self.ctx)
+            .chars()
+            .eq(word.iter().copied())
+        {
+            return false;
+        }
+        let is_foreign =
+            |word: &str, shown: &str| dict::is_english(word) && !dict::is_vietnamese(shown);
+        let keys: Vec<char> = word.iter().copied().chain([c]).collect();
+        let shown = compose_word(&keys, &self.ctx).to_lowercase();
+        let keys = keys.iter().collect::<String>().to_lowercase();
+        let before: String = self.doc[..start].iter().collect();
+        let before = before.trim_end().rsplit(|c: char| !c.is_alphabetic());
+        let before = before.take(1).collect::<String>().to_lowercase();
+        (keys == shown || !is_foreign(&keys, &shown)) && !is_foreign(&before, &before)
+    }
+
+    /// After Backspace the word still has its tone, and `c` asks for the same
+    /// one with the letters typed again: `tiếng⌫⌫ngs`. It does not take the
+    /// tone away.
+    fn has_that_tone(&self, c: char) -> bool {
+        let Some(at) = self.toned_at.filter(|at| *at < self.raw.len()) else {
+            return false;
+        };
+        let is_tone = |c: &char| {
+            if self.ctx.method == Method::Vni {
+                matches!(c, '0'..='5')
+            } else {
+                matches!(c.to_ascii_lowercase(), 's' | 'f' | 'r' | 'x' | 'j' | 'z')
+            }
+        };
+        let keys: String = self.raw.iter().chain([&c]).collect();
+        !self.frozen
+            && self.raw[at - 1].eq_ignore_ascii_case(&c)
+            && !self.raw[at..].iter().any(is_tone)
+            && self
+                .rendered_word()
+                .chars()
+                .any(|c| split_tone(c).is_some())
+            && !dict::is_english(&keys.to_lowercase())
     }
 
     /// Where the word would start that Backspace re-opens, if it can.
@@ -3023,6 +3107,9 @@ impl Engine {
         } else {
             self.last_commit.take()
         };
+        if !matches!(key, Key::Char(_) | Key::CapsLock) {
+            self.went_back = false;
+        }
         match key {
             Key::CapsLock => {
                 self.caps = !self.caps;
@@ -3077,6 +3164,7 @@ impl Engine {
             }
             Key::Back => {
                 if self.cursor == 0 {
+                    self.went_back = true;
                     return Edit::default();
                 }
                 self.previous = None;
@@ -3108,6 +3196,7 @@ impl Engine {
                     self.doc.remove(self.cursor - 1);
                     self.cursor -= 1;
                     self.word_start = self.cursor;
+                    self.went_back = true;
                     Edit {
                         replace: 1,
                         insert: String::new(),
@@ -3160,6 +3249,7 @@ impl Engine {
                 commit: false,
             };
         }
+        self.went_back = false;
         let expansion = self.macro_expansion(c);
         if force_boundary || is_boundary(c) || expansion.is_some() {
             if let Some((before, to)) = self.split_shortcut(c).filter(|_| expansion.is_none()) {
@@ -3293,6 +3383,11 @@ impl Engine {
             self.raw = keys;
             self.frozen = false;
             self.mended = true;
+        }
+        if self.has_that_tone(c) {
+            // Pressed once more, the key takes the tone back as always.
+            self.toned_at = None;
+            return Edit::default();
         }
         self.raw.push(c);
         let (replace, insert) = self.sync_word();

@@ -2,6 +2,8 @@
   "bad_versions": [],
   "notes": {
     "vi": [
+      "Quay lại một từ, bấm Backspace rồi gõ tiếp: sửa được dấu.",
+      "Ô chat: Enter gửi ngay ở lần bấm đầu.",
       "Discord: gõ @tên là danh sách lọc ngay theo từng chữ.",
       "Tiếng Anh có dấu nháy giữ nguyên: won't, didn't, what's.",
       "Tên riêng như Haskell không còn bị đảo chữ.",
@@ -10,6 +12,8 @@
       "Lưu danh sách từ riêng ra file và nạp ở máy khác."
     ],
     "en": [
+      "Go back to a word, press Backspace and type on: its marks change.",
+      "Chat boxes: Enter sends the first time.",
       "Discord: the list after @ follows every letter.",
       "English with an apostrophe stays as typed: won't, didn't, what's.",
       "Names such as Haskell keep their letters in order.",

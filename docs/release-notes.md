@@ -2,6 +2,9 @@
 
 ### Sửa lỗi gõ
 
+- **Quay lại sửa dấu:** đưa con trỏ về cuối một từ, bấm Backspace rồi gõ tiếp là từ đó nhận dấu như đang gõ dở.
+- Xoá vài chữ rồi gõ lại đúng dấu cũ thì dấu ở lại: `dieeux⌫ux` ra diễu.
+- **Ô chat:** Enter gửi ngay ở lần bấm đầu, cả khi từ cuối chưa có dấu cách.
 - **Discord:** gõ `@tên` là danh sách hiện và lọc theo từng chữ, cả tên có nhiều từ, không cần bấm phím cách hay mũi tên.
 - **Tiếng Anh có dấu nháy:** `won't`, `didn't`, `what's`, `we're`, `week's` giữ nguyên như bạn gõ, không còn thành ưon't hay đin't.
 - Tên riêng như `Haskell` không còn bị đảo chữ.
@@ -36,6 +39,9 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ### Typing fixes
 
+- **Going back to a word:** put the caret at its end, press Backspace and type on, and the word takes its marks as if you had never left it.
+- Delete a few letters and type them again with the same tone, and the tone stays: `dieeux⌫ux` gives diễu.
+- **Chat boxes:** Enter sends the first time, also right after a word without a space.
 - **Discord:** the list after `@` follows every letter, for names of several words too, with no need for a space or an arrow key.
 - **English with an apostrophe:** `won't`, `didn't`, `what's`, `we're`, `week's` stay as you type them and no longer become ưon't or đin't.
 - Names such as `Haskell` keep their letters in order.

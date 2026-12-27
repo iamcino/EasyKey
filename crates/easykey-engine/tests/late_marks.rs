@@ -244,3 +244,26 @@ fn a_vni_digit_may_come_after_its_syllable() {
         }
     }
 }
+
+#[test]
+fn a_tone_typed_again_after_backspace_stays() {
+    for mode in [Mode::V, Mode::Ev] {
+        check(
+            mode,
+            &[
+                ("dieeux<ux ", "diễu "),
+                ("truwowngf<<ngf ", "trường "),
+                ("lais <<is ", "lái "),
+                // Once more takes it back, as always.
+                ("dieeux<uxx ", "diêux "),
+                // Without letters in between too.
+                ("lais<s ", "las "),
+                ("bast<is ", "basis "),
+                // A word finished some time ago goes on too.
+                ("chaof banj<<<<<os ", "cháo "),
+                ("chaof banj<<<<<<aof ", "chào "),
+            ],
+        );
+    }
+    assert_eq!(typed_with(Method::Vni, Mode::Ev, "die6u4<u4 "), "diễu ");
+}

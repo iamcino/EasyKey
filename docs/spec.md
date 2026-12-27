@@ -134,6 +134,15 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
   - `s` takes the tone away: `tiêngs`. The next space keeps that too.
   - Other marks change as well: `muons␠⌫o` is `muốn`.
   - A second ⌫ → `tiến`, then `f` → `tiền`.
+- **The tone already there, typed again with its letters**, stays:
+  `dieeux⌫ux` is `diễu`. Pressed once more, or with no letter in between,
+  the key takes the tone away. Keys that spell an English word are left out
+  (`bast⌫is` is `basis`).
+- **Backspace first, then letters.** Where Backspace went to the host and a
+  word of up to seven letters ends at the caret, the next letter goes on with
+  that word: `tiến|⌫` and `ngf` is `tiềng`, `em đan|` and `g` is `đang`. A
+  word without marks does so only if it reads as Vietnamese in its place, so
+  English text can be edited. Inside a word nothing is taken over.
 - **At the end of a word with marks** a key that changes one of them does so,
   although the word was finished before: after a click or an arrow the text
   service reads what stands before the caret. `tiếng|` and `f` is `tiềng`. A

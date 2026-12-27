@@ -258,7 +258,11 @@ impl Session {
     /// inside a word, where a key inserts and changes nothing.
     pub fn caret_is_after(&mut self, before: &str, in_word: bool) {
         if self.expects_capital() && !easykey_engine::starts_sentence(before) {
+            let went_back = self.engine.went_back();
             self.reset();
+            if went_back {
+                self.engine.feed(Key::Back);
+            }
         }
         self.before.clear();
         if self.engine.is_new() {
@@ -695,6 +699,47 @@ mod tests {
         assert!(s.asks_what_is_before());
         s.caret_is_after("một tiếng", false);
         assert_eq!(s.feed(Key::Char('f')), reopened("tiếng", "tiềng"));
+    }
+
+    #[test]
+    fn a_word_goes_on_after_a_backspace_at_its_end() {
+        for caps in [false, true] {
+            let ctx = Context {
+                sentence_caps: caps,
+                ..Context::default()
+            };
+            // What is left before the caret, the keys, and the word then.
+            for (left, keys, word) in [
+                ("một tiế", "ngf", "tiềng"),
+                ("một tiế", "ngs", "tiếng"),
+                ("một ti", "eengs", "tiếng"),
+                ("em đan", "g", "đang"),
+                ("một la", "mf", "làm"),
+            ] {
+                let mut s = Session::new(ctx, false);
+                assert_eq!(s.plan(Some(Key::Back)), KeyPlan::Pass);
+                s.pass(Some(Key::Back));
+                assert!(s.asks_what_is_before());
+                s.caret_is_after(left, false);
+                let mut keys = keys.chars();
+                let first = s.feed(Key::Char(keys.next().unwrap()));
+                assert!(
+                    matches!(&first, SessionAction::Reopen { before, .. } if left.ends_with(before)),
+                    "{left:?}: {first:?}"
+                );
+                keys.for_each(|c| drop(s.feed(Key::Char(c))));
+                assert_eq!(s.visible(), word, "{left:?}");
+            }
+            // English text and the middle of a word stay as they are.
+            for (left, in_word, key) in
+                [("ten", false, 's'), ("tes", false, 't'), ("tiế", true, 'n')]
+            {
+                let mut s = Session::new(ctx, false);
+                s.pass(Some(Key::Back));
+                s.caret_is_after(&format!("number {left}"), in_word);
+                assert_eq!(s.feed(Key::Char(key)), SessionAction::Update(key.into()));
+            }
+        }
     }
 
     #[test]

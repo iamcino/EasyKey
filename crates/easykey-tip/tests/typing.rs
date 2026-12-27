@@ -1405,7 +1405,7 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
 <textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div><div id="notes" contenteditable></div>
 <div id="names" contenteditable></div>
 <script>
-  let field = 0, emptied = 0, composed = 0, sent = "", seen = "";
+  let field = 0, emptied = 0, composed = 0, composing = false, sent = "", seen = "";
   const context = "EditContext" in window ? new EditContext() : null;
   const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText, seen][field];
   const tell = () => document.title = ["form", field, emptied, composed,
@@ -1421,9 +1421,14 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
   });
   addEventListener("compositionend", () => { seen = names.innerText; tell(); });
   addEventListener("compositionstart", () => { composed++; tell(); });
+  // As many chats do: Enter that comes with the end of a composition only
+  // confirmed the word.
+  chat.addEventListener("compositionstart", () => composing = true);
+  chat.addEventListener("compositionend", () => setTimeout(() => composing = false));
   chat.addEventListener("keydown", e => {
     if (e.key != "Enter" || e.isComposing) return;
     e.preventDefault();
+    if (composing) return;
     sent += chat.innerText + "/";
     chat.textContent = "";
     tell();
@@ -1572,18 +1577,26 @@ fn run_in_electron(path: &str) {
     // text service sees what stands there.
     if path == "text service" {
         for (field, key) in [("plain", VK_F1), ("chat", VK_F2)] {
-            score.judge(&format!("{path} Electron {field}, back to a word"), || {
-                back_to(front);
-                empty_electron_field(key);
-                type_keys("mootj tieengs {");
-                // The page tells where the caret is now a moment later, and
-                // nobody goes on typing before that.
-                pump(Duration::from_millis(400), &mut 0);
-                type_keys("f");
-                // Until something ends the word it is in a composition.
-                let got = electron_text("một tiềng ");
-                (got == "một tiềng ", got)
-            });
+            // Also with a Backspace first, and with the same tone once more.
+            for (keys, expected) in [
+                ("f", "một tiềng "),
+                ("<gf", "một tiềng "),
+                ("<<ngs", "một tiếng "),
+            ] {
+                let name = format!("{path} Electron {field}, back to a word {keys:?}");
+                score.judge(&name, || {
+                    back_to(front);
+                    empty_electron_field(key);
+                    type_keys("mootj tieengs {");
+                    // The page tells where the caret is now a moment later,
+                    // and nobody goes on typing before that.
+                    pump(Duration::from_millis(400), &mut 0);
+                    type_keys(keys);
+                    // Until something ends the word it is in a composition.
+                    let got = electron_text(expected);
+                    (got == expected, got)
+                });
+            }
         }
     }
     // No space at the end: the list must be there while the name is typed.
