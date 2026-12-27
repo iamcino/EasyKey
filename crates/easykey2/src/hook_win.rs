@@ -53,7 +53,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// Marker placed in `dwExtraInfo` on our own injected input so the
 /// low-level callback can tell it apart from physical keystrokes.
-pub const INJECTED_MAGIC: usize = 0xE45_AFE_002;
+pub const INJECTED_MAGIC: usize = 0x45_AFE_002;
 
 /// Translates one low-level key event to a [`HookKey`]. Returns `None`
 /// for key-up events and injected echoes (handled by the caller).

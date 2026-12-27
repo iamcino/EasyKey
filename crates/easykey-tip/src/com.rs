@@ -668,8 +668,9 @@ fn another_key_waits() -> bool {
 
 /// Press Enter for the app. False where Windows does not let it through.
 fn press_enter() -> bool {
-    /// The hook of EasyKey leaves keys with this mark alone.
-    const INJECTED_MAGIC: usize = 0xE45_AFE_002;
+    /// The hook of EasyKey leaves keys with this mark alone. It fits a 32-bit
+    /// app too.
+    const INJECTED_MAGIC: usize = 0x45_AFE_002;
     const SCAN_ENTER: u16 = 0x1C;
     let enter = |flags| INPUT {
         r#type: INPUT_KEYBOARD,
