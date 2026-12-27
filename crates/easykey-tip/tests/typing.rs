@@ -1405,10 +1405,10 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
 <textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div><div id="notes" contenteditable></div>
 <div id="names" contenteditable></div>
 <script>
-  let field = 0, emptied = 0, composed = 0, composing = false, sent = "", seen = "";
+  let field = 0, emptied = 0, composed = 0, composing = false, keys = "", sent = "", seen = "";
   const context = "EditContext" in window ? new EditContext() : null;
   const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText, seen][field];
-  const tell = () => document.title = ["form", field, emptied, composed,
+  const tell = () => document.title = ["form", field, emptied, composed, keys,
     written().replaceAll("\u00a0", " ").replaceAll("\n", "/"), ""].join("|");
   addEventListener("input", e => { if (!e.isComposing) seen = names.innerText; tell(); });
   // As a list of names opens, the focus may go away from the box and back.
@@ -1424,8 +1424,9 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
   // As many chats do: Enter that comes with the end of a composition only
   // confirmed the word.
   chat.addEventListener("compositionstart", () => composing = true);
-  chat.addEventListener("compositionend", () => setTimeout(() => composing = false));
+  chat.addEventListener("compositionend", () => { keys += "end "; setTimeout(() => { composing = false; keys += "free "; }); });
   chat.addEventListener("keydown", e => {
+    if (e.code == "Enter") keys += e.key + (e.isComposing ? " inside " : " ");
     if (e.key != "Enter" || e.isComposing) return;
     e.preventDefault();
     if (composing) return;
@@ -1456,7 +1457,7 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
     if (chosen < 0) return;
     e.preventDefault();
     field = chosen;
-    plain.value = chat.textContent = code.textContent = notes.textContent = names.textContent = seen = sent = "";
+    plain.value = chat.textContent = code.textContent = notes.textContent = names.textContent = seen = sent = keys = "";
     context?.updateText(0, context.text.length, "");
     context?.updateSelection(0, 0);
     [plain, chat, code, notes, names][field].focus();
@@ -1510,7 +1511,7 @@ fn electron_says(at: usize) -> String {
     let title = title_of(unsafe { GetForegroundWindow() });
     // It ends in a sign, or it would lose a space at the end.
     let title = title.strip_suffix('|').unwrap_or(&title);
-    title.splitn(5, '|').nth(at).unwrap_or("").to_owned()
+    title.splitn(6, '|').nth(at).unwrap_or("").to_owned()
 }
 
 fn empty_electron_field(key: VIRTUAL_KEY) {
@@ -1529,10 +1530,10 @@ fn empty_electron_field(key: VIRTUAL_KEY) {
 /// The text of the field, once it is `expected` or no more is to come.
 fn electron_text(expected: &str) -> String {
     let limit = Instant::now() + Duration::from_secs(5);
-    while electron_says(4) != expected && Instant::now() < limit {
+    while electron_says(5) != expected && Instant::now() < limit {
         pump(Duration::from_millis(100), &mut 0);
     }
-    electron_says(4)
+    electron_says(5)
 }
 
 fn run_in_electron(path: &str) {
@@ -1564,7 +1565,7 @@ fn run_in_electron(path: &str) {
                 let own_path = (composed != "0") == (path == "text service");
                 (
                     absent || got == expected && own_path,
-                    format!("{got:?}, {composed} compositions"),
+                    format!("{got:?}, {composed} compositions {}", electron_says(4)),
                 )
             });
             if absent {

@@ -62,7 +62,8 @@ EasyKey-Setup.exe (install, update, uninstall)
   the caret tells that a name is typed.
 - Many chats leave out an Enter that arrives with the end of a composition. In
   a browser or Electron the TIP therefore takes that Enter, ends the word and
-  presses Enter anew. With Shift held, or when another key already waits, the
+  presses Enter anew 30 ms later, as pages look a moment late at the end of a
+  composition. A key that comes meanwhile is sent after it. With Shift held, or when another key already waits, the
   first Enter goes to the page as it is.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
