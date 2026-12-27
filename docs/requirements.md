@@ -71,7 +71,7 @@ Not in 2.0.0. Design:
 | R-PKG-5 | The installer still meets the listing rules of the Store for classic installers: a silent switch, no downloader stub, versioned URLs that never change, one signing identity that can use RSA. A paid certificate then only means signing again. |
 | R-PKG-6 | The installer writes the Uninstall entry `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\EasyKey` (64-bit view, final name) as its last step, after the text service is registered, and exits 0 only then; Legacy looks for it to see that a move finished. It installs into a **versioned folder** and never overwrites a loaded DLL in place. Uninstalling leaves nothing of the text service behind. |
 | R-PKG-7 | The installer detects Legacy. It offers to start with Windows in its place, and never deletes files or settings of Legacy. |
-| R-PKG-8 | Every release has `SHA256SUMS.txt` and a build attestation for the installers. |
+| R-PKG-8 | Every release has `SHA256SUMS.txt` for the installers. |
 
 ## 5. Updater
 
