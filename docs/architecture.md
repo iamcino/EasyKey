@@ -266,6 +266,11 @@ command line), `tools/package.py` (build and sign).
 - Per-user: `InstallLayoutOrTip` for the vi-VN profile, and once for the
   en-US profile where the user has that language, Run value, and the offer
   to remove Legacy's Run value (off unless ticked).
+- No text service runs at the sign-in screen, so Windows types there with
+  the layout behind the keyboard. `InstallLayoutOrTip` sets the US one under
+  Vietnamese (`Keyboard Layout\Substitutes`). It reads the registered text
+  services once per process: called again in a process that is older than the
+  registration, it drops that layout. The shell checks it at every start.
 - The shell adds the keyboard for other users of the PC at their first
   start, and keeps the Run value on its own version's folder.
 - A file a host still holds is moved to `EasyKey.old` and listed for

@@ -432,6 +432,12 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Err(error) = user::set_keyboard(true) {
                 tracing::warn!(%error, "keyboard was not added to this user's list");
             }
+        } else if shell.settings.borrow().choose_keyboard {
+            match user::repair_keyboard() {
+                Ok(true) => tracing::info!("EasyKey is back in the list of Windows"),
+                Ok(false) => {}
+                Err(error) => tracing::warn!(%error, "the list of Windows was not repaired"),
+            }
         }
     }
     #[cfg(windows)]

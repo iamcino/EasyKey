@@ -179,6 +179,8 @@ pub mod win {
         static KEEPER: RefCell<Keeper> = RefCell::default();
         /// A change before this is ours, seen late, and not one of the person.
         static OURS_UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
+        /// Windows did not let the stray layout go, so it is not asked again.
+        static STRAY_STAYS: Cell<bool> = const { Cell::new(false) };
         /// The logos under VIE and ENG that the taskbar has not read yet.
         static OLD_LOGO: Cell<[bool; 2]> = const { Cell::new([false; 2]) };
     }
@@ -285,6 +287,12 @@ pub mod win {
     }
 
     pub fn app_came_to_front(ipc: &Rc<ShellIpc>, english: bool) {
+        if !STRAY_STAYS.get() {
+            if let Err(error) = easykey_install::win::user::unload_stray_layout() {
+                STRAY_STAYS.set(true);
+                tracing::warn!(%error, "a layout that is not in the list of Windows");
+            }
+        }
         let choose = KEEPER.with_borrow_mut(|keeper| {
             keeper.came_to_front(thread_in_front(), english, |thread| {
                 keyboard_of(thread, ipc)
@@ -391,7 +399,7 @@ pub mod win {
 
     /// ENG for the English mode, where Windows has it, else VIE.
     fn choose_easykey(ipc: &Rc<ShellIpc>, english: bool) {
-        use easykey_install::win::user::select_keyboard;
+        use easykey_install::win::user::{layout_behind, select_keyboard};
         ours_for(CHOICE);
         let wanted = english;
         let english = wanted && select_keyboard(true).is_ok();
@@ -425,8 +433,11 @@ pub mod win {
             if front as usize == window
                 && language_of(thread_in_front()).is_some_and(|now| !there(now))
             {
-                let layout = if english { 0x0409_0409 } else { 0x042A_042A };
-                unsafe { PostMessageW(front, WM_INPUTLANGCHANGEREQUEST, 0, layout) };
+                // Not the Vietnamese layout of Windows, whose number row types
+                // ă â ê.
+                if let Some(layout) = layout_behind(english) {
+                    unsafe { PostMessageW(front, WM_INPUTLANGCHANGEREQUEST, 0, layout as isize) };
+                }
             }
             slint::Timer::single_shot(SETTLE, move || {
                 look(&ipc);

@@ -1,5 +1,10 @@
 **Giáng sinh an lành và chúc mừng năm mới!** · [English](#merry-christmas-and-a-happy-new-year)
 
+### Sửa lỗi quan trọng
+
+- **Màn hình đăng nhập:** hàng phím số có thể ra ă â ê, nên không nhập được mã PIN. Nay số luôn là số.
+- Bàn phím tiếng Việt gốc của Windows không còn chen vào khi bạn chuyển sang V. Máy đã bị thì EasyKey tự sửa khi khởi động.
+
 ### Sửa lỗi gõ
 
 - **Quay lại sửa dấu:** đưa con trỏ về cuối một từ, bấm Backspace rồi gõ tiếp là từ đó nhận dấu như đang gõ dở.
@@ -36,6 +41,11 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 ---
 
 ## Merry Christmas and a Happy New Year
+
+### An important fix
+
+- **The sign-in screen:** the number row could type ă â ê, so a PIN could not be entered. Digits are digits now.
+- The Vietnamese keyboard of Windows no longer steps in when you turn to V. Where it did, EasyKey repairs it when it starts.
 
 ### Typing fixes
 

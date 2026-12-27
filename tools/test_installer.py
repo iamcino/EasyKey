@@ -93,6 +93,102 @@ def keyboards():
     return found
 
 
+def install_layout(name, flags=0):
+    """In a new process: Windows reads what is registered once in each."""
+    code = f"import ctypes, sys; sys.exit(not ctypes.WinDLL('input').InstallLayoutOrTip('{name}', {flags}))"
+    return subprocess.run([sys.executable, "-c", code], timeout=60).returncode == 0
+
+
+def number_row(thread):
+    """What 1234 types in an app where no text service runs."""
+    user = ctypes.WinDLL("user32")
+    user.GetKeyboardLayout.restype = ctypes.c_size_t
+    user.ToUnicodeEx.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_char_p, ctypes.c_wchar_p, ctypes.c_int, wintypes.UINT, ctypes.c_size_t]
+    layout, typed = user.GetKeyboardLayout(thread), ""
+    for key in b"1234":
+        text = ctypes.create_unicode_buffer(8)
+        typed += text[: max(user.ToUnicodeEx(key, 0, bytes(256), text, 8, 4, layout), 0)]
+    return typed, layout
+
+
+# An app that has the keyboard of ENG and comes to the front while EasyKey
+# runs. Its first line is its thread.
+OPEN_APP = """
+import ctypes, time
+from ctypes import wintypes
+user = ctypes.WinDLL("user32")
+user.CreateWindowExW.restype = wintypes.HWND
+user.SetForegroundWindow.argtypes = [wintypes.HWND]
+user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+user.ActivateKeyboardLayout(ctypes.c_void_p(0x04090409), 0)
+window = user.CreateWindowExW(8, "EDIT", "open app", 0x80000000, 100, 100, 300, 60, None, None, None, None)
+print(ctypes.WinDLL("kernel32").GetCurrentThreadId(), flush=True)
+message, start, shown = wintypes.MSG(), time.time(), False
+while time.time() < start + 40:
+    if not shown and time.time() > start + 8:
+        shown = True
+        user.ShowWindow(window, 5)
+        user.keybd_event(0x12, 0, 0, 0)
+        user.keybd_event(0x12, 0, 2, 0)
+        user.SetForegroundWindow(window)
+    while user.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+        user.DispatchMessageW(ctypes.byref(message))
+    time.sleep(0.01)
+"""
+
+
+def start_beside_an_open_app(shell):
+    """What the number row types in an app once EasyKey has led it to VIE."""
+    subprocess.run(["taskkill", "/f", "/im", "EasyKey.exe"], capture_output=True)
+    app = subprocess.Popen([sys.executable, "-c", OPEN_APP], stdout=subprocess.PIPE, text=True)
+    thread = int(app.stdout.readline())
+    subprocess.Popen([str(shell), "--tray"])
+    vietnamese = wait_for(lambda: number_row(thread)[1] & 0xFFFF == 0x042A, 20)
+    time.sleep(2)
+    typed, layout = number_row(thread)
+    app.kill()
+    print(f"number row: {ascii(typed)}, layout {layout:#x}, loaded {[hex(one) for one in loaded_layouts()]}")
+    return vietnamese, typed
+
+
+def loaded_layouts():
+    user = ctypes.WinDLL("user32")
+    layouts = (ctypes.c_size_t * 64)()
+    return list(layouts[: user.GetKeyboardLayoutList(64, layouts)])
+
+
+def number_row_stays(shell):
+    """R-ARCH-7: digits stay digits where EasyKey does not type, such as the
+    sign-in screen."""
+    with winreg.CreateKeyEx(HKCU, r"Software\EasyKey2", 0, winreg.KEY_WRITE) as key:
+        winreg.SetValueEx(key, "SettingsJson", 0, winreg.REG_SZ, '{"onboarding_completed":true}')
+    windows_own = "0x042A:0x0000042A"
+    check("the Vietnamese keyboard of Windows is there", install_layout(windows_own))
+    seen = start_beside_an_open_app(shell)
+    check("beside it an open app keeps its digits", seen == (True, "1234"), seen)
+    check("and it goes", install_layout(windows_own, 1))
+    # Another program loads it, and it is in no list.
+    subprocess.run([sys.executable, "-c", "import ctypes; ctypes.WinDLL('user32').LoadKeyboardLayoutW('0000042A', 0)"], check=True)
+    check("the Vietnamese layout is loaded alone", 0x042A042A in loaded_layouts(), loaded_layouts())
+    seen = start_beside_an_open_app(shell)
+    check("beside it too", seen == (True, "1234"), seen)
+    check("EasyKey unloads it", 0x042A042A not in loaded_layouts(), loaded_layouts())
+    # The list lost Vietnamese, while the rest of Windows still knows it.
+    with winreg.OpenKey(HKCU, LANGUAGES, 0, winreg.KEY_ALL_ACCESS) as key:
+        tags = winreg.QueryValueEx(key, "Languages")[0]
+        winreg.SetValueEx(key, "Languages", 0, winreg.REG_MULTI_SZ, [tag for tag in tags if not tag.startswith("vi")])
+        for tag in tags:
+            if tag.startswith("vi"):
+                winreg.DeleteKey(key, tag)
+    user = ctypes.WinDLL("user32")
+    user.UnloadKeyboardLayout(ctypes.c_void_p(0x0409042A))
+    check("Vietnamese is lost", not any("042A:" in name for name in keyboards()), keyboards())
+    seen = start_beside_an_open_app(shell)
+    check("EasyKey puts it back, with digits", seen == (True, "1234"), seen)
+    check("in the list of Windows", any("042A:" in name and CLSID in name for name in keyboards()), keyboards())
+    check("with the layout for the next sign-in", value(HKCU, r"Keyboard Layout\Substitutes", "0000042a") == "00000409")
+
+
 def run(program, *arguments):
     return subprocess.run([str(program), *arguments], timeout=180).returncode
 
@@ -353,6 +449,9 @@ def main():
     parked = [str(path) for path in ASIDE.iterdir()] if ASIDE.exists() else []
     check("the held file is parked", bool(parked))
     check("parked files go at restart", all(any(path in entry for entry in pending) for path in parked), pending)
+
+    print("\n== the number row where EasyKey does not type")
+    number_row_stays(ROOT / "2.0.1" / "EasyKey.exe")
 
     print("\n== an update while EasyKey hangs")
     before = shell_ids()

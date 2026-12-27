@@ -20,7 +20,9 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, WaitForSingleObject,
     INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyboardLayoutList, UnloadKeyboardLayout, HKL,
+};
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_LocalAppData, ShellExecuteExW, SEE_MASK_NOASYNC,
     SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
@@ -363,27 +365,102 @@ fn install_keyboard(name: &str, enabled: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Does this user have a keyboard for `language`?
-fn has_language(language: u16) -> bool {
+/// The keyboard layouts that Windows has loaded for this person.
+fn loaded_layouts() -> Vec<usize> {
     let mut layouts = [HKL::default(); 64];
     // SAFETY: Windows writes at most as many as fit.
     let count = unsafe { GetKeyboardLayoutList(Some(&mut layouts)) };
     layouts
         .iter()
         .take(count.max(0) as usize)
-        .any(|layout| layout.0 as usize as u16 == language)
+        .map(|layout| layout.0 as usize)
+        .collect()
+}
+
+/// Does this user have a keyboard for `language`?
+fn has_language(language: u16) -> bool {
+    loaded_layouts()
+        .iter()
+        .any(|layout| *layout as u16 == language)
+}
+
+/// The Vietnamese layout of Windows, with ă â ê in place of digits.
+const VIETNAMESE_LAYOUT: usize = (LANGID_VI as usize) << 16 | LANGID_VI as usize;
+
+/// The layout behind EasyKey, under English or Vietnamese. Windows types with
+/// it wherever no text service runs, such as the sign-in screen, so it is
+/// never the Vietnamese one of Windows.
+pub fn layout_behind(english: bool) -> Option<usize> {
+    let language = if english { LANGID_EN } else { LANGID_VI };
+    loaded_layouts()
+        .into_iter()
+        .find(|layout| *layout as u16 == language && *layout != VIETNAMESE_LAYOUT)
+}
+
+/// Is EasyKey among the keyboards of this user under Vietnamese, with that
+/// layout behind it?
+fn is_whole() -> bool {
+    listed_keyboards()
+        .iter()
+        .any(|(_, name)| is_current(name) && language_of(name) == Some(LANGID_VI))
+        && layout_behind(false).is_some()
+}
+
+/// Puts EasyKey back under Vietnamese where the list of Windows lost it, or
+/// lost the layout behind it: Windows would then stay on VIE at the sign-in
+/// screen, with nothing to change to, and the number row would type ă â ê.
+/// Says whether there was something to repair.
+pub fn repair_keyboard() -> io::Result<bool> {
+    let unloaded = unload_stray_layout()?;
+    if is_whole() {
+        return Ok(unloaded);
+    }
+    first_keyboard_icons()?;
+    // Windows sets up the layout with it, also where it is listed already.
+    install_profile(LANGID_VI, PROFILE_VI, true)?;
+    unload_stray_layout()?;
+    if !is_whole() {
+        return Err(io::Error::other("no plain layout under Vietnamese"));
+    }
+    Ok(true)
+}
+
+/// Another program, or a remote session, can load the Vietnamese layout of
+/// Windows without a place in the person's list. Then it stands beside EasyKey
+/// under Win+Space, and nobody can take it away in Windows settings. It stays
+/// where the person has it in the list. Says whether it was there and went.
+pub fn unload_stray_layout() -> io::Result<bool> {
+    let is_loaded = || loaded_layouts().contains(&VIETNAMESE_LAYOUT);
+    let own = format!("{LANGID_VI:04X}:{:08X}", LANGID_VI);
+    if !is_loaded() || listed_keyboards().iter().any(|(_, name)| *name == own) {
+        return Ok(false);
+    }
+    // SAFETY: a layout from the list of Windows.
+    let _ = unsafe { UnloadKeyboardLayout(HKL(VIETNAMESE_LAYOUT as *mut _)) };
+    if is_loaded() {
+        // Windows keeps one that is in use, but not one that leaves the list.
+        install_keyboard(&own, true)?;
+        install_keyboard(&own, false)?;
+    }
+    if is_loaded() {
+        return Err(io::Error::other("the Vietnamese layout of Windows stays"));
+    }
+    Ok(true)
 }
 
 /// Makes EasyKey the keyboard in use, for the apps to come and most open
 /// ones: the one under English where `english` is wanted, else the one under
-/// Vietnamese. Fails if it is not in this user's list. The calling thread
-/// needs COM.
+/// Vietnamese. Fails if it is not in this user's list, or has no layout behind
+/// it: Windows would take one by itself. The calling thread needs COM.
 pub fn select_keyboard(english: bool) -> io::Result<()> {
     let (language, profile) = if english {
         (LANGID_EN, PROFILE_EN)
     } else {
         (LANGID_VI, PROFILE_VI)
     };
+    if !english && !is_whole() {
+        return Err(io::Error::other("not in the list of Windows"));
+    }
     // SAFETY: plain COM calls, with pointers to values that outlive them.
     unsafe {
         let profiles: ITfInputProcessorProfileMgr =
