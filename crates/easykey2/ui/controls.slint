@@ -374,6 +374,8 @@ component ShortForm inherits Rectangle {
 component EasyKeyListItem {
     in property <string> text;
     in property <ListPair> pair;
+    /// What is known about it, at the end of the row.
+    in property <string> note;
     in property <bool> highlighted;
     /// Pairs can be changed: a click opens one in the fields.
     in property <bool> editable: root.pair.short != "";
@@ -382,7 +384,7 @@ component EasyKeyListItem {
 
     height: (root.editable ? 44px : 36px) + Theme.line-grow;
     accessible-role: list-item;
-    accessible-label: root.text;
+    accessible-label: root.note == "" ? root.text : root.text + ", " + root.note;
 
     Rectangle {
         border-radius: Theme.r-control;
@@ -434,6 +436,12 @@ component EasyKeyListItem {
             overflow: elide;
             horizontal-stretch: 1;
         }
+        if root.note != "": Text {
+            text: root.note;
+            color: Material.ink2;
+            font-size: Theme.fs-sub;
+            vertical-alignment: center;
+        }
         VerticalLayout {
             alignment: center;
             Rectangle {
@@ -468,6 +476,8 @@ export component EasyKeyListSheet {
     in property <[string]> items;
     /// The two parts of each item, for a list of pairs.
     in property <[ListPair]> pairs;
+    /// What is known about each item.
+    in property <[string]> notes;
     /// Pairs to start with, offered while the list is empty.
     in property <[ListPair]> examples;
     in property <string> placeholder;
@@ -640,6 +650,7 @@ export component EasyKeyListSheet {
                                 if self.shown: EasyKeyListItem {
                                     text: item;
                                     pair: root.pairs[i];
+                                    note: root.notes[i];
                                     highlighted: item == root.highlight || item == root.editing;
                                     remove => {
                                         if (root.editing == item) { root.editing = ""; }

@@ -68,12 +68,14 @@ Add short forms in Settings › Shortcuts › **Shortcut list**, such as `ko` fo
 
 ## Your own words
 
-EasyKey cannot know your names and jargon. Turn on **Use your own word list** and choose for each word:
+EasyKey cannot know your names and jargon. Open **Your own word list** and choose for each word:
 
 - **As typed**: always stays as it is, such as `iphone`.
 - **Vietnamese**: always counts as Vietnamese, such as **đắk**.
 
-**Remember words you take back with Esc** makes EasyKey prefer English for that word next time. Both are off at first, and the lists stay on your computer.
+**Remember words you take back with Esc** makes EasyKey prefer English for that word next time. It is off at first, and the lists stay on your computer.
+
+To take your words to another computer choose **Save** in Settings › Words, then **Load** the file on the other one. A plain text file with one word on each line works too.
 
 ## Each app
 

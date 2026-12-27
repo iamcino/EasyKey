@@ -255,6 +255,7 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         }
         wire_shortcut_files(&ui, &shell);
+        wire_word_files(&ui, &shell);
 
         // The hook sees the chat of a game open and close.
         {
@@ -430,6 +431,12 @@ fn main() -> Result<(), slint::PlatformError> {
             // Once per user: later the list in Windows settings is theirs.
             if let Err(error) = user::set_keyboard(true) {
                 tracing::warn!(%error, "keyboard was not added to this user's list");
+            }
+        } else if shell.settings.borrow().choose_keyboard {
+            match user::repair_keyboard() {
+                Ok(true) => tracing::info!("EasyKey is back in the list of Windows"),
+                Ok(false) => {}
+                Err(error) => tracing::warn!(%error, "the list of Windows was not repaired"),
             }
         }
     }
@@ -1172,14 +1179,9 @@ fn wire_shortcut_files(ui: &SettingsWindow, shell: &Rc<Shell>) {
         let shell = shell.clone();
         let weak = ui.as_weak();
         ui.on_load_shortcuts(move || {
-            let (Some(path), Some(ui)) = (choose_text_file(None), weak.upgrade()) else {
-                return;
-            };
-            // Far more than any list; a film is not read into memory.
-            const MAX_SIZE: u64 = 16 << 20;
-            let small = std::fs::metadata(&path).is_ok_and(|file| file.len() <= MAX_SIZE);
-            let bytes = small.then(|| std::fs::read(&path).ok()).flatten();
-            easykey2::offer_shortcut_file(&ui, &shell, &bytes.unwrap_or_default());
+            if let (Some(bytes), Some(ui)) = (chosen_list(), weak.upgrade()) {
+                easykey2::offer_shortcut_file(&ui, &shell, &bytes);
+            }
         });
     }
     let shell = shell.clone();
@@ -1190,16 +1192,58 @@ fn wire_shortcut_files(ui: &SettingsWindow, shell: &Rc<Shell>) {
         };
         let settings = shell.settings.borrow();
         let written = std::fs::write(path, easykey2::shortcut_file::write(&settings.shortcuts));
-        let english = settings.in_english();
         let count = settings.shortcuts.len();
-        let status = match (written.is_ok(), english) {
-            (true, false) => format!("Đã lưu {count} mục"),
-            (true, true) => format!("{count} saved"),
-            (false, false) => "Không ghi được file ở chỗ đó".into(),
-            (false, true) => "The file could not be written there".into(),
-        };
+        let status = saved_status(written.is_ok(), settings.in_english(), count, "mục");
         ui.set_shortcut_file_status(status.into());
     });
+}
+
+#[cfg(windows)]
+fn wire_word_files(ui: &SettingsWindow, shell: &Rc<Shell>) {
+    use easykey2::files_win::choose_text_file;
+    {
+        let shell = shell.clone();
+        let weak = ui.as_weak();
+        ui.on_load_words(move || {
+            if let (Some(bytes), Some(ui)) = (chosen_list(), weak.upgrade()) {
+                easykey2::offer_word_file(&ui, &shell, &bytes);
+            }
+        });
+    }
+    let shell = shell.clone();
+    let weak = ui.as_weak();
+    ui.on_save_words(move || {
+        let (Some(path), Some(ui)) = (choose_text_file(Some("tu-rieng.txt")), weak.upgrade())
+        else {
+            return;
+        };
+        let (text, count) = easykey2::words_to_save(&shell);
+        let written = std::fs::write(path, text);
+        let english = shell.settings.borrow().in_english();
+        ui.set_word_file_status(saved_status(written.is_ok(), english, count, "từ").into());
+    });
+}
+
+/// The bytes of a list the person picks, empty if it cannot be read; `None`
+/// if they picked nothing.
+#[cfg(windows)]
+fn chosen_list() -> Option<Vec<u8>> {
+    let path = easykey2::files_win::choose_text_file(None)?;
+    // Far more than any list; a film is not read into memory.
+    const MAX_SIZE: u64 = 16 << 20;
+    let small = std::fs::metadata(&path).is_ok_and(|file| file.len() <= MAX_SIZE);
+    let bytes = small.then(|| std::fs::read(&path).ok()).flatten();
+    Some(bytes.unwrap_or_default())
+}
+
+#[cfg(windows)]
+fn saved_status(written: bool, english: bool, count: usize, unit: &str) -> String {
+    match (written, english) {
+        (true, false) => format!("Đã lưu {count} {unit}"),
+        (true, true) => format!("{count} saved"),
+        (false, false) => "Không ghi được file ở chỗ đó".into(),
+        (false, true) => "The file could not be written there".into(),
+    }
 }
 
 #[cfg(windows)]

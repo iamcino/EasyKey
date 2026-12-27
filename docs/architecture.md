@@ -57,7 +57,13 @@ EasyKey-Setup.exe (install, update, uninstall)
   channels after `#`, emoji after `:` and commands after `/`. They look at
   finished text only, not at a composition. In such a word the host types
   every key that changes nothing before it, and a mark is a composition that
-  ends with the same key.
+  ends with the same key. The two words after `@name` count too, as names have
+  spaces. The page may move the focus when its list opens; then the text before
+  the caret tells that a name is typed.
+- Many chats leave out an Enter that arrives with the end of a composition, as
+  they look at that end a moment late. In a browser or Electron the TIP ends
+  the word and holds this one Enter back for 40 ms. It waits inside the key, so
+  the keys after it stay in order.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
   fields).
@@ -260,6 +266,11 @@ command line), `tools/package.py` (build and sign).
 - Per-user: `InstallLayoutOrTip` for the vi-VN profile, and once for the
   en-US profile where the user has that language, Run value, and the offer
   to remove Legacy's Run value (off unless ticked).
+- No text service runs at the sign-in screen, so Windows types there with
+  the layout behind the keyboard. `InstallLayoutOrTip` sets the US one under
+  Vietnamese (`Keyboard Layout\Substitutes`). It reads the registered text
+  services once per process: called again in a process that is older than the
+  registration, it drops that layout. The shell checks it at every start.
 - The shell adds the keyboard for other users of the PC at their first
   start, and keeps the Run value on its own version's folder.
 - A file a host still holds is moved to `EasyKey.old` and listed for

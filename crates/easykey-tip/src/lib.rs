@@ -89,6 +89,8 @@ pub struct Session {
     /// What the document shows of this word while no composition holds it:
     /// the host typed the keys itself, or ended the composition.
     loose: Option<String>,
+    /// What stood before the caret when the engine began and knew nothing.
+    before: String,
     pub dead: bool,
     pub pass_through: bool,
     /// Setting "Auto-raw in password fields" (default on).
@@ -137,6 +139,7 @@ impl Session {
             ctx,
             visible: String::new(),
             loose: None,
+            before: String::new(),
             dead: false,
             pass_through,
             raw_password: true,
@@ -232,6 +235,7 @@ impl Session {
         self.engine.set_private_words(self.words.clone());
         self.engine.set_shortcuts(self.shortcuts.clone());
         self.visible.clear();
+        self.before.clear();
         self.loose = None;
     }
 
@@ -254,10 +258,21 @@ impl Session {
     /// inside a word, where a key inserts and changes nothing.
     pub fn caret_is_after(&mut self, before: &str, in_word: bool) {
         if self.expects_capital() && !easykey_engine::starts_sentence(before) {
+            let went_back = self.engine.went_back();
             self.reset();
+            if went_back {
+                self.engine.feed(Key::Back);
+            }
         }
-        if self.ctx.code_table == CodeTable::Unicode && !in_word {
-            self.engine.caret_is_after(before);
+        self.before.clear();
+        if self.engine.is_new() {
+            if self.ctx.code_table == CodeTable::Unicode && !in_word {
+                self.engine.caret_is_after(before);
+            }
+            // What the engine took over is not told twice.
+            if self.engine.is_new() {
+                self.before.push_str(before);
+            }
         }
     }
 
@@ -306,9 +321,32 @@ impl Session {
     /// Does this word choose from a list that the page shows meanwhile: a
     /// name after `@`, a channel after `#`, an emoji after `:`, a command
     /// after `/`? Pages look only at finished text, not at a composition.
+    /// A name may have more words, and the page may move the focus when it
+    /// opens its list: then the text before the caret tells.
     pub fn is_looked_up(&self) -> bool {
-        self.visible.starts_with(['@', '#'])
-            || !self.visible.is_empty() && matches!(self.engine.before_word(), Some(':' | '/'))
+        const LONGEST: usize = 40;
+        let mut text: Vec<char> = self.before.chars().collect();
+        text.extend(self.engine.before_caret(LONGEST));
+        let text = &text[text.len().saturating_sub(LONGEST)..];
+        // Editors put characters without a width between names and text.
+        let is_gap = |c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{feff}');
+        let sign = text.iter().enumerate().rposition(|(at, c)| {
+            matches!(c, '@' | '#') && (at == 0 || !text[at - 1].is_alphanumeric())
+        });
+        if let Some(sign) = sign {
+            let name = &text[sign + 1..];
+            let gaps = name.iter().filter(|c| is_gap(**c)).count();
+            let most = if text[sign] == '@' { 2 } else { 0 };
+            let opens = name.first().is_none_or(|c| !is_gap(*c));
+            if opens && gaps <= most && !name.iter().any(|c| matches!(c, '\r' | '\n')) {
+                return true;
+            }
+        }
+        if self.visible.is_empty() {
+            return false;
+        }
+        let before = self.engine.before_word();
+        matches!(before.or(self.before.chars().last()), Some(':' | '/'))
     }
 
     /// `action` only puts `key` after what is `shown`, as the host would do.
@@ -576,6 +614,42 @@ mod tests {
     }
 
     #[test]
+    fn a_name_of_more_words_is_not_held_back_either() {
+        let seen = looked_up("@nguyeexn vawn an ddi ");
+        let has = |text: &str| seen.iter().any(|(shown, _)| shown == text);
+        assert!(has("@nguyễn") && has("văn") && has("an"));
+        // Three words are a name, the next one is a sentence.
+        assert!(!has("đi") && !has("d"));
+        // A channel is one word, and a heading none.
+        assert_eq!(looked_up("#chung ta").last().unwrap().0, "");
+        assert!(looked_up("chaof ta ").is_empty());
+    }
+
+    #[test]
+    fn the_text_before_the_caret_tells_of_a_name_too() {
+        // The page moved the focus when it opened its list after `@`.
+        for (before, names) in [
+            ("@", true),
+            ("chào @", true),
+            ("chào @tu", true),
+            ("chào\u{feff}@nguyễn ", true),
+            (":", true),
+            ("a@", false),
+            ("@ ", false),
+            ("@an\n", false),
+            ("chào ", false),
+            ("", false),
+        ] {
+            let mut s = Session::new(Context::default(), false);
+            s.reset();
+            assert!(s.asks_what_is_before());
+            s.caret_is_after(before, false);
+            s.feed(Key::Char('h'));
+            assert_eq!(s.is_looked_up(), names, "{before:?}");
+        }
+    }
+
+    #[test]
     fn compose_gate_tieengs() {
         let mut s = Session::new(Context::default(), false);
         assert_eq!(
@@ -625,6 +699,47 @@ mod tests {
         assert!(s.asks_what_is_before());
         s.caret_is_after("một tiếng", false);
         assert_eq!(s.feed(Key::Char('f')), reopened("tiếng", "tiềng"));
+    }
+
+    #[test]
+    fn a_word_goes_on_after_a_backspace_at_its_end() {
+        for caps in [false, true] {
+            let ctx = Context {
+                sentence_caps: caps,
+                ..Context::default()
+            };
+            // What is left before the caret, the keys, and the word then.
+            for (left, keys, word) in [
+                ("một tiế", "ngf", "tiềng"),
+                ("một tiế", "ngs", "tiếng"),
+                ("một ti", "eengs", "tiếng"),
+                ("em đan", "g", "đang"),
+                ("một la", "mf", "làm"),
+            ] {
+                let mut s = Session::new(ctx, false);
+                assert_eq!(s.plan(Some(Key::Back)), KeyPlan::Pass);
+                s.pass(Some(Key::Back));
+                assert!(s.asks_what_is_before());
+                s.caret_is_after(left, false);
+                let mut keys = keys.chars();
+                let first = s.feed(Key::Char(keys.next().unwrap()));
+                assert!(
+                    matches!(&first, SessionAction::Reopen { before, .. } if left.ends_with(before)),
+                    "{left:?}: {first:?}"
+                );
+                keys.for_each(|c| drop(s.feed(Key::Char(c))));
+                assert_eq!(s.visible(), word, "{left:?}");
+            }
+            // English text and the middle of a word stay as they are.
+            for (left, in_word, key) in
+                [("ten", false, 's'), ("tes", false, 't'), ("tiế", true, 'n')]
+            {
+                let mut s = Session::new(ctx, false);
+                s.pass(Some(Key::Back));
+                s.caret_is_after(&format!("number {left}"), in_word);
+                assert_eq!(s.feed(Key::Char(key)), SessionAction::Update(key.into()));
+            }
+        }
     }
 
     #[test]

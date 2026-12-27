@@ -50,6 +50,11 @@ pub fn is_english(word: &str) -> bool {
     !word.is_empty() && find_line(EN_WORDS, word).is_some()
 }
 
+/// What stands after the apostrophe of `didn't`, `we're`, `what's`.
+pub fn is_contraction_end(keys: &str) -> bool {
+    matches!(keys, "d" | "ll" | "m" | "re" | "s" | "t" | "ve")
+}
+
 /// Is this lower-case word a Vietnamese syllable, wherever its tone mark
 /// is placed (`hoà` and `hòa`)?
 pub fn is_vietnamese(word: &str) -> bool {
@@ -204,6 +209,7 @@ fn is_listed(list: Exceptions, keys: &str, before: &str) -> bool {
 /// Vietnamese all the same: `bánh tét`, `hai lít`. Sorted.
 static BORROWED: Exceptions = &[
     ("air", &["cửa", "vượt", "đày"]),
+    ("asap", &["xã"]),
     ("boom", &[]),
     ("boost", &[]),
     ("born", &[]),
@@ -221,6 +227,7 @@ static BORROWED: Exceptions = &[
     ("chosen", &[]),
     ("core", &[]),
     ("corn", &[]),
+    ("cors", &[]),
     ("cost", &[]),
     ("docs", &["nói", "tán"]),
     ("door", &[]),
@@ -275,6 +282,7 @@ static BORROWED: Exceptions = &[
     ("town", &[]),
     ("trips", &[]),
     ("turn", &[]),
+    ("usa", &["lá", "lúa", "vàng"]),
     ("vest", &["nạo", "tàu", "vơ"]),
     ("visa", &[]),
     ("war", &[]),

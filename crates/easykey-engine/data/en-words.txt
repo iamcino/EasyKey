@@ -4080,6 +4080,7 @@ aryan
 aryans
 as
 asama
+asap
 asbestos
 ascella
 ascend
@@ -17087,6 +17088,7 @@ corruptions
 corruptly
 corruptness
 corrupts
+cors
 corsage
 corsages
 corsair
@@ -21478,6 +21480,7 @@ diddums
 diderot
 didgeridoo
 didgeridoos
+didnt
 dido
 didoes
 didrikson
@@ -21509,6 +21512,7 @@ dietitian
 dietitians
 dietrich
 diets
+diff
 differ
 differed
 difference
@@ -23032,6 +23036,7 @@ doers
 does
 doeskin
 doeskins
+doesnt
 doff
 doffed
 doffing
@@ -78624,6 +78629,7 @@ thatcher
 thatchers
 thatches
 thatching
+thats
 thaw
 thawed
 thawing
@@ -83931,6 +83937,7 @@ uruguayan
 uruguayans
 urumqi
 us
+usa
 usability
 usable
 usage
@@ -85799,6 +85806,7 @@ washstands
 washtub
 washtubs
 washy
+wasnt
 wasp
 waspish
 waspishly

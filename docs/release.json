@@ -2,24 +2,26 @@
   "bad_versions": [],
   "notes": {
     "vi": [
-      "Gõ sai dấu thì gõ tiếp dấu đúng, cả ở từ đã gõ xong.",
-      "Discord: gõ @ là danh sách tên hiện ngay.",
-      "Theme Tết.",
-      "Chỉ giữ bộ gõ EasyKey trong danh sách bàn phím của Windows.",
-      "Gõ tắt chạy cả khi đứng cạnh ngoặc và gạch dưới: {ko}, _ko_.",
-      "Bấm z xoá dấu rồi vẫn gõ được dấu khác.",
-      "Kiểm tra và cập nhật ngay từ menu của biểu tượng ở khay.",
-      "Cập nhật chắc chắn hơn: tự thử lại, đổi nơi tải và nói rõ lý do khi lỗi."
+      "Sửa lỗi không nhập được mã PIN khi đăng nhập Windows.",
+      "Quay lại một từ, bấm Backspace rồi gõ tiếp: sửa được dấu.",
+      "Ô chat: Enter gửi ngay ở lần bấm đầu.",
+      "Discord: gõ @tên là danh sách lọc ngay theo từng chữ.",
+      "Tiếng Anh có dấu nháy giữ nguyên: won't, didn't, what's.",
+      "Tên riêng như Haskell không còn bị đảo chữ.",
+      "/gif, /theme và các lệnh trong app chat giữ nguyên.",
+      "USA, asap không còn bị bỏ dấu.",
+      "Lưu danh sách từ riêng ra file và nạp ở máy khác."
     ],
     "en": [
-      "After a wrong tone type the right one, even in a finished word.",
-      "Discord: the list of names comes as soon as you type @.",
-      "A Tết theme.",
-      "Keep only EasyKey in the keyboard list of Windows.",
-      "Shortcuts work beside brackets and underscores: {ko}, _ko_.",
-      "After z takes a tone away you can type another one.",
-      "Look for a new version and install it from the menu of the tray icon.",
-      "Surer updates: EasyKey tries again, uses the other source and says why when one fails."
+      "Fixed: a PIN could not be typed at the Windows sign-in screen.",
+      "Go back to a word, press Backspace and type on: its marks change.",
+      "Chat boxes: Enter sends the first time.",
+      "Discord: the list after @ follows every letter.",
+      "English with an apostrophe stays as typed: won't, didn't, what's.",
+      "Names such as Haskell keep their letters in order.",
+      "/gif, /theme and other chat commands stay as typed.",
+      "USA and asap no longer get marks.",
+      "Save your own words to a file and load them on another computer."
     ]
   }
 }

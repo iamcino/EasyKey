@@ -6,7 +6,7 @@
 //! Nothing here logs a word: counts and line numbers only (R-PDICT-5).
 
 use easykey_engine::private::{PrivateWords, WordRule};
-use std::collections::hash_map::RandomState;
+use std::collections::{hash_map::RandomState, HashSet};
 use std::hash::BuildHasher;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -79,6 +79,61 @@ fn parse_list(text: &str) -> Result<Vec<Entry>, WordsError> {
         return Err(WordsError::Full);
     }
     Ok(entries)
+}
+
+/// What a file with words holds.
+#[derive(Debug, PartialEq, Eq)]
+pub struct WordFile {
+    pub entries: Vec<Entry>,
+    /// Lines that are no word, left out.
+    pub unread: usize,
+}
+
+/// A list saved by EasyKey, or just one word on each line: those with
+/// Vietnamese letters are Vietnamese, the others stay as typed. The first of
+/// two lines for one word counts. `None` if there is no word in it.
+pub fn read_file(bytes: &[u8]) -> Option<WordFile> {
+    let text = crate::shortcut_file::decode(bytes)?;
+    // Marks that stand apart from their letters join them.
+    let text = crate::convert::decode(&text, crate::settings::Encoding::Unicode);
+    let mut known = HashSet::new();
+    let mut file = WordFile {
+        entries: Vec::new(),
+        unread: 0,
+    };
+    for (_, line) in content_lines(&text) {
+        let mut fields = line.splitn(3, '\t');
+        let word = fields.next().and_then(normalized);
+        let rule = match (&word, fields.next().map(str::trim)) {
+            (Some(word), None | Some("")) if word.is_ascii() => Some(WordRule::Keep),
+            (Some(_), None | Some("")) => Some(WordRule::Vi),
+            (_, Some(kind)) => WordRule::parse_wire(kind).filter(|rule| *rule != WordRule::Lean),
+            (None, None) => None,
+        };
+        let (Some(word), Some(rule)) = (word, rule) else {
+            file.unread += 1;
+            continue;
+        };
+        if known.insert(word.clone()) {
+            file.entries.push(Entry {
+                word,
+                rule,
+                note: fields.next().unwrap_or("").trim().to_string(),
+            });
+        }
+    }
+    (!file.entries.is_empty()).then_some(file)
+}
+
+/// The list as text, for a file and for the one EasyKey keeps.
+pub fn write_file(entries: &[Entry]) -> String {
+    let mut text = LIST_HEADER.to_string();
+    for entry in entries {
+        let line = format!("{}\t{}\t{}", entry.word, entry.rule.as_wire(), entry.note);
+        text.push_str(line.trim_end());
+        text.push('\n');
+    }
+    text
 }
 
 fn parse_learned(text: &str) -> Result<Vec<(String, u32)>, WordsError> {
@@ -220,6 +275,25 @@ impl WordStore {
         self.save_list(entries)
     }
 
+    /// Put the words of a file in the list, next to what is there or in its
+    /// place. Returns how many came in. What is there wins over the file.
+    pub fn put(&mut self, from: Vec<Entry>, replace: bool) -> Result<usize, WordsError> {
+        let mut entries = if replace {
+            Vec::new()
+        } else {
+            self.entries.clone()
+        };
+        let before = entries.len();
+        let known: HashSet<String> = entries.iter().map(|entry| entry.word.clone()).collect();
+        entries.extend(from.into_iter().filter(|new| !known.contains(&new.word)));
+        if entries.len() > MAX_WORDS {
+            return Err(WordsError::Full);
+        }
+        let added = entries.len() - before;
+        self.save_list(entries)?;
+        Ok(added)
+    }
+
     pub fn remove(&mut self, word: &str) -> Result<(), WordsError> {
         let mut entries = self.entries.clone();
         entries.retain(|entry| entry.word != word);
@@ -232,16 +306,10 @@ impl WordStore {
             return Err(problem.clone());
         }
         if let Some(folder) = &self.folder {
-            let mut text = LIST_HEADER.to_string();
-            for entry in &entries {
-                let line = format!("{}\t{}\t{}", entry.word, entry.rule.as_wire(), entry.note);
-                text.push_str(line.trim_end());
-                text.push('\n');
-            }
             write(
                 &folder.join(LIST_FILE),
                 Some(&folder.join(LIST_BACKUP)),
-                &text,
+                &write_file(&entries),
             )?;
         }
         self.entries = entries;
@@ -368,6 +436,41 @@ mod tests {
         assert_eq!(again.entries(), store.entries());
         store.remove("iphone").unwrap();
         assert_eq!(folder.store().entries().len(), 1);
+    }
+
+    #[test]
+    fn a_saved_file_can_be_loaded_on_another_computer() {
+        let mut store = WordStore::in_memory();
+        store.add("iphone", WordRule::Keep).unwrap();
+        store.add("đắk", WordRule::Vi).unwrap();
+        let saved = write_file(store.entries());
+        let read = read_file(saved.as_bytes()).unwrap();
+        assert_eq!((read.entries.as_slice(), read.unread), (store.entries(), 0));
+
+        let folder = Folder::new("load");
+        let mut other = folder.store();
+        other.add("iphone", WordRule::Vi).unwrap();
+        // What is there wins.
+        assert_eq!(other.put(read.entries.clone(), false), Ok(1));
+        assert_eq!(other.entries()[0].rule, WordRule::Vi);
+        assert_eq!(other.put(read.entries, true), Ok(2));
+        assert_eq!(folder.store().entries(), store.entries());
+        let backup = std::fs::read_to_string(folder.0.join(LIST_BACKUP)).unwrap();
+        assert!(backup.contains("iphone\tvi"), "{backup}");
+    }
+
+    #[test]
+    fn a_plain_list_of_words_can_be_loaded_too() {
+        let read = read_file("mask\r\nđắk\r\n\r\nhai từ\nMASK\nas\tkepp\n".as_bytes()).unwrap();
+        let words: Vec<_> = read
+            .entries
+            .iter()
+            .map(|entry| (entry.word.as_str(), entry.rule))
+            .collect();
+        assert_eq!(words, [("mask", WordRule::Keep), ("đắk", WordRule::Vi)]);
+        assert_eq!(read.unread, 2);
+        assert_eq!(read_file(b"# nothing\n"), None);
+        assert_eq!(read_file(b"\x00\x01\x02"), None);
     }
 
     #[test]

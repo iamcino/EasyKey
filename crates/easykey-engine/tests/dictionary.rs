@@ -368,3 +368,61 @@ fn theme_is_read_by_the_words_around_it_in_ev_mode() {
         assert_eq!(typed(Mode::Ev, keys), want, "{keys}");
     }
 }
+
+#[test]
+fn an_english_word_before_an_apostrophe_shows_its_keys() {
+    for word in [
+        "didn't", "won't", "wasn't", "we're", "what's", "What's", "who's", "how's", "women's",
+        "market's", "week's", "hasn't", "it's",
+    ] {
+        for mode in [Mode::V, Mode::Ev] {
+            assert_eq!(typed(mode, word), word);
+            let keys = format!("i think {word} file ");
+            assert_eq!(typed(mode, &keys), keys);
+        }
+    }
+    assert_eq!(typed(Mode::V, "there's "), "there's ");
+    // Backspace over the apostrophe opens the word again.
+    assert_eq!(typed(Mode::Ev, "won'\u{8}'t "), "won't ");
+}
+
+#[test]
+fn a_vietnamese_quotation_keeps_its_last_word() {
+    for (keys, text) in [
+        ("tuwf 'laf' ", "từ 'là' "),
+        ("noi 'cos there' ", "noi 'có thể' "),
+        ("chuwx 'ddc' ", "chữ 'đc' "),
+    ] {
+        assert_eq!(typed(Mode::V, keys), text);
+    }
+}
+
+#[test]
+fn a_word_after_a_slash_is_a_command() {
+    for mode in [Mode::V, Mode::Ev] {
+        for keys in ["/gif ", "/theme ", "ok /docs "] {
+            assert_eq!(typed(mode, keys), keys);
+        }
+        assert_eq!(typed(mode, "vaf/hoawcj cos /khoong "), "và/hoặc có /không ");
+    }
+}
+
+#[test]
+fn letters_are_never_moved_in_a_name() {
+    for word in ["Haskell", "Yorkers", "Markus", "Herzog"] {
+        let keys = format!("{word} ");
+        assert_eq!(typed(Mode::V, &keys), keys);
+        assert_eq!(typed(Mode::Ev, &keys), keys);
+    }
+    // A doubled key still takes its mark back.
+    assert_eq!(typed(Mode::V, "banff tetss "), "banf tets ");
+}
+
+#[test]
+fn abbreviations_known_from_vietnamese_texts() {
+    for mode in [Mode::V, Mode::Ev] {
+        assert_eq!(typed(mode, "owr USA caanf asap "), "ở USA cần asap ");
+        assert_eq!(typed(mode, "luas usa "), "lúa úa ");
+        assert_eq!(typed(mode, "git diff "), "git diff ");
+    }
+}

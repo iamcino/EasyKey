@@ -45,6 +45,9 @@ const OLD_PROFILE_VI: u128 = 0x957a37a2_9335_4772_9085_22becb33efeb;
 const OLD_PROFILE_EN: u128 = 0xdea7702d_4fba_49c7_91df_ddfda257656b;
 pub const PROFILE_EN: GUID = GUID::from_u128(0x77e45599_c4e1_4d16_8b6b_12dd2006551f);
 
+/// How much later than the end of its word a page gets Enter.
+const ENTER_AFTER_WORD: std::time::Duration = std::time::Duration::from_millis(40);
+
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
 static mut MODULE: HMODULE = HMODULE(std::ptr::null_mut());
 
@@ -145,6 +148,8 @@ struct Tip {
     /// The last Tab in a browser that has not told yet of another field.
     /// The key that the last probe left to the host.
     passed: Cell<Option<usize>>,
+    /// The last word was not found before the caret, for the first time.
+    lagged: Cell<bool>,
     tab: Cell<Option<Tab>>,
 }
 
@@ -190,6 +195,7 @@ impl Tip {
             ends_at_once: Cell::new(false),
             tab: Cell::new(None),
             passed: Cell::new(None),
+            lagged: Cell::new(false),
         }
     }
 
@@ -844,10 +850,18 @@ impl Tip_Impl {
                     self.session.borrow_mut().pass(key);
                     return false;
                 }
+                let composed = self.composition.borrow().is_some();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().finish(key);
                 if self.apply(context, action, over) != Applied::Yes {
                     self.session.borrow_mut().reset();
+                } else if composed && key == Some(easykey_engine::Key::Enter) && is_browser(context)
+                {
+                    // Many chats look at the end of a composition a moment
+                    // late, and leave out an Enter that comes with it: the
+                    // person had to press it twice. Waiting here keeps the
+                    // keys in order.
+                    std::thread::sleep(ENTER_AFTER_WORD);
                 }
                 false
             }
@@ -897,10 +911,18 @@ impl Tip_Impl {
                 self.ends_at_once.set(false);
                 match applied {
                     Applied::Yes => {
+                        self.lagged.set(false);
                         if looked_up {
                             self.session.borrow_mut().let_go();
                         }
                         true
+                    }
+                    // The host typed the key before this one itself, and may
+                    // not have told Windows yet. It types this one as well,
+                    // and the next key puts the word right.
+                    Applied::Elsewhere if untouched && looked_up && !self.lagged.replace(true) => {
+                        self.session.borrow_mut().host_typed(shown, key, &action);
+                        false
                     }
                     // The word stayed behind: a slow host ends it long after
                     // the click that moved the caret. This key starts anew.

@@ -131,8 +131,8 @@ password field (fail-safe raw)  >  E mode (no composition)
 
 ## 7. Adding entries (explicit only)
 
-- Settings › Words: a switch, the list, add and remove, and a button that
-  opens the folder of the file.
+- Settings › Words: a switch, the list, add and remove, and load and save
+  (§8). While a line of the file cannot be read, a button opens its folder.
 - *Planned:* search in the list, "Delete all", and "Keep last word as
   typed" in the tray, which adds the last word as `keep` after showing it.
 - **Words taken back with Esc are remembered, if the user allows it**
@@ -143,25 +143,28 @@ password field (fail-safe raw)  >  E mode (no composition)
   what the user types. Auto-learn would turn the file into a record of
   typed text. It is a non-goal, and adding it would need a new decision.
 
-## 8. Import and export (planned)
+## 8. Import and export
 
-Until then, copying the file does the same.
+Settings › Words, "Use on another computer":
 
-- **Export** writes the v1 format to a path the user picks in the
-  standard Save dialog. There is no clipboard export, no upload, and no
-  default cloud folder.
-- **Import** reads a v1 file the user picks:
-  1. It validates every line (kind, length, NFC) and builds a plan:
-     *add*, *replace kind*, *same, skip*, and *invalid* with a reason.
-  2. A preview shows the counts per group, with an expander for the
-     lines.
-  3. The user chooses **Merge** (default) or **Replace all**. Replace
-     all asks for a second confirmation and writes the `.bak` first.
-  4. The write is atomic. Then the snapshot reloads.
+- **Save** writes the v1 format to a path the user picks in the standard
+  dialog. There is no clipboard export, no upload, and no default cloud
+  folder.
+- **Load** reads a file the user picks, up to 16 MB: a v1 file, or one word
+  on each line. A word without a kind is `vi` if it has Vietnamese letters
+  and `keep` otherwise. Of two lines for one word the first counts.
+  1. An empty list takes the words at once.
+  2. Otherwise a question shows how many words the file and the list have and
+     how many lines cannot be read. **Add** keeps what the list says
+     about a word it has; **Replace all** takes the file alone. Esc does
+     nothing.
+  3. The write is atomic and keeps the `.bak`. Then the snapshot reloads.
 
 ## 9. Lifecycle
 
-- **On:** the shell makes the folder and the file with the first word.
+- **On:** the shell makes the folder and the file with the first word, and
+  turns the switch on: a word entered is there to be used. Who turns it off
+  later keeps it off.
 - **Off:** the snapshot is unloaded from the shell and from every TIP. The
   file is kept, so turning it on again restores the list.
 - **Uninstall:** the files are removed only when the person ticks "Delete my

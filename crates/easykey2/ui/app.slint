@@ -175,7 +175,15 @@ export component SettingsWindow inherits Window {
     in-out property <string> learned-count: "0";
     in-out property <string> word-problem: "";
     in property <[string]> word-items: [];
+    in property <[string]> word-notes: [];
     in property <[string]> learned-items: [];
+    in property <[string]> learned-notes: [];
+    in property <string> word-file-status;
+    // Set: the sheet asks what to do with the words of a file.
+    in-out property <string> word-file-question;
+    callback word-file-answered(bool);
+    callback load-words();
+    callback save-words();
     in-out property <bool> word-sheet-open: false;
     in-out property <bool> learned-sheet-open: false;
     in-out property <string> word-error: "";
@@ -500,6 +508,9 @@ export component SettingsWindow inherits Window {
                             open-word-list => { root.word-sheet-open = true; }
                             open-learned-list => { root.learned-sheet-open = true; }
                             open-word-folder => { root.open-word-folder(); }
+                            file-status: root.word-file-status;
+                            load => { root.load-words(); }
+                            save => { root.save-words(); }
                         }
                     }
                     if root.page == 6: Page {
@@ -562,7 +573,7 @@ export component SettingsWindow inherits Window {
             { short: "ko", full: "không" }, { short: "dc", full: "được" }, { short: "vn", full: "Việt Nam" },
         ];
         empty-text: Lang.t("Chưa có chữ tắt nào. Bấm một ví dụ để thêm:", "No short forms yet. Click an example to add it:");
-        hint: Lang.t("Bấm vào một dòng để sửa", "Click a row to change it");
+        hint: root.shortcut-items.length == 0 ? "" : Lang.t("Bấm vào một dòng để sửa", "Click a row to change it");
         found(item, query) => { root.list-found(item, query) }
         edit(old, t, full) => { root.shortcut-edit(old, t, full); }
         placeholder: Lang.t("Chữ tắt", "Short form");
@@ -581,6 +592,7 @@ export component SettingsWindow inherits Window {
             ? Lang.t("Luôn giữ như bạn gõ, ví dụ: iphone, mask.", "Always stays as typed, for example: iphone, mask.")
             : Lang.t("Luôn ra tiếng Việt. Nhập có dấu, ví dụ: đắk, ít.", "Always Vietnamese. Enter it with marks, for example: đắk, ít.");
         items: root.word-items;
+        notes: root.word-notes;
         found(item, query) => { root.list-found(item, query) }
         placeholder: root.word-kind == 0 ? "iphone" : "đắk";
         error: root.word-error;
@@ -608,6 +620,7 @@ export component SettingsWindow inherits Window {
         window-height: root.height;
         description: Lang.t("EasyKey ưu tiên giữ tiếng Anh cho các từ này, ví dụ: its.", "EasyKey prefers English for these words, for example: its.");
         items: root.learned-items;
+        notes: root.learned-notes;
         found(item, query) => { root.list-found(item, query) }
         placeholder: "its";
         error: root.word-error;
@@ -650,6 +663,16 @@ export component SettingsWindow inherits Window {
         confirmed => { root.shortcut-file-question = ""; root.shortcut-file-answered(true); }
         cancelled => { root.shortcut-file-question = ""; root.shortcut-file-answered(false); }
         dismissed => { root.shortcut-file-question = ""; }
+    }
+    if root.word-file-question != "": EasyKeyConfirmSheet {
+        heading: Lang.t("Thêm vào hay thay toàn bộ?", "Add or replace?");
+        body: root.word-file-question;
+        confirm-text: Lang.t("Thay toàn bộ", "Replace all");
+        cancel-text: Lang.t("Thêm vào", "Add");
+        asks: true;
+        confirmed => { root.word-file-question = ""; root.word-file-answered(true); }
+        cancelled => { root.word-file-question = ""; root.word-file-answered(false); }
+        dismissed => { root.word-file-question = ""; }
     }
     if root.legacy-confirm-open: EasyKeyConfirmSheet {
         safe: !root.legacy-imported;

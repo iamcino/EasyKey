@@ -1405,17 +1405,31 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
 <textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div><div id="notes" contenteditable></div>
 <div id="names" contenteditable></div>
 <script>
-  let field = 0, emptied = 0, composed = 0, sent = "", seen = "";
+  let field = 0, emptied = 0, composed = 0, composing = false, keys = "", sent = "", seen = "";
   const context = "EditContext" in window ? new EditContext() : null;
   const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText, seen][field];
-  const tell = () => document.title = ["form", field, emptied, composed,
+  const tell = () => document.title = ["form", field, emptied, composed, keys,
     written().replaceAll("\u00a0", " ").replaceAll("\n", "/"), ""].join("|");
   addEventListener("input", e => { if (!e.isComposing) seen = names.innerText; tell(); });
+  // As a list of names opens, the focus may go away from the box and back.
+  names.addEventListener("input", () => {
+    if (!/(^|\s)@$/.test(names.innerText)) return;
+    names.blur();
+    names.focus();
+    getSelection().selectAllChildren(names);
+    getSelection().collapseToEnd();
+  });
   addEventListener("compositionend", () => { seen = names.innerText; tell(); });
   addEventListener("compositionstart", () => { composed++; tell(); });
+  // As many chats do: Enter that comes with the end of a composition only
+  // confirmed the word.
+  chat.addEventListener("compositionstart", () => composing = true);
+  chat.addEventListener("compositionend", () => { keys += "end "; setTimeout(() => { composing = false; keys += "free "; }); });
   chat.addEventListener("keydown", e => {
+    if (e.code == "Enter") keys += e.key + (e.isComposing ? " inside " : " ");
     if (e.key != "Enter" || e.isComposing) return;
     e.preventDefault();
+    if (composing) return;
     sent += chat.innerText + "/";
     chat.textContent = "";
     tell();
@@ -1443,7 +1457,7 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
     if (chosen < 0) return;
     e.preventDefault();
     field = chosen;
-    plain.value = chat.textContent = code.textContent = notes.textContent = names.textContent = seen = sent = "";
+    plain.value = chat.textContent = code.textContent = notes.textContent = names.textContent = seen = sent = keys = "";
     context?.updateText(0, context.text.length, "");
     context?.updateSelection(0, 0);
     [plain, chat, code, notes, names][field].focus();
@@ -1497,7 +1511,7 @@ fn electron_says(at: usize) -> String {
     let title = title_of(unsafe { GetForegroundWindow() });
     // It ends in a sign, or it would lose a space at the end.
     let title = title.strip_suffix('|').unwrap_or(&title);
-    title.splitn(5, '|').nth(at).unwrap_or("").to_owned()
+    title.splitn(6, '|').nth(at).unwrap_or("").to_owned()
 }
 
 fn empty_electron_field(key: VIRTUAL_KEY) {
@@ -1516,10 +1530,10 @@ fn empty_electron_field(key: VIRTUAL_KEY) {
 /// The text of the field, once it is `expected` or no more is to come.
 fn electron_text(expected: &str) -> String {
     let limit = Instant::now() + Duration::from_secs(5);
-    while electron_says(4) != expected && Instant::now() < limit {
+    while electron_says(5) != expected && Instant::now() < limit {
         pump(Duration::from_millis(100), &mut 0);
     }
-    electron_says(4)
+    electron_says(5)
 }
 
 fn run_in_electron(path: &str) {
@@ -1551,7 +1565,7 @@ fn run_in_electron(path: &str) {
                 let own_path = (composed != "0") == (path == "text service");
                 (
                     absent || got == expected && own_path,
-                    format!("{got:?}, {composed} compositions"),
+                    format!("{got:?}, {composed} compositions {}", electron_says(4)),
                 )
             });
             if absent {
@@ -1564,18 +1578,26 @@ fn run_in_electron(path: &str) {
     // text service sees what stands there.
     if path == "text service" {
         for (field, key) in [("plain", VK_F1), ("chat", VK_F2)] {
-            score.judge(&format!("{path} Electron {field}, back to a word"), || {
-                back_to(front);
-                empty_electron_field(key);
-                type_keys("mootj tieengs {");
-                // The page tells where the caret is now a moment later, and
-                // nobody goes on typing before that.
-                pump(Duration::from_millis(400), &mut 0);
-                type_keys("f");
-                // Until something ends the word it is in a composition.
-                let got = electron_text("một tiềng ");
-                (got == "một tiềng ", got)
-            });
+            // Also with a Backspace first, and with the same tone once more.
+            for (keys, expected) in [
+                ("f", "một tiềng "),
+                ("<gf", "một tiềng "),
+                ("<<ngs", "một tiếng "),
+            ] {
+                let name = format!("{path} Electron {field}, back to a word {keys:?}");
+                score.judge(&name, || {
+                    back_to(front);
+                    empty_electron_field(key);
+                    type_keys("mootj tieengs {");
+                    // The page tells where the caret is now a moment later,
+                    // and nobody goes on typing before that.
+                    pump(Duration::from_millis(400), &mut 0);
+                    type_keys(keys);
+                    // Until something ends the word it is in a composition.
+                    let got = electron_text(expected);
+                    (got == expected, got)
+                });
+            }
         }
     }
     // No space at the end: the list must be there while the name is typed.
@@ -1584,6 +1606,8 @@ fn run_in_electron(path: &str) {
         ("2hieeu", "@hiêu"),
         ("2hieeus<<n", "@hin"),
         ("chaof 2nam ddi ", "chào @nam đi "),
+        ("chaof 2nam", "chào @nam"),
+        ("2nguyeexn vawn an", "@nguyễn văn an"),
     ] {
         score.judge(&format!("{path} Electron names {keys:?}"), || {
             back_to(front);

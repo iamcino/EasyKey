@@ -168,6 +168,9 @@ export component WordsPage inherits VerticalLayout {
     callback open-word-list();
     callback open-learned-list();
     callback open-word-folder();
+    in property <string> file-status;
+    callback load();
+    callback save();
 
     spacing: 14px;
     alignment: start;
@@ -221,13 +224,28 @@ export component WordsPage inherits VerticalLayout {
                 wrap: word-wrap;
             }
         }
-        RowLine { }
-        EasyKeyRow {
-            title: Lang.t("Tệp trên máy này", "Files on this computer");
-            subtitle: Lang.t("Không gửi đi đâu", "Never leaves this computer");
+        // Only to repair a line that cannot be read.
+        if root.problem != "": HorizontalLayout {
+            padding-left: Theme.sp-4;
+            padding-bottom: Theme.sp-3;
+            alignment: start;
             MaterialButton {
                 text: Lang.t("Mở thư mục", "Open folder");
                 clicked => { root.open-word-folder(); }
+            }
+        }
+        RowLine { }
+        EasyKeyRow {
+            title: Lang.t("Dùng ở máy khác", "Use on another computer");
+            subtitle: root.file-status != "" ? root.file-status
+                : Lang.t("Lưu ra file, hoặc nạp từ file", "Save to a file, or load one");
+            MaterialButton {
+                text: Lang.t("Nạp", "Load");
+                clicked => { root.load(); }
+            }
+            MaterialButton {
+                text: Lang.t("Lưu", "Save");
+                clicked => { root.save(); }
             }
         }
     }
@@ -268,7 +286,7 @@ export component ShortcutsPage inherits VerticalLayout {
         EasyKeyRow {
             title: Lang.t("Dùng ở máy khác", "Use on another computer");
             subtitle: root.file-status != "" ? root.file-status
-                : Lang.t("Lưu bảng ra file, hoặc nạp từ file", "Save the list to a file, or load one");
+                : Lang.t("Lưu ra file, hoặc nạp từ file", "Save to a file, or load one");
             MaterialButton {
                 text: Lang.t("Nạp", "Load");
                 clicked => { root.load(); }
@@ -354,7 +372,7 @@ export component AppsPage inherits VerticalLayout {
             accessible-live-region: AccessibleLiveness.polite;
             Text {
                 text: root.input-path;
-                color: Material.words;
+                color: Material.ink2;
                 font-size: Theme.fs-body;
                 font-weight: 500;
                 vertical-alignment: center;

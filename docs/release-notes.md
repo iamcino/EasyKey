@@ -1,25 +1,26 @@
 **Giáng sinh an lành và chúc mừng năm mới!** · [English](#merry-christmas-and-a-happy-new-year)
 
+### Sửa lỗi quan trọng
+
+- **Màn hình đăng nhập:** hàng phím số có thể ra ă â ê, nên không nhập được mã PIN. Nay số luôn là số.
+- Bàn phím tiếng Việt gốc của Windows không còn chen vào khi bạn chuyển sang V. Máy đã bị thì EasyKey tự sửa khi khởi động.
+
 ### Sửa lỗi gõ
 
-- **Sửa dấu gõ sai:** gõ tiếp dấu đúng là được, dù đã gõ hết từ. `caafns` ra cấn, `vieejts` ra viết.
-- **Sửa dấu của từ đã gõ xong:** xoá khoảng trắng, hoặc đưa con trỏ về cuối từ, rồi gõ dấu khác. VNI cũng vậy.
-- Discord và các app chat: gõ `@` là danh sách tên hiện ngay.
-- Gõ tắt chạy cả khi đứng cạnh ngoặc và gạch dưới: `{ko}` ra {không}, `_ko_` ra _không_. Chữ tắt có dấu như `k/c` cũng dùng được.
-- Bấm `z` để xoá dấu rồi vẫn gõ được dấu khác: `toanszf` ra toàn. VNI cũng vậy với số `0`.
-- Simple Telex: `w` đứng một mình là chữ w, không còn thành ư.
-- Chế độ Anh-Việt: `ko theme` ra ko thêm, `theme vaof` ra thêm vào.
-- Viết hoa đầu câu: bấm chuột vào giữa câu rồi gõ thì chữ không còn bị viết hoa nhầm.
+- **Quay lại sửa dấu:** đưa con trỏ về cuối một từ, bấm Backspace rồi gõ tiếp là từ đó nhận dấu như đang gõ dở.
+- Xoá vài chữ rồi gõ lại đúng dấu cũ thì dấu ở lại: `dieeux⌫ux` ra diễu.
+- **Ô chat:** Enter gửi ngay ở lần bấm đầu, cả khi từ cuối chưa có dấu cách.
+- **Discord:** gõ `@tên` là danh sách hiện và lọc theo từng chữ, cả tên có nhiều từ, không cần bấm phím cách hay mũi tên.
+- **Tiếng Anh có dấu nháy:** `won't`, `didn't`, `what's`, `we're`, `week's` giữ nguyên như bạn gõ, không còn thành ưon't hay đin't.
+- Tên riêng như `Haskell` không còn bị đảo chữ.
+- `/gif`, `/theme` và các lệnh sau dấu `/` trong app chat giữ nguyên.
+- `USA`, `asap` không còn bị bỏ dấu, cả giữa câu tiếng Việt.
 
 ### Mới
 
-- **Theme Tết** chọn được từ bây giờ, trong Cài đặt, Giao diện.
-- **Chỉ giữ bộ gõ EasyKey:** ẩn bàn phím US và Vietnamese của Windows khỏi danh sách. Bật trong Cài đặt, Hệ thống.
-- Bàn phím EasyKey cũ, không có logo, không còn nằm lại trong danh sách của Windows.
-- Chọn bàn phím US trong Windows thì EasyKey cũng chuyển sang E, chọn lại VIE thì về tiếng Việt.
-- **Cập nhật từ biểu tượng ở khay:** bấm chuột phải, chọn **Kiểm tra cập nhật**. Có bản mới thì cập nhật ngay ở đó.
-- Cửa sổ chính có nút **Cập nhật** khi có bản mới.
-- **Cập nhật chắc chắn hơn:** mất mạng thì tự thử lại, một nơi tải hỏng thì lấy ở nơi kia, bản cũ bị treo thì được đóng hẳn. Lỗi nào cũng nói rõ lý do và có nút **Thử lại**.
+- **Mang từ riêng sang máy khác:** lưu danh sách ra file rồi nạp ở máy kia. Trong Cài đặt, Từ riêng.
+- Thêm từ riêng đầu tiên là danh sách tự bật.
+- Danh sách từ riêng và từ đã nhớ dễ đọc hơn.
 
 ### Về EasyKey
 
@@ -41,26 +42,27 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ## Merry Christmas and a Happy New Year
 
+### An important fix
+
+- **The sign-in screen:** the number row could type ă â ê, so a PIN could not be entered. Digits are digits now.
+- The Vietnamese keyboard of Windows no longer steps in when you turn to V. Where it did, EasyKey repairs it when it starts.
+
 ### Typing fixes
 
-- **A wrong tone:** just type the right one, even at the end of the word. `caafns` gives cấn, `vieejts` gives viết.
-- **A wrong tone in a finished word:** delete the space, or put the caret at the end of the word, and type another tone. In VNI too.
-- Discord and other chats: the list of names comes as soon as you type `@`.
-- Shortcuts work beside brackets and underscores: `{ko}` gives {không}, `_ko_` gives _không_. A short form may hold signs, such as `k/c`.
-- After `z` takes a tone away you can type another one: `toanszf` gives toàn. The same goes for `0` in VNI.
-- Simple Telex: a `w` on its own stays a w and no longer becomes ư.
-- Mixed mode: `ko theme` gives ko thêm, `theme vaof` gives thêm vào.
-- Capitals at sentence starts: a word typed after clicking into the middle of a sentence no longer gets one.
+- **Going back to a word:** put the caret at its end, press Backspace and type on, and the word takes its marks as if you had never left it.
+- Delete a few letters and type them again with the same tone, and the tone stays: `dieeux⌫ux` gives diễu.
+- **Chat boxes:** Enter sends the first time, also right after a word without a space.
+- **Discord:** the list after `@` follows every letter, for names of several words too, with no need for a space or an arrow key.
+- **English with an apostrophe:** `won't`, `didn't`, `what's`, `we're`, `week's` stay as you type them and no longer become ưon't or đin't.
+- Names such as `Haskell` keep their letters in order.
+- `/gif`, `/theme` and other commands after a `/` in chats stay as typed.
+- `USA` and `asap` no longer get marks, in a Vietnamese sentence too.
 
 ### New
 
-- **The Tết theme** can be chosen from now on, in Settings, Appearance.
-- **Keep only EasyKey:** hides the US and Vietnamese keyboards of Windows from its list. Turn it on in Settings, System.
-- An old EasyKey keyboard without a logo no longer stays in the list of Windows.
-- Choose the US keyboard in Windows and EasyKey goes to E as well; choose VIE and it is back in Vietnamese.
-- **Update from the tray icon:** right-click it and choose **Check for updates**. A new version installs from there.
-- The main window has an **Update** button when there is a new version.
-- **Surer updates:** EasyKey tries again after a lost connection, takes the file from the other source when one is broken, and closes an old version that hangs. Every failure says why and has a **Try again** button.
+- **Take your own words to another computer:** save the list to a file and load it there. In Settings, Words.
+- The first word you add turns the list on.
+- The lists of your own and remembered words are easier to read.
 
 ### About EasyKey
 

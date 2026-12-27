@@ -93,6 +93,102 @@ def keyboards():
     return found
 
 
+def install_layout(name, flags=0):
+    """In a new process: Windows reads what is registered once in each."""
+    code = f"import ctypes, sys; sys.exit(not ctypes.WinDLL('input').InstallLayoutOrTip('{name}', {flags}))"
+    return subprocess.run([sys.executable, "-c", code], timeout=60).returncode == 0
+
+
+def number_row(thread):
+    """What 1234 types in an app where no text service runs."""
+    user = ctypes.WinDLL("user32")
+    user.GetKeyboardLayout.restype = ctypes.c_size_t
+    user.ToUnicodeEx.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_char_p, ctypes.c_wchar_p, ctypes.c_int, wintypes.UINT, ctypes.c_size_t]
+    layout, typed = user.GetKeyboardLayout(thread), ""
+    for key in b"1234":
+        text = ctypes.create_unicode_buffer(8)
+        typed += text[: max(user.ToUnicodeEx(key, 0, bytes(256), text, 8, 4, layout), 0)]
+    return typed, layout
+
+
+# An app that has the keyboard of ENG and comes to the front while EasyKey
+# runs. Its first line is its thread.
+OPEN_APP = """
+import ctypes, time
+from ctypes import wintypes
+user = ctypes.WinDLL("user32")
+user.CreateWindowExW.restype = wintypes.HWND
+user.SetForegroundWindow.argtypes = [wintypes.HWND]
+user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+user.ActivateKeyboardLayout(ctypes.c_void_p(0x04090409), 0)
+window = user.CreateWindowExW(8, "EDIT", "open app", 0x80000000, 100, 100, 300, 60, None, None, None, None)
+print(ctypes.WinDLL("kernel32").GetCurrentThreadId(), flush=True)
+message, start, shown = wintypes.MSG(), time.time(), False
+while time.time() < start + 40:
+    if not shown and time.time() > start + 8:
+        shown = True
+        user.ShowWindow(window, 5)
+        user.keybd_event(0x12, 0, 0, 0)
+        user.keybd_event(0x12, 0, 2, 0)
+        user.SetForegroundWindow(window)
+    while user.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+        user.DispatchMessageW(ctypes.byref(message))
+    time.sleep(0.01)
+"""
+
+
+def start_beside_an_open_app(shell):
+    """What the number row types in an app once EasyKey has led it to VIE."""
+    subprocess.run(["taskkill", "/f", "/im", "EasyKey.exe"], capture_output=True)
+    app = subprocess.Popen([sys.executable, "-c", OPEN_APP], stdout=subprocess.PIPE, text=True)
+    thread = int(app.stdout.readline())
+    subprocess.Popen([str(shell), "--tray"])
+    vietnamese = wait_for(lambda: number_row(thread)[1] & 0xFFFF == 0x042A, 20)
+    time.sleep(2)
+    typed, layout = number_row(thread)
+    app.kill()
+    print(f"number row: {ascii(typed)}, layout {layout:#x}, loaded {[hex(one) for one in loaded_layouts()]}")
+    return vietnamese, typed
+
+
+def loaded_layouts():
+    user = ctypes.WinDLL("user32")
+    layouts = (ctypes.c_size_t * 64)()
+    return list(layouts[: user.GetKeyboardLayoutList(64, layouts)])
+
+
+def number_row_stays(shell):
+    """R-ARCH-7: digits stay digits where EasyKey does not type, such as the
+    sign-in screen."""
+    with winreg.CreateKeyEx(HKCU, r"Software\EasyKey2", 0, winreg.KEY_WRITE) as key:
+        winreg.SetValueEx(key, "SettingsJson", 0, winreg.REG_SZ, '{"onboarding_completed":true}')
+    windows_own = "0x042A:0x0000042A"
+    check("the Vietnamese keyboard of Windows is there", install_layout(windows_own))
+    seen = start_beside_an_open_app(shell)
+    check("beside it an open app keeps its digits", seen == (True, "1234"), seen)
+    check("and it goes", install_layout(windows_own, 1))
+    # Another program loads it, and it is in no list.
+    subprocess.run([sys.executable, "-c", "import ctypes; ctypes.WinDLL('user32').LoadKeyboardLayoutW('0000042A', 0)"], check=True)
+    check("the Vietnamese layout is loaded alone", 0x042A042A in loaded_layouts(), loaded_layouts())
+    seen = start_beside_an_open_app(shell)
+    check("beside it too", seen == (True, "1234"), seen)
+    check("EasyKey unloads it", 0x042A042A not in loaded_layouts(), loaded_layouts())
+    # The list lost Vietnamese, while the rest of Windows still knows it.
+    with winreg.OpenKey(HKCU, LANGUAGES, 0, winreg.KEY_ALL_ACCESS) as key:
+        tags = winreg.QueryValueEx(key, "Languages")[0]
+        winreg.SetValueEx(key, "Languages", 0, winreg.REG_MULTI_SZ, [tag for tag in tags if not tag.startswith("vi")])
+        for tag in tags:
+            if tag.startswith("vi"):
+                winreg.DeleteKey(key, tag)
+    user = ctypes.WinDLL("user32")
+    user.UnloadKeyboardLayout(ctypes.c_void_p(0x0409042A))
+    check("Vietnamese is lost", not any("042A:" in name for name in keyboards()), keyboards())
+    seen = start_beside_an_open_app(shell)
+    check("EasyKey puts it back, with digits", seen == (True, "1234"), seen)
+    check("in the list of Windows", any("042A:" in name and CLSID in name for name in keyboards()), keyboards())
+    check("with the layout for the next sign-in", value(HKCU, r"Keyboard Layout\Substitutes", "0000042a") == "00000409")
+
+
 def run(program, *arguments):
     return subprocess.run([str(program), *arguments], timeout=180).returncode
 
@@ -163,9 +259,11 @@ def wait_for(condition, seconds=30):
 WM_CLOSE, WM_LBUTTONUP, WM_LBUTTONDBLCLK = 0x0010, 0x0202, 0x0203
 
 
-def windows_after_clicks(*clicks):
+def windows_after_clicks(done, *clicks):
     """Click the tray icon as Windows tells it, and find the windows of
-    EasyKey on the screen: each one with its place."""
+    EasyKey on the screen: each one with its place. A busy machine takes a
+    while to draw the first one, so this waits until they are as `done` wants
+    them, and looks once more in case that does not last."""
     user32 = ctypes.WinDLL("user32")
     user32.FindWindowW.restype = user32.FindWindowExW.restype = wintypes.HWND
     user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
@@ -174,13 +272,23 @@ def windows_after_clicks(*clicks):
     icon = user32.FindWindowW("tray_icon_app", None)
     for click in clicks:
         user32.PostMessageW(icon, WM_OF_THE_TRAY_ICON, 1, click)
-    time.sleep(3)
-    window, found = None, []
-    while window := user32.FindWindowExW(None, window, None, "EasyKey"):
-        place = wintypes.RECT()
-        if user32.IsWindowVisible(wintypes.HWND(window)):
-            user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(place))
-            found.append((window, place.left, place.top, place.right, place.bottom))
+
+    def on_the_screen():
+        window, found = None, []
+        while window := user32.FindWindowExW(None, window, None, "EasyKey"):
+            place = wintypes.RECT()
+            if user32.IsWindowVisible(wintypes.HWND(window)):
+                user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(place))
+                found.append((window, place.left, place.top, place.right, place.bottom))
+        return found
+
+    start = time.monotonic()
+    while not done(on_the_screen()) and time.monotonic() - start < 20:
+        time.sleep(0.05)
+    took = time.monotonic() - start
+    time.sleep(1.5)
+    found = on_the_screen()
+    print(f"windows after {took:.2f} s: {found}")
     return found
 
 
@@ -275,19 +383,27 @@ def main():
     work = wintypes.RECT()
     ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(work), 0)
     ctypes.windll.user32.SetCursorPos(work.right - 200, work.bottom + 10)
-    panel = windows_after_clicks(WM_LBUTTONUP)
-    check("the panel opens on the screen", len(panel) == 1 and panel[0][4] - panel[0][2] > 200 and panel[0][4] - 24 <= work.bottom, (panel, work.bottom))
+
+    def is_panel(found):
+        # By the tray, not where Windows puts a new window.
+        return len(found) == 1 and found[0][4] - found[0][2] > 200 and work.bottom - 100 < found[0][4] <= work.bottom + 24
+
+    def is_main(found):
+        return len(found) == 1 and found[0][4] - found[0][2] > 450 and found[0][4] <= work.bottom
+
+    panel = windows_after_clicks(is_panel, WM_LBUTTONUP)
+    check("the panel opens by the tray", is_panel(panel), (panel, work.bottom))
     # It draws its own shadow. With the one Windows adds to round corners, its
     # clear edge shows as a pale frame.
     corners = wintypes.DWORD()
     asked = ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(panel[0][0]), 33, ctypes.byref(corners), 4)
     print(f"corners of the panel: {corners.value} (answer {asked & 0xFFFFFFFF:#x})")
     check("the panel has no shadow of Windows", asked != 0 or corners.value == 1, corners.value)
-    left = windows_after_clicks(WM_LBUTTONUP)
+    left = windows_after_clicks(lambda found: not found, WM_LBUTTONUP)
     check("a second click closes it", not left, left)
     # The panel of the first click must not stay, or cover the window.
-    main = windows_after_clicks(WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP)
-    check("a double click opens the main window alone", len(main) == 1 and main[0][4] - main[0][2] > 450 and main[0][4] <= work.bottom, (main, work.bottom))
+    main = windows_after_clicks(is_main, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP)
+    check("a double click opens the main window alone", is_main(main), (main, work.bottom))
     for window, *_ in main:
         ctypes.windll.user32.PostMessageW(wintypes.HWND(window), WM_CLOSE, 0, 0)
     # A second start hands over to the first one and ends.
@@ -333,6 +449,9 @@ def main():
     parked = [str(path) for path in ASIDE.iterdir()] if ASIDE.exists() else []
     check("the held file is parked", bool(parked))
     check("parked files go at restart", all(any(path in entry for entry in pending) for path in parked), pending)
+
+    print("\n== the number row where EasyKey does not type")
+    number_row_stays(ROOT / "2.0.1" / "EasyKey.exe")
 
     print("\n== an update while EasyKey hangs")
     before = shell_ids()
