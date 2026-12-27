@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use easykey_engine::Revision;
 use windows::core::{implement, AsImpl, IUnknownImpl, Interface, Ref, Result, BOOL, GUID, HRESULT};
 use windows::Win32::Foundation::{
-    CloseHandle, E_FAIL, E_NOINTERFACE, FILETIME, HANDLE, HINSTANCE, HMODULE, HWND, LPARAM,
-    S_FALSE, S_OK, WPARAM,
+    CloseHandle, E_FAIL, E_NOINTERFACE, FILETIME, HANDLE, HINSTANCE, HMODULE, LPARAM, S_FALSE,
+    S_OK, WPARAM,
 };
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::{
@@ -25,18 +25,13 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, GetSystemTimes, OpenProcessToken};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, GetKeyboardState, MapVirtualKeyW, SendInput, ToUnicode, HKL,
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
-    MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LBUTTON,
-    VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MBUTTON, VK_MEDIA_PLAY_PAUSE, VK_MENU,
-    VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL,
-    VK_SHIFT, VK_SPACE, VK_TAB, VK_VOLUME_MUTE,
+    GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, HKL, VIRTUAL_KEY, VK_BACK,
+    VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MBUTTON, VK_MEDIA_PLAY_PAUSE, VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RCONTROL, VK_RETURN,
+    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB, VK_VOLUME_MUTE,
 };
 use windows::Win32::UI::TextServices::*;
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetQueueStatus, GetWindowLongW, KillTimer, PeekMessageW, SetTimer, GWL_STYLE,
-    MSG, PM_NOREMOVE, QS_KEY, WM_KEYDOWN,
-};
+use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
 
 use crate::{
     guard, is_password_scope, is_told_after_tab, kill_switch_active, KeyPlan, Session,
@@ -49,6 +44,9 @@ pub const PROFILE_VI: GUID = GUID::from_u128(0xc05e734b_711d_4c23_acd3_ea4a3789f
 const OLD_PROFILE_VI: u128 = 0x957a37a2_9335_4772_9085_22becb33efeb;
 const OLD_PROFILE_EN: u128 = 0xdea7702d_4fba_49c7_91df_ddfda257656b;
 pub const PROFILE_EN: GUID = GUID::from_u128(0x77e45599_c4e1_4d16_8b6b_12dd2006551f);
+
+/// How much later than the end of its word a page gets Enter.
+const ENTER_AFTER_WORD: std::time::Duration = std::time::Duration::from_millis(40);
 
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
 static mut MODULE: HMODULE = HMODULE(std::ptr::null_mut());
@@ -410,7 +408,6 @@ impl ITfTextInputProcessor_Impl for Tip_Impl {
         }
     }
     fn Deactivate(&self) -> Result<()> {
-        press_waiting_enter(None);
         self.take_back_sinks();
         self.has_focus.set(false);
         self.chosen.set(false);
@@ -656,76 +653,6 @@ fn class_of_view(context: &ITfContext) -> String {
     String::from_utf16_lossy(&class[..len as usize])
 }
 
-fn is_down(key: VIRTUAL_KEY) -> bool {
-    unsafe { GetKeyState(key.0.into()) < 0 }
-}
-
-/// Has a key been pressed that the app did not get to yet? One sent now
-/// would come after it.
-fn another_key_waits() -> bool {
-    let mut message = MSG::default();
-    // SAFETY: only looks, and only where a key is known to wait.
-    unsafe {
-        GetQueueStatus(QS_KEY) >> 16 != 0
-            && PeekMessageW(&mut message, None, WM_KEYDOWN, WM_KEYDOWN, PM_NOREMOVE).as_bool()
-    }
-}
-
-thread_local! {
-    /// The timer that presses Enter, 0 for none.
-    static ENTER_WAITS: Cell<usize> = const { Cell::new(0) };
-}
-
-/// Press Enter once the app has had time to see that the composition ended.
-/// Pages look at that a moment later than at the next key.
-fn press_enter_soon() -> bool {
-    const SOON_MS: u32 = 30;
-    unsafe extern "system" fn now(_: HWND, _: u32, _: usize, _: u32) {
-        press_waiting_enter(None);
-    }
-    let timer = unsafe { SetTimer(None, 0, SOON_MS, Some(now)) };
-    ENTER_WAITS.set(timer);
-    timer != 0
-}
-
-/// Press the Enter that still waits, and `then` the key that came meanwhile.
-fn press_waiting_enter(then: Option<usize>) {
-    let timer = ENTER_WAITS.take();
-    if timer != 0 {
-        let _ = unsafe { KillTimer(None, timer) };
-        press_enter(then);
-    }
-}
-
-fn press_enter(then: Option<usize>) {
-    /// The hook of EasyKey leaves keys with this mark alone. It fits a 32-bit
-    /// app too.
-    const INJECTED_MAGIC: usize = 0x45_AFE_002;
-    const SCAN_ENTER: u16 = 0x1C;
-    let key = |vk: VIRTUAL_KEY, scan, flags| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: vk,
-                wScan: scan,
-                dwFlags: flags,
-                time: 0,
-                dwExtraInfo: INJECTED_MAGIC,
-            },
-        },
-    };
-    let down = KEYBD_EVENT_FLAGS(0);
-    let mut keys = vec![
-        key(VK_RETURN, SCAN_ENTER, down),
-        key(VK_RETURN, SCAN_ENTER, KEYEVENTF_KEYUP),
-    ];
-    if let Some(vk) = then {
-        let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
-        keys.push(key(VIRTUAL_KEY(vk as u16), scan, down));
-    }
-    unsafe { SendInput(&keys, std::mem::size_of::<INPUT>() as i32) };
-}
-
 /// Chrome, Edge, Firefox and the apps made from them.
 fn is_browser(context: &ITfContext) -> bool {
     let class = class_of_view(context);
@@ -891,13 +818,6 @@ impl Tip_Impl {
         if is_modifier_key(vk) || is_media_key(vk) {
             return false;
         }
-        if ENTER_WAITS.get() != 0 {
-            // Enter first, then this key.
-            if !probe {
-                press_waiting_enter(Some(vk));
-            }
-            return true;
-        }
         if pic
             .as_ref()
             .is_some_and(|context| self.leaves_to_hook(context))
@@ -930,24 +850,20 @@ impl Tip_Impl {
                     self.session.borrow_mut().pass(key);
                     return false;
                 }
-                // Many chats leave out an Enter that comes with the end of a
-                // composition, and the person has to press it twice. So the
-                // word ends first, and Enter follows as a key of its own.
-                let enter_follows = key == Some(easykey_engine::Key::Enter)
-                    && self.composition.borrow().is_some()
-                    && is_browser(context)
-                    && !is_down(VK_SHIFT)
-                    && !another_key_waits();
-                if enter_follows && probe {
-                    return true;
-                }
+                let composed = self.composition.borrow().is_some();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().finish(key);
                 if self.apply(context, action, over) != Applied::Yes {
                     self.session.borrow_mut().reset();
-                    return false;
+                } else if composed && key == Some(easykey_engine::Key::Enter) && is_browser(context)
+                {
+                    // Many chats look at the end of a composition a moment
+                    // late, and leave out an Enter that comes with it: the
+                    // person had to press it twice. Waiting here keeps the
+                    // keys in order.
+                    std::thread::sleep(ENTER_AFTER_WORD);
                 }
-                enter_follows && press_enter_soon()
+                false
             }
             // The web page, not a text field, has the focus: "j" and "k"
             // are its shortcuts.

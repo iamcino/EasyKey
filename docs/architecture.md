@@ -60,11 +60,10 @@ EasyKey-Setup.exe (install, update, uninstall)
   ends with the same key. The two words after `@name` count too, as names have
   spaces. The page may move the focus when its list opens; then the text before
   the caret tells that a name is typed.
-- Many chats leave out an Enter that arrives with the end of a composition. In
-  a browser or Electron the TIP therefore takes that Enter, ends the word and
-  presses Enter anew 30 ms later, as pages look a moment late at the end of a
-  composition. A key that comes meanwhile is sent after it. With Shift held, or when another key already waits, the
-  first Enter goes to the page as it is.
+- Many chats leave out an Enter that arrives with the end of a composition, as
+  they look at that end a moment late. In a browser or Electron the TIP ends
+  the word and holds this one Enter back for 40 ms. It waits inside the key, so
+  the keys after it stay in order.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
   fields).
