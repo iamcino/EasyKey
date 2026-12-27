@@ -83,7 +83,9 @@ The `easykey-engine` crate has no OS calls (R-ARCH-3).
     `nguwowfi → người`.
   - An unmarked syllable with an onset is settled at the word break:
     `sasnh␠ → sánh␠`, `casch␠ → cách␠`. Until then it shows the keys.
-    An apostrophe does not settle it (`hasn't`).
+    An apostrophe does not settle it (`hasn't`), but an English word shows
+    its keys there: `won't`, `what's`, `week's`. The last word of a quotation
+    in a Vietnamese sentence stays: `'có thể'`.
   - It stays literal when the tone and final spell an English cluster:
     `-st -sc -sp -rm -rn` (`test`, `form`). So `casc␠` (`các`) also
     stays literal until the dictionary layer (§4) can tell them apart.
@@ -391,7 +393,8 @@ Three sorted text files in `crates/easykey-engine/data/`, written by
 `tools/build_dict.py`:
 - `vi-syllables.txt`: every valid syllable without its tone. The tone
   rule (a stop final takes only sắc or nặng) is code.
-- `en-words.txt`: the English word list, with common names.
+- `en-words.txt`: the English word list, with common names and a few
+  words written in capitals or without their apostrophe (`usa`, `didnt`).
 - `en-vi-pairs.tsv`: key sequences that are an English word and also give
   a Vietnamese one, with the reading to use when no word before decides.
   This column is reviewed by hand.
@@ -450,6 +453,11 @@ smart typing is on, outside E mode and password fields.
     `dark theme` or `đổi theme` stays in every mode. In EV mode with no language settled
     yet, chat shorthand (`ko`, `đc`, `k`, `em`) and a word that is Vietnamese
     without doubt are enough: `ko theme → ko thêm`, `theme vaof → thêm vào`.
+- An English word after a `/` that starts a word is a command and stays as
+  typed: `/theme`, `/gif`. `và/hoặc` is as before.
+- Letters are never moved: a word that is in neither dictionary shows its
+  keys when two tone keys far apart cancelled each other (`Haskell`).
+  A doubled key still takes its mark back (`tetss → tets`).
 - (d) A tone typed before the final (§2.2) is accepted for every
   syllable, including the clusters §2.2 leaves literal: `casc → các`,
   `phast → phát`, `nafy → này`.

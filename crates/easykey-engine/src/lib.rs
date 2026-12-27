@@ -1934,6 +1934,16 @@ fn compose_vni_word_marks(raw: &[char], modern: bool) -> String {
 const OPENING_SIGNS: &[char] = &['{', '[', '<', '_', '*', '~'];
 const CLOSING_SIGNS: &[char] = &['}', ']', '>', '_', '*', '~'];
 
+/// Is `word` what `keys` leave when a doubled key takes its mark back
+/// (`iss`, `aaa`)?
+fn is_cancelled(keys: &str, word: &str) -> bool {
+    let bytes = keys.as_bytes();
+    (1..bytes.len()).any(|i| {
+        bytes[i] == bytes[i - 1]
+            && word.as_bytes().split_at_checked(i) == Some((&bytes[..i], &bytes[i + 1..]))
+    })
+}
+
 fn is_boundary(c: char) -> bool {
     matches!(
         c,
@@ -2520,6 +2530,14 @@ impl Engine {
         }
         let lean = self.private.for_keys(&keys) == Some(private::WordRule::Lean);
         let abbreviated = quick::on(&self.ctx) && quick::is_rare(&keys);
+        if self.before_word() == Some('\'') && dict::is_contraction_end(&keys) {
+            // `didn't`, `we're`: the sentence goes on in its language.
+            return (composed, self.previous);
+        }
+        if !word.is_ascii() && self.is_command() && (dict::is_english(&keys) || keys == "gif") {
+            // `/theme`, `/gif`: commands of chat apps are English.
+            return (raw, self.previous);
+        }
         if word.is_ascii() && word != keys && dict::is_english(&keys) && !abbreviated {
             // A doubled tone key cancels the tone (`iss` types `is`), but
             // it also spells English words (`off`, `less`). V mode keeps
@@ -2538,6 +2556,11 @@ impl Engine {
                 (true, false) => Some(Lang::Vi),
                 (false, true) => Some(Lang::En),
                 (true, true) => self.previous,
+                // Tone keys far apart cancelled each other and moved the
+                // letters between them (`haskell`): a name, not a typo.
+                (false, false) if word != keys && !is_cancelled(&keys, &word) => {
+                    return (raw, None);
+                }
                 (false, false) => None,
             };
             return (composed, lang);
@@ -2659,6 +2682,54 @@ impl Engine {
         self.doc.get(at).copied()
     }
 
+    /// Does this word follow a `/` that starts a word itself? Not `và/hoặc`.
+    fn is_command(&self) -> bool {
+        match self.doc[..self.word_start] {
+            ['/'] => true,
+            [.., before, '/'] => before.is_whitespace(),
+            _ => false,
+        }
+    }
+
+    /// The word before an apostrophe. That is no word break: what comes next
+    /// may belong to it. An English word shows its keys (`won't`, `week's`).
+    fn sync_word_before_apostrophe(&mut self) -> (usize, String) {
+        let raw: String = self.raw.iter().collect();
+        let mut rendered = self.rendered_word();
+        let keys = letters_core(&raw).to_lowercase();
+        let word = letters_core(&rendered).to_lowercase();
+        let settles = self.ctx.dictionary
+            && (self.ctx.smart_typing || self.ctx.mode == Mode::Ev)
+            && self.ctx.method != Method::Vni
+            && !self.private.keeps_vietnamese(&word)
+            && !self.mended;
+        if settles && word != keys && keys.chars().all(|c| c.is_ascii_alphabetic()) {
+            let nonsense = !dict::is_vietnamese(&word)
+                && !dict::is_place_name(&word)
+                && !is_cancelled(&keys, &word)
+                && keys.contains(is_vowel);
+            // `'có thể'` ends with one too.
+            let quoted = self.previous == Some(Lang::Vi) && self.is_quotation();
+            if nonsense || keys == "didn" || (dict::is_english(&keys) && !quoted) {
+                rendered = raw;
+                self.previous = Some(Lang::En);
+            }
+        }
+        self.show(rendered)
+    }
+
+    /// Did an apostrophe open a quotation in this line?
+    fn is_quotation(&self) -> bool {
+        let before = &self.doc[..self.word_start];
+        let line = before.iter().rposition(|c| *c == '\r').map_or(0, |i| i + 1);
+        let mut last = ' ';
+        before[line..].iter().any(|c| {
+            let opens = *c == '\'' && !last.is_alphanumeric();
+            last = *c;
+            opens
+        })
+    }
+
     /// Is there an English word before the word before this one?
     fn is_english_sentence(&self) -> bool {
         let text: String = self.doc[..self.word_start].iter().collect();
@@ -2695,6 +2766,11 @@ impl Engine {
                 (rendered, self.previous) = self.settle_word(rendered);
             }
         }
+        self.show(rendered)
+    }
+
+    /// Put `rendered` in place of the current word.
+    fn show(&mut self, rendered: String) -> (usize, String) {
         let rendered = self.with_capital(rendered);
         let old_len = self.cursor - self.word_start;
         let new_chars: Vec<char> = rendered.chars().collect();
@@ -3141,7 +3217,11 @@ impl Engine {
                 }
             }
             let before = self.previous;
-            let (mut replace, mut insert) = self.sync_word_at(c != '\'');
+            let (mut replace, mut insert) = if c == '\'' {
+                self.sync_word_before_apostrophe()
+            } else {
+                self.sync_word_at(true)
+            };
             let new_doubt = (typed && c == ' ')
                 .then(|| self.doubt_at_break(before, &insert))
                 .flatten();

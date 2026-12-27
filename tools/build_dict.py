@@ -83,8 +83,12 @@ def build_vi():
 LIMITS = {"words": 60, "contractions": 60, "upper": 50, "proper-names": 50}
 
 
+# Written in capitals or without the apostrophe, so SCOWL leaves them out here.
+EXTRA_EN = "asap cors diff didnt doesnt thats usa wasnt".split()
+
+
 def build_en(scowl):
-    words = set()
+    words = set(EXTRA_EN)
     for path in pathlib.Path(scowl).iterdir():
         m = re.fullmatch(r"(?:english|american|british)-([a-z-]+)\.(\d+)", path.name)
         if not m or int(m[2]) > LIMITS.get(m[1], 0):
