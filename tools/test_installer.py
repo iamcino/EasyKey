@@ -163,9 +163,11 @@ def wait_for(condition, seconds=30):
 WM_CLOSE, WM_LBUTTONUP, WM_LBUTTONDBLCLK = 0x0010, 0x0202, 0x0203
 
 
-def windows_after_clicks(*clicks):
+def windows_after_clicks(done, *clicks):
     """Click the tray icon as Windows tells it, and find the windows of
-    EasyKey on the screen: each one with its place."""
+    EasyKey on the screen: each one with its place. A busy machine takes a
+    while to draw the first one, so this waits until they are as `done` wants
+    them, and looks once more in case that does not last."""
     user32 = ctypes.WinDLL("user32")
     user32.FindWindowW.restype = user32.FindWindowExW.restype = wintypes.HWND
     user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
@@ -174,13 +176,23 @@ def windows_after_clicks(*clicks):
     icon = user32.FindWindowW("tray_icon_app", None)
     for click in clicks:
         user32.PostMessageW(icon, WM_OF_THE_TRAY_ICON, 1, click)
-    time.sleep(3)
-    window, found = None, []
-    while window := user32.FindWindowExW(None, window, None, "EasyKey"):
-        place = wintypes.RECT()
-        if user32.IsWindowVisible(wintypes.HWND(window)):
-            user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(place))
-            found.append((window, place.left, place.top, place.right, place.bottom))
+
+    def on_the_screen():
+        window, found = None, []
+        while window := user32.FindWindowExW(None, window, None, "EasyKey"):
+            place = wintypes.RECT()
+            if user32.IsWindowVisible(wintypes.HWND(window)):
+                user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(place))
+                found.append((window, place.left, place.top, place.right, place.bottom))
+        return found
+
+    start = time.monotonic()
+    while not done(on_the_screen()) and time.monotonic() - start < 20:
+        time.sleep(0.05)
+    took = time.monotonic() - start
+    time.sleep(1.5)
+    found = on_the_screen()
+    print(f"windows after {took:.2f} s: {found}")
     return found
 
 
@@ -275,19 +287,27 @@ def main():
     work = wintypes.RECT()
     ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(work), 0)
     ctypes.windll.user32.SetCursorPos(work.right - 200, work.bottom + 10)
-    panel = windows_after_clicks(WM_LBUTTONUP)
-    check("the panel opens on the screen", len(panel) == 1 and panel[0][4] - panel[0][2] > 200 and panel[0][4] - 24 <= work.bottom, (panel, work.bottom))
+
+    def is_panel(found):
+        # By the tray, not where Windows puts a new window.
+        return len(found) == 1 and found[0][4] - found[0][2] > 200 and work.bottom - 100 < found[0][4] <= work.bottom + 24
+
+    def is_main(found):
+        return len(found) == 1 and found[0][4] - found[0][2] > 450 and found[0][4] <= work.bottom
+
+    panel = windows_after_clicks(is_panel, WM_LBUTTONUP)
+    check("the panel opens by the tray", is_panel(panel), (panel, work.bottom))
     # It draws its own shadow. With the one Windows adds to round corners, its
     # clear edge shows as a pale frame.
     corners = wintypes.DWORD()
     asked = ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(panel[0][0]), 33, ctypes.byref(corners), 4)
     print(f"corners of the panel: {corners.value} (answer {asked & 0xFFFFFFFF:#x})")
     check("the panel has no shadow of Windows", asked != 0 or corners.value == 1, corners.value)
-    left = windows_after_clicks(WM_LBUTTONUP)
+    left = windows_after_clicks(lambda found: not found, WM_LBUTTONUP)
     check("a second click closes it", not left, left)
     # The panel of the first click must not stay, or cover the window.
-    main = windows_after_clicks(WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP)
-    check("a double click opens the main window alone", len(main) == 1 and main[0][4] - main[0][2] > 450 and main[0][4] <= work.bottom, (main, work.bottom))
+    main = windows_after_clicks(is_main, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP)
+    check("a double click opens the main window alone", is_main(main), (main, work.bottom))
     for window, *_ in main:
         ctypes.windll.user32.PostMessageW(wintypes.HWND(window), WM_CLOSE, 0, 0)
     # A second start hands over to the first one and ends.
