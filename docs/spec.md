@@ -602,7 +602,8 @@ and can be undone. Legacy itself is never changed:
   through Direct3D 12. Its driver starts with the first window, not with
   EasyKey. The processor draws the panel by the tray, "Convert text" and the
   box for the keys, which have to open at once, and everything where there is
-  no card. If the card does not start, EasyKey opens again and the processor
+  no card, or an Intel one with a driver before 31.0.101.3000, which
+  squeezes windows. If the card does not start, EasyKey opens again and the processor
   draws. A driver may keep its memory until the program ends, so once the
   windows are closed and nobody has touched the computer for two minutes,
   EasyKey starts anew in the tray.
