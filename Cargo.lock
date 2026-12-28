@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-install"
-version = "2.1.2"
+version = "2.1.3"
 dependencies = [
  "lzma-rust2",
  "semver",
@@ -1301,7 +1301,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-setup"
-version = "2.1.2"
+version = "2.1.3"
 dependencies = [
  "cino-ui",
  "easykey-install",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "easykey-tip"
-version = "2.1.2"
+version = "2.1.3"
 dependencies = [
  "easykey-engine",
  "serde",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "easykey2"
-version = "2.1.2"
+version = "2.1.3"
 dependencies = [
  "cino-ui",
  "easykey-engine",

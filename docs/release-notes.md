@@ -2,6 +2,7 @@
 
 ### Sửa lỗi quan trọng
 
+- **Card Intel đời cũ:** cửa sổ bị ép hẹp lại và thừa một dải đen bên phải. Nay EasyKey vẽ bằng CPU trên các máy này.
 - **Màn hình đăng nhập:** hàng phím số có thể ra ă â ê, nên không nhập được mã PIN. Nay số luôn là số.
 - Bàn phím tiếng Việt gốc của Windows không còn chen vào khi bạn chuyển sang V. Máy đã bị thì EasyKey tự sửa khi khởi động.
 
@@ -42,8 +43,9 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ## Merry Christmas and a Happy New Year
 
-### An important fix
+### Important fixes
 
+- **Older Intel graphics:** windows were squeezed, with a black strip at the right. EasyKey now draws with the processor on these computers.
 - **The sign-in screen:** the number row could type ă â ê, so a PIN could not be entered. Digits are digits now.
 - The Vietnamese keyboard of Windows no longer steps in when you turn to V. Where it did, EasyKey repairs it when it starts.
 

@@ -202,7 +202,8 @@ fn ask_windows(switch: &str) -> std::io::Result<()> {
 }
 
 /// The graphics card draws the windows, through Direct3D 12, and starts with
-/// the first of them. The processor draws where there is no card.
+/// the first of them. The processor draws where there is no card, or one whose
+/// driver draws wrong.
 ///
 /// `in_tray` when no window opens by itself: see [`make_windows`].
 pub fn select_backend(in_tray: bool) {
@@ -251,21 +252,51 @@ pub fn has_card() -> bool {
 const DRAW_THROUGH: &str = "WGPU_BACKEND";
 const DO_NOT_LOOK: &str = "SLINT_WGPU_CPU";
 
-/// Is there a graphics card? This does not start its driver.
+/// Is there a graphics card that draws right? This does not start its driver.
 fn finds_card() -> bool {
+    use windows::core::Interface;
     use windows::Win32::Graphics::Dxgi::{
-        CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
+        CreateDXGIFactory1, IDXGIDevice, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
     };
     // SAFETY: COM objects that count their owners, used on this thread only.
     unsafe {
         let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
             return false;
         };
-        (0..)
+        // Slint takes the first one too: the card of the main screen.
+        let first = (0..)
             .map_while(|index| factory.EnumAdapters1(index).ok())
-            .filter_map(|adapter| adapter.GetDesc1().ok())
-            .any(|card| card.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+            .filter_map(|adapter| Some((adapter.GetDesc1().ok()?, adapter)))
+            .find(|(card, _)| card.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0);
+        let Some((card, adapter)) = first else {
+            return false;
+        };
+        let driver = adapter.CheckInterfaceSupport(&IDXGIDevice::IID).ok();
+        let right = draws_right(card.VendorId, driver);
+        let name = String::from_utf16_lossy(&card.Description);
+        let version = driver.map(|driver| {
+            [48, 32, 16, 0]
+                .map(|shift| (driver >> shift & 0xffff).to_string())
+                .join(".")
+        });
+        tracing::info!(
+            card = name.trim_end_matches('\0'),
+            driver = version,
+            right,
+            "graphics"
+        );
+        right
     }
+}
+
+/// Intel's drivers for its older graphics, up to the tenth generation of its
+/// processors, stop at 31.0.101.2xxx. With one of them, a window 440 pixels
+/// wide was seen drawn as if it were 512 wide: squeezed, with an empty strip
+/// at its right side. No error says so.
+fn draws_right(vendor: u32, driver: Option<i64>) -> bool {
+    const INTEL: u32 = 0x8086;
+    const FIRST_GOOD: i64 = 31 << 48 | 101 << 16 | 3000;
+    vendor != INTEL || driver.is_some_and(|driver| driver >= FIRST_GOOD)
 }
 
 /// Make a window that the graphics card draws, where there is one.
@@ -464,4 +495,27 @@ pub fn watch_light_and_dark(changed: impl Fn() + Send + 'static) {
     let _ = std::thread::Builder::new()
         .name("easykey2-colours".into())
         .spawn(watch);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::draws_right;
+
+    fn version([a, b, c, d]: [i64; 4]) -> Option<i64> {
+        Some(a << 48 | b << 32 | c << 16 | d)
+    }
+
+    #[test]
+    fn old_drivers_of_intel_leave_the_drawing_to_the_processor() {
+        const INTEL: u32 = 0x8086;
+        for old in [[20, 19, 15, 5171], [27, 20, 100, 9664], [31, 0, 101, 2141]] {
+            assert!(!draws_right(INTEL, version(old)), "{old:?}");
+        }
+        for new in [[31, 0, 101, 4953], [32, 0, 101, 6987]] {
+            assert!(draws_right(INTEL, version(new)), "{new:?}");
+        }
+        assert!(!draws_right(INTEL, None));
+        assert!(draws_right(0x1002, version([31, 0, 101, 2141])));
+        assert!(draws_right(0x10de, None));
+    }
 }

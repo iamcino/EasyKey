@@ -2,6 +2,7 @@
   "bad_versions": [],
   "notes": {
     "vi": [
+      "Card Intel đời cũ: cửa sổ không còn bị ép hẹp và thừa dải đen.",
       "Sửa lỗi không nhập được mã PIN khi đăng nhập Windows.",
       "Quay lại một từ, bấm Backspace rồi gõ tiếp: sửa được dấu.",
       "Ô chat: Enter gửi ngay ở lần bấm đầu.",
@@ -13,6 +14,7 @@
       "Lưu danh sách từ riêng ra file và nạp ở máy khác."
     ],
     "en": [
+      "Older Intel graphics: windows are no longer squeezed beside a black strip.",
       "Fixed: a PIN could not be typed at the Windows sign-in screen.",
       "Go back to a word, press Backspace and type on: its marks change.",
       "Chat boxes: Enter sends the first time.",
