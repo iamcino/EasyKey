@@ -1,0 +1,45 @@
+name: gitlab-links
+
+# EasyKey updates from GitLab when GitHub does not answer. Once a release is
+# published and copied there, this gives its files the addresses the updater
+# asks for and downloads them once. It is red when that second source would
+# not work; the release on GitHub is not affected.
+#
+# Secret of the `release` environment: GITLAB_TOKEN, a project access token
+# for cino-group/easykey with the `api` scope.
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - "tools/gitlab_links.py"
+      - "tools/test_gitlab_links.py"
+      - ".github/workflows/gitlab-links.yml"
+
+permissions: {}
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/test_gitlab_links.py
+
+  links:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: python3 tools/gitlab_links.py "$TAG"
