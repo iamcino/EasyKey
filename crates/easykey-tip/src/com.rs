@@ -556,9 +556,6 @@ struct ApplySession {
     over: Option<String>,
     /// The word goes on, but the composition ends with this key.
     ends_at_once: bool,
-    /// What the browser offers after the caret is selected, and goes when the
-    /// word changes.
-    in_address: bool,
     /// Something else than `over` stands before the caret.
     elsewhere: Cell<bool>,
     composition: RefCell<Option<ITfComposition>>,
@@ -595,16 +592,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                     _ => self.over.as_ref(),
                 };
                 if let Some(before) = before {
-                    let found = if self.in_address {
-                        let start = range.Clone()?;
-                        start.Collapse(ec, TF_ANCHOR_START)?;
-                        let found = extend_back_over(ec, &start, before)?;
-                        range.ShiftStartToRange(ec, &start, TF_ANCHOR_START)?;
-                        found
-                    } else {
-                        extend_back_over(ec, &range, before)?
-                    };
-                    if !found {
+                    if !extend_back_over(ec, &range, before)? {
                         self.elsewhere.set(true);
                         return Err(E_FAIL.into());
                     }
@@ -735,6 +723,30 @@ fn has_selection(client: u32, context: &ITfContext) -> bool {
 struct SelectionSession {
     context: ITfContext,
     selected: Cell<bool>,
+}
+
+/// What the address bar offers after the word is selected there. It goes when
+/// the word changes, and before that: Chromium mixes up a composition that
+/// starts in front of selected text and takes it in.
+#[implement(ITfEditSession)]
+struct OfferSession {
+    context: ITfContext,
+    word: String,
+}
+
+impl ITfEditSession_Impl for OfferSession_Impl {
+    fn DoEditSession(&self, ec: u32) -> Result<()> {
+        unsafe {
+            let offer = selection(&self.context, ec)?;
+            let word = offer.Clone()?;
+            word.Collapse(ec, TF_ANCHOR_START)?;
+            if !offer.IsEmpty(ec)?.as_bool() && extend_back_over(ec, &word, &self.word)? {
+                offer.SetText(ec, 0, &[])?;
+                caret_after(&self.context, ec, &offer)?;
+            }
+            Ok(())
+        }
+    }
 }
 
 impl ITfEditSession_Impl for SelectionSession_Impl {
@@ -1144,13 +1156,31 @@ impl Tip_Impl {
     /// composition must be exact before the next key (async
     /// refused in Edge).
     fn apply(&self, context: &ITfContext, action: SessionAction, over: Option<String>) -> Applied {
+        let word = match &action {
+            SessionAction::Reopen { before, .. } => Some(before),
+            _ => over.as_ref(),
+        };
+        if let Some(word) = word.filter(|_| self.in_address.get()) {
+            let session: ITfEditSession = OfferSession {
+                context: context.clone(),
+                word: word.clone(),
+            }
+            .into();
+            // What stays of it is noticed below.
+            let _ = unsafe {
+                context.RequestEditSession(
+                    self.client_id.get(),
+                    &session,
+                    TF_ES_SYNC | TF_ES_READWRITE,
+                )
+            };
+        }
         let session: ITfEditSession = ApplySession {
             context: context.clone(),
             sink: self.to_interface(),
             action,
             over,
             ends_at_once: self.ends_at_once.get(),
-            in_address: self.in_address.get(),
             elsewhere: Cell::new(false),
             composition: RefCell::new(self.composition.borrow().clone()),
         }
