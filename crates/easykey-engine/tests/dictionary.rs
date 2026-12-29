@@ -102,7 +102,6 @@ fn borrowed_words_after_a_vietnamese_one() {
         ("ddax seen ", "đã seen "),
         ("oosc seen ", "ốc sên "),
         ("nguwowif cux laf ex ", "người cũ là ex "),
-        ("masy pos ", "máy pos "),
     ] {
         assert_eq!(typed(Mode::Ev, keys), text);
     }

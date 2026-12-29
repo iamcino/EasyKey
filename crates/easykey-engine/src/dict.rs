@@ -210,7 +210,6 @@ fn is_listed(list: Exceptions, keys: &str, before: &str) -> bool {
 static BORROWED: Exceptions = &[
     ("air", &["cửa", "vượt", "đày"]),
     ("asap", &["xã"]),
-    ("aus", &[]),
     ("bias", &[]),
     ("boast", &[]),
     ("boats", &[]),
@@ -236,7 +235,6 @@ static BORROWED: Exceptions = &[
     ("chosen", &[]),
     ("coast", &[]),
     ("coats", &[]),
-    ("conor", &[]),
     ("core", &[]),
     ("corn", &[]),
     ("cors", &[]),
@@ -263,14 +261,12 @@ static BORROWED: Exceptions = &[
     ("gown", &[]),
     ("guns", &[]),
     ("guys", &[]),
-    ("hamas", &[]),
     ("harm", &[]),
     ("her", &[]),
     ("horn", &[]),
     ("host", &["ca", "chim", "líu", "tiếng"]),
     ("how", &["hơ", "ngồi"]),
     ("is", &[]),
-    ("isa", &[]),
     ("keen", &[]),
     ("keeps", &[]),
     ("kits", &[]),
@@ -316,7 +312,6 @@ static BORROWED: Exceptions = &[
     ("poor", &[]),
     ("pops", &[]),
     ("porn", &[]),
-    ("pos", &[]),
     ("pose", &[]),
     ("post", &[]),
     ("pots", &[]),
@@ -469,6 +464,14 @@ mod tests {
             for word in list {
                 assert!(pair_choice(word, true).is_some(), "{word}");
             }
+        }
+    }
+
+    #[test]
+    fn borrowed_words_are_sorted_english() {
+        assert!(BORROWED.windows(2).all(|w| w[0].0 < w[1].0));
+        for (word, _) in BORROWED {
+            assert!(is_english(word), "{word}");
         }
     }
 
