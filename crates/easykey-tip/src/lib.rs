@@ -82,7 +82,7 @@ pub fn is_address_scope(scopes: &[i32]) -> bool {
 /// Should the kind of field that the browser tells be believed?
 pub fn is_told_after_tab(for_ms: u64, idle: u64, all: u64) -> bool {
     const WAIT_MS: u64 = 100;
-    const WAIT_BUSY_MS: u64 = 600;
+    const WAIT_BUSY_MS: u64 = 1000;
     let busy = idle < all / 4;
     for_ms >= if busy { WAIT_BUSY_MS } else { WAIT_MS }
 }
@@ -1050,8 +1050,8 @@ mod tests {
         assert!(!is_told_after_tab(99, 800, 800));
         assert!(is_told_after_tab(100, 200, 800));
         assert!(!is_told_after_tab(100, 199, 800));
-        assert!(!is_told_after_tab(599, 0, 800));
-        assert!(is_told_after_tab(600, 0, 800));
+        assert!(!is_told_after_tab(999, 0, 800));
+        assert!(is_told_after_tab(1000, 0, 800));
     }
 
     #[test]

@@ -2,28 +2,16 @@
   "bad_versions": [],
   "notes": {
     "vi": [
-      "Card Intel đời cũ: cửa sổ không còn bị ép hẹp và thừa dải đen.",
-      "Sửa lỗi không nhập được mã PIN khi đăng nhập Windows.",
-      "Quay lại một từ, bấm Backspace rồi gõ tiếp: sửa được dấu.",
-      "Ô chat: Enter gửi ngay ở lần bấm đầu.",
-      "Discord: gõ @tên là danh sách lọc ngay theo từng chữ.",
-      "Tiếng Anh có dấu nháy giữ nguyên: won't, didn't, what's.",
-      "Tên riêng như Haskell không còn bị đảo chữ.",
-      "/gif, /theme và các lệnh trong app chat giữ nguyên.",
-      "USA, asap không còn bị bỏ dấu.",
-      "Lưu danh sách từ riêng ra file và nạp ở máy khác."
+      "Giao diện Classic: cửa sổ nhỏ gọn, sáng hoặc tối.",
+      "Ô chat: Enter gửi ngay ở lần bấm đầu trong nhiều app hơn.",
+      "Thanh địa chỉ: trình duyệt lại tự gợi ý địa chỉ khi bạn gõ.",
+      "Anh-Việt: giữ nguyên thêm 69 từ tiếng Anh."
     ],
     "en": [
-      "Older Intel graphics: windows are no longer squeezed beside a black strip.",
-      "Fixed: a PIN could not be typed at the Windows sign-in screen.",
-      "Go back to a word, press Backspace and type on: its marks change.",
-      "Chat boxes: Enter sends the first time.",
-      "Discord: the list after @ follows every letter.",
-      "English with an apostrophe stays as typed: won't, didn't, what's.",
-      "Names such as Haskell keep their letters in order.",
-      "/gif, /theme and other chat commands stay as typed.",
-      "USA and asap no longer get marks.",
-      "Save your own words to a file and load them on another computer."
+      "The Classic look: one small window, light or dark.",
+      "Chat boxes: Enter sends the first time in more apps.",
+      "Address bar: the browser completes addresses again as you type.",
+      "Mixed mode: 69 more English words stay as typed."
     ]
   }
 }
