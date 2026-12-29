@@ -145,6 +145,8 @@ struct Tip {
     hook_reaches: Cell<bool>,
     /// For the key being applied: see [`ApplySession::ends_at_once`].
     ends_at_once: Cell<bool>,
+    /// The word is typed into an address bar.
+    in_address: Cell<bool>,
     /// The last Tab in a browser that has not told yet of another field.
     /// The key that the last probe left to the host.
     passed: Cell<Option<usize>>,
@@ -193,6 +195,7 @@ impl Tip {
             context_flags: Cell::new(None),
             hook_reaches: Cell::new(hook_reaches()),
             ends_at_once: Cell::new(false),
+            in_address: Cell::new(false),
             tab: Cell::new(None),
             passed: Cell::new(None),
             lagged: Cell::new(false),
@@ -323,14 +326,16 @@ impl Tip_Impl {
         let ask = self
             .session
             .try_borrow()
-            .is_ok_and(|s| s.raw_password && (s.visible().is_empty() || s.is_loose()));
+            .is_ok_and(|s| s.visible().is_empty() || s.is_loose());
         if !ask {
             return Some(false);
         }
-        if view_is_password_edit(context) {
+        let guards = self.session.borrow().raw_password;
+        self.in_address.set(false);
+        if guards && view_is_password_edit(context) {
             return Some(true);
         }
-        if let Some(tab) = self.tab.get() {
+        if let Some(tab) = self.tab.get().filter(|_| guards) {
             if !tab.is_over() {
                 return None;
             }
@@ -339,12 +344,17 @@ impl Tip_Impl {
         let session: ITfEditSession = ScopeSession {
             context: context.clone(),
             secret: Cell::new(None),
+            address: Cell::new(false),
         }
         .into();
         unsafe {
             let _ =
                 context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READ);
             let scope: &ScopeSession = session.as_impl();
+            self.in_address.set(scope.address.get());
+            if !guards {
+                return Some(false);
+            }
             let secret = scope.secret.get();
             if secret.is_none() {
                 crate::ipc::report_trouble("field kind not told", 0);
@@ -447,6 +457,9 @@ struct ApplySession {
     over: Option<String>,
     /// The word goes on, but the composition ends with this key.
     ends_at_once: bool,
+    /// What the browser offers after the caret is selected, and goes when the
+    /// word changes.
+    in_address: bool,
     /// Something else than `over` stands before the caret.
     elsewhere: Cell<bool>,
     composition: RefCell<Option<ITfComposition>>,
@@ -472,7 +485,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 SessionAction::Update(t) => (t.clone(), t.is_empty() || self.ends_at_once),
                 SessionAction::Commit(t) => (t.clone(), true),
                 SessionAction::CommitAndRevise(t, _) => (t.clone(), true),
-                SessionAction::Reopen { word, .. } => (word.clone(), false),
+                SessionAction::Reopen { word, .. } => (word.clone(), self.ends_at_once),
                 SessionAction::Replace(_) | SessionAction::PassThrough => return Ok(()),
             };
             let mut comp_slot = self.composition.borrow_mut();
@@ -483,7 +496,16 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                     _ => self.over.as_ref(),
                 };
                 if let Some(before) = before {
-                    if !extend_back_over(ec, &range, before)? {
+                    let found = if self.in_address {
+                        let start = range.Clone()?;
+                        start.Collapse(ec, TF_ANCHOR_START)?;
+                        let found = extend_back_over(ec, &start, before)?;
+                        range.ShiftStartToRange(ec, &start, TF_ANCHOR_START)?;
+                        found
+                    } else {
+                        extend_back_over(ec, &range, before)?
+                    };
+                    if !found {
                         self.elsewhere.set(true);
                         return Err(E_FAIL.into());
                     }
@@ -571,6 +593,7 @@ unsafe fn extend_back_over(ec: u32, range: &ITfRange, text: &str) -> Result<bool
 struct ScopeSession {
     context: ITfContext,
     secret: Cell<Option<bool>>,
+    address: Cell<bool>,
 }
 
 impl ITfEditSession_Impl for ScopeSession_Impl {
@@ -578,6 +601,35 @@ impl ITfEditSession_Impl for ScopeSession_Impl {
         // A host that publishes no scope is an ordinary text field.
         let scopes = unsafe { input_scopes(&self.context, ec) }.unwrap_or_default();
         self.secret.set(Some(is_password_scope(&scopes)));
+        self.address.set(crate::is_address_scope(&scopes));
+        Ok(())
+    }
+}
+
+/// Is text selected, or only the caret there?
+fn has_selection(client: u32, context: &ITfContext) -> bool {
+    let session: ITfEditSession = SelectionSession {
+        context: context.clone(),
+        selected: Cell::new(false),
+    }
+    .into();
+    unsafe {
+        let _ = context.RequestEditSession(client, &session, TF_ES_SYNC | TF_ES_READ);
+        let asked: &SelectionSession = session.as_impl();
+        asked.selected.get()
+    }
+}
+
+#[implement(ITfEditSession)]
+struct SelectionSession {
+    context: ITfContext,
+    selected: Cell<bool>,
+}
+
+impl ITfEditSession_Impl for SelectionSession_Impl {
+    fn DoEditSession(&self, ec: u32) -> Result<()> {
+        let empty = unsafe { selection(&self.context, ec)?.IsEmpty(ec)? };
+        self.selected.set(!empty.as_bool());
         Ok(())
     }
 }
@@ -853,6 +905,12 @@ impl Tip_Impl {
                 let composed = self.composition.borrow().is_some();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().finish(key);
+                // The word stands there as it should, and in no composition.
+                if matches!((&action, &over), (SessionAction::Commit(text), Some(over)) if text == over)
+                {
+                    return false;
+                }
+                let composed = composed || over.is_some();
                 if self.apply(context, action, over) != Applied::Yes {
                     self.session.borrow_mut().reset();
                 } else if composed && key == Some(easykey_engine::Key::Enter) && is_browser(context)
@@ -884,6 +942,14 @@ impl Tip_Impl {
                     self.session.borrow_mut().hold(key);
                     return false;
                 }
+                // Backspace takes only what the browser offers after the caret.
+                if key == easykey_engine::Key::Back
+                    && self.in_address.get()
+                    && self.composition.borrow().is_none()
+                    && has_selection(self.client_id.get(), context)
+                {
+                    return false;
+                }
                 self.look_before_caret(context);
                 let shown = self.session.borrow().shown();
                 let untouched = self.session.borrow().is_let_go();
@@ -896,10 +962,12 @@ impl Tip_Impl {
                 if action == SessionAction::PassThrough {
                     return false;
                 }
-                // Chats look for the name after `@` in finished text only.
-                let looked_up = (looked_up || self.session.borrow().is_looked_up())
-                    && self.composition.borrow().is_none()
-                    && is_browser(context);
+                // Chats look for the name after `@` in finished text only, and
+                // address bars complete only that.
+                let looked_up =
+                    (self.in_address.get() || looked_up || self.session.borrow().is_looked_up())
+                        && self.composition.borrow().is_none()
+                        && is_browser(context);
                 if looked_up {
                     let mut session = self.session.borrow_mut();
                     if session.leave_to_host(&shown, key, &action) {
@@ -930,10 +998,12 @@ impl Tip_Impl {
                         let mut session = self.session.borrow_mut();
                         session.reset();
                         let action = session.feed(key);
-                        drop(session);
-                        if action == SessionAction::PassThrough {
+                        if action == SessionAction::PassThrough
+                            || looked_up && session.leave_to_host("", key, &action)
+                        {
                             return false;
                         }
+                        drop(session);
                         let done = self.apply(context, action.clone(), None) == Applied::Yes;
                         if !done {
                             let mut session = self.session.borrow_mut();
@@ -960,6 +1030,7 @@ impl Tip_Impl {
             action,
             over,
             ends_at_once: self.ends_at_once.get(),
+            in_address: self.in_address.get(),
             elsewhere: Cell::new(false),
             composition: RefCell::new(self.composition.borrow().clone()),
         }

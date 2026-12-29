@@ -1266,18 +1266,32 @@ fn run_in_the_address_bar(path: &str) {
     }
     let front = unsafe { GetForegroundWindow() };
     let mut score = Score::default();
-    for (keys, expected) in [
+    let mut cases = vec![
         ("vieetj ", "việt "),
         ("vieetj nam ddepj ", "việt nam đẹp "),
         ("vieets<<<eets ", "vết "),
         ("tieengs vieetj ", "tiếng việt "),
-    ] {
+    ];
+    if path == "text service" {
+        // As without a keyboard of ours: the bar completes the word, and the
+        // first Backspace takes only what it added.
+        cases.extend([
+            ("vie", "vietnam.test"),
+            ("vie<", "vie"),
+            ("vie<etj ", "việt "),
+            ("vieetj <s", "viết"),
+        ]);
+    }
+    for (keys, expected) in cases {
         score.judge(&format!("{path} address bar {keys:?}"), || {
             back_to(front);
             press_with_ctrl(VK_L);
             type_keys(keys);
+            if expected.ends_with(".test") {
+                pump(Duration::from_millis(500), &mut 0);
+            }
             let got = copied_text();
-            (got == expected, got)
+            (got.trim_end_matches('/').ends_with(expected), got)
         });
     }
     close_edge(edge);
