@@ -1,5 +1,9 @@
 **Giáng sinh an lành và chúc mừng năm mới!** · [English](#merry-christmas-and-a-happy-new-year)
 
+### Sửa lỗi quan trọng
+
+- **Màn hình khoá:** hàng phím số không còn ra ă â ê khi nhập mã PIN lúc đang ở chế độ V.
+
 ### Mới: giao diện Classic
 
 - Một cửa sổ cài đặt nhỏ gọn, có bản sáng và tối. Chọn trong Cài đặt, Giao diện, Kiểu.
@@ -31,6 +35,10 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 ---
 
 ## Merry Christmas and a Happy New Year
+
+### Important fix
+
+- **The lock screen:** the number row no longer types ă â ê when you enter your PIN in V mode.
 
 ### New: the Classic look
 

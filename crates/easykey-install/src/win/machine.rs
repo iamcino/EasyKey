@@ -24,7 +24,7 @@ use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBO
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
-use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, HKEY_USERS};
 use windows::Win32::System::SystemInformation::{IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_ARM64};
 use windows::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
 use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_ProgramFiles, FOLDERID_System};
@@ -174,6 +174,7 @@ pub fn install(package: &Package, setup: &Path, icon: Option<u32>) -> Result<(),
         return Err(Failure::Registration);
     }
 
+    let _ = keep_digits_at_sign_in();
     let shell = folder.join(SHELL_EXE);
     let _ = start_menu_entry().and_then(|entry| {
         let icon = icon.or_else(|| link::icon(&entry).ok()).unwrap_or(0);
@@ -240,6 +241,7 @@ pub fn uninstall() -> Result<(), Failure> {
         let _ = regsvr32(&tip, false);
     }
     remove_registration();
+    let _ = forget_digits_at_sign_in();
     admin_start::remove_all();
     if let Ok(link) = start_menu_entry() {
         let _ = std::fs::remove_file(link);
@@ -257,6 +259,41 @@ pub fn uninstall() -> Result<(), Failure> {
         return Err(Failure::Unregistration);
     }
     Ok(())
+}
+
+/// The keyboard layouts of the system account, which draws the lock screen.
+const SYSTEM_SUBSTITUTES: &str = r".DEFAULT\Keyboard Layout\Substitutes";
+const SYSTEM_LANGUAGES: &str = r".DEFAULT\Control Panel\International\User Profile";
+/// Vietnamese, and the US layout, as Windows names them there.
+const LAYOUT_VI: &str = "0000042a";
+const LAYOUT_US: &str = "00000409";
+
+/// The lock screen takes the language in use over, but looks up its layout in
+/// the lists of the system account. Without this it gets the Vietnamese
+/// layout of Windows, whose number row types ă â ê: no PIN could be typed.
+fn keep_digits_at_sign_in() -> io::Result<()> {
+    if registry::text(HKEY_USERS, SYSTEM_SUBSTITUTES, LAYOUT_VI).is_some() {
+        return Ok(());
+    }
+    registry::set(
+        HKEY_USERS,
+        SYSTEM_SUBSTITUTES,
+        &[(LAYOUT_VI, Value::Text(LAYOUT_US))],
+    )
+}
+
+/// Where the system account has a Vietnamese keyboard, Windows wrote the same
+/// for it, and it stays.
+fn forget_digits_at_sign_in() -> io::Result<()> {
+    let has_vietnamese = registry::keys(HKEY_USERS, SYSTEM_LANGUAGES)
+        .iter()
+        .flat_map(|tag| registry::values(HKEY_USERS, &format!(r"{SYSTEM_LANGUAGES}\{tag}")))
+        .any(|name| name.to_ascii_uppercase().starts_with("042A:"));
+    let ours = registry::text(HKEY_USERS, SYSTEM_SUBSTITUTES, LAYOUT_VI);
+    if has_vietnamese || ours.as_deref() != Some(LAYOUT_US) {
+        return Ok(());
+    }
+    registry::delete_value(HKEY_USERS, SYSTEM_SUBSTITUTES, LAYOUT_VI)
 }
 
 /// Points 32-bit apps to their text service. Everything else that

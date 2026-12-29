@@ -2,12 +2,14 @@
   "bad_versions": [],
   "notes": {
     "vi": [
+      "Màn hình khoá: nhập mã PIN được khi đang ở chế độ V.",
       "Giao diện Classic: cửa sổ nhỏ gọn, sáng hoặc tối.",
       "Ô chat: Enter gửi ngay ở lần bấm đầu trong nhiều app hơn.",
       "Thanh địa chỉ: trình duyệt lại tự gợi ý địa chỉ khi bạn gõ.",
       "Anh-Việt: giữ nguyên thêm 69 từ tiếng Anh."
     ],
     "en": [
+      "Lock screen: a PIN can be typed while in V mode.",
       "The Classic look: one small window, light or dark.",
       "Chat boxes: Enter sends the first time in more apps.",
       "Address bar: the browser completes addresses again as you type.",
