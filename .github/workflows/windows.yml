@@ -48,7 +48,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BODY: ${{ github.event.pull_request.body }}
-          EVERY: basic edge firefox win32 store keyboards welcome notepad electron
+          EVERY: basic edge firefox win32 store keyboards welcome notepad electron webview
           ASKED: ${{ inputs.apps }}
         run: |
           if [ "$EVENT" = push ]; then
@@ -301,6 +301,16 @@ jobs:
         if: ${{ !cancelled() && contains(env.APPS, 'electron') }}
         env:
           ELECTRON: ${{ runner.temp }}\old\electron.exe
+        run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact electron_through_the_text_service
+      # Windows apps of today: a frame of WinUI 3 around a web page.
+      - name: Build an app around a web page
+        if: ${{ !cancelled() && contains(env.APPS, 'webview') }}
+        run: dotnet publish -c Release -o ${{ runner.temp }}\webview crates/easykey-tip/tests/webview
+      - name: Type into an app around a web page through the text service
+        timeout-minutes: 6
+        if: ${{ !cancelled() && contains(env.APPS, 'webview') }}
+        env:
+          ELECTRON: ${{ runner.temp }}\webview\webview.exe
         run: cargo test --locked -p easykey-tip --test typing -- --ignored --nocapture --exact electron_through_the_text_service
       - name: Type into VS Code
         timeout-minutes: 6

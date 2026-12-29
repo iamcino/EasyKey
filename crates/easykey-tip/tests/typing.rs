@@ -1405,7 +1405,7 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
 <textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div><div id="notes" contenteditable></div>
 <div id="names" contenteditable></div>
 <script>
-  let field = 0, emptied = 0, composed = 0, composing = false, keys = "", sent = "", seen = "";
+  let field = 0, emptied = 0, composed = 0, composing = false, ended = 0, keys = "", sent = "", seen = "";
   const context = "EditContext" in window ? new EditContext() : null;
   const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText, seen][field];
   const tell = () => document.title = ["form", field, emptied, composed, keys,
@@ -1424,9 +1424,9 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
   // As many chats do: Enter that comes with the end of a composition only
   // confirmed the word.
   chat.addEventListener("compositionstart", () => composing = true);
-  chat.addEventListener("compositionend", () => { keys += "end "; setTimeout(() => { composing = false; keys += "free "; }); });
+  chat.addEventListener("compositionend", e => { ended = e.timeStamp; keys += "end "; setTimeout(() => { composing = false; keys += "free "; }); });
   chat.addEventListener("keydown", e => {
-    if (e.code == "Enter") keys += e.key + (e.isComposing ? " inside " : " ");
+    if (e.code == "Enter") keys += e.key + (e.isComposing ? " inside " : " ") + Math.round(e.timeStamp - ended) + " ";
     if (e.key != "Enter" || e.isComposing) return;
     e.preventDefault();
     if (composing) return;
@@ -1560,6 +1560,7 @@ fn run_in_electron(path: &str) {
                 type_keys(keys);
                 let got = electron_text(expected);
                 let composed = electron_says(3);
+                println!("{field} {keys:?}: {}", electron_says(4));
                 absent = field == "code" && got.is_empty();
                 // Only the text service composes; the hook sends letters.
                 let own_path = (composed != "0") == (path == "text service");
