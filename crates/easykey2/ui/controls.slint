@@ -79,7 +79,7 @@ export component EasyKeyRow {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 0;
-            min-height: 34px;
+            min-height: Theme.classic ? 28px : 34px;
             HorizontalLayout {
                 spacing: 8px;
                 @children
@@ -101,7 +101,7 @@ export component EasyKeyToggleRow inherits Rectangle {
         y: 3px;
         width: parent.width - 10px;
         height: parent.height - 6px;
-        border-radius: Material.paper ? 3px : 11px;
+        border-radius: Theme.classic ? 7px : Material.paper ? 3px : 11px;
         background: Material.ink.with-alpha(ta.pressed ? 0.09 : ta.has-hover ? 0.05 : 0.0);
         animate background { duration: Motion.fast; }
     }
@@ -115,7 +115,7 @@ export component EasyKeyToggleRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 0;
-            min-height: 34px;
+            min-height: Theme.classic ? 28px : 34px;
             switch := MaterialSwitch {
                 label: root.title;
                 checked <=> root.checked;

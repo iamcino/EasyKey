@@ -14,6 +14,7 @@ where
 {
     let theme = ui.global::<Theme>();
     let material = ui.global::<Material>();
+    theme.set_classic(settings.classic);
     if !material.get_bound() {
         cino_ui::bind_materials!(ui.global::<Material>());
         let logo = ui.global::<Logo>();
@@ -43,7 +44,11 @@ where
     material.set_touch_sounds(false);
     // The colour of what the kit draws without a material: the focus ring,
     // the caret.
-    theme.set_accent(material.get_fill());
+    let own = theme.get_accents().row_data(0);
+    theme.set_accent(
+        own.filter(|_| settings.classic)
+            .unwrap_or(material.get_fill()),
+    );
 }
 
 #[cfg(windows)]
@@ -102,6 +107,8 @@ where
 pub const CHRISTMAS: i32 = 4;
 pub const TET: i32 = 5;
 pub const CINDER: i32 = 6;
+/// No material: the clean look.
+pub const CLASSIC: i32 = 7;
 
 /// The seasons to choose from now: Christmas in its days, and Tết from the
 /// first of December until it is over.
@@ -138,6 +145,10 @@ pub fn shown(settings: &Settings) -> i32 {
 /// The person chose this one. A season leaves the material as it was, for
 /// the days after it.
 pub fn choose(settings: &mut Settings, index: i32) {
+    settings.classic = index == CLASSIC;
+    if settings.classic {
+        return;
+    }
     settings.season = match index {
         CHRISTMAS => Season::Christmas,
         TET => Season::Tet,

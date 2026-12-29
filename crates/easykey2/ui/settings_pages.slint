@@ -449,7 +449,6 @@ export component AppearancePage inherits VerticalLayout {
     spacing: 14px;
     alignment: start;
 
-    changed material => { picker.current = root.place(); }
     // The fifth place is Cinder's, the sixth the season's, the seventh Tết's
     // while there are two.
     pure function place() -> int { return root.material < 4 ? root.material : root.material == 6 ? 4 : root.two-seasons && root.material == 5 ? 6 : 5; }
@@ -459,6 +458,16 @@ export component AppearancePage inherits VerticalLayout {
     property <length> art-size: 42px;
     property <int> art: root.art-size / 1phx;
     Card {
+        ChoiceRow {
+            text: Lang.t("Kiểu", "Style");
+            options: [Lang.t("Theo chất liệu", "A material"), "Classic"];
+            current: Theme.classic ? 1 : 0;
+            // The material that was there before comes back.
+            selected(i) => { root.int-setting-changed("material", i == 1 ? 7 : root.material); }
+        }
+    }
+
+    if !Theme.classic: Card {
         title: Lang.t("Chất liệu", "Material");
         HorizontalLayout {
             alignment: center;
@@ -468,6 +477,8 @@ export component AppearancePage inherits VerticalLayout {
                 property <length> cell: root.two-seasons ? 48px : root.season ? 56px : 68px;
                 property <int> hovered: pointer.has-hover ? floor(pointer.mouse-x / (self.cell + 8px)) : -1;
                 property <bool> lit: self.hovered >= 0 && self.hovered != picker.current;
+                property <int> chosen: root.place();
+                changed chosen => { picker.current = self.chosen; }
                 width: picker.width;
                 height: picker.height;
                 Rectangle {

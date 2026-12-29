@@ -1,0 +1,261 @@
+// The window in the Classic look: small settings under four tabs, as wide as
+// a keyboard needs and as tall as the tab.
+
+import {
+    Theme, Lang, Motion, Curves, InputModality, FocusRing, Fluent, IconData,
+    Material, KeyCaps, Segmented, ComboBox, IconTile, MaterialRow, MaterialButton,
+} from "@cino-ui";
+import { Card, RowLine, EasyKeyRow, EasyKeyToggleRow } from "controls.slint";
+
+export struct ClassicTab {
+    text: string,
+    icon: IconData,
+    tone: color,
+    page: int,
+}
+
+export component ClassicTabs inherits Rectangle {
+    // The page that is open.
+    in property <int> page;
+    callback open(int);
+    property <[ClassicTab]> tabs: [
+        { text: Lang.t("Gõ", "Typing"), icon: Fluent.keyboard-filled, tone: #5b6272, page: 0 },
+        { text: Lang.t("Gõ tắt", "Shortcuts"), icon: Fluent.flash-filled, tone: #a85a10, page: 1 },
+        { text: Lang.t("Ứng dụng", "Apps"), icon: Fluent.apps-filled, tone: #5a63c8, page: 2 },
+        { text: Lang.t("Chung", "General"), icon: Fluent.settings-filled, tone: #6c6c76, page: 9 },
+    ];
+    pure function place() -> int {
+        return root.page == 0 ? 0 : root.page == 1 ? 1 : root.page == 2 ? 2 : 3;
+    }
+    height: 58px;
+    accessible-role: tab-list;
+    accessible-label: Lang.t("Cài đặt EasyKey", "EasyKey settings");
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        focus-on-click: false;
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+        }
+        key-pressed(event) => {
+            let step = event.text == Key.RightArrow ? 1 : event.text == Key.LeftArrow ? 3 : 0;
+            if (step == 0) { return reject; }
+            root.open(root.tabs[Math.mod(root.place() + step, 4)].page);
+            accept
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-bottom: 6px;
+        spacing: 2px;
+        for one[i] in root.tabs: Rectangle {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            border-radius: 7px;
+            property <bool> chosen: i == root.place();
+            background: self.chosen ? Material.chosen : ta.pressed ? Material.chosen : ta.has-hover ? Material.hover : transparent;
+            animate background { duration: Motion.fast; easing: Curves.standard; }
+            accessible-role: tab;
+            accessible-label: one.text;
+            accessible-item-selected: self.chosen;
+            accessible-action-default => { root.open(one.page); }
+            IconTile { y: 6px; icon: one.icon; tone: one.tone; size: 24px; }
+            Text {
+                y: 33px;
+                width: 100%;
+                text: one.text;
+                horizontal-alignment: center;
+                overflow: elide;
+                color: parent.chosen ? Material.ink : Material.ink2;
+                font-size: Theme.fs-caption;
+                font-weight: parent.chosen ? 500 : 400;
+            }
+            ta := TouchArea {
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
+                }
+                clicked => { root.open(one.page); }
+            }
+            FocusRing { focused: fs.has-focus && parent.chosen; width: 100%; height: 100%; }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.separator; }
+}
+
+component PickRow inherits EasyKeyRow {
+    in property <[string]> options;
+    in-out property <int> current;
+    in property <length> wide: 124px;
+    callback selected(int);
+    ComboBox {
+        width: root.wide;
+        label: root.title;
+        model: root.options;
+        current-index <=> root.current;
+        selected(i, _) => { root.selected(i); }
+    }
+}
+
+export component ClassicTyping inherits VerticalLayout {
+    in-out property <int> mode;
+    in-out property <int> input-method;
+    in-out property <int> encoding;
+    in property <bool> mixed-visible: true;
+    in property <string> note;
+    in property <[string]> switch-keys;
+    in-out property <bool> correct-previous;
+    in-out property <bool> free-mark;
+    in-out property <bool> sentence-caps;
+    callback int-setting-changed(string, int);
+    callback bool-setting-changed(string, bool);
+    callback change-switch-keys();
+    callback open-convert();
+
+    spacing: 10px;
+    alignment: start;
+
+    pure function place() -> int {
+        return root.mixed-visible ? root.mode : root.mode == 2 ? 1 : 0;
+    }
+    changed mode => { modes.current = root.place(); }
+    changed mixed-visible => { modes.current = root.place(); }
+    init => { modes.current = root.place(); }
+
+    modes := Segmented {
+        accessible-label: Lang.t("Chế độ gõ", "Typing mode");
+        options: root.mixed-visible
+            ? [Lang.t("Tiếng Việt", "Vietnamese"), Lang.t("Anh-Việt", "Mixed"), Lang.t("Tiếng Anh", "English")]
+            : [Lang.t("Tiếng Việt", "Vietnamese"), Lang.t("Tiếng Anh", "English")];
+        selected(i) => {
+            root.mode = root.mixed-visible || i == 0 ? i : 2;
+            root.int-setting-changed("mode", root.mode);
+        }
+    }
+    if root.note != "": Text {
+        text: root.note;
+        color: Theme.warning-text;
+        font-size: Theme.fs-sub;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Card {
+        PickRow {
+            title: Lang.t("Kiểu gõ", "Input method");
+            options: ["Telex", "VNI", "Simple Telex"];
+            current <=> root.input-method;
+            selected(i) => { root.int-setting-changed("input_method", i); }
+        }
+        RowLine { }
+        PickRow {
+            title: Lang.t("Bảng mã", "Encoding");
+            options: ["Unicode", "TCVN3", "VNI Windows"];
+            current <=> root.encoding;
+            selected(i) => { root.int-setting-changed("encoding", i); }
+        }
+        RowLine { }
+        MaterialRow {
+            text: Lang.t("Phím đổi chế độ", "Switch keys");
+            keys: root.switch-keys;
+            rule: false;
+            clicked => { root.change-switch-keys(); }
+        }
+    }
+    Card {
+        EasyKeyToggleRow {
+            title: Lang.t("Sửa dấu từ đã gõ xong", "Correct the word before");
+            checked <=> root.correct-previous;
+            toggled(v) => { root.bool-setting-changed("correct_previous", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Đặt dấu tự do", "Free mark placement");
+            checked <=> root.free-mark;
+            toggled(v) => { root.bool-setting-changed("free_mark", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Viết hoa đầu câu", "Capitalize sentences");
+            checked <=> root.sentence-caps;
+            toggled(v) => { root.bool-setting-changed("sentence_caps", v); }
+        }
+    }
+    Card {
+        MaterialRow {
+            text: Lang.t("Chuyển mã", "Convert text");
+            rule: false;
+            clicked => { root.open-convert(); }
+        }
+    }
+}
+
+export component ClassicGeneral inherits VerticalLayout {
+    in-out property <int> ui-language;
+    in-out property <int> color-mode;
+    in-out property <bool> start-with-windows;
+    in-out property <bool> auto-update;
+    in property <string> app-version;
+    in property <string> update-status;
+    in property <bool> update-busy;
+    callback int-setting-changed(string, int);
+    callback bool-setting-changed(string, bool);
+    callback check-updates();
+    callback open(int);
+
+    spacing: 10px;
+    alignment: start;
+
+    Card {
+        PickRow {
+            title: Lang.t("Sáng hay tối", "Light or dark");
+            options: [Lang.t("Tự động", "Auto"), Lang.t("Sáng", "Light"), Lang.t("Tối", "Dark")];
+            current <=> root.color-mode;
+            selected(i) => { root.int-setting-changed("color_mode", i); }
+        }
+        RowLine { }
+        PickRow {
+            title: Lang.t("Ngôn ngữ", "Language");
+            options: [Lang.t("Tự động", "Auto"), "Tiếng Việt", "English"];
+            current <=> root.ui-language;
+            selected(i) => { root.int-setting-changed("ui_language", i); }
+        }
+        RowLine { }
+        MaterialRow {
+            text: Lang.t("Giao diện", "Look");
+            value: "Classic";
+            rule: false;
+            clicked => { root.open(3); }
+        }
+    }
+    Card {
+        EasyKeyToggleRow {
+            title: Lang.t("Chạy cùng Windows", "Start with Windows");
+            checked <=> root.start-with-windows;
+            toggled(v) => { root.bool-setting-changed("start_with_windows", v); }
+        }
+        RowLine { }
+        EasyKeyToggleRow {
+            title: Lang.t("Tự kiểm tra bản mới", "Check for updates");
+            checked <=> root.auto-update;
+            toggled(v) => { root.bool-setting-changed("auto_update", v); }
+        }
+        RowLine { }
+        EasyKeyRow {
+            title: Lang.t("Phiên bản ", "Version ") + root.app-version;
+            subtitle: root.update-status;
+            MaterialButton {
+                text: Lang.t("Kiểm tra", "Check");
+                enabled: !root.update-busy;
+                clicked => { root.check-updates(); }
+            }
+        }
+    }
+    Card {
+        MaterialRow { text: Lang.t("Cách gõ", "Typing"); clicked => { root.open(5); } }
+        MaterialRow { text: Lang.t("Từ riêng", "Words"); clicked => { root.open(7); } }
+        MaterialRow { text: Lang.t("Hệ thống", "System"); clicked => { root.open(4); } }
+        MaterialRow { text: Lang.t("Giới thiệu", "About"); rule: false; clicked => { root.open(6); } }
+    }
+}

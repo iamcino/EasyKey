@@ -44,7 +44,7 @@ fn the_windows_as_pictures() {
         )
         .unwrap();
     };
-    for index in 0..=look::CINDER {
+    for index in 0..=look::CLASSIC {
         for dark in [false, true] {
             let look = format!("{index}-{}", if dark { "dark" } else { "light" });
             if !look.contains(&only) {
@@ -73,13 +73,22 @@ fn the_windows_as_pictures() {
             ui.set_active_app_name("Google Chrome".into());
             ui.set_input_path("TSF".into());
             ui.show().unwrap();
+            // Classic is as tall as its tab, which is known once it is drawn.
+            let shoot = |name: String| {
+                let mut size = (440, 528);
+                if index == look::CLASSIC {
+                    render::render(ui.window(), 324, 528, 1.0, Duration::ZERO).unwrap();
+                    size = (324, ui.get_wanted_height().ceil() as u32);
+                }
+                save(ui.window(), name, size.0, size.1);
+            };
             for page in [0, 9, 1, 2, 3, 4, 5, 6, 7] {
                 ui.set_page(page);
-                save(ui.window(), format!("{look}-page{page}"), 440, 528);
+                shoot(format!("{look}-page{page}"));
             }
             ui.set_page(0);
             ui.set_paused_note("Đang nhường EasyKey Legacy".into());
-            save(ui.window(), format!("{look}-note"), 440, 528);
+            shoot(format!("{look}-note"));
             ui.set_page(4);
             ui.set_new_version(NewVersion {
                 version: "2.0.1".into(),
@@ -88,14 +97,14 @@ fn the_windows_as_pictures() {
                     .into(),
                 ..Default::default()
             });
-            save(ui.window(), format!("{look}-refused"), 440, 528);
+            shoot(format!("{look}-refused"));
             ui.set_new_version(news());
-            save(ui.window(), format!("{look}-new"), 440, 528);
+            shoot(format!("{look}-new"));
             ui.set_page(0);
-            save(ui.window(), format!("{look}-new-home"), 440, 528);
+            shoot(format!("{look}-new-home"));
             ui.set_page(4);
             ui.set_shortcut_sheet_open(true);
-            save(ui.window(), format!("{look}-shortcuts"), 440, 528);
+            shoot(format!("{look}-shortcuts"));
             ui.hide().unwrap();
             let tray = TrayWindow::new().unwrap();
             easykey2::apply_theme_to_component(&tray, &settings);

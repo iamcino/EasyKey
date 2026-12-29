@@ -1232,11 +1232,33 @@ fn app_list(settings: &mut Settings, off: bool) -> &mut Vec<String> {
     }
 }
 
+/// The window at the size that its look and its page ask for.
+fn fit(ui: &SettingsWindow) {
+    let weak = ui.as_weak();
+    // Several things change at once, and the layout is known after that.
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.window().set_size(if ui.get_classic() {
+            slint::LogicalSize::new(324.0, ui.get_wanted_height())
+        } else {
+            slint::LogicalSize::new(440.0, 528.0)
+        });
+    });
+}
+
 pub fn wire_settings_window<S: SettingsStore + 'static>(
     ui: &SettingsWindow,
     shell: Rc<ShellState<S>>,
 ) {
     wire_words(ui, &shell);
+    {
+        let weak = ui.as_weak();
+        ui.on_fit(move || {
+            if let Some(ui) = weak.upgrade() {
+                fit(&ui);
+            }
+        });
+    }
     {
         let shell = shell.clone();
         let weak = ui.as_weak();
