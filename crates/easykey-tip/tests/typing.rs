@@ -1594,7 +1594,7 @@ fn run_in_electron(path: &str) {
     if path == "text service" {
         for (field, key) in [("plain", VK_F1), ("chat", VK_F2), ("code", VK_F3)] {
             for (keys, rest, expected) in [
-                ("chaof tieng", "s vieetj ", "chào tiếng việt "),
+                ("chaof tieeng", "s vieetj ", "chào tiếng việt "),
                 ("chaof tieeng", "<<nj ", "chào tiện "),
             ] {
                 let name = format!("{path} Electron {field} {keys:?}, a pause, {rest:?}");
