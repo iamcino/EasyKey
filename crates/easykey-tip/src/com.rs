@@ -8,10 +8,12 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use easykey_engine::Revision;
-use windows::core::{implement, AsImpl, IUnknownImpl, Interface, Ref, Result, BOOL, GUID, HRESULT};
+use windows::core::{
+    implement, AsImpl, ComObject, IUnknownImpl, Interface, Ref, Result, BOOL, GUID, HRESULT,
+};
 use windows::Win32::Foundation::{
-    CloseHandle, E_FAIL, E_NOINTERFACE, FILETIME, HANDLE, HINSTANCE, HMODULE, LPARAM, S_FALSE,
-    S_OK, WPARAM,
+    CloseHandle, E_FAIL, E_NOINTERFACE, FILETIME, HANDLE, HINSTANCE, HMODULE, HWND, LPARAM,
+    S_FALSE, S_OK, WPARAM,
 };
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Com::{
@@ -31,7 +33,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB, VK_VOLUME_MUTE,
 };
 use windows::Win32::UI::TextServices::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowLongW, GWL_STYLE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetWindowLongW, KillTimer, SetTimer, GWL_STYLE,
+};
 
 use crate::{
     guard, is_password_scope, is_told_after_tab, kill_switch_active, KeyPlan, Session,
@@ -45,8 +49,15 @@ const OLD_PROFILE_VI: u128 = 0x957a37a2_9335_4772_9085_22becb33efeb;
 const OLD_PROFILE_EN: u128 = 0xdea7702d_4fba_49c7_91df_ddfda257656b;
 pub const PROFILE_EN: GUID = GUID::from_u128(0x77e45599_c4e1_4d16_8b6b_12dd2006551f);
 
-/// How much later than the end of its word a page gets Enter.
-const ENTER_AFTER_WORD: std::time::Duration = std::time::Duration::from_millis(40);
+/// How much later than the end of the last composition a page gets Enter.
+const ENTER_AFTER_WORD: std::time::Duration = std::time::Duration::from_millis(120);
+/// After a pause this long, in ms, a page gets the word as finished text.
+const PAUSE: u32 = 150;
+
+thread_local! {
+    /// The timer of a pause, and whose word it ends.
+    static PAUSED: RefCell<Option<(usize, ComObject<Tip>, ITfContext)>> = const { RefCell::new(None) };
+}
 
 static DLL_REF: AtomicIsize = AtomicIsize::new(0);
 static mut MODULE: HMODULE = HMODULE(std::ptr::null_mut());
@@ -153,6 +164,13 @@ struct Tip {
     /// The last word was not found before the caret, for the first time.
     lagged: Cell<bool>,
     tab: Cell<Option<Tab>>,
+    /// When a composition ended last.
+    ended: Cell<Option<std::time::Instant>>,
+    /// The page shows the words before the caret, so that one can be taken
+    /// over again. Google Docs, for one, hides them.
+    keeps_text: Cell<bool>,
+    /// What was written last: it stands before the next word where it is kept.
+    written: RefCell<Option<String>>,
 }
 
 #[derive(Clone, Copy)]
@@ -197,6 +215,9 @@ impl Tip {
             ends_at_once: Cell::new(false),
             in_address: Cell::new(false),
             tab: Cell::new(None),
+            ended: Cell::new(None),
+            keeps_text: Cell::new(false),
+            written: RefCell::new(None),
             passed: Cell::new(None),
             lagged: Cell::new(false),
         }
@@ -279,7 +300,95 @@ impl Tip {
     }
 }
 
+/// The typing paused: see [`PAUSE`].
+unsafe extern "system" fn after_a_pause(_: HWND, _: u32, _: usize, _: u32) {
+    if let Some((tip, context)) = stop_waiting() {
+        let mut dead = tip.dead.get();
+        guard(&mut dead, (), || tip.end_composition(&context));
+        tip.dead.set(dead);
+    }
+}
+
+/// The pause is over, or the word is.
+fn stop_waiting() -> Option<(ComObject<Tip>, ITfContext)> {
+    let (timer, tip, context) = PAUSED.try_with(RefCell::take).ok()??;
+    // SAFETY: the timer is one of this thread.
+    let _ = unsafe { KillTimer(None, timer) };
+    Some((tip, context))
+}
+
 impl Tip_Impl {
+    /// Pages look at finished text only: for what to suggest, and whether
+    /// Enter sends it. So the composition ends as soon as the typing pauses,
+    /// and the next key takes the word over again.
+    fn wait_for_a_pause(&self, context: &ITfContext) {
+        if !self.keeps_text.get() || self.composition.borrow().is_none() || !is_browser(context) {
+            return;
+        }
+        // SAFETY: the callback lives as long as this module, which stays
+        // until `Deactivate` has stopped the timer.
+        let timer = unsafe { SetTimer(None, 0, PAUSE, Some(after_a_pause)) };
+        if timer != 0 {
+            PAUSED.set(Some((timer, self.to_object(), context.clone())));
+        }
+    }
+
+    fn end_composition(&self, context: &ITfContext) {
+        let Some(composition) = self.composition.borrow().clone() else {
+            return;
+        };
+        let session: ITfEditSession = EndSession { composition }.into();
+        let done = unsafe {
+            context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READWRITE)
+        }
+        .and_then(|hr| hr.ok());
+        if done.is_ok() {
+            self.composition.replace(None);
+            self.ended.set(Some(std::time::Instant::now()));
+            if let Ok(mut session) = self.session.try_borrow_mut() {
+                session.let_go();
+            }
+        }
+    }
+
+    fn wait_for_the_page(&self) {
+        let since = self.ended.get().map(|ended| ended.elapsed());
+        if let Some(left) = since.and_then(|since| ENTER_AFTER_WORD.checked_sub(since)) {
+            std::thread::sleep(left);
+        }
+    }
+
+    /// At the start of a word: does the one before it stand there?
+    fn see_what_is_kept(&self, context: &ITfContext) {
+        let Some(written) = self.written.take() else {
+            return;
+        };
+        let Some((before, _)) = self.text_before_caret(context) else {
+            return;
+        };
+        // Pages end a line with a space that does not break.
+        let plain = |text: &str| text.replace('\u{a0}', " ");
+        if plain(&before).ends_with(&plain(&written)) {
+            self.keeps_text.set(true);
+        } else if before.trim().is_empty() {
+            self.keeps_text.set(false);
+        }
+    }
+
+    fn text_before_caret(&self, context: &ITfContext) -> Option<(String, bool)> {
+        let session: ITfEditSession = BeforeSession {
+            context: context.clone(),
+            text: RefCell::new(None),
+        }
+        .into();
+        unsafe {
+            let _ =
+                context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READ);
+            let before: &BeforeSession = session.as_impl();
+            before.text.take()
+        }
+    }
+
     /// The caret may be in another text now.
     fn forget_loose_word(&self) {
         if let Ok(mut session) = self.session.try_borrow_mut() {
@@ -302,18 +411,7 @@ impl Tip_Impl {
         if !self.session.borrow().asks_what_is_before() {
             return;
         }
-        let session: ITfEditSession = BeforeSession {
-            context: context.clone(),
-            text: RefCell::new(None),
-        }
-        .into();
-        let found = unsafe {
-            let _ =
-                context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READ);
-            let before: &BeforeSession = session.as_impl();
-            before.text.take()
-        };
-        if let Some((text, in_word)) = found {
+        if let Some((text, in_word)) = self.text_before_caret(context) {
             self.session.borrow_mut().caret_is_after(&text, in_word);
         }
     }
@@ -418,6 +516,7 @@ impl ITfTextInputProcessor_Impl for Tip_Impl {
         }
     }
     fn Deactivate(&self) -> Result<()> {
+        stop_waiting();
         self.take_back_sinks();
         self.has_focus.set(false);
         self.chosen.set(false);
@@ -531,6 +630,18 @@ impl ITfEditSession_Impl for ApplySession_Impl {
             }
             Ok(())
         }
+    }
+}
+
+/// Ends the composition and leaves its text.
+#[implement(ITfEditSession)]
+struct EndSession {
+    composition: ITfComposition,
+}
+
+impl ITfEditSession_Impl for EndSession_Impl {
+    fn DoEditSession(&self, ec: u32) -> Result<()> {
+        unsafe { self.composition.EndComposition(ec) }
     }
 }
 
@@ -876,6 +987,7 @@ impl Tip_Impl {
         {
             return false;
         }
+        stop_waiting();
         let key = vk_to_key(vk);
         // TSF can re-enter while the session is borrowed.
         let Ok(plan) = self.session.try_borrow().map(|s| s.plan(key)) else {
@@ -893,6 +1005,11 @@ impl Tip_Impl {
                     if let Ok(mut session) = self.session.try_borrow_mut() {
                         session.pass(key);
                     }
+                    self.written.replace(None);
+                    // `chào ` and Enter at once.
+                    if key == Some(easykey_engine::Key::Enter) && is_browser(context) {
+                        self.wait_for_the_page();
+                    }
                 }
                 false
             }
@@ -902,24 +1019,20 @@ impl Tip_Impl {
                     self.session.borrow_mut().pass(key);
                     return false;
                 }
-                let composed = self.composition.borrow().is_some();
                 let over = self.session.borrow_mut().take_loose();
                 let action = self.session.borrow_mut().finish(key);
-                // The word stands there as it should, and in no composition.
-                if matches!((&action, &over), (SessionAction::Commit(text), Some(over)) if text == over)
-                {
-                    return false;
-                }
-                let composed = composed || over.is_some();
-                if self.apply(context, action, over) != Applied::Yes {
+                // The word may stand there as it should, and in no composition.
+                let done = matches!((&action, &over), (SessionAction::Commit(text), Some(over)) if text == over)
+                    || self.apply(context, action, over) == Applied::Yes;
+                self.written.replace(None);
+                if !done {
                     self.session.borrow_mut().reset();
-                } else if composed && key == Some(easykey_engine::Key::Enter) && is_browser(context)
-                {
+                } else if key == Some(easykey_engine::Key::Enter) && is_browser(context) {
                     // Many chats look at the end of a composition a moment
                     // late, and leave out an Enter that comes with it: the
                     // person had to press it twice. Waiting here keeps the
                     // keys in order.
-                    std::thread::sleep(ENTER_AFTER_WORD);
+                    self.wait_for_the_page();
                 }
                 false
             }
@@ -949,6 +1062,9 @@ impl Tip_Impl {
                     && has_selection(self.client_id.get(), context)
                 {
                     return false;
+                }
+                if self.at_word_start() {
+                    self.see_what_is_kept(context);
                 }
                 self.look_before_caret(context);
                 let shown = self.session.borrow().shown();
@@ -980,6 +1096,10 @@ impl Tip_Impl {
                 match applied {
                     Applied::Yes => {
                         self.lagged.set(false);
+                        if let SessionAction::Commit(text) = action {
+                            self.written.replace(Some(text));
+                        }
+                        self.wait_for_a_pause(context);
                         if looked_up {
                             self.session.borrow_mut().let_go();
                         }
@@ -1043,6 +1163,9 @@ impl Tip_Impl {
         if result.is_ok() {
             // Adopt the composition the session created or ended.
             *self.composition.borrow_mut() = apply.composition.borrow().clone();
+            if self.composition.borrow().is_none() {
+                self.ended.set(Some(std::time::Instant::now()));
+            }
         } else {
             *self.composition.borrow_mut() = None;
         }
@@ -1148,6 +1271,8 @@ impl ITfThreadMgrEventSink_Impl for Tip_Impl {
         if another_kind && self.tab.get().is_some_and(|tab| tab.alone) {
             self.tab.set(None);
         }
+        self.keeps_text.set(false);
+        self.written.replace(None);
         self.forget_loose_word();
         self.look_at_document(now.as_ref());
         Ok(())

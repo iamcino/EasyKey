@@ -1436,12 +1436,12 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
   addEventListener("compositionend", () => { seen = names.innerText; tell(); });
   addEventListener("compositionstart", () => { composed++; tell(); });
   // As many chats do: Enter that comes with the end of a composition only
-  // confirmed the word.
+  // confirmed the word. The slow ones take a while to see that it is over.
   chat.addEventListener("compositionstart", () => composing = true);
-  chat.addEventListener("compositionend", e => { ended = e.timeStamp; keys += "end "; setTimeout(() => { composing = false; keys += "free "; }); });
+  chat.addEventListener("compositionend", e => { ended = e.timeStamp; keys += "end "; setTimeout(() => { composing = false; keys += "free "; }, 100); });
   chat.addEventListener("keydown", e => {
     if (e.code == "Enter") keys += e.key + (e.isComposing ? " inside " : " ") + Math.round(e.timeStamp - ended) + " ";
-    if (e.key != "Enter" || e.isComposing) return;
+    if (e.key != "Enter" || e.isComposing || e.keyCode == 229) return;
     e.preventDefault();
     if (composing) return;
     sent += chat.innerText + "/";
@@ -1586,6 +1586,31 @@ fn run_in_electron(path: &str) {
             if absent {
                 println!("::warning::no EditContext in this Electron");
                 break;
+            }
+        }
+    }
+    // A pause in the middle of a word: the page gets it as finished text, and
+    // the word goes on all the same.
+    if path == "text service" {
+        for (field, key) in [("plain", VK_F1), ("chat", VK_F2), ("code", VK_F3)] {
+            for (keys, rest, expected) in [
+                ("chaof tieng", "s vieetj ", "chào tiếng việt "),
+                ("chaof tieeng", "<<nj ", "chào tiện "),
+            ] {
+                let name = format!("{path} Electron {field} {keys:?}, a pause, {rest:?}");
+                score.judge(&name, || {
+                    back_to(front);
+                    empty_electron_field(key);
+                    type_keys(keys);
+                    pump(Duration::from_millis(500), &mut 0);
+                    type_keys(rest);
+                    let got = electron_text(expected);
+                    let empty = field == "code" && got.is_empty();
+                    (
+                        empty || got == expected,
+                        format!("{got:?} {}", electron_says(4)),
+                    )
+                });
             }
         }
     }
