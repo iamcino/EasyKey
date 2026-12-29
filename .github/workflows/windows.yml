@@ -32,7 +32,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: windows-${{ github.ref }}
+  group: windows-${{ github.ref }}-${{ inputs.apps }}
   cancel-in-progress: true
 jobs:
   changes:
