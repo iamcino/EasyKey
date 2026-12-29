@@ -194,6 +194,19 @@ pub fn play_mode(settings: &Settings) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn classic_leaves_the_material_as_it_was() {
+        let mut settings = Settings::default();
+        choose(&mut settings, 2);
+        choose(&mut settings, CLASSIC);
+        assert!(settings.classic);
+        assert_eq!(settings.material, MaterialKind::Paper);
+        let before = shown(&settings);
+        choose(&mut settings, before);
+        assert!(!settings.classic);
+        assert_eq!(shown(&settings), 2);
+    }
+
     /// Off Windows the day is always Christmas.
     #[test]
     fn a_season_shows_in_its_days_only() {

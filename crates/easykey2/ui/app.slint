@@ -87,7 +87,7 @@ export component SettingsWindow inherits Window {
     // Classic is as tall as its tab, and a page that is longer scrolls.
     private property <length> tab-height: 420px;
     out property <length> wanted-height: root.inside ? 528px
-        : clamp(root.header + 4px + root.tab-height + 32px, 300px, 620px);
+        : clamp(root.header + 12px + root.tab-height + 24px, 300px, 620px);
 
     in property <WindowFrame> frame: {
         active: true, resizable: true, minimize: true, maximize: false,
@@ -453,7 +453,7 @@ export component SettingsWindow inherits Window {
                         }
                     }
                     if root.page == 1: Page {
-                        top-inset: 4px;
+                        top-inset: root.classic ? 12px : 4px;
                         fade-edges: !Material.clear;
                         fade-color: root.fade;
                         ShortcutsPage {
@@ -467,6 +467,7 @@ export component SettingsWindow inherits Window {
                             last-consonants <=> root.last-consonants;
                             sentence-caps <=> root.sentence-caps;
                             shortcut-count: root.shortcut-count;
+                            pairs: root.shortcut-pairs;
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
                             file-status: root.shortcut-file-status;
                             load => { root.load-shortcuts(); }
@@ -475,7 +476,7 @@ export component SettingsWindow inherits Window {
                         }
                     }
                     if root.page == 2: Page {
-                        top-inset: 4px;
+                        top-inset: root.classic ? 12px : 4px;
                         fade-edges: !Material.clear;
                         fade-color: root.fade;
                         AppsPage {
