@@ -27,7 +27,6 @@ export component ClassicTabs inherits Rectangle {
     pure function place() -> int {
         return root.page == 0 ? 0 : root.page == 1 ? 1 : root.page == 2 ? 2 : 3;
     }
-    height: 58px;
     accessible-role: tab-list;
     accessible-label: Lang.t("Cài đặt EasyKey", "EasyKey settings");
     fs := FocusScope {

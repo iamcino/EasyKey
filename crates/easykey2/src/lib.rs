@@ -1239,7 +1239,7 @@ fn fit(ui: &SettingsWindow) {
     slint::Timer::single_shot(std::time::Duration::ZERO, move || {
         let Some(ui) = weak.upgrade() else { return };
         ui.window().set_size(if ui.get_classic() {
-            slint::LogicalSize::new(324.0, ui.get_wanted_height())
+            slint::LogicalSize::new(ui.get_wanted_width(), ui.get_wanted_height())
         } else {
             slint::LogicalSize::new(440.0, 528.0)
         });

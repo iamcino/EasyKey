@@ -77,8 +77,18 @@ fn the_windows_as_pictures() {
             let shoot = |name: String| {
                 let mut size = (440, 528);
                 if index == look::CLASSIC {
-                    render::render(ui.window(), 324, 528, 1.0, Duration::ZERO).unwrap();
-                    size = (324, ui.get_wanted_height().ceil() as u32);
+                    render::render(
+                        ui.window(),
+                        ui.get_wanted_width().ceil() as u32,
+                        528,
+                        1.0,
+                        Duration::ZERO,
+                    )
+                    .unwrap();
+                    size = (
+                        ui.get_wanted_width().ceil() as u32,
+                        ui.get_wanted_height().ceil() as u32,
+                    );
                 }
                 save(ui.window(), name, size.0, size.1);
             };
