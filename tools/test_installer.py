@@ -186,7 +186,12 @@ def number_row_stays(shell):
     seen = start_beside_an_open_app(shell)
     check("EasyKey puts it back, with digits", seen == (True, "1234"), seen)
     check("in the list of Windows", any("042A:" in name and CLSID in name for name in keyboards()), keyboards())
+    check("with the layout for the lock screen", value(winreg.HKEY_USERS, SYSTEM_LAYOUTS, "0000042a") == "00000409")
     check("with the layout for the next sign-in", value(HKCU, r"Keyboard Layout\Substitutes", "0000042a") == "00000409")
+
+
+# The lock screen runs as the system account and reads its lists.
+SYSTEM_LAYOUTS = r".DEFAULT\Keyboard Layout\Substitutes"
 
 
 def run(program, *arguments):
@@ -474,6 +479,7 @@ def main():
     code = run(ROOT / "2.0.1" / "EasyKey-Setup.exe", "--uninstall", "--silent")
     check("exit code 0", code == 0, code)
     expect_absent()
+    check("the system account is as before", value(winreg.HKEY_USERS, SYSTEM_LAYOUTS, "0000042a") is None)
     check("shell ended", wait_for(lambda: not shell_running()))
     check("start menu entry gone", not LINK.exists())
     check("administrator task gone", not admin_task())

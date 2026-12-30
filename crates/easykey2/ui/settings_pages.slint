@@ -4,7 +4,7 @@ import {
     Theme, Lang, Glyphs, InputModality, Motion,
     Material, MaterialRow, MaterialSurface, MaterialButton, MaterialPicker, MaterialChoice, KeyCaps, KeyChoice, ModeCard,
 } from "@cino-ui";
-import { Card, RowLine, ValueRow, ChoiceRow, EasyKeyToggleRow, EasyKeyRow } from "controls.slint";
+import { Card, RowLine, ListPair, ValueRow, ChoiceRow, EasyKeyToggleRow, EasyKeyRow } from "controls.slint";
 import { Logo } from "brand.slint";
 import { NewVersion, NewVersionBlock } from "updates.slint";
 
@@ -265,9 +265,34 @@ export component ShortcutsPage inherits VerticalLayout {
     callback load();
     callback save();
     callback open-shortcut-list();
+    in property <[ListPair]> pairs;
 
-    spacing: 14px;
+    spacing: Theme.classic ? 10px : 14px;
     alignment: start;
+
+    // Classic has the first of them here; a click opens the list.
+    if Theme.classic && root.pairs.length > 0: Card {
+        Rectangle {
+            height: pair-rows.preferred-height;
+            Rectangle {
+                x: 5px;
+                width: parent.width - 10px;
+                border-radius: 7px;
+                background: list-ta.has-hover ? Material.hover : transparent;
+            }
+            pair-rows := VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                for pair[i] in root.pairs: HorizontalLayout {
+                    height: i < 5 ? 28px + Theme.line-grow : 0px;
+                    visible: i < 5;
+                    Text { width: 88px; text: pair.short; color: Material.ink; font-size: Theme.fs-body; vertical-alignment: center; overflow: elide; }
+                    Text { horizontal-stretch: 1; text: pair.full; color: Material.ink2; font-size: Theme.fs-body; vertical-alignment: center; overflow: elide; }
+                }
+            }
+            list-ta := TouchArea { mouse-cursor: pointer; clicked => { root.open-shortcut-list(); } }
+        }
+    }
 
     Card {
         EasyKeyToggleRow {
@@ -449,7 +474,6 @@ export component AppearancePage inherits VerticalLayout {
     spacing: 14px;
     alignment: start;
 
-    changed material => { picker.current = root.place(); }
     // The fifth place is Cinder's, the sixth the season's, the seventh Tết's
     // while there are two.
     pure function place() -> int { return root.material < 4 ? root.material : root.material == 6 ? 4 : root.two-seasons && root.material == 5 ? 6 : 5; }
@@ -459,6 +483,16 @@ export component AppearancePage inherits VerticalLayout {
     property <length> art-size: 42px;
     property <int> art: root.art-size / 1phx;
     Card {
+        ChoiceRow {
+            text: Lang.t("Kiểu", "Style");
+            options: [Lang.t("Theo chất liệu", "A material"), "Classic"];
+            current: Theme.classic ? 1 : 0;
+            // The material that was there before comes back.
+            selected(i) => { root.int-setting-changed("material", i == 1 ? 7 : root.material); }
+        }
+    }
+
+    if !Theme.classic: Card {
         title: Lang.t("Chất liệu", "Material");
         HorizontalLayout {
             alignment: center;
@@ -468,6 +502,8 @@ export component AppearancePage inherits VerticalLayout {
                 property <length> cell: root.two-seasons ? 48px : root.season ? 56px : 68px;
                 property <int> hovered: pointer.has-hover ? floor(pointer.mouse-x / (self.cell + 8px)) : -1;
                 property <bool> lit: self.hovered >= 0 && self.hovered != picker.current;
+                property <int> chosen: root.place();
+                changed chosen => { picker.current = self.chosen; }
                 width: picker.width;
                 height: picker.height;
                 Rectangle {

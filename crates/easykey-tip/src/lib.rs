@@ -69,13 +69,20 @@ pub fn is_password_scope(scopes: &[i32]) -> bool {
         .any(|s| *s == IS_PASSWORD || NUMERIC_PASSWORD_TO_ALPHANUMERIC_PIN_SET.contains(s))
 }
 
+/// Is this field for an address or a search, as the address bar of a browser
+/// is? It completes what is typed, but not a composition.
+pub fn is_address_scope(scopes: &[i32]) -> bool {
+    const IS_URL: i32 = 1;
+    scopes.contains(&IS_URL)
+}
+
 /// Tab was pressed in a browser. The page moves the focus in a process of its
 /// own, and until it has told, the browser speaks for the field from before.
 /// `for_ms` is the time since then, `idle` and `all` that of all processors.
 /// Should the kind of field that the browser tells be believed?
 pub fn is_told_after_tab(for_ms: u64, idle: u64, all: u64) -> bool {
     const WAIT_MS: u64 = 100;
-    const WAIT_BUSY_MS: u64 = 600;
+    const WAIT_BUSY_MS: u64 = 1000;
     let busy = idle < all / 4;
     for_ms >= if busy { WAIT_BUSY_MS } else { WAIT_MS }
 }
@@ -349,19 +356,30 @@ impl Session {
         matches!(before.or(self.before.chars().last()), Some(':' | '/'))
     }
 
-    /// `action` only puts `key` after what is `shown`, as the host would do.
-    /// Then the host types it, and the word is followed all the same.
+    /// `action` only puts `key` after what is `shown`, or takes its last
+    /// letter, as the host would do. Then the host does it, and the word is
+    /// followed all the same.
     pub fn leave_to_host(&mut self, shown: &str, key: Key, action: &SessionAction) -> bool {
-        let (Key::Char(c), SessionAction::Update(text) | SessionAction::Commit(text)) =
-            (key, action)
-        else {
-            return false;
+        let without_last = |text: &str| {
+            let mut text = text.to_owned();
+            text.pop();
+            text
         };
-        if text.strip_suffix(c) != Some(shown) {
-            return false;
+        let own = match (key, action) {
+            (Key::Char(c), SessionAction::Update(text) | SessionAction::Commit(text)) => {
+                text.strip_suffix(c) == Some(shown)
+            }
+            (Key::Back, SessionAction::Update(text)) => {
+                !shown.is_empty() && *text == without_last(shown)
+            }
+            // The space after a word goes, and the word is the last one again.
+            (Key::Back, SessionAction::Reopen { before, word }) => *word == without_last(before),
+            _ => false,
+        };
+        if own {
+            self.let_go();
         }
-        self.let_go();
-        true
+        own
     }
 
     /// The host ended the composition, but the caret is still at the word.
@@ -1032,8 +1050,8 @@ mod tests {
         assert!(!is_told_after_tab(99, 800, 800));
         assert!(is_told_after_tab(100, 200, 800));
         assert!(!is_told_after_tab(100, 199, 800));
-        assert!(!is_told_after_tab(599, 0, 800));
-        assert!(is_told_after_tab(600, 0, 800));
+        assert!(!is_told_after_tab(999, 0, 800));
+        assert!(is_told_after_tab(1000, 0, 800));
     }
 
     #[test]

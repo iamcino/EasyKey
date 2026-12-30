@@ -97,6 +97,11 @@ fn borrowed_words_after_a_vietnamese_one() {
         ("bieets how to ", "biết how to "),
         ("caif now ", "cài nơ "),
         ("baif test ", "bài test "),
+        ("chieecs boats ", "chiếc boats "),
+        ("nhieeuf trees ", "nhiều trees "),
+        ("ddax seen ", "đã seen "),
+        ("oosc seen ", "ốc sên "),
+        ("nguwowif cux laf ex ", "người cũ là ex "),
     ] {
         assert_eq!(typed(Mode::Ev, keys), text);
     }

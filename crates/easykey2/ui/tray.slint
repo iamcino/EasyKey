@@ -3,6 +3,7 @@
 import { Theme, Lang, Fluent, Material, MaterialRow, TrayPanel } from "@cino-ui";
 import { EasyKeyRow, RowLine } from "controls.slint";
 import { NewVersion, NewVersionBlock } from "updates.slint";
+import { ClassicMenu } from "classic_menu.slint";
 
 export component TrayWindow inherits Window {
     title: "EasyKey";
@@ -12,8 +13,8 @@ export component TrayWindow inherits Window {
     default-font-family: Theme.font;
     // Room for the shadow.
     out property <length> margin: 24px;
-    preferred-width: panel.width + 2 * root.margin;
-    preferred-height: panel.height + 2 * root.margin;
+    preferred-width: (Theme.classic ? menu.width : panel.width) + 2 * root.margin;
+    preferred-height: root.wanted-height;
 
     in property <int> mode;
     in property <bool> only-two-modes;
@@ -26,7 +27,7 @@ export component TrayWindow inherits Window {
     in property <string> app-version;
     in property <string> update-status;
     // What is shown may change while the panel is open.
-    out property <length> wanted-height: panel.height + 2 * root.margin;
+    out property <length> wanted-height: (Theme.classic ? menu.height : panel.height) + 2 * root.margin;
     callback update-now();
     callback update-later();
     callback mode-chosen(int);
@@ -41,13 +42,33 @@ export component TrayWindow inherits Window {
     changed only-two-modes => { panel.current = root.place(); }
     init => {
         panel.current = root.place();
-        panel.take-focus();
+        root.take-focus();
     }
-    public function take-focus() { panel.take-focus(); }
+    public function take-focus() {
+        if (Theme.classic) { menu.take-focus(); } else { panel.take-focus(); }
+    }
+
+    menu := ClassicMenu {
+        x: root.margin;
+        y: root.margin;
+        visible: Theme.classic;
+        mode: root.mode;
+        only-two-modes: root.only-two-modes;
+        note: root.note;
+        new-version: root.new-version;
+        version-line: root.looking && root.new-version.version == "" ? Lang.t("Phiên bản ", "Version ") + root.app-version : "";
+        status-line: root.update-status;
+        mode-chosen(i) => { root.mode-chosen(i); }
+        update-now => { root.update-now(); }
+        open-convert => { root.open-convert(); }
+        open-window => { root.open-window(); }
+        dismissed => { root.dismissed(); }
+    }
 
     panel := TrayPanel {
         x: root.margin;
         y: root.margin;
+        visible: !Theme.classic;
         title: panel.choices[panel.current].name;
         label: Lang.t("Chế độ gõ", "Typing mode");
         note: root.note;

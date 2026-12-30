@@ -271,6 +271,10 @@ command line), `tools/package.py` (build and sign).
   Vietnamese (`Keyboard Layout\Substitutes`). It reads the registered text
   services once per process: called again in a process that is older than the
   registration, it drops that layout. The shell checks it at every start.
+- The lock screen runs as the system account, which has lists of its own
+  (`HKU\.DEFAULT\Keyboard Layout\Substitutes`). The elevated part sets the US
+  layout under Vietnamese there too. Without it Windows loads its own
+  Vietnamese layout for that account, and the number row types ă â ê.
 - The shell adds the keyboard for other users of the PC at their first
   start, and keeps the Run value on its own version's folder.
 - A file a host still holds is moved to `EasyKey.old` and listed for

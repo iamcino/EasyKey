@@ -1266,18 +1266,32 @@ fn run_in_the_address_bar(path: &str) {
     }
     let front = unsafe { GetForegroundWindow() };
     let mut score = Score::default();
-    for (keys, expected) in [
+    let mut cases = vec![
         ("vieetj ", "việt "),
         ("vieetj nam ddepj ", "việt nam đẹp "),
         ("vieets<<<eets ", "vết "),
         ("tieengs vieetj ", "tiếng việt "),
-    ] {
+    ];
+    if path == "text service" {
+        // As without a keyboard of ours: the bar completes the word, and the
+        // first Backspace takes only what it added.
+        cases.extend([
+            ("vie", "vietnam.test"),
+            ("vie<", "vie"),
+            ("vie<etj ", "việt "),
+            ("vieetj <s", "viết"),
+        ]);
+    }
+    for (keys, expected) in cases {
         score.judge(&format!("{path} address bar {keys:?}"), || {
             back_to(front);
             press_with_ctrl(VK_L);
             type_keys(keys);
+            if expected.ends_with(".test") {
+                pump(Duration::from_millis(500), &mut 0);
+            }
             let got = copied_text();
-            (got == expected, got)
+            (got.trim_end_matches('/').ends_with(expected), got)
         });
     }
     close_edge(edge);
@@ -1405,7 +1419,7 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
 <textarea id="plain"></textarea><div id="chat" contenteditable></div><div id="code" tabindex="0"></div><div id="notes" contenteditable></div>
 <div id="names" contenteditable></div>
 <script>
-  let field = 0, emptied = 0, composed = 0, composing = false, keys = "", sent = "", seen = "";
+  let field = 0, emptied = 0, composed = 0, composing = false, ended = 0, keys = "", sent = "", seen = "";
   const context = "EditContext" in window ? new EditContext() : null;
   const written = () => [plain.value, sent + chat.innerText, context?.text ?? "", notes.innerText, seen][field];
   const tell = () => document.title = ["form", field, emptied, composed, keys,
@@ -1422,12 +1436,12 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
   addEventListener("compositionend", () => { seen = names.innerText; tell(); });
   addEventListener("compositionstart", () => { composed++; tell(); });
   // As many chats do: Enter that comes with the end of a composition only
-  // confirmed the word.
+  // confirmed the word. The slow ones take a while to see that it is over.
   chat.addEventListener("compositionstart", () => composing = true);
-  chat.addEventListener("compositionend", () => { keys += "end "; setTimeout(() => { composing = false; keys += "free "; }); });
+  chat.addEventListener("compositionend", e => { ended = e.timeStamp; keys += "end "; setTimeout(() => { composing = false; keys += "free "; }, 100); });
   chat.addEventListener("keydown", e => {
-    if (e.code == "Enter") keys += e.key + (e.isComposing ? " inside " : " ");
-    if (e.key != "Enter" || e.isComposing) return;
+    if (e.code == "Enter") keys += e.key + (e.isComposing ? " inside " : " ") + Math.round(e.timeStamp - ended) + " ";
+    if (e.key != "Enter" || e.isComposing || e.keyCode == 229) return;
     e.preventDefault();
     if (composing) return;
     sent += chat.innerText + "/";
@@ -1560,6 +1574,7 @@ fn run_in_electron(path: &str) {
                 type_keys(keys);
                 let got = electron_text(expected);
                 let composed = electron_says(3);
+                println!("{field} {keys:?}: {}", electron_says(4));
                 absent = field == "code" && got.is_empty();
                 // Only the text service composes; the hook sends letters.
                 let own_path = (composed != "0") == (path == "text service");
@@ -1571,6 +1586,31 @@ fn run_in_electron(path: &str) {
             if absent {
                 println!("::warning::no EditContext in this Electron");
                 break;
+            }
+        }
+    }
+    // A pause in the middle of a word: the page gets it as finished text, and
+    // the word goes on all the same.
+    if path == "text service" {
+        for (field, key) in [("plain", VK_F1), ("chat", VK_F2), ("code", VK_F3)] {
+            for (keys, rest, expected) in [
+                ("chaof tieeng", "s vieetj ", "chào tiếng việt "),
+                ("chaof tieeng", "<<nj ", "chào tiện "),
+            ] {
+                let name = format!("{path} Electron {field} {keys:?}, a pause, {rest:?}");
+                score.judge(&name, || {
+                    back_to(front);
+                    empty_electron_field(key);
+                    type_keys(keys);
+                    pump(Duration::from_millis(500), &mut 0);
+                    type_keys(rest);
+                    let got = electron_text(expected);
+                    let empty = field == "code" && got.is_empty();
+                    (
+                        empty || got == expected,
+                        format!("{got:?} {}", electron_says(4)),
+                    )
+                });
             }
         }
     }

@@ -1,7 +1,7 @@
 import { Theme, Material, MaterialGround } from "@cino-ui";
 
 // The marks of EasyKey as they are stored, in the order of the kit: four
-// materials, Christmas, Tết and Cinder, light then dark. Shown at another size they go through `Logo.at`, because
+// materials, Christmas, Tết, Cinder and Classic, light then dark. Shown at another size they go through `Logo.at`, because
 // the software renderer does not smooth a picture that it shrinks.
 export global Logo {
     out property <[image]> marks: [
@@ -12,6 +12,7 @@ export global Logo {
         @image-url("../../../assets/logo/christmas-light.png"), @image-url("../../../assets/logo/christmas-dark.png"),
         @image-url("../../../assets/logo/tet-light.png"), @image-url("../../../assets/logo/tet-dark.png"),
         @image-url("../../../assets/logo/cinder-light.png"), @image-url("../../../assets/logo/cinder-dark.png"),
+        @image-url("../../../assets/logo/classic.png"), @image-url("../../../assets/logo/classic.png"),
     ];
     // The same on a tile.
     out property <[image]> tiles: [
@@ -22,6 +23,7 @@ export global Logo {
         @image-url("../../../assets/logo/christmas-tile.png"), @image-url("../../../assets/logo/christmas-tile.png"),
         @image-url("../../../assets/logo/tet-light-tile.png"), @image-url("../../../assets/logo/tet-dark-tile.png"),
         @image-url("../../../assets/logo/cinder-light-tile.png"), @image-url("../../../assets/logo/cinder-dark-tile.png"),
+        @image-url("../../../assets/logo/classic.png"), @image-url("../../../assets/logo/classic.png"),
     ];
     // The marks for the tray, each made for its size in pixels. `tray.rs`
     // knows what is where.
@@ -39,7 +41,7 @@ export component EasyKeyMark inherits Rectangle {
     Image {
         width: 100%;
         height: 100%;
-        source: Logo.at(Material.kind, Theme.dark, false, root.side / 1phx);
+        source: Logo.at(Theme.classic ? 7 : Material.kind, Theme.dark, false, root.side / 1phx);
     }
 }
 

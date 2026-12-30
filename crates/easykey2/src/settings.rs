@@ -132,6 +132,8 @@ pub struct Settings {
     pub color_mode: ColorMode,
     /// What the windows are made of.
     pub material: MaterialKind,
+    /// The clean look, in place of the material and the season.
+    pub classic: bool,
     /// This one in place of the material, in its days.
     #[serde(skip_serializing_if = "Season::is_none")]
     pub season: Season,
@@ -206,6 +208,7 @@ impl Default for Settings {
             ui_language: UiLanguage::Windows,
             color_mode: ColorMode::Windows,
             material: MaterialKind::Porcelain,
+            classic: false,
             season: Season::None,
             start_with_windows: true,
             run_as_admin: false,
@@ -589,6 +592,7 @@ pub fn parse_settings_json(text: &str) -> LoadedSettings {
             MaterialKind::parse_wire,
             &mut repairs,
         ),
+        classic: obj_bool(obj, "classic", defaults.classic, &mut repairs),
         season: obj_enum(obj, "season", old_season, Season::parse_wire, &mut repairs),
         start_with_windows: obj_bool(
             obj,
