@@ -3,7 +3,7 @@
 
 import {
     Theme, Lang, Motion, Curves, InputModality, FocusRing, Fluent, IconData,
-    Material, KeyCaps, Segmented, ComboBox, IconTile, MaterialRow, MaterialButton, MaterialSwitch,
+    Material, KeyCaps, ClassicKey, ComboBox, IconTile, MaterialRow, MaterialButton, MaterialSwitch,
 } from "@cino-ui";
 import { Card, RowLine, EasyKeyRow, EasyKeyToggleRow } from "controls.slint";
 
@@ -91,6 +91,88 @@ export component ClassicTabs inherits Rectangle {
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.separator; }
 }
 
+// The typing modes: what the window is opened for, so larger than the rest.
+component ClassicModes {
+    in property <[string]> options;
+    in-out property <int> current;
+    callback selected(int);
+    private property <int> count: max(1, root.options.length);
+    function choose(i: int) {
+        if (i == root.current) { return; }
+        root.current = i;
+        root.selected(i);
+    }
+    height: 40px + Theme.line-grow;
+    accessible-role: radio-group;
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        focus-on-click: false;
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+        }
+        key-pressed(event) => {
+            let step = event.text == Key.RightArrow || event.text == Key.DownArrow ? 1
+                : event.text == Key.LeftArrow || event.text == Key.UpArrow ? -1 : 0;
+            if (step == 0) { return reject; }
+            root.choose(clamp(root.current + step, 0, root.count - 1));
+            accept
+        }
+    }
+    Rectangle {
+        border-radius: 9px;
+        background: Theme.control-off;
+    }
+    Rectangle {
+        property <length> each: (parent.width - 6px) / root.count;
+        x: 3px + clamp(root.current, 0, root.count - 1) * self.each;
+        y: 3px;
+        width: self.each;
+        height: parent.height - 6px;
+        animate x { duration: Motion.base; easing: Curves.decelerate; }
+        ClassicKey { width: 100%; height: 100%; radius: 7px; solid: true; }
+    }
+    HorizontalLayout {
+        padding: 3px;
+        for option[i] in root.options: key := Rectangle {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            border-radius: 7px;
+            property <bool> chosen: i == root.current;
+            background: !self.chosen && ta.has-hover ? Material.hover : transparent;
+            animate background { duration: Motion.fast; easing: Curves.standard; }
+            accessible-role: radio-button;
+            accessible-label: option;
+            accessible-checkable: true;
+            accessible-checked: self.chosen;
+            accessible-item-index: i;
+            accessible-item-count: root.options.length;
+            accessible-action-default => { root.choose(i); }
+            Text {
+                width: 100%;
+                height: 100%;
+                text: option;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                color: key.chosen ? Theme.on-accent : Material.ink;
+                font-size: Theme.fs-body * 16 / 13;
+                font-weight: key.chosen ? 600 : 500;
+            }
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) { InputModality.pointer(); }
+                }
+                clicked => { root.choose(i); }
+            }
+            FocusRing { focused: fs.has-focus && key.chosen; width: 100%; height: 100%; }
+        }
+    }
+}
+
 component PickRow inherits EasyKeyRow {
     in property <[string]> options;
     in-out property <int> current;
@@ -130,7 +212,7 @@ export component ClassicTyping inherits VerticalLayout {
     changed mixed-visible => { modes.current = root.place(); }
     init => { modes.current = root.place(); }
 
-    modes := Segmented {
+    modes := ClassicModes {
         accessible-label: Lang.t("Chế độ gõ", "Typing mode");
         options: root.mixed-visible
             ? [Lang.t("Tiếng Việt", "Vietnamese"), Lang.t("Anh-Việt", "Mixed"), Lang.t("Tiếng Anh", "English")]

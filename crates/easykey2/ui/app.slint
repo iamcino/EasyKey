@@ -89,7 +89,7 @@ export component SettingsWindow inherits Window {
     private property <length> tab-height: 420px;
     // Larger text of Windows needs a wider window of Classic.
     out property <length> wanted-width: 480px * (1 + (clamp(Theme.text-scale, 1.0, 2.25) - 1) * 0.6);
-    property <length> least-height: 444px * (1 + (clamp(Theme.text-scale, 1.0, 2.25) - 1) * 0.3) + root.strip;
+    property <length> least-height: 454px * (1 + (clamp(Theme.text-scale, 1.0, 2.25) - 1) * 0.3) + root.strip;
     out property <length> wanted-height: root.page == 0 || root.page == 9
         ? clamp(root.header + 12px + root.tab-height + 24px, root.least-height, 620px)
         : root.least-height;
