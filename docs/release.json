@@ -2,18 +2,14 @@
   "bad_versions": [],
   "notes": {
     "vi": [
-      "Màn hình khoá: nhập mã PIN được khi đang ở chế độ V.",
-      "Giao diện Classic: cửa sổ nhỏ gọn, sáng hoặc tối.",
-      "Ô chat: Enter gửi ngay ở lần bấm đầu trong nhiều app hơn.",
-      "Thanh địa chỉ: trình duyệt lại tự gợi ý địa chỉ khi bạn gõ.",
-      "Anh-Việt: giữ nguyên thêm 69 từ tiếng Anh."
+      "Màn hình đăng nhập: nhập mã PIN được ngay lần đầu sau khi khởi động máy.",
+      "Giao diện Classic: cửa sổ nhỏ gọn hơn, không thẻ nào phải cuộn.",
+      "Bộ cài nhỏ hơn và vẽ bằng CPU, không phụ thuộc card đồ hoạ."
     ],
     "en": [
-      "Lock screen: a PIN can be typed while in V mode.",
-      "The Classic look: one small window, light or dark.",
-      "Chat boxes: Enter sends the first time in more apps.",
-      "Address bar: the browser completes addresses again as you type.",
-      "Mixed mode: 69 more English words stay as typed."
+      "Sign-in screen: a PIN can be typed at the first sign-in after a start.",
+      "The Classic look: a smaller window, no tab scrolls.",
+      "A smaller installer, drawn by the processor, so no graphics driver can stop it."
     ]
   }
 }
