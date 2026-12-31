@@ -9,6 +9,7 @@ pub mod signature;
 pub mod user;
 
 mod registry;
+mod sign_in;
 
 use std::ffi::OsStr;
 use std::io;

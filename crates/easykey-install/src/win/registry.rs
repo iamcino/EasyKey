@@ -8,12 +8,13 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW,
     RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE,
-    REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
-    RRF_SUBKEY_WOW6464KEY,
+    REG_DWORD, REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_DWORD,
+    RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
 };
 
 pub enum Value<'a> {
     Text(&'a str),
+    Texts(&'a [String]),
     Number(u32),
 }
 
@@ -52,6 +53,15 @@ pub fn set(root: HKEY, key: &str, values: &[(&str, Value)]) -> io::Result<()> {
                         .flat_map(|u| u.to_le_bytes())
                         .collect(),
                 ),
+                Value::Texts(texts) => (
+                    REG_MULTI_SZ,
+                    texts
+                        .iter()
+                        .flat_map(|text| Wide::new(text).0)
+                        .chain([0])
+                        .flat_map(|u| u.to_le_bytes())
+                        .collect(),
+                ),
                 Value::Number(number) => (REG_DWORD, number.to_le_bytes().to_vec()),
             };
             let bytes: Vec<u8> = bytes;
@@ -70,13 +80,32 @@ pub fn set(root: HKEY, key: &str, values: &[(&str, Value)]) -> io::Result<()> {
 
 /// An empty `name` reads the key's default value.
 pub fn text(root: HKEY, key: &str, name: &str) -> Option<String> {
+    let units = units(root, key, name, RRF_RT_REG_SZ)?;
+    Some(String::from_utf16_lossy(
+        &units[..units.len().saturating_sub(1)],
+    ))
+}
+
+/// The texts of a value that holds a list of them.
+pub fn texts(root: HKEY, key: &str, name: &str) -> Option<Vec<String>> {
+    let units = units(root, key, name, RRF_RT_REG_MULTI_SZ)?;
+    Some(
+        units
+            .split(|unit| *unit == 0)
+            .filter(|text| !text.is_empty())
+            .map(String::from_utf16_lossy)
+            .collect(),
+    )
+}
+
+fn units(root: HKEY, key: &str, name: &str, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u16>> {
     let (key, name) = (Wide::new(key), Wide::new(name));
     let read = |buffer: Option<*mut c_void>, size: &mut u32| unsafe {
         RegGetValueW(
             root,
             key.ptr(),
             name.ptr(),
-            RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+            kind | RRF_SUBKEY_WOW6464KEY,
             None,
             buffer,
             Some(size),
@@ -87,8 +116,8 @@ pub fn text(root: HKEY, key: &str, name: &str) -> Option<String> {
     read(None, &mut size).ok()?;
     let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
     read(Some(buffer.as_mut_ptr().cast()), &mut size).ok()?;
-    let units = (size as usize / 2).saturating_sub(1);
-    Some(String::from_utf16_lossy(&buffer[..units]))
+    buffer.truncate(size as usize / 2);
+    Some(buffer)
 }
 
 pub fn number(root: HKEY, key: &str, name: &str) -> Option<u32> {
