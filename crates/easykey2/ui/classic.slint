@@ -1,9 +1,9 @@
-// The window in the Classic look: small settings under four tabs, as wide as
-// a keyboard needs and as tall as the tab.
+// The window in the Classic look: small settings under four tabs, wider than
+// it is tall, and the same size on each of them.
 
 import {
     Theme, Lang, Motion, Curves, InputModality, FocusRing, Fluent, IconData,
-    Material, KeyCaps, Segmented, ComboBox, IconTile, MaterialRow, MaterialButton,
+    Material, KeyCaps, Segmented, ComboBox, IconTile, MaterialRow, MaterialButton, MaterialSwitch,
 } from "@cino-ui";
 import { Card, RowLine, EasyKeyRow, EasyKeyToggleRow } from "controls.slint";
 
@@ -46,11 +46,11 @@ export component ClassicTabs inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-bottom: 6px;
-        spacing: 2px;
-        for one[i] in root.tabs: Rectangle {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-bottom: 7px;
+        spacing: 4px;
+        for one[i] in root.tabs: key := Rectangle {
             horizontal-stretch: 1;
             preferred-width: 0px;
             border-radius: 7px;
@@ -61,16 +61,23 @@ export component ClassicTabs inherits Rectangle {
             accessible-label: one.text;
             accessible-item-selected: self.chosen;
             accessible-action-default => { root.open(one.page); }
-            IconTile { y: 6px; icon: one.icon; tone: one.tone; size: 24px; }
-            Text {
-                y: 33px;
-                width: 100%;
-                text: one.text;
-                horizontal-alignment: center;
-                overflow: elide;
-                color: parent.chosen ? Material.ink : Material.ink2;
-                font-size: Theme.fs-caption;
-                font-weight: parent.chosen ? 500 : 400;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 7px;
+                padding-left: 4px;
+                padding-right: 4px;
+                VerticalLayout {
+                    alignment: center;
+                    IconTile { icon: one.icon; tone: one.tone; size: 20px; }
+                }
+                Text {
+                    text: one.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    color: key.chosen ? Material.ink : Material.ink2;
+                    font-size: Theme.fs-sub;
+                    font-weight: key.chosen ? 500 : 400;
+                }
             }
             ta := TouchArea {
                 pointer-event(event) => {
@@ -87,7 +94,7 @@ export component ClassicTabs inherits Rectangle {
 component PickRow inherits EasyKeyRow {
     in property <[string]> options;
     in-out property <int> current;
-    in property <length> wide: 124px;
+    in property <length> wide: 156px * (1 + (clamp(Theme.text-scale, 1.0, 2.25) - 1) * 0.4);
     callback selected(int);
     ComboBox {
         width: root.wide;
@@ -113,7 +120,7 @@ export component ClassicTyping inherits VerticalLayout {
     callback change-switch-keys();
     callback open-convert();
 
-    spacing: 10px;
+    spacing: 8px;
     alignment: start;
 
     pure function place() -> int {
@@ -180,8 +187,7 @@ export component ClassicTyping inherits VerticalLayout {
             checked <=> root.sentence-caps;
             toggled(v) => { root.bool-setting-changed("sentence_caps", v); }
         }
-    }
-    Card {
+        RowLine { }
         MaterialRow {
             text: Lang.t("Chuyển mã", "Convert text");
             rule: false;
@@ -203,7 +209,7 @@ export component ClassicGeneral inherits VerticalLayout {
     callback check-updates();
     callback open(int);
 
-    spacing: 10px;
+    spacing: 8px;
     alignment: start;
 
     Card {
@@ -235,26 +241,39 @@ export component ClassicGeneral inherits VerticalLayout {
             toggled(v) => { root.bool-setting-changed("start_with_windows", v); }
         }
         RowLine { }
-        EasyKeyToggleRow {
-            title: Lang.t("Tự kiểm tra bản mới", "Check for updates");
-            checked <=> root.auto-update;
-            toggled(v) => { root.bool-setting-changed("auto_update", v); }
-        }
-        RowLine { }
         EasyKeyRow {
-            title: Lang.t("Phiên bản ", "Version ") + root.app-version;
-            subtitle: root.update-status;
+            title: Lang.t("Tự kiểm tra bản mới", "Check for updates");
+            subtitle: Lang.t("Bản ", "Version ") + root.app-version + " · " + root.update-status;
             MaterialButton {
-                text: Lang.t("Kiểm tra", "Check");
+                text: Lang.t("Kiểm tra", "Check now");
                 enabled: !root.update-busy;
                 clicked => { root.check-updates(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                MaterialSwitch {
+                    label: Lang.t("Tự kiểm tra bản mới", "Check for updates");
+                    checked <=> root.auto-update;
+                    toggled(on) => { root.bool-setting-changed("auto_update", on); }
+                }
             }
         }
     }
     Card {
-        MaterialRow { text: Lang.t("Cách gõ", "Typing"); clicked => { root.open(5); } }
-        MaterialRow { text: Lang.t("Từ riêng", "Words"); clicked => { root.open(7); } }
-        MaterialRow { text: Lang.t("Hệ thống", "System"); clicked => { root.open(4); } }
-        MaterialRow { text: Lang.t("Giới thiệu", "About"); rule: false; clicked => { root.open(6); } }
+        HorizontalLayout {
+            spacing: 24px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                MaterialRow { text: Lang.t("Cách gõ", "Typing"); clicked => { root.open(5); } }
+                MaterialRow { text: Lang.t("Hệ thống", "System"); rule: false; clicked => { root.open(4); } }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                MaterialRow { text: Lang.t("Từ riêng", "Words"); clicked => { root.open(7); } }
+                MaterialRow { text: Lang.t("Giới thiệu", "About"); rule: false; clicked => { root.open(6); } }
+            }
+        }
     }
 }

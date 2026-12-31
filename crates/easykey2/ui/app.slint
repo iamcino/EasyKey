@@ -84,18 +84,20 @@ export component SettingsWindow inherits Window {
     min-height: root.classic ? 300px : 528px;
 
     out property <bool> classic: Theme.classic;
-    // Classic is as tall as its tab, and a page that is longer scrolls.
+    // Classic keeps one size on all its pages; what is longer scrolls. Only a
+    // notice or larger text makes it taller.
     private property <length> tab-height: 420px;
     // Larger text of Windows needs a wider window of Classic.
-    out property <length> wanted-width: 324px * clamp(Theme.text-scale, 1.0, 2.25);
-    out property <length> wanted-height: root.inside ? 528px
-        : clamp(root.header + 12px + root.tab-height + 24px, 300px, 620px);
-
+    out property <length> wanted-width: 480px * (1 + (clamp(Theme.text-scale, 1.0, 2.25) - 1) * 0.6);
+    property <length> least-height: 444px * (1 + (clamp(Theme.text-scale, 1.0, 2.25) - 1) * 0.3) + root.strip;
+    out property <length> wanted-height: root.page == 0 || root.page == 9
+        ? clamp(root.header + 12px + root.tab-height + 24px, root.least-height, 620px)
+        : root.least-height;
     in property <WindowFrame> frame: {
         active: true, resizable: true, minimize: true, maximize: false,
         radius: Theme.r-window, caption-height: 36px, button-width: 46px,
     };
-    // Classic is another width, and each of its tabs another height.
+    // Classic is another size than the other looks.
     callback fit();
     changed classic => { root.fit(); }
     changed wanted-width => { if (root.classic) { root.fit(); } }
@@ -269,7 +271,7 @@ export component SettingsWindow inherits Window {
         && (root.page == 0 || root.page == 1 || root.page == 2 || root.page == 9);
     property <bool> inside: !root.tabbed && (root.page != 0 || root.sheet-open);
     property <length> strip: root.tabbed && root.new-version.version != "" ? 44px : 0px;
-    property <length> tabs-height: 58px + (clamp(Theme.text-scale, 1.0, 2.25) - 1.0) * 17px;
+    property <length> tabs-height: 40px + (clamp(Theme.text-scale, 1.0, 2.25) - 1.0) * 17px;
     property <length> header: root.frame.caption-height + (root.inside ? 36px : root.tabbed ? root.tabs-height + root.strip : 0px);
 
     // The ground at the edges of a page that scrolls.
