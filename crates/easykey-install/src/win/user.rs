@@ -90,26 +90,15 @@ pub fn set_autostart(shell: Option<&Path>) -> io::Result<()> {
 /// `None` leaves the setting as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choices {
-    /// A name from [`MATERIALS`], or from [`SEASONS`].
-    pub material: Option<String>,
     pub start_with_windows: Option<bool>,
 }
 
 pub fn leave_choices(choices: &Choices) -> io::Result<()> {
-    let start = choices
-        .start_with_windows
-        .map(|on| if on { "1" } else { "0" });
-    let values: Vec<_> = [
-        (CHOSEN_MATERIAL, choices.material.as_deref()),
-        (CHOSEN_START, start),
-    ]
-    .into_iter()
-    .filter_map(|(name, value)| Some((name, registry::Value::Text(value?))))
-    .collect();
-    if values.is_empty() {
+    let Some(on) = choices.start_with_windows else {
         return Ok(());
-    }
-    registry::set(HKEY_CURRENT_USER, SETTINGS_KEY, &values)
+    };
+    let start = registry::Value::Text(if on { "1" } else { "0" });
+    registry::set(HKEY_CURRENT_USER, SETTINGS_KEY, &[(CHOSEN_START, start)])
 }
 
 /// The choices, once: they are gone after this.
@@ -120,24 +109,8 @@ pub fn take_choices() -> Choices {
         Some(value)
     };
     Choices {
-        material: take(CHOSEN_MATERIAL),
         start_with_windows: take(CHOSEN_START).map(|value| value == "1"),
     }
-}
-
-/// The material that this user's settings name now, or the season if they
-/// chose one of these.
-pub fn material_in_use(seasons: &[&str]) -> Option<String> {
-    let settings = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, SETTINGS_VALUE)?;
-    let settings: serde_json::Value = serde_json::from_str(&settings).ok()?;
-    let text = |key| settings.get(key).and_then(|value| value.as_str());
-    // Up to 2.0.4 there was one season.
-    let christmas = settings.get("christmas").and_then(|on| on.as_bool()) == Some(true);
-    let chosen = text("season").or(christmas.then_some(SEASONS[0]));
-    if let Some(chosen) = chosen.filter(|season| seasons.contains(season)) {
-        return Some(chosen.to_owned());
-    }
-    text("material").map(str::to_owned)
 }
 
 /// Writes the logo of the keyboard, V or E, that the taskbar shows. False if

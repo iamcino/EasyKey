@@ -18,27 +18,9 @@ pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Unin
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub const RUN_VALUE: &str = "EasyKey2";
 pub const SETTINGS_KEY: &str = r"Software\EasyKey2";
-pub const SETTINGS_VALUE: &str = "SettingsJson";
 /// What the person chose in the installer. The shell takes it over at its
 /// next start.
-pub const CHOSEN_MATERIAL: &str = "SetupMaterial";
 pub const CHOSEN_START: &str = "SetupStartWithWindows";
-/// The materials as the settings name them. The icons of the shell have the
-/// same order.
-pub const MATERIALS: [&str; 5] = ["porcelain", "glass", "paper", "ink", "cinder"];
-/// The seasonal themes, each a choice beside the materials in its days. They
-/// have no icon.
-pub const SEASONS: [&str; 2] = ["christmas", "tet"];
-/// All of them, each where the windows count it.
-pub const THEMES: [&str; 7] = [
-    MATERIALS[0],
-    MATERIALS[1],
-    MATERIALS[2],
-    MATERIALS[3],
-    SEASONS[0],
-    SEASONS[1],
-    MATERIALS[4],
-];
 /// The kill switch the TIP reads, and the version it was set for.
 pub const PASS_THROUGH: &str = "PassThrough";
 pub const PASS_THROUGH_FOR: &str = "PassThroughFor";

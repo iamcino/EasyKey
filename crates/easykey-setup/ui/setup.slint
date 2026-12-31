@@ -1,57 +1,117 @@
+// The window of the installer, which updates and removes too: small, in the
+// Classic look, with one thing to press.
+
 import {
-    Theme, Lang, Material, SetupLayout, SetupStage, SetupState, WindowFrame, WindowShell,
+    Theme, Lang, AppLayout, WindowFrame, WindowShell, MaterialButton, Checkbox, ProgressBar, ProgressState,
 } from "@cino-ui";
 import { BeVietnamPro } from "@cino-ui-fonts/be-vietnam-pro.slint";
 
-export { Theme, Lang, Material, SetupStage, SetupState, BeVietnamPro }
+export { Theme, Lang, BeVietnamPro }
+
+export enum SetupState {
+    start,
+    // An older version is there: its settings are kept.
+    upgrade,
+    working,
+    done,
+    failed,
+    remove,
+    removing,
+    removed,
+}
+
+export global Logo {
+    out property <image> stored: @image-url("../../../assets/logo/classic.png");
+    pure callback at(/* pixels */ int) -> image;
+    at(_) => { root.stored }
+}
 
 export component SetupWindow inherits Window {
     title: Lang.t("Bộ cài EasyKey", "EasyKey Setup");
     no-frame: true;
     background: transparent;
     default-font-family: Theme.font;
-    preferred-width: 760px;
-    preferred-height: 500px;
-    min-width: 760px;
-    min-height: 500px;
-    max-width: 760px;
-    max-height: 500px;
+    // Larger text of Windows needs a larger window.
+    property <float> grown: clamp(Theme.text-scale, 1.0, 2.25) - 1;
+    property <length> wide: 460px * (1 + root.grown * 0.6);
+    property <length> high: 250px * (1 + root.grown * 0.6);
+    preferred-width: root.wide;
+    preferred-height: root.high;
+    min-width: root.wide;
+    min-height: root.high;
+    max-width: root.wide;
+    max-height: root.high;
 
     in property <WindowFrame> frame: {
         active: true, resizable: false, minimize: false, maximize: false,
-        radius: Theme.r-window, caption-height: 0px, button-width: 0px,
+        radius: Theme.r-window, caption-height: 36px, button-width: 46px,
     };
     in property <SetupState> state;
     in property <string> version;
     in property <string> failure;
     in property <bool> legacy-autostart;
-    // Christmas is among the choices.
-    in property <bool> season;
-    in-out property <int> material;
-    out property <bool> material-touched;
     // What the one box says: start with Windows, in place of EasyKey Legacy
     // where that one starts now. An update only asks about EasyKey Legacy.
     in-out property <bool> start-with-windows: true;
     in-out property <bool> delete-data: false;
     // An older version is there, and its settings stay.
     in property <bool> upgrade;
-    callback install();
-    callback remove();
+    // Install, update, remove or try again.
+    callback begin();
     callback finished(int);
     callback close-window();
     callback drag-window();
     callback open-app();
 
     property <bool> busy: root.state == SetupState.working || root.state == SetupState.removing;
+    property <bool> asks: root.state == SetupState.start || root.state == SetupState.upgrade;
+    property <string> heading: root.state == SetupState.start ? Lang.t("Cài EasyKey", "Install EasyKey")
+        : root.state == SetupState.upgrade ? Lang.t("Cập nhật EasyKey", "Update EasyKey")
+        : root.state == SetupState.working ? (root.upgrade ? Lang.t("Đang cập nhật", "Updating") : Lang.t("Đang cài", "Installing"))
+        : root.state == SetupState.done ? (root.upgrade ? Lang.t("Đã cập nhật", "Updated") : Lang.t("Đã cài xong", "Installed"))
+        : root.state == SetupState.failed ? Lang.t("Chưa xong", "Not finished")
+        : root.state == SetupState.remove ? Lang.t("Gỡ EasyKey?", "Remove EasyKey?")
+        : root.state == SetupState.removing ? Lang.t("Đang gỡ", "Removing") : Lang.t("Đã gỡ EasyKey", "EasyKey is removed");
+    property <string> detail: root.state == SetupState.start ? Lang.t("Bộ gõ tiếng Việt cho Windows.", "Vietnamese typing for Windows.")
+        : root.state == SetupState.upgrade ? Lang.t("Cài đặt của bạn giữ nguyên.", "Your settings stay as they are.")
+        : root.state == SetupState.done ? Lang.t("Ứng dụng nào chưa gõ được thì mở lại.", "Reopen an app if you cannot type in it yet.")
+        : root.state == SetupState.failed ? root.failure
+        : root.state == SetupState.remove ? Lang.t("Gỡ cho mọi tài khoản trên máy.", "Removes it for everyone on this PC.")
+        : root.busy && !root.removes && root.version != "" ? Lang.t("Bản ", "Version ") + root.version : "";
+    property <bool> removes: root.state == SetupState.remove || root.state == SetupState.removing;
+    property <string> action: root.state == SetupState.start ? Lang.t("Cài đặt", "Install")
+        : root.state == SetupState.upgrade ? Lang.t("Cập nhật", "Update")
+        : root.state == SetupState.done ? Lang.t("Mở EasyKey", "Open EasyKey")
+        : root.state == SetupState.failed ? Lang.t("Thử lại", "Try again")
+        : root.state == SetupState.remove ? Lang.t("Gỡ", "Remove") : "";
+    property <string> box: root.state == SetupState.remove ? Lang.t("Xoá cả cài đặt và bảng gõ tắt", "Delete my settings and shortcuts too")
+        : !root.asks ? ""
+        : root.legacy-autostart ? (root.upgrade ? Lang.t("Không cho EasyKey Legacy chạy cùng Windows", "Stop EasyKey Legacy from starting with Windows")
+            : Lang.t("Chạy cùng Windows thay cho EasyKey Legacy", "Start with Windows in place of EasyKey Legacy"))
+        : root.upgrade ? "" : Lang.t("Chạy cùng Windows", "Start with Windows");
+    init => { fs.focus(); }
+    function act() {
+        if (root.busy) { return; }
+        if (root.state == SetupState.done) {
+            root.open-app();
+        } else if (root.state == SetupState.removed) {
+            root.close-window();
+        } else {
+            root.begin();
+        }
+    }
 
     WindowShell {
         x: 0px;
         y: 0px;
         frame: root.frame;
         maximized: false;
-        FocusScope {
+        // Enter does what the button says, from the first moment on.
+        fs := FocusScope {
             width: 100%;
             height: 100%;
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
             capture-key-pressed(event) => {
                 if (event.text == Key.Escape && !root.busy) {
                     root.close-window();
@@ -59,37 +119,115 @@ export component SetupWindow inherits Window {
                 }
                 reject
             }
-            SetupLayout {
+            key-pressed(event) => {
+                if (event.text == Key.Return && !event.repeat) {
+                    root.act();
+                    return accept;
+                }
+                reject
+            }
+            AppLayout {
                 width: 100%;
                 height: 100%;
-                app: "EasyKey";
-                version: root.version;
-                state: root.state;
-                season: root.season;
-                cinder: true;
-                about: Lang.t("Bộ gõ tiếng Việt cho Windows.", "Vietnamese typing for Windows.");
-                material <=> root.material;
-                material-chosen(kind) => {
-                    Material.kind = kind;
-                    root.material-touched = true;
-                }
-                option: root.legacy-autostart
-                    ? (root.upgrade ? Lang.t("Không cho EasyKey Legacy chạy cùng Windows", "Stop EasyKey Legacy from starting with Windows")
-                        : Lang.t("Chạy cùng Windows thay cho EasyKey Legacy", "Start with Windows in place of EasyKey Legacy"))
-                    : root.upgrade ? "" : Lang.t("Chạy cùng Windows", "Start with Windows");
-                option-on <=> root.start-with-windows;
-                remove-option: Lang.t("Xoá cả cài đặt và bảng gõ tắt", "Delete my settings and shortcuts too");
-                remove-option-on <=> root.delete-data;
-                done-title: Lang.t("Gõ thôi", "Start typing");
-                done-text: Lang.t(
-                    "Ứng dụng nào chưa gõ được thì mở lại.",
-                    "Reopen an app if you cannot type in it yet.");
-                error: root.failure;
-                install => { root.install(); }
-                remove => { root.remove(); }
-                open-app => { root.open-app(); }
+                frame: root.frame;
+                show-minimize: false;
+                show-maximize: false;
                 close => { if (!root.busy) { root.close-window(); } }
                 drag => { root.drag-window(); }
+                VerticalLayout {
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        padding: 28px;
+                        padding-top: 8px;
+                        padding-bottom: 12px;
+                        spacing: 20px;
+                        VerticalLayout {
+                            alignment: start;
+                            horizontal-stretch: 0;
+                            mark := Image {
+                                width: 72px;
+                                height: 72px;
+                                source: Logo.at(self.width / 1phx);
+                                accessible-role: none;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: start;
+                            horizontal-stretch: 1;
+                            padding-top: 6px;
+                            spacing: 6px;
+                            VerticalLayout {
+                                spacing: 6px;
+                                accessible-role: text;
+                                accessible-label: root.heading + (root.detail != "" ? ". " + root.detail : "");
+                                accessible-live-region: polite;
+                                Text {
+                                    text: root.heading;
+                                    color: Theme.label;
+                                    font-size: Theme.fs-body * 22 / 13;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+                                if root.detail != "": Text {
+                                    text: root.detail;
+                                    color: Theme.label2;
+                                    font-size: Theme.fs-body;
+                                    line-height-factor: 1.4;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if root.busy: VerticalLayout {
+                                padding-top: 12px;
+                                ProgressBar {
+                                    state: ProgressState.indeterminate;
+                                    bar-height: 6px;
+                                }
+                            }
+                            if root.box != "": VerticalLayout {
+                                padding-top: 6px;
+                                Checkbox {
+                                    text: root.box;
+                                    checked: root.state == SetupState.remove ? root.delete-data : root.start-with-windows;
+                                    toggled(on) => {
+                                        if (root.state == SetupState.remove) { root.delete-data = on; } else { root.start-with-windows = on; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !root.busy: Rectangle {
+                        height: 56px + Theme.line-grow;
+                        background: Theme.group-alt;
+                        Rectangle { y: 0px; height: 1px; background: Theme.separator; }
+                        HorizontalLayout {
+                            padding-left: 28px;
+                            padding-right: 16px;
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.asks && root.version != "" ? Lang.t("Bản ", "Version ") + root.version : "";
+                                color: Theme.label2;
+                                font-size: Theme.fs-sub;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MaterialButton {
+                                    text: root.state == SetupState.done || root.state == SetupState.removed ? Lang.t("Đóng", "Close") : Lang.t("Huỷ", "Cancel");
+                                    clicked => { root.close-window(); }
+                                }
+                            }
+                            if root.action != "": VerticalLayout {
+                                alignment: center;
+                                MaterialButton {
+                                    primary: true;
+                                    text: root.action;
+                                    clicked => { root.act(); }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

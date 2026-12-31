@@ -2,53 +2,74 @@
 //! the pictures are kept for a person to look at.
 
 use cino_ui::render::{init, render, save, Meta, Variant, VARIANTS};
-use easykey_setup::{Lang, Material, SetupState, SetupWindow, Theme};
+use easykey_setup::{Lang, SetupState, SetupWindow, Theme};
 use slint::ComponentHandle;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+const SIZE: (u32, u32) = (460, 250);
+
+fn window(variant: Variant, state: SetupState, upgrade: bool) -> SetupWindow {
+    let ui = SetupWindow::new().unwrap();
+    ui.global::<Lang>().set_english(variant.english);
+    ui.global::<Theme>().set_dark(variant.dark);
+    ui.set_upgrade(upgrade);
+    ui.set_version("2.0.0".into());
+    ui.set_failure(
+        "Windows không nhận bộ gõ mới. Máy đã trở lại như cũ. Hãy khởi động lại máy rồi thử lại."
+            .into(),
+    );
+    ui.set_state(state);
+    easykey_setup::dress(&ui);
+    ui
+}
+
+fn keep(ui: &SetupWindow, folder: &Path, name: &str, variant: Variant) {
+    let meta = Meta::default().with(variant, SIZE.0, SIZE.1, 2.0);
+    save(ui.window(), &folder.join(variant.file_name(name)), &meta).unwrap();
+}
 
 #[test]
 fn every_state_draws() {
     init().unwrap();
-    // The material of each: 4 is Christmas, 6 is Cinder.
+    let folder = std::env::var_os("EASYKEY_RENDER_DIR").map(PathBuf::from);
     let states = [
-        ("start", SetupState::Start, 0),
-        ("start-christmas", SetupState::Start, 4),
-        ("start-cinder", SetupState::Start, 6),
-        ("upgrade", SetupState::Upgrade, 1),
-        ("working", SetupState::Working, 2),
-        ("done", SetupState::Done, 3),
-        ("done-christmas", SetupState::Done, 4),
-        ("failed", SetupState::Failed, 1),
-        ("remove", SetupState::Remove, 0),
-        ("removed", SetupState::Removed, 2),
+        ("start", SetupState::Start, false),
+        ("upgrade", SetupState::Upgrade, true),
+        ("working", SetupState::Working, false),
+        ("updating", SetupState::Working, true),
+        ("done", SetupState::Done, false),
+        ("failed", SetupState::Failed, false),
+        ("remove", SetupState::Remove, true),
+        ("removing", SetupState::Removing, true),
+        ("removed", SetupState::Removed, true),
     ];
-    for (name, state, kind) in states {
-        for english in [false, true] {
-            let ui = SetupWindow::new().unwrap();
-            ui.global::<Lang>().set_english(english);
-            let variant = Variant {
-                dark: english,
-                english,
-            };
-            ui.global::<Theme>().set_dark(variant.dark);
-            ui.global::<Material>().set_kind(kind);
-            ui.set_material(kind);
-            ui.set_season(kind == 4);
-            ui.set_upgrade(state == SetupState::Upgrade);
-            ui.set_version("2.0.0".into());
-            ui.set_legacy_autostart(true);
-            ui.set_failure("Windows không nhận bộ gõ mới. Máy đã trở lại như cũ.".into());
-            ui.set_state(state);
-            let stage = easykey_setup::dress(&ui);
+    for (name, state, upgrade) in states {
+        for variant in VARIANTS {
+            let ui = window(variant, state, upgrade);
             ui.show().unwrap();
-            stage.still();
-            render(ui.window(), 760, 500, 1.0, Duration::from_millis(50)).unwrap();
-            if let Some(dir) = std::env::var_os("EASYKEY_RENDER_DIR") {
-                let meta = Meta::default().with(variant, 760, 500, 2.0);
-                let path = PathBuf::from(dir).join(variant.file_name(name));
-                save(ui.window(), &path, &meta).unwrap();
+            render(ui.window(), SIZE.0, SIZE.1, 1.0, Duration::from_millis(50)).unwrap();
+            if let Some(folder) = &folder {
+                keep(&ui, folder, name, variant);
             }
+        }
+    }
+}
+
+/// The longest box, beside an EasyKey Legacy that starts with Windows.
+#[test]
+fn beside_legacy_it_draws() {
+    init().unwrap();
+    for (name, state, upgrade) in [
+        ("legacy", SetupState::Start, false),
+        ("legacy-upgrade", SetupState::Upgrade, true),
+    ] {
+        let ui = window(VARIANTS[0], state, upgrade);
+        ui.set_legacy_autostart(true);
+        ui.show().unwrap();
+        render(ui.window(), SIZE.0, SIZE.1, 1.0, Duration::from_millis(50)).unwrap();
+        if let Some(folder) = std::env::var_os("EASYKEY_RENDER_DIR") {
+            keep(&ui, Path::new(&folder), name, VARIANTS[0]);
         }
     }
 }
@@ -61,44 +82,8 @@ fn the_window_of_the_readme() {
     };
     init().unwrap();
     for variant in VARIANTS {
-        let ui = SetupWindow::new().unwrap();
-        ui.global::<Lang>().set_english(variant.english);
-        ui.global::<Theme>().set_dark(variant.dark);
-        ui.global::<Material>().set_kind(4);
-        ui.set_material(4);
-        ui.set_season(true);
-        ui.set_state(SetupState::Done);
-        let stage = easykey_setup::dress(&ui);
+        let ui = window(variant, SetupState::Start, false);
         ui.show().unwrap();
-        stage.still();
-        let meta = Meta::default().with(variant, 760, 500, 2.0);
-        let path = PathBuf::from(&folder).join(variant.file_name("setup"));
-        save(ui.window(), &path, &meta).unwrap();
-    }
-}
-
-/// An update in the season ends with the choice of a theme.
-#[test]
-fn an_update_in_the_season_draws() {
-    init().unwrap();
-    let ui = SetupWindow::new().unwrap();
-    ui.global::<Material>().set_kind(4);
-    ui.set_material(4);
-    ui.set_season(true);
-    ui.set_upgrade(true);
-    ui.set_version("2.0.1".into());
-    ui.set_state(SetupState::Upgrade);
-    let stage = easykey_setup::dress(&ui);
-    ui.show().unwrap();
-    for state in [SetupState::Upgrade, SetupState::Working, SetupState::Done] {
-        ui.set_state(state);
-        render(ui.window(), 760, 500, 1.0, Duration::from_millis(50)).unwrap();
-        stage.still();
-    }
-    if let Some(dir) = std::env::var_os("EASYKEY_RENDER_DIR") {
-        let variant = VARIANTS[0];
-        let meta = Meta::default().with(variant, 760, 500, 1.0);
-        let path = PathBuf::from(dir).join(variant.file_name("updated"));
-        save(ui.window(), &path, &meta).unwrap();
+        keep(&ui, Path::new(&folder), "setup", variant);
     }
 }
