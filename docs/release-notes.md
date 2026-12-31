@@ -2,11 +2,12 @@
 
 ### Sửa lỗi quan trọng
 
-- **Màn hình khoá:** hàng phím số không còn ra ă â ê khi nhập mã PIN lúc đang ở chế độ V.
+- **Màn hình đăng nhập:** nhập mã PIN được ngay lần đầu sau khi khởi động máy, kể cả khi đang ở chế độ V.
 
 ### Mới: giao diện Classic
 
-- Một cửa sổ cài đặt nhỏ gọn, có bản sáng và tối. Chọn trong Cài đặt, Giao diện, Kiểu.
+- Một cửa sổ cài đặt nhỏ gọn hơn, không thẻ nào phải cuộn, có bản sáng và tối. Chọn trong Cài đặt, Giao diện, Kiểu.
+- Bộ cài và cửa sổ cập nhật cũng dùng Classic nhỏ gọn, vẽ bằng CPU nên không phụ thuộc card đồ hoạ.
 - Bốn thẻ: Gõ, Gõ tắt, Ứng dụng, Chung. Menu ở khay cũng gọn theo.
 - Có bản mới thì nút cập nhật hiện ngay trên cửa sổ.
 
