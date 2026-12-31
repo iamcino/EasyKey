@@ -25,8 +25,8 @@ fn main() {
 #[cfg(windows)]
 mod app {
     use easykey_install::names::{
-        ADMIN_START_ARG, MACHINE_INSTALL_ARG as MACHINE_INSTALL, MATERIALS, NORMAL_START_ARG,
-        QUIET_UPDATE_ARG, SEASONS, THEMES, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
+        ADMIN_START_ARG, MACHINE_INSTALL_ARG as MACHINE_INSTALL, NORMAL_START_ARG,
+        QUIET_UPDATE_ARG, UPDATES_ON_ARG, UPDATE_BY_TASK_ARG,
     };
     #[allow(unused_imports)] // Without a package there is nothing to unpack.
     use easykey_install::packed::{Code, Packed};
@@ -34,7 +34,7 @@ mod app {
     use easykey_install::win::instance::{self, quit_shell};
     use easykey_install::win::machine::{self, Failure, Package};
     use easykey_install::win::user;
-    use easykey_setup::{Lang, Material, SetupState, SetupWindow, Theme};
+    use easykey_setup::{Lang, SetupState, SetupWindow, Theme};
     use slint::ComponentHandle;
     use std::cell::Cell;
     use std::path::{Path, PathBuf};
@@ -62,28 +62,9 @@ mod app {
         no_start: bool,
         delete_user_data: bool,
         stop_legacy: bool,
-        /// Its place in the window, if the person chose one: see [`material_name`].
-        material: Option<usize>,
         start_with_windows: Option<bool>,
         /// Said by EasyKey on an update; the language of Windows otherwise.
         english: Option<bool>,
-    }
-
-    fn material_name(at: usize) -> &'static str {
-        THEMES.get(at).copied().unwrap_or(THEMES[0])
-    }
-
-    /// The seasons that EasyKey offers now, Christmas before Tết.
-    fn seasons_now() -> Vec<&'static str> {
-        use cino_ui::{material::Kind, season::on};
-        let (year, month, day) = easykey_install::today::today();
-        let is_tet = |year, month, day| on(year, month, day) == Some(Kind::Tet);
-        let christmas = on(year, month, day) == Some(Kind::Christmas);
-        let tet = easykey_install::today::tet_ahead((year, month, day), is_tet);
-        [(christmas, SEASONS[0]), (tet, SEASONS[1])]
-            .into_iter()
-            .filter_map(|(offered, name)| offered.then_some(name))
-            .collect()
     }
 
     pub fn run() -> u32 {
@@ -93,12 +74,7 @@ mod app {
         let mut options = Options::default();
         while let Some(argument) = arguments.next() {
             match argument.to_str() {
-                Some(MACHINE_INSTALL) => {
-                    let icon = arguments
-                        .next()
-                        .and_then(|icon| icon.to_str()?.parse().ok());
-                    return code(machine_install(icon));
-                }
+                Some(MACHINE_INSTALL) => return code(machine_install()),
                 Some(MACHINE_UNINSTALL) => return code(machine::uninstall()),
                 Some(QUIET_UPDATE_ARG) => {
                     let outcome = quiet_update();
@@ -160,29 +136,23 @@ mod app {
         std::env::current_exe().map_err(|_| Failure::Files as u32)
     }
 
-    /// The Start menu shows the icon of the chosen material, by its number.
-    fn machine_install(icon: Option<usize>) -> Result<(), Failure> {
+    fn machine_install() -> Result<(), Failure> {
         let package = PACKAGE.ok_or(Failure::Files)?;
         let setup = std::env::current_exe().map_err(|_| Failure::Files)?;
-
-        machine::install(&package, &setup, icon.map(|icon| icon as u32))
+        machine::install(&package, &setup)
     }
 
     /// One UAC prompt, or none when already elevated.
-    fn elevated(argument: &str, icon: Option<usize>) -> Result<(), u32> {
+    fn elevated(argument: &str) -> Result<(), u32> {
         if user::is_elevated() {
             let result = if argument == MACHINE_INSTALL {
-                machine_install(icon)
+                machine_install()
             } else {
                 machine::uninstall()
             };
             return result.map_err(|failure| failure as u32);
         }
-        let argument = match icon {
-            Some(icon) => format!("{argument} {icon}"),
-            None => argument.to_owned(),
-        };
-        match user::run_elevated(&setup_path()?, &argument) {
+        match user::run_elevated(&setup_path()?, argument) {
             Ok(0) => Ok(()),
             Ok(code) => Err(code),
             Err(error) if error.raw_os_error() == Some(CANCELLED as i32) => Err(CANCELLED),
@@ -213,9 +183,7 @@ mod app {
         if machine::is_wrong_processor() {
             return Err(Failure::WrongProcessor as u32);
         }
-        let icon = options.material.map(material_name);
-        let icon = icon.and_then(|name| MATERIALS.iter().position(|own| *own == name));
-        elevated(MACHINE_INSTALL, icon)?;
+        elevated(MACHINE_INSTALL)?;
         // From here EasyKey is installed. A per-user step that fails does
         // not undo that: the shell repeats them when it starts.
         let _ = user::replace_old_keyboards();
@@ -227,7 +195,6 @@ mod app {
         let shell = machine::installed_shell().ok_or(Failure::UninstallEntry as u32)?;
         // The shell puts itself in the autostart list, or not, when it starts.
         let _ = user::leave_choices(&user::Choices {
-            material: options.material.map(|at| material_name(at).to_owned()),
             start_with_windows: options.start_with_windows,
         });
         if !options.update && options.start_with_windows != Some(false) {
@@ -281,7 +248,7 @@ mod app {
         // The profile has to exist for Windows to drop it from the user's
         // list, so this goes first and comes back if the person says no.
         let _ = user::set_keyboard(false);
-        if let Err(code) = elevated(MACHINE_UNINSTALL, None) {
+        if let Err(code) = elevated(MACHINE_UNINSTALL) {
             if machine::registered_tip().is_some() {
                 let _ = user::set_keyboard(true);
             }
@@ -351,25 +318,18 @@ mod app {
         }
     }
 
-    /// The graphics card draws, through Direct3D 12, or the processor where no
-    /// card starts. OpenGL never does: a driver was seen to draw nothing with
-    /// it and to report no error, and then there is no way to install.
+    /// The processor draws this small window, so no driver can keep a person
+    /// from installing.
     fn select_backend() {
         use slint::winit_030::winit::platform::windows::{
             CornerPreference, WindowAttributesExtWindows,
         };
-        let backend = || {
-            slint::BackendSelector::new().with_winit_window_attributes_hook(|window| {
+        let _ = slint::BackendSelector::new()
+            .with_winit_window_attributes_hook(|window| {
                 window.with_corner_preference(CornerPreference::Round)
             })
-        };
-        let named = std::env::var_os("SLINT_BACKEND").is_some();
-        let by_card = !named
-            && cino_ui::windows::graphics()
-                .is_some_and(|card| backend().require_wgpu_30(card).select().is_ok());
-        if !by_card {
-            let _ = backend().renderer_name("software".into()).select();
-        }
+            .renderer_name("software".into())
+            .select();
     }
 
     fn show(options: Options) -> Result<u32, slint::PlatformError> {
@@ -383,26 +343,6 @@ mod app {
         theme.set_dark(cino_ui::windows::windows_prefers_dark());
         theme.set_text_scale(cino_ui::windows::text_scale_factor());
         let upgrade = machine::installed_shell().is_some();
-        let seasons = seasons_now();
-        let in_use = user::material_in_use(&seasons);
-        let place = |name: &str| THEMES.iter().position(|theme| *theme == name);
-        let material = in_use.as_deref().and_then(place).unwrap_or(0);
-        // The window has room for one season: the one in use, or the next.
-        let season = seasons
-            .iter()
-            .find(|season| in_use.as_deref() == Some(**season))
-            .or(seasons.first())
-            .and_then(|season| place(season))
-            .filter(|_| !options.uninstall);
-        // In the season an update is a present. What the person chooses after
-        // it is the theme they get.
-        let shown = season.filter(|_| options.update).unwrap_or(material);
-        ui.set_season(season.is_some());
-        if let Some(season) = season {
-            ui.global::<Material>().set_season(season as i32);
-        }
-        ui.set_material(shown as i32);
-        ui.global::<Material>().set_kind(shown as i32);
         ui.set_upgrade(upgrade);
         ui.set_version(PACKAGE.map_or("", |package| package.version).into());
         let legacy = user::legacy_starts_with_windows();
@@ -411,12 +351,15 @@ mod app {
         ui.set_start_with_windows(!upgrade);
         ui.set_state(if options.uninstall {
             SetupState::Remove
+        } else if options.update {
+            // The person already pressed Update in EasyKey.
+            SetupState::Working
         } else if upgrade {
             SetupState::Upgrade
         } else {
             SetupState::Start
         });
-        let _stage = easykey_setup::dress(&ui);
+        easykey_setup::dress(&ui);
         let _frame = bind_frame(&ui);
 
         // What the process reports when the window closes: closing without
@@ -428,9 +371,6 @@ mod app {
                 let Some(window) = ui.upgrade() else { return };
                 let options = Options {
                     stop_legacy: legacy && window.get_start_with_windows(),
-                    material: Some(window.get_material())
-                        .map(|at| at as usize)
-                        .filter(|at| !options.update && (!upgrade || *at != material)),
                     start_with_windows: (!upgrade).then(|| window.get_start_with_windows()),
                     delete_user_data: window.get_delete_data(),
                     ..options
@@ -447,48 +387,17 @@ mod app {
                 });
             }
         });
-        ui.on_install({
+        ui.on_begin({
             let start = start.clone();
             move || start()
-        });
-        ui.on_remove({
-            let start = start.clone();
-            move || start()
-        });
-        // After an update EasyKey runs already, with the theme it had.
-        let done = Rc::new({
-            let ui = ui.as_weak();
-            move |in_tray: bool| {
-                let Some(ui) = ui.upgrade() else { return };
-                let chosen = ui.get_material() as usize;
-                if options.update {
-                    let changes = chosen != material && (ui.get_material_touched() || !in_tray);
-                    if in_tray && !changes {
-                        return;
-                    }
-                    if !changes {
-                        start_shell(options, false, Duration::ZERO);
-                        return;
-                    }
-                    quit_shell(QUIT);
-                    let _ = user::leave_choices(&user::Choices {
-                        material: Some(material_name(chosen).to_owned()),
-                        start_with_windows: None,
-                    });
-                }
-                start_shell(options, in_tray, Duration::ZERO);
-            }
-        });
-        ui.on_open_app({
-            let done = done.clone();
-            move || {
-                done(false);
-                let _ = slint::quit_event_loop();
-            }
         });
         ui.on_finished({
             let result = result.clone();
             move |code| result.set(code as u32)
+        });
+        ui.on_open_app(move || {
+            start_shell(options, false, Duration::ZERO);
+            let _ = slint::quit_event_loop();
         });
         ui.on_drag_window({
             let ui = ui.as_weak();
@@ -505,7 +414,7 @@ mod app {
                     .upgrade()
                     .is_some_and(|ui| ui.get_state() == SetupState::Done)
                 {
-                    done(true);
+                    start_shell(options, true, Duration::ZERO);
                 }
                 let _ = slint::quit_event_loop();
             }
@@ -526,9 +435,7 @@ mod app {
         });
         ui.show()?;
         if options.update {
-            // The person already pressed Update in EasyKey. The window shows
-            // the present before it opens.
-            slint::Timer::single_shot(Duration::from_millis(600), move || start());
+            slint::Timer::single_shot(Duration::ZERO, move || start());
         }
         slint::run_event_loop()?;
         Ok(result.get())
@@ -537,7 +444,7 @@ mod app {
     fn finish(ui: &SetupWindow, options: Options, outcome: Result<(), u32>) {
         ui.invoke_finished(code_of(outcome) as i32);
         match outcome {
-            Ok(()) if options.update && !ui.get_season() => {
+            Ok(()) if options.update => {
                 let _ = slint::quit_event_loop();
             }
             Ok(()) if options.uninstall => ui.set_state(SetupState::Removed),

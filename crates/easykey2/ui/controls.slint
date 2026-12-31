@@ -72,8 +72,8 @@ export component EasyKeyRow {
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 14px;
-        padding-top: 6px;
-        padding-bottom: 6px;
+        padding-top: Theme.classic ? 5px : 6px;
+        padding-bottom: Theme.classic ? 5px : 6px;
         spacing: Theme.sp-3;
         Words { title: root.title; subtitle: root.subtitle; }
         VerticalLayout {
@@ -108,8 +108,8 @@ export component EasyKeyToggleRow inherits Rectangle {
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 14px;
-        padding-top: 6px;
-        padding-bottom: 6px;
+        padding-top: Theme.classic ? 5px : 6px;
+        padding-bottom: Theme.classic ? 5px : 6px;
         spacing: Theme.sp-3;
         Words { title: root.title; subtitle: root.subtitle; named-elsewhere: true; }
         VerticalLayout {

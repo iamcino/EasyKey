@@ -73,7 +73,7 @@ fn the_windows_as_pictures() {
             ui.set_active_app_name("Google Chrome".into());
             ui.set_input_path("TSF".into());
             ui.show().unwrap();
-            // Classic is as tall as its tab, which is known once it is drawn.
+            // Classic asks for its own size, which is known once it is drawn.
             let shoot = |name: String| {
                 let mut size = (440, 528);
                 if index == look::CLASSIC {

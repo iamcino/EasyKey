@@ -1,8 +1,6 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
-#[cfg(windows)]
-use easykey2::settings::MaterialKind;
-use easykey2::settings::{InputMethod, Season, UiLanguage};
+use easykey2::settings::{InputMethod, UiLanguage};
 use easykey2::tray::TrayAction;
 use easykey2::{
     apply_front_to_window, apply_settings_to_onboarding, apply_settings_to_window,
@@ -34,12 +32,6 @@ fn take_setup_choices(shell: &Shell) {
     }
     {
         let mut settings = shell.settings.borrow_mut();
-        if let Some(material) = choices.material.as_deref() {
-            settings.season = Season::parse_wire(material).unwrap_or_default();
-            if settings.season == Season::None {
-                settings.material = MaterialKind::parse_wire(material).unwrap_or_default();
-            }
-        }
         if let Some(start) = choices.start_with_windows {
             settings.start_with_windows = start;
         }

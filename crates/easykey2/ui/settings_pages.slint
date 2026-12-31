@@ -4,7 +4,7 @@ import {
     Theme, Lang, Glyphs, InputModality, Motion,
     Material, MaterialRow, MaterialSurface, MaterialButton, MaterialPicker, MaterialChoice, KeyCaps, KeyChoice, ModeCard,
 } from "@cino-ui";
-import { Card, RowLine, ListPair, ValueRow, ChoiceRow, EasyKeyToggleRow, EasyKeyRow } from "controls.slint";
+import { Card, RowLine, ValueRow, ChoiceRow, EasyKeyToggleRow, EasyKeyRow } from "controls.slint";
 import { Logo } from "brand.slint";
 import { NewVersion, NewVersionBlock } from "updates.slint";
 
@@ -265,34 +265,9 @@ export component ShortcutsPage inherits VerticalLayout {
     callback load();
     callback save();
     callback open-shortcut-list();
-    in property <[ListPair]> pairs;
 
-    spacing: Theme.classic ? 10px : 14px;
+    spacing: 14px;
     alignment: start;
-
-    // Classic has the first of them here; a click opens the list.
-    if Theme.classic && root.pairs.length > 0: Card {
-        Rectangle {
-            height: pair-rows.preferred-height;
-            Rectangle {
-                x: 5px;
-                width: parent.width - 10px;
-                border-radius: 7px;
-                background: list-ta.has-hover ? Material.hover : transparent;
-            }
-            pair-rows := VerticalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                for pair[i] in root.pairs: HorizontalLayout {
-                    height: i < 5 ? 28px + Theme.line-grow : 0px;
-                    visible: i < 5;
-                    Text { width: 88px; text: pair.short; color: Material.ink; font-size: Theme.fs-body; vertical-alignment: center; overflow: elide; }
-                    Text { horizontal-stretch: 1; text: pair.full; color: Material.ink2; font-size: Theme.fs-body; vertical-alignment: center; overflow: elide; }
-                }
-            }
-            list-ta := TouchArea { mouse-cursor: pointer; clicked => { root.open-shortcut-list(); } }
-        }
-    }
 
     Card {
         EasyKeyToggleRow {

@@ -259,6 +259,8 @@ command line), `tools/package.py` (build and sign).
 - Two processes. The one the person starts does the per-user steps, so
   they reach the right account when someone else's password approved the
   prompt. It starts itself elevated for the per-machine steps.
+- The window has the Classic look all year and asks for no theme. The
+  processor draws it, so no graphics driver can stop an installation.
 - Elevated: versioned dir → COM, TSF profiles and categories through
   `regsvr32` → check from a new process → Start menu → older versions
   removed → Uninstall entry last. When registration fails, the version

@@ -17,7 +17,7 @@ export { ConvertWindow } from "convert.slint";
 
 import { EasyKeyMark, Ground } from "brand.slint";
 import { NewVersion, UpdateStrip } from "updates.slint";
-import { ClassicTabs, ClassicTyping, ClassicGeneral } from "classic.slint";
+import { ClassicTabs, ClassicTyping, ClassicShortcuts, ClassicApps, ClassicGeneral } from "classic.slint";
 export { NewVersion }
 import { EasyKeyConfirmSheet, EasyKeyListSheet, ListPair } from "controls.slint";
 import {
@@ -84,18 +84,20 @@ export component SettingsWindow inherits Window {
     min-height: root.classic ? 300px : 528px;
 
     out property <bool> classic: Theme.classic;
-    // Classic is as tall as its tab, and a page that is longer scrolls.
+    // Classic keeps one size on all its pages; what is longer scrolls. Only a
+    // notice or larger text makes it taller.
     private property <length> tab-height: 420px;
     // Larger text of Windows needs a wider window of Classic.
-    out property <length> wanted-width: 324px * clamp(Theme.text-scale, 1.0, 2.25);
-    out property <length> wanted-height: root.inside ? 528px
-        : clamp(root.header + 12px + root.tab-height + 24px, 300px, 620px);
-
+    out property <length> wanted-width: 480px * (1 + (clamp(Theme.text-scale, 1.0, 2.25) - 1) * 0.6);
+    property <length> least-height: 430px * (1 + (clamp(Theme.text-scale, 1.0, 2.25) - 1) * 0.3) + root.strip;
+    out property <length> wanted-height: root.tabbed
+        ? clamp(root.header + 12px + root.tab-height + 24px, root.least-height, 620px)
+        : root.least-height;
     in property <WindowFrame> frame: {
         active: true, resizable: true, minimize: true, maximize: false,
         radius: Theme.r-window, caption-height: 36px, button-width: 46px,
     };
-    // Classic is another width, and each of its tabs another height.
+    // Classic is another size than the other looks.
     callback fit();
     changed classic => { root.fit(); }
     changed wanted-width => { if (root.classic) { root.fit(); } }
@@ -269,7 +271,7 @@ export component SettingsWindow inherits Window {
         && (root.page == 0 || root.page == 1 || root.page == 2 || root.page == 9);
     property <bool> inside: !root.tabbed && (root.page != 0 || root.sheet-open);
     property <length> strip: root.tabbed && root.new-version.version != "" ? 44px : 0px;
-    property <length> tabs-height: 58px + (clamp(Theme.text-scale, 1.0, 2.25) - 1.0) * 17px;
+    property <length> tabs-height: 40px + (clamp(Theme.text-scale, 1.0, 2.25) - 1.0) * 17px;
     property <length> header: root.frame.caption-height + (root.inside ? 36px : root.tabbed ? root.tabs-height + root.strip : 0px);
 
     // The ground at the edges of a page that scrolls.
@@ -456,11 +458,12 @@ export component SettingsWindow inherits Window {
                             }
                         }
                     }
-                    if root.page == 1: Page {
-                        top-inset: root.classic ? 12px : 4px;
+                    if root.page == 1 && root.classic: Page {
+                        entrance: false;
+                        top-inset: 12px;
                         fade-edges: !Material.clear;
                         fade-color: root.fade;
-                        ShortcutsPage {
+                        ClassicShortcuts {
                             changed preferred-height => { root.tab-height = self.preferred-height; }
                             init => { root.tab-height = self.preferred-height; }
                             shortcuts-enabled <=> root.shortcuts-enabled;
@@ -469,9 +472,7 @@ export component SettingsWindow inherits Window {
                             quick-typing <=> root.quick-typing;
                             first-consonants <=> root.first-consonants;
                             last-consonants <=> root.last-consonants;
-                            sentence-caps <=> root.sentence-caps;
                             shortcut-count: root.shortcut-count;
-                            pairs: root.shortcut-pairs;
                             bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
                             file-status: root.shortcut-file-status;
                             load => { root.load-shortcuts(); }
@@ -479,13 +480,57 @@ export component SettingsWindow inherits Window {
                             open-shortcut-list => { root.shortcut-sheet-open = true; root.open-shortcut-list(); }
                         }
                     }
-                    if root.page == 2: Page {
-                        top-inset: root.classic ? 12px : 4px;
+                    if root.page == 1 && !root.classic: Page {
+                        top-inset: 4px;
+                        fade-edges: !Material.clear;
+                        fade-color: root.fade;
+                        ShortcutsPage {
+                            shortcuts-enabled <=> root.shortcuts-enabled;
+                            match-shortcut-case <=> root.match-shortcut-case;
+                            shortcuts-in-english <=> root.shortcuts-in-english;
+                            quick-typing <=> root.quick-typing;
+                            first-consonants <=> root.first-consonants;
+                            last-consonants <=> root.last-consonants;
+                            sentence-caps <=> root.sentence-caps;
+                            shortcut-count: root.shortcut-count;
+                            bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
+                            file-status: root.shortcut-file-status;
+                            load => { root.load-shortcuts(); }
+                            save => { root.save-shortcuts(); }
+                            open-shortcut-list => { root.shortcut-sheet-open = true; root.open-shortcut-list(); }
+                        }
+                    }
+                    if root.page == 2 && root.classic: Page {
+                        entrance: false;
+                        top-inset: 12px;
+                        fade-edges: !Material.clear;
+                        fade-color: root.fade;
+                        ClassicApps {
+                            changed preferred-height => { root.tab-height = self.preferred-height; }
+                            init => { root.tab-height = self.preferred-height; }
+                            per-app-mode <=> root.per-app-mode;
+                            switch-notice <=> root.switch-notice;
+                            sounds <=> root.sounds;
+                            game-count: root.game-count;
+                            app-known: root.app-known;
+                            off-count: root.off-count;
+                            app-use: root.app-use;
+                            encoding: root.encoding;
+                            use-here(i) => { root.use-here(i); }
+                            int-setting-changed(k, v) => { root.int-setting-changed(k, v); }
+                            active-app-name: root.active-app-name;
+                            input-path: root.input-path;
+                            input-path-reason: root.input-path-reason;
+                            bool-setting-changed(k, v) => { root.bool-setting-changed(k, v); }
+                            open-game-list => { root.game-sheet-open = true; root.open-game-list(); }
+                            open-off-list => { root.off-sheet-open = true; }
+                        }
+                    }
+                    if root.page == 2 && !root.classic: Page {
+                        top-inset: 4px;
                         fade-edges: !Material.clear;
                         fade-color: root.fade;
                         AppsPage {
-                            changed preferred-height => { root.tab-height = self.preferred-height; }
-                            init => { root.tab-height = self.preferred-height; }
                             per-app-mode <=> root.per-app-mode;
                             switch-notice <=> root.switch-notice;
                             sounds <=> root.sounds;
