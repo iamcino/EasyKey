@@ -190,8 +190,48 @@ def number_row_stays(shell):
     check("with the layout for the next sign-in", value(HKCU, r"Keyboard Layout\Substitutes", "0000042a") == "00000409")
 
 
-# The lock screen runs as the system account and reads its lists.
+# The sign-in screen runs as the system account and reads its lists.
 SYSTEM_LAYOUTS = r".DEFAULT\Keyboard Layout\Substitutes"
+SYSTEM_LANGUAGES = rf".DEFAULT\{LANGUAGES}"
+
+
+def system_vietnamese():
+    """The languages of the system account, its Vietnamese keyboards and the
+    layout behind them."""
+    tags = value(winreg.HKEY_USERS, SYSTEM_LANGUAGES, "Languages") or []
+    listed = mentions(winreg.HKEY_USERS, SYSTEM_LANGUAGES, "042A:")
+    return tags, listed, value(winreg.HKEY_USERS, SYSTEM_LAYOUTS, "0000042a")
+
+
+def install_layout_as_system(name, flags):
+    """Windows then writes the layouts of that account anew."""
+    task, script, done = "EasyKeyTestLayout", DATA / "as-system.py", DATA / "as-system.txt"
+    done.unlink(missing_ok=True)
+    script.write_text(
+        "import ctypes, pathlib\n"
+        f"ok = ctypes.WinDLL('input').InstallLayoutOrTip({name!r}, {flags})\n"
+        f"pathlib.Path({str(done)!r}).write_text(str(int(bool(ok))))\n",
+        encoding="utf-8",
+    )
+    command = f'"{sys.executable}" "{script}"'
+    subprocess.run(["schtasks", "/create", "/f", "/tn", task, "/tr", command, "/sc", "once", "/st", "00:00", "/ru", "SYSTEM"], check=True, capture_output=True)
+    try:
+        subprocess.run(["schtasks", "/run", "/tn", task], check=True, capture_output=True)
+        return bool(wait_for(lambda: done.exists() and done.read_text() == "1", 30))
+    finally:
+        subprocess.run(["schtasks", "/delete", "/f", "/tn", task], capture_output=True)
+        script.unlink(missing_ok=True)
+        done.unlink(missing_ok=True)
+
+
+def digits_at_sign_in_stay():
+    """The layout for the PIN is still there once Windows wrote the list anew."""
+    print(f"the system account: {system_vietnamese()}")
+    french = "0x0409:0x0000040c"
+    check("the system account gets a keyboard", install_layout_as_system(french, 0))
+    check("and loses it", install_layout_as_system(french, 1))
+    seen = system_vietnamese()
+    check("the layout for the sign-in screen stays", seen[2] == "00000409", seen)
 
 
 def run(program, *arguments):
@@ -352,6 +392,9 @@ def main():
     if ROOT.exists() or key_exists(HKLM, UNINSTALL):
         sys.exit("EasyKey 2.0 is installed here; use a disposable machine")
 
+    system_before = system_vietnamese()
+    print(f"the system account: {system_before}")
+
     print("\n== a text service Windows cannot load")
     check("exit code says registration", run(broken, "--silent", "--no-start") == 4)
     expect_absent()
@@ -450,6 +493,7 @@ def main():
 
     print("\n== the number row where EasyKey does not type")
     number_row_stays(ROOT / "2.0.1" / "EasyKey.exe")
+    digits_at_sign_in_stay()
 
     print("\n== an update while EasyKey hangs")
     before = shell_ids()
@@ -472,7 +516,7 @@ def main():
     code = run(ROOT / "2.0.1" / "EasyKey-Setup.exe", "--uninstall", "--silent")
     check("exit code 0", code == 0, code)
     expect_absent()
-    check("the system account is as before", value(winreg.HKEY_USERS, SYSTEM_LAYOUTS, "0000042a") is None)
+    check("the system account is as before", system_vietnamese() == system_before, (system_before, system_vietnamese()))
     check("shell ended", wait_for(lambda: not shell_running()))
     check("start menu entry gone", not LINK.exists())
     check("administrator task gone", not admin_task())
