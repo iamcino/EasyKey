@@ -181,19 +181,16 @@ fn main() -> Result<(), slint::PlatformError> {
     let _hook_runtime = {
         use easykey2::hook::HookDriver;
         use easykey2::hook_win::HookRuntime;
-        use easykey2::selector::{LatchedPath, SelectorInputs};
+        use easykey2::selector::SelectorInputs;
         use std::sync::Arc;
-        let inputs = SelectorInputs {
-            tip_active: shell.ipc.tip_active(),
-            legacy_running: legacy_detection.running,
-            secure_desktop: false,
-        };
-        let mut latch = LatchedPath::new();
-        let _decision = latch.begin(inputs);
         let driver = HookDriver::new(&shell.settings.borrow());
         let runtime = Arc::new(HookRuntime::new(driver));
         runtime.refresh(&shell.settings.borrow());
-        runtime.set_legacy_hold(legacy_detection.running, latch.hook_enabled(inputs));
+        runtime.init_from_inputs(SelectorInputs {
+            tip_active: shell.ipc.tip_active(),
+            legacy_running: legacy_detection.running,
+            secure_desktop: false,
+        });
         easykey2::hook_win::install_for_shared(&runtime);
 
         // The switch keys (Alt+Z by default): the hook hands them to the
@@ -331,7 +328,15 @@ fn main() -> Result<(), slint::PlatformError> {
             };
             easykey2::focus_win::watch(moved, move |app| {
                 easykey2::hook_win::renew_hooks();
+                let sweep = std::time::Instant::now();
                 let (detection, other) = easykey2::legacy_guard::detect_keyboards();
+                let sweep_ms = sweep.elapsed().as_millis() as u64;
+                tracing::info!(
+                    legacy_running = detection.running,
+                    other_keyboard = ?other,
+                    sweep_ms,
+                    "Legacy guard sweep"
+                );
                 if shell.other_keyboard.replace(other) != other {
                     let settings = shell.settings.borrow();
                     if let (Some(name), true, Some(ui)) =
@@ -344,14 +349,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                 }
                 if shell.legacy_running.replace(detection.running) != detection.running {
-                    let inputs = SelectorInputs {
-                        tip_active: shell.ipc.tip_active(),
-                        legacy_running: detection.running,
-                        secure_desktop: false,
-                    };
-                    let mut latch = LatchedPath::new();
-                    latch.begin(inputs);
-                    runtime.set_legacy_hold(detection.running, latch.hook_enabled(inputs));
+                    runtime.set_legacy_hold(detection.running);
                     if let Some(tray) = tray_cell.borrow_mut().as_mut() {
                         tray.set_legacy_notice(detection.notice(), &shell.settings.borrow());
                     }
@@ -362,7 +360,6 @@ fn main() -> Result<(), slint::PlatformError> {
                         notice_window
                             .tell(&easykey2::legacy_running_text(&settings), notice_look(&ui));
                     }
-                    tracing::info!(legacy_running = detection.running, "Legacy guard changed");
                 }
                 let blocked = app.out_of_reach.then(|| app.key());
                 shell.app_in_front(app);
