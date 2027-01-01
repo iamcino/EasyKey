@@ -311,7 +311,7 @@ pub fn set_keyboard(enabled: bool) -> io::Result<()> {
         }
         return Ok(());
     }
-    remove_keyboards()?.finish()
+    remove_keyboards().finish()
 }
 
 /// Keep both preference values and Windows' sort order until UAC has
@@ -368,23 +368,22 @@ fn removal(listed: Vec<(String, String)>, away: &str) -> RemovedKeyboards {
     }
 }
 
-pub fn remove_keyboards() -> io::Result<RemovedKeyboards> {
+pub fn remove_keyboards() -> RemovedKeyboards {
     let away = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, PUT_AWAY).unwrap_or_default();
     let mut removed = removal(listed_keyboards(), &away);
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     removed.selected = selected_keyboard();
-    for name in &removed.brought_back {
-        if let Err(error) = install_keyboard(name, true) {
-            let _ = removed.restore();
-            return Err(error);
-        }
-    }
+    // One whose program is gone cannot come back, and must not keep the
+    // person from removing EasyKey.
+    removed
+        .brought_back
+        .retain(|name| install_keyboard(name, true).is_ok());
     // They may not be there, and then there is nothing to do.
     let _ = install_profile(LANGID_EN, OLD_PROFILE_EN, false);
     let _ = install_profile(LANGID_VI, OLD_PROFILE_VI, false);
     let _ = install_profile(LANGID_EN, PROFILE_EN, false);
     let _ = install_profile(LANGID_VI, PROFILE_VI, false);
-    Ok(removed)
+    removed
 }
 
 fn install_profile(language: u16, profile: u128, enabled: bool) -> io::Result<()> {

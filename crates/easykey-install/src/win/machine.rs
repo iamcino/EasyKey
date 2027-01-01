@@ -231,10 +231,15 @@ pub fn update(running: &str) -> Result<(), Failure> {
     if !manifest.is_newer_than(&running) {
         return Err(refused(format!("{} is not newer", manifest.version)));
     }
-    // Never consult the user's cache. A cancelled or crashed run may
-    // leave files behind, but no later run will use that directory.
+    // Never consult the user's cache. What a run that was cut short left
+    // goes now: the lock says that no other one is at work.
+    for entry in std::fs::read_dir(&staging).map_err(files)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(RUN) {
+            remove_tree(&entry.path());
+        }
+    }
     let id = unsafe { CoCreateGuid() }.map_err(|error| files(error.into()))?;
-    let folder = staging.join(format!("{id:?}"));
+    let folder = staging.join(format!("{RUN}{id:?}"));
     std::fs::create_dir(&folder).map_err(files)?;
     let done = package::download(&WinHttp, &Authenticode, &manifest, &folder)
         .map_err(|error| refused(format!("{error:?}")))
@@ -256,6 +261,9 @@ pub fn update(running: &str) -> Result<(), Failure> {
     remove_tree(&folder);
     done
 }
+
+/// Starts the name of the folder of one run of the update task.
+const RUN: &str = "run-";
 
 fn update_lock(staging: &Path) -> io::Result<std::fs::File> {
     std::fs::File::options()

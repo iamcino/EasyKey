@@ -262,12 +262,10 @@ mod app {
     fn remove(options: Options) -> Result<(), u32> {
         // The profile has to exist for Windows to drop it from the user's
         // list, so this goes first and comes back if the person says no.
-        let keyboards = user::remove_keyboards().map_err(|_| Failure::Unregistration as u32)?;
+        let keyboards = user::remove_keyboards();
         if let Err(code) = elevated(MACHINE_UNINSTALL) {
             if machine::registered_tip().is_some() {
-                keyboards
-                    .restore()
-                    .map_err(|_| Failure::Unregistration as u32)?;
+                let _ = keyboards.restore();
             }
             return Err(code);
         }
