@@ -722,10 +722,12 @@ impl HookRuntime {
         if is_injected_echo(extra_info, flags) {
             return false;
         }
+        part::start();
         if self.on_its_way.arrived() {
             tell_hook_thread(WM_SETTLE);
         }
         let swallowed = self.on_key(vk, scan, down);
+        part::done("rest");
         if down && !swallowed {
             self.on_its_way.let_go();
         }
@@ -761,6 +763,7 @@ impl HookRuntime {
             tell_chat(false);
             return false;
         }
+        part::done("chords");
         let swallowed = (chat.is_some() || self.reach() != Reach::Game) && self.type_key(vk, scan);
         if let Some(open) = chat {
             // After the key: Enter still ends the last word of the chat.
@@ -829,7 +832,9 @@ impl HookRuntime {
             self.reset_driver();
             return false;
         }
+        part::done("layout");
         self.observe_focus();
+        part::done("focus");
         let posts_to = takes_posted_keys(focused_control());
         // Password fields never compose: raw keys reach the host.
         let (raw, waiting, in_doubt) = if self.focus_is_password.load(Ordering::SeqCst) {
@@ -850,6 +855,7 @@ impl HookRuntime {
                     )
                 })
         };
+        part::done("password");
         if waiting && !raw && !in_doubt {
             tracing::info!("typing without an answer about the field");
         }
@@ -868,7 +874,9 @@ impl HookRuntime {
             self.reset_driver();
             return false;
         }
+        part::done("log");
         let key = translate_hook_key(vk, scan, true);
+        part::done("character");
         if self.chat.lock().is_ok_and(|mut chat| chat.in_command(key)) {
             self.reset_driver();
             return false;
@@ -894,6 +902,7 @@ impl HookRuntime {
             }
             Err(_) => return false,
         };
+        part::done("engine");
         if let Some(control) = posts_to {
             // Posted keys overtake real ones, so every key that types goes
             // the same way, also one that changes nothing before it.
@@ -922,6 +931,7 @@ impl HookRuntime {
             return false;
         }
         send_plan(&plan, self.is(Kind::Completes));
+        part::done("send");
         true
     }
 }
@@ -1219,6 +1229,35 @@ pub fn install_for_shared(runtime: &Arc<HookRuntime>) -> bool {
     thread.is_ok() && answer.recv().unwrap_or(false)
 }
 
+/// Which part of the work on a key took the longest, to tell where it waited.
+/// Only the thread of the hooks asks.
+mod part {
+    use std::cell::Cell;
+
+    thread_local! {
+        static LAST: Cell<u64> = const { Cell::new(0) };
+        static LONGEST: Cell<(&str, u64)> = const { Cell::new(("", 0)) };
+    }
+
+    pub fn start() {
+        LAST.set(super::now_ms());
+        LONGEST.set(("", 0));
+    }
+
+    /// The part `name` ends here.
+    pub fn done(name: &'static str) {
+        let now = super::now_ms();
+        let took = now.saturating_sub(LAST.replace(now));
+        if took > LONGEST.get().1 {
+            LONGEST.set((name, took));
+        }
+    }
+
+    pub fn longest() -> (&'static str, u64) {
+        LONGEST.get()
+    }
+}
+
 /// Windows gives a key to the app without its marks after about a second.
 const SLOW_KEY_MS: u32 = 200;
 const WM_RENEW: u32 = WM_APP + 1;
@@ -1273,7 +1312,8 @@ unsafe extern "system" fn low_level_proc(code: i32, wparam: WPARAM, lparam: LPAR
             if event.time != 0 && before < u32::MAX / 2 && before > SLOW_KEY_MS
                 || inside > u64::from(SLOW_KEY_MS)
             {
-                tracing::warn!(before, inside, "a key waited, in ms");
+                let (part, took) = part::longest();
+                tracing::warn!(before, inside, part, took, "a key waited, in ms");
             }
             swallow
         } else {
