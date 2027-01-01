@@ -597,7 +597,8 @@ and can be undone. Legacy itself is never changed:
   "Later". The menu of the icon has "Check for updates", which opens the panel
   to say how it went, and "Update to x.y.z" once there is one. It never opens
   a window by itself. A file that is not genuine is named there and cannot
-  be installed.
+  be installed. Only update information signed by a pinned certificate
+  can supply release notes or stop typing on a bad version.
 - **Glass:** the desktop shows, blurred, through Settings and the welcome
   window on Windows 11. They are solid without a graphics card and where
   transparency effects are off in Windows. The panel, "Convert text" and the

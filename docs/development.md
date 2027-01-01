@@ -54,7 +54,7 @@ python tools/package.py --cert <thumbprint> --dev
 1. Set `version` in `Cargo.toml`.
 2. Write what is new in `docs/release-notes.md`, the page on GitHub, and `docs/release.json`, the few lines the app shows.
 3. Push the tag `v<version>` from `main`. The workflow needs the secrets `EASYKEY_CERT_PFX`, a base64 `.pfx`, and `EASYKEY_CERT_PASSWORD`.
-4. Check the draft release: two installers, `easykey-update.json` and `SHA256SUMS.txt`. Then publish it. Nobody is offered the new version before that.
+4. Check that the draft has both installers, `easykey-update.json`, `easykey-update.json.sig` and `SHA256SUMS.txt`. Packaging signs the exact JSON bytes with the installer certificate and verifies the detached signature, including for `--dev`. Keep the pair together and do not edit the JSON after signing. Then publish it. Nobody is offered the new version before that.
 5. Once the release is copied to GitLab, the workflow `gitlab-links` gives the files there the addresses the updater asks for, and downloads them once. It needs the secret `GITLAB_TOKEN`, a project access token of `cino-group/easykey` with the `api` scope. By hand: `python3 tools/gitlab_links.py v<version>`.
 
 If a released version turns out bad, add it to `bad_versions` in `docs/release.json` and release a fixed one. The bad version then stops typing and offers the update.

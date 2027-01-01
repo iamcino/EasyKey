@@ -4,7 +4,7 @@
     python tools/package.py --cert <SHA-1 thumbprint in CurrentUser\\My> [--dev]
 
 Writes to dist/: one installer for x64 and one for ARM64 (with --dev only
-the one for this PC), SHA256SUMS.txt and easykey-update.json.
+the one for this PC), SHA256SUMS.txt and easykey-update.json with its detached signature.
 The signer's SHA-256 thumbprint is compiled into the shell, which then
 accepts updates from that certificate only. Release notes and bad versions
 come from docs/release.json. `--also-trust` adds the next
@@ -52,6 +52,33 @@ def certificate_sha256(cert):
         cert=cert,
     )
     return hashlib.sha256(base64.b64decode(raw)).hexdigest()
+
+
+def sign_manifest(path, cert):
+    signature = path.with_name(path.name + ".sig")
+    powershell(
+        r"""
+        $ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName System.Security
+        $cert = Get-Item Cert:\CurrentUser\My\$env:EK_cert
+        $signer = [Security.Cryptography.Pkcs.CmsSigner]::new($cert)
+        $signer.IncludeOption = 'EndCertOnly'
+        $signer.DigestAlgorithm = [Security.Cryptography.Oid]::new('2.16.840.1.101.3.4.2.1')
+        function Read-Manifest {
+            $content = [Security.Cryptography.Pkcs.ContentInfo]::new([IO.File]::ReadAllBytes($env:EK_path))
+            [Security.Cryptography.Pkcs.SignedCms]::new($content, $true)
+        }
+        $cms = Read-Manifest
+        $cms.ComputeSignature($signer, $true)
+        [IO.File]::WriteAllBytes($env:EK_signature, $cms.Encode())
+        $check = Read-Manifest
+        $check.Decode([IO.File]::ReadAllBytes($env:EK_signature))
+        $check.CheckSignature($true)
+        if ($check.SignerInfos[0].Certificate.Thumbprint -ne $cert.Thumbprint) { throw 'Wrong manifest signer' }
+        """,
+        path=path.resolve(), signature=signature.resolve(), cert=cert,
+    )
+    return signature
 
 
 def sign(path, cert, timestamp):
@@ -237,11 +264,12 @@ def main():
         json.dumps(manifest(version, installers, signer, info), indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    files.append((update, update.name))
+    signature = sign_manifest(update, args.cert)
+    files.extend([(update, update.name), (signature, signature.name)])
     sums = args.out / "SHA256SUMS.txt"
     # The program inside the installers may be EasyKey.exe; a release has no
     # such file of its own.
-    check_names(version, [file.name for file in [*installers.values(), update, sums]])
+    check_names(version, [file.name for file in [*installers.values(), update, signature, sums]])
     sums.write_text(
         "".join(f"{sha256(file)}  {name}\n" for file, name in files), encoding="utf-8"
     )
