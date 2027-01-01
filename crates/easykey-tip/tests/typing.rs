@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_EN_US, LANGID_VI_VN, PROFILE_EN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
@@ -593,6 +593,12 @@ fn visible_windows() -> Vec<HWND> {
     list
 }
 
+fn process_of(window: HWND) -> u32 {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    process
+}
+
 /// A click brings a window forward where Windows refuses a program that asks.
 fn click_into(window: HWND) {
     unsafe {
@@ -606,6 +612,14 @@ fn click_into(window: HWND) {
             SWP_SHOWWINDOW | SWP_NOACTIVATE,
         );
         pump(Duration::from_millis(300), &mut 0);
+        // A window of the machine itself may lie above ours all the same, as
+        // the console of its agent does, and would take every click.
+        let above = GetAncestor(WindowFromPoint(POINT { x: 200, y: 250 }), GA_ROOT);
+        if !above.is_invalid() && process_of(above) != process_of(window) {
+            println!("{:?} lies above, put away", title_of(above));
+            let _ = ShowWindowAsync(above, SW_MINIMIZE);
+            pump(Duration::from_millis(500), &mut 0);
+        }
         let _ = SetCursorPos(200, 250);
         mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
         mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
