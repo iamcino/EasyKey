@@ -18,18 +18,18 @@ fn main() {
         .with_library_paths(cino_ui::library_paths())
         .with_edition((1, 19));
     slint_build::compile_with_config("ui/setup.slint", config).unwrap();
-    write_package();
-    describe_file();
+    let version = std::env::var("EASYKEY_PACKAGE_VERSION")
+        .unwrap_or_else(|_| std::env::var("CARGO_PKG_VERSION").unwrap());
+    write_package(&version);
+    describe_file(&version);
 }
 
 /// `tools/package.py` builds and signs the shell and the text service, then
 /// builds this crate with `EASYKEY_PAYLOAD_DIR` set. Without it the result
 /// can uninstall but has nothing to install.
-fn write_package() {
+fn write_package(version: &str) {
     println!("cargo:rerun-if-env-changed=EASYKEY_PAYLOAD_DIR");
     println!("cargo:rerun-if-env-changed=EASYKEY_PACKAGE_VERSION");
-    let version = std::env::var("EASYKEY_PACKAGE_VERSION")
-        .unwrap_or_else(|_| std::env::var("CARGO_PKG_VERSION").unwrap());
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let package = match std::env::var_os("EASYKEY_PAYLOAD_DIR") {
         Some(dir) => {
@@ -69,12 +69,16 @@ fn write_package() {
 }
 
 /// The icon and the names that Windows shows for the file.
-fn describe_file() {
+fn describe_file(version: &str) {
     println!("cargo:rerun-if-changed=../../assets/easykey.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     winresource::WindowsResource::new()
+        // The updater can read the exact package version without running it.
+        .append_rc_content(&format!(
+            r#"EASYKEY_PACKAGE_VERSION RCDATA {{ "{version}" }}"#
+        ))
         .set_icon("../../assets/easykey.ico")
         .set("FileDescription", "EasyKey Setup")
         .set("ProductName", "EasyKey")

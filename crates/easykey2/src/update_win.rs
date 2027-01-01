@@ -10,14 +10,13 @@ use crate::settings::Settings;
 use crate::update_reason as reason;
 use crate::{NewVersion, SettingsWindow, ShellState};
 use easykey_install::manifest::{pinned_thumbprints, Manifest};
-use easykey_install::names::{QUIET_UPDATE_ARG, UPDATE_DIR};
-use easykey_install::package::{check, verify, Check, CheckError, PackageError, Update};
+use easykey_install::names::QUIET_UPDATE_ARG;
+use easykey_install::package::{check, Check, CheckError, PackageError, Update};
 use easykey_install::win::fetch::WinHttp;
-use easykey_install::win::signature::Authenticode;
+use easykey_install::win::signature::{verified_package, Authenticode};
 use easykey_install::win::{machine, user};
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::cell::{Cell, RefCell};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::rc::{Rc, Weak};
@@ -30,7 +29,6 @@ const AFTER_START: Duration = Duration::from_secs(20);
 /// how often it looks.
 const AWAY: Duration = Duration::from_secs(2 * 60);
 const LOOK_AGAIN: Duration = Duration::from_secs(20);
-const FILE_SHARE_READ: u32 = 1;
 
 const RUNNING: &str = env!("CARGO_PKG_VERSION");
 
@@ -186,15 +184,17 @@ impl Updater {
         self.status("Đang kiểm tra…", "Checking…");
         let running = RUNNING.parse().expect("the crate version is semver");
         std::thread::spawn(move || {
-            let result = package_dir().map_err(CheckError::Network).and_then(|dir| {
-                check(
-                    &WinHttp,
-                    &Authenticode,
-                    &pinned_thumbprints(),
-                    &running,
-                    &dir,
-                )
-            });
+            let result = user::update_cache()
+                .map_err(CheckError::Network)
+                .and_then(|dir| {
+                    check(
+                        &WinHttp,
+                        &Authenticode,
+                        &pinned_thumbprints(),
+                        &running,
+                        &dir,
+                    )
+                });
             on_updater(move |updater| updater.checked(result, asked));
         });
     }
@@ -390,22 +390,16 @@ impl Updater {
     fn install(&self, manifest: Manifest, path: PathBuf) {
         // Held until the installer ends: nobody can swap the file between
         // this last verification and its start.
-        let guard = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(&path);
         let version = manifest.version.to_string();
-        let genuine = match &guard {
-            Ok(_) => verify(&Authenticode, &manifest, &path),
-            Err(error) => Err(PackageError::Blocked(error.kind().into())),
+        let guard = match verified_package(&path, &manifest) {
+            Ok(file) => file,
+            Err(error) => {
+                log(format!("{version} was not started: {error:?}"));
+                let _ = std::fs::remove_file(&path);
+                self.report(&version, reason::of_package(&error, self.english()));
+                return;
+            }
         };
-        if let Err(error) = genuine {
-            log(format!("{version} was not started: {error:?}"));
-            drop(guard);
-            let _ = std::fs::remove_file(&path);
-            self.report(&version, reason::of_package(&error, self.english()));
-            return;
-        }
         let mut command = Command::new(&path);
         command.arg("--update");
         command.arg(if self.english() {
@@ -446,10 +440,6 @@ fn on_updater(act: impl FnOnce(&Updater) + Send + 'static) {
             act(&updater);
         }
     });
-}
-
-fn package_dir() -> std::io::Result<PathBuf> {
-    Ok(user::user_data_dir()?.join(UPDATE_DIR))
 }
 
 /// Since the last key or movement of the mouse.

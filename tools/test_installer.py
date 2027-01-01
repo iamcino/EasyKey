@@ -30,6 +30,7 @@ HKLM, HKCU = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
 
 PROGRAMS = Path(os.environ["ProgramFiles"])
 ROOT = PROGRAMS / "EasyKey"
+LOG = ROOT / "update.log"
 ASIDE = PROGRAMS / "EasyKey.old"
 DATA = Path(os.environ["LOCALAPPDATA"]) / "EasyKey"
 LINK = Path(os.environ["ProgramData"]) / r"Microsoft\Windows\Start Menu\Programs\EasyKey.lnk"
@@ -357,7 +358,7 @@ def expect_installed(version):
     folder = ROOT / version
     check(f"{version}: class points at this version", value(HKLM, SERVER) == str(folder / "easykey-tip.dll"), value(HKLM, SERVER))
     check(f"{version}: uninstall entry", value(HKLM, UNINSTALL, "DisplayVersion") == version, value(HKLM, UNINSTALL, "DisplayVersion"))
-    check(f"{version}: only this version's folder", sorted(p.name for p in ROOT.iterdir()) == [version], os.listdir(ROOT))
+    check(f"{version}: only this version's folder", sorted(p.name for p in ROOT.iterdir() if p != LOG) == [version], os.listdir(ROOT))
     check(f"{version}: 32-bit apps get theirs", value(HKLM, SERVER32) == str(folder / "easykey-tip32.dll"), value(HKLM, SERVER32))
     for language, profile in PROFILES.items():
         name, icon = (value(HKLM, rf"{CTF}\LanguageProfile\{profile}", name) for name in ("Description", "IconFile"))
@@ -403,6 +404,7 @@ def main():
     code = run(first, "--silent")
     check("exit code 0", code == 0, code)
     expect_installed("2.0.0")
+    check("the approved installer was stored", (ROOT / "2.0.0" / "EasyKey-Setup.exe").read_bytes() == first.read_bytes())
     check("start menu entry", LINK.exists())
     check("shell started", wait_for(shell_running))
     listed = mentions(HKCU, r"Control Panel\International\User Profile", CLSID) + mentions(HKCU, r"Software\Microsoft\CTF", CLSID)
@@ -501,14 +503,14 @@ def main():
     check("exit code 0", run(second, "--silent") == 0)
     after = shell_ids()
     check("another shell runs in its place", len(after) == 1 and after != before, (before, after))
-    log = (DATA / "update.log").read_text(encoding="utf-8")
+    log = LOG.read_text(encoding="utf-8")
     check("the log tells it", "hangs was ended" in log and "installation finished" in log, log)
 
     print("\n== an update that fails keeps the version in use")
     check("exit code says registration", run(broken, "--silent", "--no-start") == 4)
     expect_installed("2.0.1")
     check("the shell still runs", shell_running())
-    check("the log has the reason", "Registration" in (DATA / "update.log").read_text(encoding="utf-8"))
+    check("the log has the reason", "Registration" in LOG.read_text(encoding="utf-8"))
 
     print("\n== uninstall")
     DATA.mkdir(exist_ok=True)

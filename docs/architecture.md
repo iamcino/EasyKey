@@ -258,13 +258,17 @@ command line), `tools/package.py` (build and sign).
 - The C runtime is inside every file: a new PC may not have it.
 - Two processes. The one the person starts does the per-user steps, so
   they reach the right account when someone else's password approved the
-  prompt. It starts itself elevated for the per-machine steps.
+  prompt. It holds its own file open across the install prompt. The
+  elevated installer compares a read-only mapping of the file it opened
+  with its running image (NtAreMappedFilesTheSame), then copies from that
+  handle. This also works for a development build without a signature.
 - The window has the Classic look all year and asks for no theme. The
   processor draws it, so no graphics driver can stop an installation.
 - Elevated: versioned dir → COM, TSF profiles and categories through
   `regsvr32` → check from a new process → Start menu → older versions
-  removed → Uninstall entry last. When registration fails, the version
-  that was installed before is registered again, or nothing is left.
+  removed → Uninstall entry last. When registration fails, setup tries to
+  register the previous keyboard again, even on a same-version reinstall.
+  Only a first install without a previous keyboard removes registration.
 - Per-user: `InstallLayoutOrTip` for the vi-VN profile, and once for the
   en-US profile where the user has that language, Run value, and the offer
   to remove Legacy's Run value (off unless ticked).
@@ -285,7 +289,11 @@ command line), `tools/package.py` (build and sign).
   start, and keeps the Run value on its own version's folder.
 - A file a host still holds is moved to `EasyKey.old` and listed for
   deletion at restart. Its old path is free at once.
-- Uninstall removes the Uninstall entry first, then reverses every step.
+- The user's keyboards must be removed before machine unregistration.
+  Setup remembers which profiles were present and selected and keeps the
+  user's preferences until the prompt succeeds. On cancellation it puts
+  those profiles back and hides only keyboards it just brought back.
+  Machine uninstall removes the Uninstall entry first, then reverses every step.
   Settings, shortcuts and own words are removed only when the person ticks
   that box.
 - Uninstall never touches Legacy state.
@@ -325,23 +333,30 @@ command line), `tools/package.py` (build and sign).
   rights once: the setup program registers a scheduled task
   `EasyKey update <user SID>` that starts the installed setup program with
   the user's highest rights. The task takes no arguments. It reads the
-  manifest itself, accepts only a newer version, and verifies the package in
-  a folder under Program Files before running it, so a program without
-  rights can use the task only to bring the newest EasyKey. The shell
+  manifest itself and accepts only a newer version. The task ignores a
+  second start. An exclusive lock under Program Files also covers other
+  users' tasks. Each run downloads into a new folder there, without using
+  the user's cache. Only verified downloads get the final file name.
+  The task verifies again with a handle that denies writing and deletion,
+  held until the child exits. The shell
   starts it after two minutes without a key or the mouse, with no window
   of its own open and no full-screen app. A version that did not install is
   offered as usual. Switching off leaves the task, so switching on again
   asks nothing; uninstalling deletes it.
 - Verifies sha256 and the signer. `WinVerifyTrust` answers "untrusted
   root" for an intact file with the house certificate; the signer's
-  SHA-256 thumbprint must then be one compiled into the shell. On
+  SHA-256 thumbprint must then be one compiled into the shell and setup.
+  The signed setup resource EASYKEY_PACKAGE_VERSION must equal the manifest
+  version. The manifest itself is unsigned. On
   mismatch: delete the file, try the other host, then show why and change
   nothing.
 - After the installation the setup program asks the old shell to quit, ends it
   if it hangs (only `<install folder>\<version>\EasyKey.exe` of this
   session), starts the new one and waits until it is there.
-- `%LOCALAPPDATA%\EasyKey\update.log` has a line for each step that counts,
-  256 KB at most.
+- The shell and setup log to `%LOCALAPPDATA%\EasyKey\update.log`.
+  Elevated processes use `%ProgramFiles%\EasyKey\update.log` instead, and
+  the elevated shell caches downloads under Program Files too. Each log
+  is limited to 256 KB. The caller reports the task's result to the user.
 - If `bad_versions` contains the running version: set `PassThrough=1`,
   stop the hook too, and prompt for the update. The next version, or a
   manifest that no longer lists this one, clears it.
