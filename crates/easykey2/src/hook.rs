@@ -558,7 +558,9 @@ impl HookDriver {
     fn catch_up(&mut self, held: Held, edit: &Edit) -> OutputPlan {
         let mut plan = OutputPlan::from_edit(edit);
         let mut text = self.engine.before_caret(usize::MAX);
-        while let [rest @ .., '\r' | '\t'] = text {
+        // This key itself goes to the app as a tap. A line break from before
+        // stands there already.
+        if let (Some(_), [rest @ .., _]) = (plan.tap_vk, text) {
             text = rest;
         }
         let shown = [held.before, held.keys].concat();
@@ -804,6 +806,7 @@ mod tests {
             ("xin ", "ddx<", "i ", "xin \u{111}i "),
             ("tieengs", " ", "nhes ", "ti\u{1ebf}ng nh\u{e9} "),
             ("tieengs", "", "", "ti\u{1ebf}ng"),
+            ("a\n", "dd", "\n", "a\n\u{111}\n"),
         ] {
             let key = |c| match c {
                 '<' => HookKey::Back,
@@ -841,6 +844,16 @@ mod tests {
             }
             assert_eq!(app, expected, "{before:?} {during:?} {after:?}");
         }
+    }
+
+    #[test]
+    fn a_line_break_from_before_stays_where_it_is() {
+        let mut driver = HookDriver::new(&telex_settings());
+        feed_text(&mut driver, "a");
+        driver.feed(HookKey::Enter);
+        driver.hold(HookKey::Char('d'), true);
+        let (_edit, plan) = driver.feed(HookKey::Back);
+        assert_eq!((plan.backspaces, plan.text.as_str()), (1, ""));
     }
 
     #[test]
