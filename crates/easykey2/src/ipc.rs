@@ -696,12 +696,12 @@ mod win {
     /// reports until it disconnects.
     fn connection(shared: Arc<Shared>, handle: HANDLE, peer: Peer) {
         let closed = Arc::new(AtomicBool::new(false));
-        {
+        let writer = {
             let shared = shared.clone();
             let closed = closed.clone();
             let handle_addr = handle as usize;
-            std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed, peer));
-        }
+            std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed, peer))
+        };
 
         // A sandbox speaks for itself only, whatever it says.
         let sandbox = (peer == Peer::Sandbox).then(|| {
@@ -744,12 +744,18 @@ mod win {
         if let Some(pid) = host {
             shared.change_owners(|owners| owners.forget(pid));
         }
-        closed.store(true, Ordering::SeqCst);
-        shared.changed.notify_all();
-        unsafe {
-            DisconnectNamedPipe(handle);
-            CloseHandle(handle);
+        {
+            // The writer looks at this and then waits, in one hold of the
+            // lock: without it here, it could miss the call.
+            let _state = shared.state.lock();
+            closed.store(true, Ordering::SeqCst);
         }
+        shared.changed.notify_all();
+        // Ends a write that the TIP does not read. Only then is nobody left
+        // who uses the handle: Windows may give its number to another file.
+        unsafe { DisconnectNamedPipe(handle) };
+        let _ = writer.join();
+        unsafe { CloseHandle(handle) };
     }
 
     fn writer(shared: Arc<Shared>, handle: HANDLE, closed: Arc<AtomicBool>, peer: Peer) {
@@ -810,8 +816,6 @@ mod win {
         }
         // Write side is dead: disconnect so the reader thread's
         // blocking read fails instead of leaking the connection.
-        closed.store(true, Ordering::SeqCst);
-        shared.changed.notify_all();
         unsafe { DisconnectNamedPipe(handle) };
     }
 }
@@ -1039,31 +1043,81 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    fn windows_pipe_roundtrip() {
-        use std::io::{BufRead, BufReader, Write};
+    fn test_pipe_name() -> String {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let name = format!(r"\\.\pipe\EasyKey2.test-{}-{unique}", std::process::id());
-        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        format!(r"\\.\pipe\EasyKey2.test-{}-{unique}", std::process::id())
+    }
 
-        // The server thread creates the first instance asynchronously.
+    /// The server makes the pipe in a thread of its own.
+    #[cfg(windows)]
+    fn connect(name: &str) -> std::fs::File {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut file = loop {
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&name)
-            {
-                Ok(file) => break file,
+        loop {
+            match std::fs::OpenOptions::new().read(true).write(true).open(name) {
+                Ok(file) => return file,
                 Err(_) if std::time::Instant::now() < deadline => {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 Err(err) => panic!("connect to test pipe {name}: {err}"),
             }
+        }
+    }
+
+    /// Nobody may be left with the handle of a connection that is over,
+    /// neither a writer that sleeps nor one that the TIP does not read.
+    #[cfg(windows)]
+    #[test]
+    fn a_connection_ends_with_its_writer() {
+        use std::io::Write;
+        let name = test_pipe_name();
+        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        // This test and the two servers.
+        const IDLE: usize = 3;
+        let wait_for = |users| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while Arc::strong_count(&ipc.shared) != users {
+                assert!(std::time::Instant::now() < deadline, "not {users} users");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
         };
+        for _ in 0..50 {
+            let file = connect(&name);
+            wait_for(IDLE + 2);
+            drop(file);
+            wait_for(IDLE);
+        }
+
+        // More than the pipe holds, to a TIP that never reads.
+        let replacement = "a".repeat(300 * 1024);
+        ipc.publish_settings(Settings {
+            shortcuts_enabled: true,
+            shortcuts: vec![crate::settings::ShortcutEntry {
+                trigger: "ko".into(),
+                replacement,
+            }],
+            ..Settings::default()
+        })
+        .unwrap();
+        let mut file = connect(&name);
+        wait_for(IDLE + 2);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // No line is that long: the shell hangs up.
+        let _ = file.write_all(&[b'a'; 80 * 1024]);
+        wait_for(IDLE);
+        drop(file);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_pipe_roundtrip() {
+        use std::io::{BufRead, BufReader, Write};
+        let name = test_pipe_name();
+        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+
+        let mut file = connect(&name);
         let mut reader = BufReader::new(file.try_clone().unwrap());
 
         // Snapshot on connect: default Vietnamese/telex.
@@ -1148,19 +1202,7 @@ mod tests {
         ipc.on_restored(move |word| {
             let _ = sender.send(word);
         });
-        let mut short = loop {
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&name)
-            {
-                Ok(file) => break file,
-                Err(_) if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                Err(err) => panic!("second connection to {name}: {err}"),
-            }
-        };
+        let mut short = connect(&name);
         writeln!(
             short,
             r#"{{"type":"word_restored","schema_version":"1.3.0","word":"banr"}}"#
