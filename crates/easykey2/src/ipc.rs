@@ -75,7 +75,7 @@ pub trait IpcClient {
 }
 
 type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
-type FocusHandler = Box<dyn Fn(Option<bool>) + Send + Sync>;
+type FocusHandler = Box<dyn Fn(Option<bool>, /* left out */ &[u32]) + Send + Sync>;
 
 /// One `tip_focus` line: thread `tid` of process `pid` gained or lost the
 /// focus of a text the TIP can write to. Each comes on a connection of its
@@ -96,6 +96,12 @@ struct TipOwners {
     /// A TIP has reported at least once: "no" is an answer from then on.
     heard: bool,
     threads: HashMap<(u32, u32), TipFocus>,
+    /// Threads that hang behind another app, and so cannot say that they
+    /// lost the focus. What they said last is kept: a TIP reports only news,
+    /// and may have none when its app wakes up in front.
+    stuck: HashSet<(u32, u32)>,
+    /// Counts the looks at which app is in front.
+    looks: u64,
     /// Processes heard on the pipe for sandboxes...
     sandboxed: HashSet<u32>,
     /// ...where the hook types all the same.
@@ -103,12 +109,53 @@ struct TipOwners {
 }
 
 impl TipOwners {
-    fn note(&mut self, focus: TipFocus) {
+    /// Was it news?
+    fn note(&mut self, focus: TipFocus) -> bool {
         self.heard = true;
         let thread = (focus.pid, focus.tid);
         let last = self.threads.entry(thread).or_insert(focus);
-        if focus.seq >= last.seq {
+        let news = focus.seq >= last.seq;
+        if news {
             *last = focus;
+            // It works again. A "yes" alone may be an old one, and counts
+            // when its app is in front.
+            if !focus.owns {
+                self.stuck.remove(&thread);
+            }
+        }
+        news
+    }
+
+    /// Those that hang count again where they are in front, and everywhere
+    /// while nobody can tell what is (`None`): letters typed twice are worse
+    /// than marks that are missing.
+    fn resume(&mut self, front: Option<&[u32]>) {
+        self.stuck
+            .retain(|thread| front.is_some_and(|front| !front.contains(&thread.0)));
+    }
+
+    /// Owners that are not in front: on their way to say so, or hung.
+    fn behind(&self, front: Option<&[u32]>) -> Vec<TipFocus> {
+        let Some(front) = front else {
+            return Vec::new();
+        };
+        let owning = self.threads.values().filter(|focus| focus.owns);
+        owning
+            .filter(|focus| !front.contains(&focus.pid))
+            .filter(|focus| !self.stuck.contains(&(focus.pid, focus.tid)))
+            .copied()
+            .collect()
+    }
+
+    /// `focus` gave no answer after look number `look`. Leave it out, unless
+    /// it spoke or another app came to the front since.
+    fn leave_out(&mut self, focus: TipFocus, look: u64, front: Option<&[u32]>) {
+        let thread = (focus.pid, focus.tid);
+        if self.looks == look
+            && self.threads.get(&thread) == Some(&focus)
+            && front.is_some_and(|front| !front.contains(&focus.pid))
+        {
+            self.stuck.insert(thread);
         }
     }
 
@@ -116,14 +163,23 @@ impl TipOwners {
     /// again.
     fn forget(&mut self, pid: u32) {
         self.threads.retain(|thread, _| thread.0 != pid);
+        self.stuck.retain(|thread| thread.0 != pid);
         self.sandboxed.remove(&pid);
     }
 
     fn pids(&self) -> impl Iterator<Item = u32> + '_ {
         let owning = self.threads.values().filter(|focus| focus.owns);
         owning
+            .filter(|focus| !self.stuck.contains(&(focus.pid, focus.tid)))
             .map(|focus| focus.pid)
             .filter(|pid| !self.sandboxes_stand_aside || !self.sandboxed.contains(pid))
+    }
+
+    /// Processes that would be owners, but hang.
+    fn left_out(&self) -> Vec<u32> {
+        let pids = self.stuck.iter().map(|thread| thread.0);
+        pids.filter(|pid| !self.sandboxes_stand_aside || !self.sandboxed.contains(pid))
+            .collect()
     }
 
     /// `None` while no TIP has said anything.
@@ -164,6 +220,43 @@ impl Shared {
         }
     }
 
+    /// A TIP spoke, in a sandbox or not. `front` names the processes in front.
+    fn hear(&self, focus: TipFocus, sandboxed: bool, front: impl FnOnce() -> Option<Vec<u32>>) {
+        let thread = (focus.pid, focus.tid);
+        let stuck = self
+            .tip_owners
+            .lock()
+            .is_ok_and(|owners| owners.stuck.contains(&thread));
+        // A part of the window in front may get the focus with no other
+        // window coming to the front.
+        let in_front =
+            stuck && focus.owns && front().is_none_or(|front| front.contains(&focus.pid));
+        self.change_owners(|owners| {
+            if sandboxed {
+                owners.sandboxed.insert(focus.pid);
+            }
+            if owners.note(focus) && in_front {
+                owners.stuck.remove(&thread);
+            }
+        });
+    }
+
+    /// Ask `behind` for an answer, which may take a while.
+    fn leave_out_hung(
+        &self,
+        behind: Vec<TipFocus>,
+        look: u64,
+        front: impl Fn() -> Option<Vec<u32>>,
+        hung: impl Fn(u32, u32) -> bool,
+    ) {
+        for focus in behind {
+            if hung(focus.pid, focus.tid) {
+                let front = front();
+                self.change_owners(|owners| owners.leave_out(focus, look, front.as_deref()));
+            }
+        }
+    }
+
     fn change_owners(&self, change: impl FnOnce(&mut TipOwners)) {
         // The handler runs inside the lock: two reports at once must not
         // leave the older answer behind.
@@ -173,7 +266,7 @@ impl Shared {
         change(&mut owners);
         if let Ok(handler) = self.on_tip_focus.lock() {
             if let Some(handler) = handler.as_ref() {
-                handler(owners.active());
+                handler(owners.active(), &owners.left_out());
             }
         }
     }
@@ -274,6 +367,42 @@ impl ShellIpc {
             .is_ok_and(|owners| owners.pids().any(|owner| owner == pid))
     }
 
+    /// Another window came to the front, just now or (`settled`) a moment
+    /// ago. An app that hangs cannot say that it lost the focus; the hook
+    /// must not stand aside for it elsewhere.
+    ///
+    /// `front` names the processes in front and must be quick; `hung` may
+    /// take its time over a process and a thread of it.
+    pub fn front_moved(
+        &self,
+        settled: bool,
+        front: fn() -> Option<Vec<u32>>,
+        hung: fn(u32, u32) -> bool,
+    ) {
+        let here = front();
+        let here = here.as_deref();
+        let (any_stuck, behind, look) = {
+            let Ok(mut owners) = self.shared.tip_owners.lock() else {
+                return;
+            };
+            owners.looks += 1;
+            // Most say within a moment that they lost the focus.
+            let behind = if settled {
+                owners.behind(here)
+            } else {
+                Vec::new()
+            };
+            (!owners.stuck.is_empty(), behind, owners.looks)
+        };
+        if any_stuck {
+            self.shared.change_owners(|owners| owners.resume(here));
+        }
+        if !behind.is_empty() {
+            let shared = self.shared.clone();
+            std::thread::spawn(move || shared.leave_out_hung(behind, look, front, hung));
+        }
+    }
+
     /// Is EasyKey the keyboard chosen for thread `tid`? `None` where no TIP
     /// has said.
     pub fn is_chosen(&self, tid: u32) -> Option<bool> {
@@ -282,9 +411,10 @@ impl ShellIpc {
         Some(focus.chosen)
     }
 
-    /// `handler` runs on a pipe thread and must not call back into the
-    /// owner queries.
-    pub fn on_tip_focus(&self, handler: impl Fn(Option<bool>) + Send + Sync + 'static) {
+    /// `handler` runs on any thread and must not call back into the
+    /// owner queries. It hears [`ShellIpc::tip_active`] and which processes
+    /// are left out of that because they hung.
+    pub fn on_tip_focus(&self, handler: impl Fn(Option<bool>, &[u32]) + Send + Sync + 'static) {
         if let Ok(mut slot) = self.shared.on_tip_focus.lock() {
             *slot = Some(Box::new(handler));
         }
@@ -736,13 +866,9 @@ mod win {
                 if let Some(pid) = parse_tip_activation(line.trim()) {
                     host = Some(sandbox.unwrap_or(pid));
                 } else if let Some(mut focus) = parse_tip_focus(line.trim()) {
-                    shared.change_owners(|owners| {
-                        if let Some(pid) = sandbox {
-                            focus.pid = pid;
-                            owners.sandboxed.insert(pid);
-                        }
-                        owners.note(focus);
-                    });
+                    focus.pid = sandbox.unwrap_or(focus.pid);
+                    let front = crate::focus_win::processes_in_front;
+                    shared.hear(focus, sandbox.is_some(), front);
                 } else if sandbox.is_some() {
                     // Nothing else is taken from there.
                 } else if let Some(word) = parse_word_restored(line.trim()) {
@@ -999,6 +1125,150 @@ mod tests {
         assert_eq!(owners.active(), Some(false));
     }
 
+    /// App 10 has the focus of a text and then app 20, without a TIP, comes
+    /// to the front. Gives the answer to "is there a TIP that types?".
+    fn after_a_look(ipc: &ShellIpc, front: &[u32], hung: bool) -> Option<bool> {
+        let (behind, look) = {
+            let mut owners = ipc.shared.tip_owners.lock().unwrap();
+            owners.looks += 1;
+            owners.resume(Some(front));
+            (owners.behind(Some(front)), owners.looks)
+        };
+        let front = || Some(front.to_vec());
+        ipc.shared
+            .leave_out_hung(behind, look, front, |pid, _| hung && pid == 10);
+        ipc.tip_active()
+    }
+
+    /// While app 20 is in front.
+    fn report(ipc: &ShellIpc, pid: u32, seq: u64, owns: bool) {
+        report_in(ipc, &[20], pid, seq, owns);
+    }
+
+    fn report_in(ipc: &ShellIpc, front: &[u32], pid: u32, seq: u64, owns: bool) {
+        let focus = TipFocus {
+            pid,
+            tid: pid + 1,
+            seq,
+            owns,
+            chosen: true,
+        };
+        ipc.shared.hear(focus, false, || Some(front.to_vec()));
+    }
+
+    #[test]
+    fn the_hook_types_when_the_owner_hangs_behind_another_app() {
+        let ipc = ShellIpc::detached(Settings::default());
+        report(&ipc, 10, 1, true);
+        assert_eq!(after_a_look(&ipc, &[10], true), Some(true), "in front");
+        assert_eq!(after_a_look(&ipc, &[20], false), Some(true), "answers");
+        assert_eq!(after_a_look(&ipc, &[20], true), Some(false), "hangs");
+        assert!(!ipc.tip_owns(10));
+        assert_eq!(ipc.is_chosen(11), Some(true));
+        // Another TIP is an owner as ever.
+        report(&ipc, 20, 1, true);
+        assert_eq!(after_a_look(&ipc, &[20], true), Some(true));
+        assert!(ipc.tip_owns(20) && !ipc.tip_owns(10));
+    }
+
+    #[test]
+    fn an_app_that_hung_is_an_owner_again_in_front() {
+        let hung = || {
+            let ipc = ShellIpc::detached(Settings::default());
+            report(&ipc, 10, 1, true);
+            assert_eq!(after_a_look(&ipc, &[20], true), Some(false));
+            ipc
+        };
+        // It has no news, or still hangs: what it said last counts.
+        assert_eq!(after_a_look(&hung(), &[10], false), Some(true));
+        assert_eq!(after_a_look(&hung(), &[10], true), Some(true));
+        // Nobody can tell what is in front.
+        let ipc = hung();
+        ipc.front_moved(true, || None, |_, _| panic!("nobody to ask"));
+        assert_eq!(ipc.tip_active(), Some(true));
+        // It wakes up behind: an old "yes" takes nothing from the app in front.
+        let ipc = hung();
+        report(&ipc, 10, 2, true);
+        assert_eq!(ipc.tip_active(), Some(false));
+        report(&ipc, 10, 3, false);
+        assert_eq!(ipc.tip_active(), Some(false));
+        // Later it gets the focus like any other, even before Windows says
+        // that it is in front.
+        report(&ipc, 10, 4, true);
+        assert_eq!(ipc.tip_active(), Some(true));
+    }
+
+    #[test]
+    fn a_part_of_the_window_in_front_is_an_owner_again_with_a_new_yes() {
+        let ipc = ShellIpc::detached(Settings::default());
+        let (sender, heard) = std::sync::mpsc::channel();
+        ipc.on_tip_focus(move |tip, left_out| {
+            let _ = sender.send((tip, left_out.to_vec()));
+        });
+        let last = || heard.try_iter().last().unwrap();
+        report(&ipc, 10, 5, true);
+        assert_eq!(after_a_look(&ipc, &[20], true), Some(false));
+        assert_eq!(last(), (Some(false), vec![10]), "the hook knows of it");
+        // Process 10 shows a page inside 20. A line that was overtaken is no
+        // news.
+        report_in(&ipc, &[20, 10], 10, 4, true);
+        assert_eq!(last(), (Some(false), vec![10]));
+        report_in(&ipc, &[20, 10], 10, 6, true);
+        assert_eq!(last(), (Some(true), vec![]));
+        // In a sandbox where the hook types all the same it is not left out.
+        assert_eq!(after_a_look(&ipc, &[20], true), Some(false));
+        ipc.shared.change_owners(|owners| {
+            owners.sandboxed.insert(10);
+            owners.sandboxes_stand_aside = true;
+        });
+        assert_eq!(last(), (Some(false), vec![]));
+    }
+
+    #[test]
+    fn an_answer_that_comes_too_late_changes_nothing() {
+        let ipc = ShellIpc::detached(Settings::default());
+        report(&ipc, 10, 1, true);
+        let ask = |front: fn() -> Option<Vec<u32>>, meanwhile: &dyn Fn()| {
+            let (behind, look) = {
+                let owners = ipc.shared.tip_owners.lock().unwrap();
+                (owners.behind(Some(&[20])), owners.looks)
+            };
+            assert_eq!(behind.len(), 1);
+            ipc.shared.leave_out_hung(behind, look, front, |_, _| {
+                meanwhile();
+                true
+            });
+            ipc.tip_active()
+        };
+        // The person is back in it, and Windows has said so or not yet.
+        let back = || ipc.front_moved(false, || Some(vec![10]), |_, _| true);
+        assert_eq!(ask(|| Some(vec![20]), &back), Some(true));
+        assert_eq!(ask(|| Some(vec![10]), &|| ()), Some(true));
+        // It spoke after all.
+        let speak = || report(&ipc, 10, 2, true);
+        assert_eq!(ask(|| Some(vec![20]), &speak), Some(true));
+        assert_eq!(ask(|| Some(vec![20]), &|| ()), Some(false));
+    }
+
+    #[test]
+    fn only_a_settled_look_asks_and_never_on_the_thread_of_the_caller() {
+        let ipc = ShellIpc::detached(Settings::default());
+        report(&ipc, 10, 1, true);
+        let (sender, active) = std::sync::mpsc::channel();
+        ipc.on_tip_focus(move |tip, _| {
+            let _ = sender.send((tip, std::thread::current().id()));
+        });
+        let front = || Some(vec![20]);
+        ipc.front_moved(false, front, |_, _| panic!("too early"));
+        assert!(active.try_recv().is_err());
+        ipc.front_moved(true, front, |pid, tid| (pid, tid) == (10, 11));
+        let (tip, thread) = active
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(tip, Some(false));
+        assert_ne!(thread, std::thread::current().id());
+    }
+
     #[test]
     fn the_way_shown_follows_the_keyboard_but_not_a_look_at_settings() {
         let shell =
@@ -1012,7 +1282,7 @@ mod tests {
                 owns,
                 chosen: true,
             };
-            shell.ipc.shared.change_owners(|owners| owners.note(focus));
+            shell.ipc.shared.hear(focus, false, || None);
         };
         shell.app_in_front(crate::apps::FrontApp {
             path: r"C:\Windows\notepad.exe".into(),
@@ -1308,7 +1578,7 @@ mod tests {
 
         // The host goes away without a word.
         let (sender, active) = std::sync::mpsc::channel();
-        ipc.on_tip_focus(move |tip| {
+        ipc.on_tip_focus(move |tip, _| {
             let _ = sender.send(tip);
         });
         drop((reader, file));
