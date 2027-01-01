@@ -45,3 +45,36 @@ jobs:
         run: |
           $title = "EasyKey " + $env:GITHUB_REF_NAME.TrimStart("v")
           gh release create $env:GITHUB_REF_NAME --draft --verify-tag --title $title --notes-file docs/release-notes.md (Get-ChildItem dist).FullName
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: dist
+          retention-days: 1
+  test-released-update:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: ${{ runner.temp }}\new
+      - name: Download latest published installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $release = gh release view --json tagName,assets | ConvertFrom-Json
+          $asset = $release.assets | Where-Object { $_.name -match '^EasyKey-Setup-[0-9].*\.exe$' -and $_.name -notlike '*-arm64.exe' } | Select-Object -First 1
+          if (-not $asset) { throw "No x64 installer in latest published release $($release.tagName)" }
+          $dir = Join-Path $env:RUNNER_TEMP "old"
+          $null = New-Item -ItemType Directory -Force $dir
+          gh release download $release.tagName --pattern $asset.name --dir $dir
+          "OLD_INSTALLER=$(Join-Path $dir $asset.name)" >> $env:GITHUB_ENV
+      - name: Update from latest published release
+        run: python tools/test_released_update.py "$env:OLD_INSTALLER" "${{ runner.temp }}\new"
