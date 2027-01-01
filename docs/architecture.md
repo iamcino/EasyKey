@@ -314,7 +314,9 @@ command line), `tools/package.py` (build and sign).
   LZMA2. It brings its own decompressor (`packed.rs`), so installing needs no
   compression API of Windows; a damaged file has an error of its own.
 - Build → self-sign every PE with the pinned house identity →
-  `SHA256SUMS.txt` → manifest.
+  write `easykey-update.json` → sign its exact bytes with the same certificate
+  → verify `easykey-update.json.sig` → include both in `SHA256SUMS.txt`.
+  The signature is detached CMS (SHA-256). The JSON stays unchanged for 2.2.1.
 - The manifest has its own file name (never `version.json`), and the
   installer asset is never named `EasyKey.exe` (R-UPD-6, R-NAME-4).
 - The manifest carries `{version, url, sha256, size, signer_thumbprint,
@@ -330,7 +332,14 @@ command line), `tools/package.py` (build and sign).
 
 ### 11.2 Updater
 - Polls the manifest 20 s after startup and every 6 h, on GitHub and on
-  GitLab. The newer answer counts, as a host can be behind. After a failure
+  GitLab. Both the shell and the elevated task fetch the JSON and signature
+  from the same host (64 KiB each). Before parsing any fields, including notes
+  and `bad_versions`, Crypt32 verifies the signature and EasyKey checks the
+  signer’s SHA-256 certificate thumbprint against its compiled pins. No chain
+  trust is needed. A mismatch gets one fresh pair in case publication fell
+  between requests. Only verified answers count and the newest wins. Replay
+  can hide an update or restore old instructions if no newer answer arrives.
+  After a failure
   it looks again in 1, 5 and 30 minutes.
 - A package that is missing, broken or not genuine on one host is fetched from
   the other; a lost connection gets three rounds.
@@ -355,7 +364,7 @@ command line), `tools/package.py` (build and sign).
   root" for an intact file with the house certificate; the signer's
   SHA-256 thumbprint must then be one compiled into the shell and setup.
   The signed setup resource EASYKEY_PACKAGE_VERSION must equal the manifest
-  version. The manifest itself is unsigned. On
+  version. On
   mismatch: delete the file, try the other host, then show why and change
   nothing.
 - After the installation the setup program asks the old shell to quit, ends it

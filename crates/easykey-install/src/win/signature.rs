@@ -11,7 +11,9 @@ use std::path::Path;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{FreeLibrary, CERT_E_UNTRUSTEDROOT, HWND};
 use windows::Win32::Security::Cryptography::{
-    CertGetCertificateContextProperty, CERT_SHA256_HASH_PROP_ID,
+    CertFreeCertificateContext, CertGetCertificateContextProperty,
+    CryptVerifyDetachedMessageSignature, CERT_CONTEXT, CERT_SHA256_HASH_PROP_ID,
+    CRYPT_VERIFY_MESSAGE_PARA, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
 };
 use windows::Win32::Security::WinTrust::{
     WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData,
@@ -116,15 +118,90 @@ unsafe fn thumbprint(data: &WINTRUST_DATA) -> io::Result<String> {
     if cert.is_null() {
         return Err(missing());
     }
+    certificate_hash((*cert).pCert)
+}
+
+unsafe fn certificate_hash(cert: *const CERT_CONTEXT) -> io::Result<String> {
     let mut hash = [0u8; 32];
     let mut size = hash.len() as u32;
     CertGetCertificateContextProperty(
-        (*cert).pCert,
+        cert,
         CERT_SHA256_HASH_PROP_ID,
         Some(hash.as_mut_ptr().cast()),
         &mut size,
     )?;
     Ok(hex(&hash))
+}
+
+// Read one definite-length DER field. A signature is at most 64 KiB.
+fn field<'a>(input: &mut &'a [u8], tag: u8) -> Option<&'a [u8]> {
+    let (&length, rest) = input.strip_prefix(&[tag])?.split_first()?;
+    let (size, rest) = match length {
+        0..=127 => (length as usize, rest),
+        0x81 => (*rest.first()? as usize, &rest[1..]),
+        0x82 => (
+            u16::from_be_bytes(rest.get(..2)?.try_into().ok()?) as usize,
+            &rest[2..],
+        ),
+        _ => return None,
+    };
+    let (value, tail) = rest.split_at_checked(size)?;
+    *input = tail;
+    Some(value)
+}
+
+// Crypt32 can ignore trailing bytes. Require one complete SignedData with
+// detached data and one SHA-256 signer. Crypt32 verifies the signature itself.
+fn detached_sha256(mut bytes: &[u8]) -> Option<()> {
+    let mut outer = field(&mut bytes, 0x30)?;
+    field(&mut outer, 0x06)?;
+    let mut explicit = field(&mut outer, 0xa0)?;
+    let mut signed = field(&mut explicit, 0x30)?;
+    field(&mut signed, 0x02)?;
+    field(&mut signed, 0x31)?;
+    let mut content = field(&mut signed, 0x30)?;
+    field(&mut content, 0x06)?;
+    field(&mut signed, 0xa0)?; // certificates
+    let mut signers = field(&mut signed, 0x31)?;
+    let mut signer = field(&mut signers, 0x30)?;
+    field(&mut signer, 0x02)?;
+    field(&mut signer, 0x30)?; // issuer and serial number
+    let mut algorithm = field(&mut signer, 0x30)?;
+    let oid = field(&mut algorithm, 0x06)?;
+    (oid == b"\x60\x86\x48\x01\x65\x03\x04\x02\x01"
+        && [bytes, outer, explicit, signed, content, signers]
+            .iter()
+            .all(|v| v.is_empty()))
+    .then_some(())
+}
+
+pub(crate) fn manifest_signer(body: &[u8], signature: &[u8]) -> io::Result<String> {
+    detached_sha256(signature).ok_or(io::ErrorKind::InvalidData)?;
+    let params = CRYPT_VERIFY_MESSAGE_PARA {
+        cbSize: size_of::<CRYPT_VERIFY_MESSAGE_PARA>() as u32,
+        dwMsgAndCertEncodingType: X509_ASN_ENCODING.0 | PKCS_7_ASN_ENCODING.0,
+        ..Default::default()
+    };
+    let mut cert = std::ptr::null_mut();
+    // The caller bounds both downloads. Crypt32 returns an owned signer
+    // context on success, without asking Windows to trust the chain.
+    unsafe {
+        CryptVerifyDetachedMessageSignature(
+            &params,
+            0,
+            signature,
+            1,
+            &body.as_ptr(),
+            &(body.len() as u32),
+            Some(&mut cert),
+        )?;
+        if cert.is_null() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let hash = certificate_hash(cert);
+        let _ = CertFreeCertificateContext(Some(cert));
+        hash
+    }
 }
 
 #[cfg(test)]
@@ -141,6 +218,19 @@ mod tests {
         assert!(std::fs::remove_file(&path).is_err());
         drop(guard);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs the packaged manifest; run by the windows workflow"]
+    fn packaged_manifest_has_the_installer_signer() {
+        let installer = std::env::var_os("EASYKEY_TEST_SIGNED").unwrap();
+        let dir = Path::new(&installer).parent().unwrap();
+        let body = std::fs::read(dir.join(crate::manifest::MANIFEST_FILE)).unwrap();
+        let signature = std::fs::read(dir.join("easykey-update.json.sig")).unwrap();
+        assert_eq!(
+            manifest_signer(&body, &signature).unwrap(),
+            std::env::var("EASYKEY_TEST_SIGNER").unwrap()
+        );
     }
 
     /// `EASYKEY_TEST_SIGNED` is a file signed by the certificate whose

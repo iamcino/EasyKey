@@ -37,6 +37,10 @@ pub fn of_check(error: &CheckError, english: bool) -> &'static str {
     let words = match error {
         CheckError::Network(error) if error.kind() == std::io::ErrorKind::NotFound => NOT_THERE,
         CheckError::Network(_) => OFFLINE,
+        CheckError::Signature => (
+            "Không xác minh được chữ ký của thông tin bản mới.",
+            "The signature on the update information could not be verified.",
+        ),
         CheckError::Manifest(_) => (
             "Thông tin bản mới không đọc được.",
             "The information about the new version could not be read.",
