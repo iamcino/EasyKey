@@ -42,6 +42,12 @@ EasyKey-Setup.exe (install, update, uninstall)
 - While one does, the TSF path owns input and the hook passes keys
   through. Everywhere else the hook types, also while other apps have an
   active TIP in the background.
+- An app that hangs cannot report that it lost the focus. Each time another
+  window comes to the front, and has been there for 300 ms, the shell asks the
+  owners behind it for an answer, on a thread of its own. One that gives none
+  within 500 ms, in a Store app too, no longer counts. Its last report is kept
+  and counts again at once when the app comes back to the front: the TIP sends
+  only news, and the hook must not type there as well. Nothing polls.
 - Windows does not let Store apps and other sandboxes open the pipe. They
   have one of their own (§6.1). A process that cannot open that one either
   can neither get settings nor report: its TIP stands aside and the hook

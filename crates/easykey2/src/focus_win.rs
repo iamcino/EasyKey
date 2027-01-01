@@ -8,7 +8,7 @@
 use crate::apps::FrontApp;
 use std::cell::RefCell;
 use std::time::Duration;
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_TIMEOUT, HWND, LPARAM};
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
@@ -17,8 +17,9 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId,
-    EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    EnumChildWindows, EnumThreadWindows, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo,
+    GetWindowThreadProcessId, IsHungAppWindow, SendMessageTimeoutW, EVENT_SYSTEM_FOREGROUND,
+    GUITHREADINFO, SMTO_NORMAL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_NULL,
 };
 
 /// The window that hosts a Store app; the app is a child of another process.
@@ -41,10 +42,16 @@ const NOT_APPS: [&str; 9] = [
 /// as Run. Its others are the desktop, the taskbar and what they open.
 const EXPLORER_APPS: [&str; 3] = ["CabinetWClass", "ExploreWClass", "#32770"];
 
+/// What Windows shows in place of a window that hangs. It belongs to another
+/// process.
+const GHOST: &str = "Ghost";
+
 type Handler = Box<dyn Fn(FrontApp)>;
+type MovedHandler = Box<dyn Fn(/* settled */ bool)>;
 
 thread_local! {
     static HANDLER: RefCell<Option<Handler>> = const { RefCell::new(None) };
+    static MOVED: RefCell<Option<MovedHandler>> = const { RefCell::new(None) };
     /// The app the handler heard of last: process and path.
     static TOLD: RefCell<Option<(u32, String)>> = const { RefCell::new(None) };
     static LOOK_AGAIN: slint::Timer = slint::Timer::default();
@@ -60,13 +67,17 @@ impl Drop for FocusWatch {
     fn drop(&mut self) {
         unsafe { UnhookWinEvent(self.0) };
         HANDLER.with(|slot| slot.borrow_mut().take());
+        MOVED.with(|slot| slot.borrow_mut().take());
     }
 }
 
 /// Call `handler` on this thread, which must run a message loop, with the
-/// app in front now and with every later one.
-pub fn watch(handler: impl Fn(FrontApp) + 'static) -> FocusWatch {
+/// app in front now and with every later one. `moved` hears of every window
+/// that comes to the front, an app or not, before `handler` does: at once,
+/// and once more with `true` when things have settled.
+pub fn watch(moved: impl Fn(bool) + 'static, handler: impl Fn(FrontApp) + 'static) -> FocusWatch {
     HANDLER.with(|slot| *slot.borrow_mut() = Some(Box::new(handler)));
+    MOVED.with(|slot| *slot.borrow_mut() = Some(Box::new(moved)));
     let hook = unsafe {
         SetWinEventHook(
             EVENT_SYSTEM_FOREGROUND,
@@ -98,12 +109,24 @@ unsafe extern "system" fn foreground_changed(
         // The event may come late, for a window that is no longer in front,
         // or early, and no other one follows. So ask what is in front, now
         // and once more when things have settled.
+        tell_moved(false);
         tell(unsafe { GetForegroundWindow() }, Look::First);
         LOOK_AGAIN.with(|timer| {
             timer.start(slint::TimerMode::SingleShot, SETTLE, || {
+                tell_moved(true);
                 tell(unsafe { GetForegroundWindow() }, Look::Again);
             });
         });
+    });
+}
+
+fn tell_moved(settled: bool) {
+    MOVED.with(|slot| {
+        if let Ok(slot) = slot.try_borrow() {
+            if let Some(moved) = slot.as_ref() {
+                moved(settled);
+            }
+        }
     });
 }
 
@@ -171,6 +194,79 @@ pub fn is_in_front(app: &FrontApp) -> bool {
     let pid = process_of(window);
     let inside = || store_app(window, pid) == Some(app.pid);
     pid == app.pid || class_name(window) == STORE_FRAME && inside()
+}
+
+/// The processes that have a part in the window in front: a Store app is a
+/// child of its frame, a web page one of the app that shows it. `None` where
+/// that cannot be told. Asks Windows only, so an app that hangs holds up
+/// nobody.
+pub fn processes_in_front() -> Option<Vec<u32>> {
+    unsafe extern "system" fn visit(window: HWND, found: LPARAM) -> i32 {
+        let found = &mut *(found as *mut Vec<u32>);
+        let pid = process_of(window);
+        if !found.contains(&pid) {
+            found.push(pid);
+        }
+        1
+    }
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_null() || class_name(window) == GHOST {
+        return None;
+    }
+    let mut found = vec![process_of(window)];
+    unsafe { EnumChildWindows(window, Some(visit), &mut found as *mut Vec<u32> as LPARAM) };
+    if let Some(focus) = focus_of(0) {
+        found.push(process_of(focus));
+    }
+    Some(found)
+}
+
+/// The window of thread `tid` (0: the one in front) that has its focus.
+fn focus_of(tid: u32) -> Option<HWND> {
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    let known = unsafe { GetGUIThreadInfo(tid, &mut info) } != 0;
+    let window = [info.hwndFocus, info.hwndActive]
+        .into_iter()
+        .find(|window| !window.is_null());
+    window.filter(|_| known)
+}
+
+/// How long an app may take to answer.
+const ANSWER_MS: u32 = 500;
+
+/// Does thread `tid` of process `pid` leave its messages lying? Takes up to
+/// [`ANSWER_MS`]. Where it cannot be asked, the answer is no.
+pub fn is_hung(pid: u32, tid: u32) -> bool {
+    unsafe extern "system" fn visit(window: HWND, found: LPARAM) -> i32 {
+        *(found as *mut HWND) = window;
+        0
+    }
+    // Threads may share their focus, and Windows gives the number of one that
+    // ended to another.
+    let asked = |window: &HWND| {
+        let mut owner = 0;
+        let thread = unsafe { GetWindowThreadProcessId(*window, &mut owner) };
+        (owner, thread) == (pid, tid)
+    };
+    let any_window = || {
+        let mut found: HWND = std::ptr::null_mut();
+        unsafe { EnumThreadWindows(tid, Some(visit), &mut found as *mut HWND as LPARAM) };
+        Some(found)
+    };
+    let focus = focus_of(tid).filter(asked);
+    let Some(window) = focus.or_else(any_window).filter(asked) else {
+        return false;
+    };
+    let mut answer = 0;
+    unsafe {
+        IsHungAppWindow(window) != 0
+            || SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_NORMAL, ANSWER_MS, &mut answer) == 0
+                // Not where the window is gone or may not be asked.
+                && GetLastError() == ERROR_TIMEOUT
+    }
 }
 
 /// Is this window the desktop, the taskbar, the Start menu, its search or a
@@ -300,6 +396,47 @@ mod tests {
         // EasyKey opened from the search of the Start menu.
         let search = r"C:\Windows\SystemApps\Search_1a2b\SearchHost.exe";
         assert!(is_desktop(search, "Windows.UI.Core.CoreWindow"));
+    }
+
+    /// With a hidden window of this test.
+    #[test]
+    fn a_thread_hangs_while_it_leaves_its_messages_lying() {
+        use std::sync::mpsc::channel;
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let (ready, tid) = channel();
+        let (wake, woken) = channel::<()>();
+        let thread = std::thread::spawn(move || unsafe {
+            let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            let none = std::ptr::null_mut();
+            let window = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                none,
+                none,
+                none,
+                std::ptr::null(),
+            );
+            assert!(!window.is_null());
+            ready.send(GetCurrentThreadId()).unwrap();
+            woken.recv().unwrap();
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, none, 0, 0) > 0 {}
+        });
+        let (pid, tid) = (std::process::id(), tid.recv().unwrap());
+        assert!(is_hung(pid, tid));
+        assert!(!is_hung(pid + 1, tid), "a thread of another process");
+        wake.send(()).unwrap();
+        assert!(!is_hung(pid, tid));
+        unsafe { PostThreadMessageW(tid, WM_QUIT, 0, 0) };
+        thread.join().unwrap();
+        assert!(!is_hung(pid, tid), "it is gone");
     }
 
     #[test]

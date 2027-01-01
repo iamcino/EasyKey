@@ -324,7 +324,12 @@ fn main() -> Result<(), slint::PlatformError> {
             let tray_cell = tray_cell.clone();
             let weak = ui.as_weak();
             let told = RefCell::new(std::collections::HashSet::new());
-            easykey2::focus_win::watch(move |app| {
+            let ipc = shell.ipc.clone();
+            let moved = move |settled| {
+                use easykey2::focus_win::{is_hung, processes_in_front};
+                ipc.front_moved(settled, processes_in_front, is_hung);
+            };
+            easykey2::focus_win::watch(moved, move |app| {
                 easykey2::hook_win::renew_hooks();
                 let (detection, other) = easykey2::legacy_guard::detect_keyboards();
                 if shell.other_keyboard.replace(other) != other {
