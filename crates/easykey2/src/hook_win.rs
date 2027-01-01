@@ -582,6 +582,23 @@ impl HookRuntime {
         crate::password_win::request();
     }
 
+    fn password_question(&self) -> Option<PasswordQuestion> {
+        if !self.password_check_on() {
+            return None;
+        }
+        let gate = *self.password_gate.lock().ok()?;
+        let window = focused_control() as usize;
+        Some(PasswordQuestion {
+            generation: gate.generation(),
+            window,
+            known: gate.knows(window),
+            in_doubt: gate.is_in_doubt(),
+            // A Tab from before the doubt has nothing to do with it.
+            tab: self.moved_by_tab.load(Ordering::SeqCst) && !gate.is_in_doubt(),
+            waiting_since: gate.waiting_since(),
+        })
+    }
+
     /// See [`PasswordGate::doubt`].
     fn focus_in_doubt(&self, now_ms: u64, told: bool) {
         if !self.password_check_on() {
@@ -910,20 +927,7 @@ pub(crate) struct PasswordQuestion {
 
 /// `None` while no check is wanted.
 pub(crate) fn password_question() -> Option<PasswordQuestion> {
-    let runtime = shared()?;
-    if !runtime.password_check_on() {
-        return None;
-    }
-    let gate = *runtime.password_gate.lock().ok()?;
-    let window = focused_control() as usize;
-    Some(PasswordQuestion {
-        generation: gate.generation(),
-        window,
-        known: gate.knows(window),
-        in_doubt: gate.is_in_doubt(),
-        tab: runtime.moved_by_tab.load(Ordering::SeqCst),
-        waiting_since: gate.waiting_since(),
-    })
+    shared()?.password_question()
 }
 
 /// An app told of a focus move that it made at `at_ms`. Its next key may go
@@ -1249,6 +1253,34 @@ mod tests {
             times.last()
         );
         assert!(middle < std::time::Duration::from_millis(5), "{middle:?}");
+    }
+
+    /// A hook that types, in a field that is known to hold no password. No
+    /// hook is set, and nobody else sees this one.
+    fn typing_runtime() -> HookRuntime {
+        let runtime = HookRuntime::new(HookDriver::new(&Settings::default()));
+        runtime.enabled.store(true, Ordering::SeqCst);
+        let mut gate = runtime.password_gate.lock().unwrap();
+        let generation = gate.invalidate(0);
+        gate.resolve(generation, focused_control() as usize, Answer::NotPassword);
+        drop(gate);
+        runtime
+    }
+
+    #[test]
+    fn enter_is_not_judged_as_the_tab_before_it() {
+        let runtime = typing_runtime();
+        runtime.focus_may_move(true);
+        let question = runtime.password_question().unwrap();
+        assert!(question.tab && !question.in_doubt);
+        runtime.password_gate.lock().unwrap().resolve(
+            question.generation,
+            question.window,
+            Answer::NotPassword,
+        );
+        runtime.focus_in_doubt(now_ms(), false);
+        let question = runtime.password_question().unwrap();
+        assert!(question.in_doubt && !question.tab);
     }
 
     #[test]
