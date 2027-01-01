@@ -192,6 +192,11 @@ impl Tab {
     }
 }
 
+/// The panic boundary for calls that must do their work even after a fault.
+fn caught<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    guard(&mut false, Err(E_FAIL.into()), f)
+}
+
 /// Process-wide settings feed filled by the pipe client thread.
 fn settings_feed() -> &'static crate::ipc::SettingsFeed {
     static FEED: std::sync::OnceLock<crate::ipc::SettingsFeed> = std::sync::OnceLock::new();
@@ -510,31 +515,27 @@ impl Tip_Impl {
 
 impl ITfTextInputProcessor_Impl for Tip_Impl {
     fn Activate(&self, ptim: Ref<ITfThreadMgr>, tid: u32) -> Result<()> {
-        match ptim.as_ref() {
-            Some(tm) => self.advise(tm, tid),
-            None => Err(E_FAIL.into()),
-        }
+        caught(|| self.advise(ptim.ok()?, tid))
     }
     fn Deactivate(&self) -> Result<()> {
-        stop_waiting();
-        self.take_back_sinks();
-        self.has_focus.set(false);
-        self.chosen.set(false);
-        self.report_focus();
-        *self.composition.borrow_mut() = None;
-        if let Ok(mut session) = self.session.try_borrow_mut() {
-            session.reset();
-        }
-        Ok(())
+        caught(|| {
+            stop_waiting();
+            self.take_back_sinks();
+            self.has_focus.set(false);
+            self.chosen.set(false);
+            self.report_focus();
+            *self.composition.borrow_mut() = None;
+            if let Ok(mut session) = self.session.try_borrow_mut() {
+                session.reset();
+            }
+            Ok(())
+        })
     }
 }
 
 impl ITfTextInputProcessorEx_Impl for Tip_Impl {
     fn ActivateEx(&self, ptim: Ref<ITfThreadMgr>, tid: u32, _flags: u32) -> Result<()> {
-        match ptim.as_ref() {
-            Some(tm) => self.advise(tm, tid),
-            None => Err(E_FAIL.into()),
-        }
+        caught(|| self.advise(ptim.ok()?, tid))
     }
 }
 
@@ -563,7 +564,7 @@ struct ApplySession {
 
 impl ITfEditSession_Impl for ApplySession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        unsafe {
+        caught(|| unsafe {
             if let SessionAction::Replace(revision) = &self.action {
                 let caret = selection(&self.context, ec)?;
                 if !extend_back_over(ec, &caret, &revision.before)? {
@@ -617,7 +618,7 @@ impl ITfEditSession_Impl for ApplySession_Impl {
                 }
             }
             Ok(())
-        }
+        })
     }
 }
 
@@ -629,7 +630,7 @@ struct EndSession {
 
 impl ITfEditSession_Impl for EndSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        unsafe { self.composition.EndComposition(ec) }
+        caught(|| unsafe { self.composition.EndComposition(ec) })
     }
 }
 
@@ -683,7 +684,7 @@ unsafe fn extend_back_over(ec: u32, range: &ITfRange, text: &str) -> Result<bool
     let mut found = vec![0u16; want.len() + 2];
     let mut count = 0;
     range.GetText(ec, 0, &mut found, &mut count)?;
-    Ok(moved == -(want.len() as i32) && found[..count as usize] == want[..])
+    Ok(moved == -(want.len() as i32) && found.get(..count as usize) == Some(&want))
 }
 
 /// Read-only edit session: the input scopes at the selection. Stays
@@ -697,11 +698,13 @@ struct ScopeSession {
 
 impl ITfEditSession_Impl for ScopeSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        // A host that publishes no scope is an ordinary text field.
-        let scopes = unsafe { input_scopes(&self.context, ec) }.unwrap_or_default();
-        self.secret.set(Some(is_password_scope(&scopes)));
-        self.address.set(crate::is_address_scope(&scopes));
-        Ok(())
+        caught(|| {
+            // A host that publishes no scope is an ordinary text field.
+            let scopes = unsafe { input_scopes(&self.context, ec) }.unwrap_or_default();
+            self.secret.set(Some(is_password_scope(&scopes)));
+            self.address.set(crate::is_address_scope(&scopes));
+            Ok(())
+        })
     }
 }
 
@@ -736,7 +739,7 @@ struct OfferSession {
 
 impl ITfEditSession_Impl for OfferSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        unsafe {
+        caught(|| unsafe {
             let offer = selection(&self.context, ec)?;
             let word = offer.Clone()?;
             word.Collapse(ec, TF_ANCHOR_START)?;
@@ -745,15 +748,17 @@ impl ITfEditSession_Impl for OfferSession_Impl {
                 caret_after(&self.context, ec, &offer)?;
             }
             Ok(())
-        }
+        })
     }
 }
 
 impl ITfEditSession_Impl for SelectionSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        let empty = unsafe { selection(&self.context, ec)?.IsEmpty(ec)? };
-        self.selected.set(!empty.as_bool());
-        Ok(())
+        caught(|| {
+            let empty = unsafe { selection(&self.context, ec)?.IsEmpty(ec)? };
+            self.selected.set(!empty.as_bool());
+            Ok(())
+        })
     }
 }
 
@@ -767,8 +772,10 @@ struct BeforeSession {
 
 impl ITfEditSession_Impl for BeforeSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
-        *self.text.borrow_mut() = Some(unsafe { text_at_caret(&self.context, ec) }?);
-        Ok(())
+        caught(|| {
+            *self.text.borrow_mut() = Some(unsafe { text_at_caret(&self.context, ec) }?);
+            Ok(())
+        })
     }
 }
 
@@ -788,7 +795,7 @@ unsafe fn text_at_caret(context: &ITfContext, ec: u32) -> Result<(String, bool)>
     let mut found = [0u16; ENOUGH];
     let mut count = 0;
     range.GetText(ec, 0, &mut found, &mut count)?;
-    let before = String::from_utf16_lossy(&found[..count as usize]);
+    let before = String::from_utf16_lossy(&found[..ENOUGH.min(count as usize)]);
     Ok((before, in_word))
 }
 
@@ -1265,26 +1272,32 @@ impl ITfInputProcessorProfileActivationSink_Impl for Tip_Impl {
         _layout: HKL,
         flags: u32,
     ) -> Result<()> {
-        // SAFETY: Windows passes a class that lives as long as the call.
-        let ours = unsafe { clsid.as_ref() }.is_some_and(|class| *class == CLSID_TIP);
-        if ours && flags & TF_IPSINK_FLAG_ACTIVE != 0 && self.chosen.get() {
-            crate::ipc::report_language(self.has_focus.get() && self.has_text.get(), langid);
-        }
-        Ok(())
+        caught(|| {
+            // SAFETY: Windows passes a class that lives as long as the call.
+            let ours = unsafe { clsid.as_ref() }.is_some_and(|class| *class == CLSID_TIP);
+            if ours && flags & TF_IPSINK_FLAG_ACTIVE != 0 && self.chosen.get() {
+                crate::ipc::report_language(self.has_focus.get() && self.has_text.get(), langid);
+            }
+            Ok(())
+        })
     }
 }
 
 impl ITfThreadFocusSink_Impl for Tip_Impl {
     fn OnSetThreadFocus(&self) -> Result<()> {
-        self.has_focus.set(true);
-        self.look_again();
-        Ok(())
+        caught(|| {
+            self.has_focus.set(true);
+            self.look_again();
+            Ok(())
+        })
     }
     fn OnKillThreadFocus(&self) -> Result<()> {
-        self.has_focus.set(false);
-        self.forget_loose_word();
-        self.report_focus();
-        Ok(())
+        caught(|| {
+            self.has_focus.set(false);
+            self.forget_loose_word();
+            self.report_focus();
+            Ok(())
+        })
     }
 }
 
@@ -1296,46 +1309,54 @@ impl ITfThreadMgrEventSink_Impl for Tip_Impl {
         Ok(())
     }
     fn OnSetFocus(&self, now: Ref<ITfDocumentMgr>, before: Ref<ITfDocumentMgr>) -> Result<()> {
-        // A browser has one document for each kind of field.
-        let another_kind = now.as_ref().is_some() && now.as_ref() != before.as_ref();
-        if another_kind && self.tab.get().is_some_and(|tab| tab.alone) {
-            self.tab.set(None);
-        }
-        self.keeps_text.set(false);
-        self.written.replace(None);
-        self.forget_loose_word();
-        self.look_at_document(now.as_ref());
-        Ok(())
+        caught(|| {
+            // A browser has one document for each kind of field.
+            let another_kind = now.as_ref().is_some() && now.as_ref() != before.as_ref();
+            if another_kind && self.tab.get().is_some_and(|tab| tab.alone) {
+                self.tab.set(None);
+            }
+            self.keeps_text.set(false);
+            self.written.replace(None);
+            self.forget_loose_word();
+            self.look_at_document(now.as_ref());
+            Ok(())
+        })
     }
     fn OnPushContext(&self, _context: Ref<ITfContext>) -> Result<()> {
-        self.look_again();
-        Ok(())
+        caught(|| {
+            self.look_again();
+            Ok(())
+        })
     }
     fn OnPopContext(&self, _context: Ref<ITfContext>) -> Result<()> {
-        self.look_again();
-        Ok(())
+        caught(|| {
+            self.look_again();
+            Ok(())
+        })
     }
 }
 
 impl ITfCompositionSink_Impl for Tip_Impl {
     fn OnCompositionTerminated(&self, _ec: u32, _c: Ref<ITfComposition>) -> Result<()> {
-        // After a click or a focus change the text is final, so the next key
-        // must not rewrite it. A busy host also ends it for no such reason,
-        // in the middle of a word: that one goes on with the next key, if
-        // its text still stands before the caret.
-        *self.composition.borrow_mut() = None;
-        let clicked = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
-            .iter()
-            .any(|button| unsafe { GetAsyncKeyState(button.0.into()) } < 0);
-        if let Ok(mut session) = self.session.try_borrow_mut() {
-            if clicked || !self.has_focus.get() {
-                session.reset();
-            } else {
-                session.let_go();
-                crate::ipc::report_trouble("composition ended by the app", 0);
+        caught(|| {
+            // After a click or a focus change the text is final, so the next key
+            // must not rewrite it. A busy host also ends it for no such reason,
+            // in the middle of a word: that one goes on with the next key, if
+            // its text still stands before the caret.
+            *self.composition.borrow_mut() = None;
+            let clicked = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+                .iter()
+                .any(|button| unsafe { GetAsyncKeyState(button.0.into()) } < 0);
+            if let Ok(mut session) = self.session.try_borrow_mut() {
+                if clicked || !self.has_focus.get() {
+                    session.reset();
+                } else {
+                    session.let_go();
+                    crate::ipc::report_trouble("composition ended by the app", 0);
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 }
 
@@ -1354,8 +1375,8 @@ impl IClassFactory_Impl for Factory_Impl {
         if punkouter.is_some() {
             return Err(windows::Win32::Foundation::CLASS_E_NOAGGREGATION.into());
         }
-        let tip: ITfTextInputProcessorEx = Tip::new().into();
-        unsafe {
+        caught(|| unsafe {
+            let tip: ITfTextInputProcessorEx = Tip::new().into();
             let hr = (Interface::vtable(&tip).base__.base__.QueryInterface)(
                 Interface::as_raw(&tip),
                 riid,
@@ -1365,7 +1386,7 @@ impl IClassFactory_Impl for Factory_Impl {
                 DLL_REF.fetch_add(1, Ordering::SeqCst);
             }
             hr.ok()
-        }
+        })
     }
     fn LockServer(&self, flock: BOOL) -> Result<()> {
         if flock.as_bool() {
@@ -1698,6 +1719,27 @@ pub extern "system" fn DllUnregisterServer() -> HRESULT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A panic that leaves one of these would end the app.
+    #[test]
+    fn a_fault_in_a_sink_stays_inside() {
+        let tip = ComObject::new(Tip::new());
+        let (focus, composing): (ITfThreadFocusSink, ITfCompositionSink) =
+            (tip.to_interface(), tip.to_interface());
+        let processor: ITfTextInputProcessorEx = tip.to_interface();
+        unsafe {
+            {
+                // Each of them wants to change one of these.
+                let _manager = tip.thread_mgr.borrow_mut();
+                let _composition = tip.composition.borrow_mut();
+                assert!(focus.OnSetThreadFocus().is_err());
+                assert!(composing.OnCompositionTerminated(0, None).is_err());
+                assert!(processor.Deactivate().is_err());
+            }
+            assert!(processor.Activate(None, 1).is_err());
+            assert!(composing.OnCompositionTerminated(0, None).is_ok());
+        }
+    }
 
     #[test]
     fn key_probe_respects_session_and_tip_latches() {
