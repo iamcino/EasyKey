@@ -43,9 +43,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP, VK_VOLUME_MUTE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+    CallNextHookEx, GetAncestor, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
     GetWindowLongW, GetWindowThreadProcessId, PostMessageW, PostThreadMessageW,
-    SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, GUITHREADINFO, GWL_STYLE,
+    SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, GA_ROOT, GUITHREADINFO, GWL_STYLE,
     HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP,
     WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_NCLBUTTONDOWN,
     WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
@@ -609,7 +609,16 @@ impl HookRuntime {
             if is_browser(window) {
                 gate.will_answer(window as usize);
             }
-            gate.doubt(now_ms, told);
+            gate.doubt(now_ms, window as usize, told);
+        }
+    }
+
+    /// An app told of a focus move in `window` that it made at `at_ms`. Its
+    /// next key may go into a password already, if it is the app in front.
+    fn focus_told(&self, at_ms: u64, window: HWND) {
+        let root = unsafe { GetAncestor(window, GA_ROOT) };
+        if !root.is_null() && root == unsafe { GetForegroundWindow() } {
+            self.focus_in_doubt(at_ms, true);
         }
     }
 
@@ -930,11 +939,10 @@ pub(crate) fn password_question() -> Option<PasswordQuestion> {
     shared()?.password_question()
 }
 
-/// An app told of a focus move that it made at `at_ms`. Its next key may go
-/// into a password already.
-pub(crate) fn focus_told(at_ms: u64) {
+/// See [`HookRuntime::focus_told`].
+pub(crate) fn focus_told(at_ms: u64, window: HWND) {
     if let Some(runtime) = shared() {
-        runtime.focus_in_doubt(at_ms, true);
+        runtime.focus_told(at_ms, window);
     }
 }
 
@@ -1281,6 +1289,45 @@ mod tests {
         runtime.focus_in_doubt(now_ms(), false);
         let question = runtime.password_question().unwrap();
         assert!(question.in_doubt && !question.tab);
+    }
+
+    #[test]
+    fn only_the_app_in_front_puts_its_field_in_doubt() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let none = std::ptr::null_mut();
+        // SAFETY: a window of this thread, never shown, that goes at the end.
+        let behind = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                none,
+                none,
+                none,
+                std::ptr::null(),
+            )
+        };
+        assert!(!behind.is_null());
+        let doubts = |window| {
+            let runtime = typing_runtime();
+            runtime.focus_told(now_ms(), window);
+            let gate = runtime.password_gate.lock().unwrap();
+            gate.is_in_doubt()
+        };
+        assert!(!doubts(behind));
+        unsafe { DestroyWindow(behind) };
+        // Nothing may be in front on a server, or another app comes there.
+        let front = unsafe { GetForegroundWindow() };
+        let doubted = doubts(front);
+        if !front.is_null() && front == unsafe { GetForegroundWindow() } {
+            assert!(doubted);
+        }
     }
 
     #[test]

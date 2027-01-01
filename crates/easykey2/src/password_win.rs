@@ -77,7 +77,7 @@ fn post_probe() {
 unsafe extern "system" fn on_focus_event(
     _hook: HWINEVENTHOOK,
     _event: u32,
-    _hwnd: HWND,
+    hwnd: HWND,
     _object: i32,
     _child: i32,
     _thread: u32,
@@ -88,7 +88,7 @@ unsafe extern "system" fn on_focus_event(
     let age = (now as u32).wrapping_sub(time);
     let moved_at = now.saturating_sub(age.into());
     MOVED_AT.store(moved_at, Ordering::SeqCst);
-    crate::hook_win::focus_told(moved_at);
+    crate::hook_win::focus_told(moved_at, hwnd.0);
     post_probe();
 }
 

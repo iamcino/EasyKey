@@ -25,6 +25,10 @@ pub const PENDING_CAP_KNOWN_MS: u64 = 10_500;
 /// Enter leads to is kept raw for this long only. The app is still asked, and
 /// its answer counts whenever it comes.
 pub const DOUBT_CAP_MS: u64 = 300;
+/// Some apps tell of moves at each key, as their suggestions change. So many
+/// in this time put the answer in doubt, until the next Enter, Tab or click.
+const TOLD_TIMES: u32 = 3;
+const TOLD_WITHIN_MS: u64 = 2000;
 /// How long to ask again an app that is too busy to answer.
 const BUSY_WAIT_MS: u64 = 1000;
 const BUSY_WAIT_KNOWN_MS: u64 = 10_000;
@@ -176,6 +180,8 @@ pub struct PasswordGate {
     /// The window that last gave a usable answer.
     answers: usize,
     state: State,
+    /// Since when moves are counted that led to a doubt, and how many.
+    told: (u64, u32),
 }
 
 impl Default for PasswordGate {
@@ -185,6 +191,7 @@ impl Default for PasswordGate {
             window: 0,
             answers: 0,
             state: State::Known(Answer::Unavailable),
+            told: (0, 0),
         }
     }
 }
@@ -198,22 +205,35 @@ impl PasswordGate {
             since_ms: now_ms,
             doubt: false,
         };
+        self.told = (0, 0);
         self.generation
     }
 
     /// The field may be another one now, and mostly is not: Enter went to the
-    /// app, or the app has `told` of a move. A password field stays one until
-    /// the answer, and an app that gives none is not waited for after each
-    /// Enter. A doubt that has run out without an answer may begin anew.
-    pub fn doubt(&mut self, now_ms: u64, told: bool) {
+    /// app, or the app has `told` of a move in `window`. A password field stays
+    /// one until the answer, and an app that gives none is not waited for. A
+    /// doubt that has run out without an answer may begin anew.
+    pub fn doubt(&mut self, now_ms: u64, window: usize, told: bool) {
+        if !told {
+            self.told = (0, 0);
+        }
         let asks = match self.state {
             State::Known(Answer::NotPassword) => true,
-            State::Known(Answer::Unavailable) => told,
+            State::Known(Answer::Unavailable) => told && self.knows(window),
             State::Known(Answer::Password) => false,
             State::Pending { since_ms, doubt } => {
                 doubt && now_ms.saturating_sub(since_ms) >= DOUBT_CAP_MS
             }
         };
+        if asks && told {
+            if now_ms.saturating_sub(self.told.0) >= TOLD_WITHIN_MS {
+                self.told = (now_ms, 0);
+            }
+            if self.told.1 == TOLD_TIMES {
+                return;
+            }
+            self.told.1 += 1;
+        }
         if asks {
             self.generation = self.generation.wrapping_add(1);
             self.state = State::Pending {
@@ -326,30 +346,34 @@ mod tests {
     #[test]
     fn enter_and_a_move_put_an_answer_in_doubt() {
         let mut gate = PasswordGate::default();
-        // No answer at all: Enter alone changes nothing, a move does.
-        gate.doubt(500, false);
+        // No answer at all: an app that never gave one types normally.
+        gate.doubt(500, 7, false);
+        gate.doubt(500, 7, true);
         assert!(!gate.is_waiting());
-        gate.doubt(500, true);
+        gate.will_answer(7);
+        gate.doubt(500, 7, false);
+        assert!(!gate.is_waiting());
+        gate.doubt(500, 7, true);
         assert!(gate.is_in_doubt() && gate.holds_raw(500, 7));
 
         let g = gate.invalidate(1_000);
         assert!(!gate.is_in_doubt());
         // Still asked about after a click: that takes more than one look.
-        gate.doubt(1_001, true);
+        gate.doubt(1_001, 7, true);
         assert!(!gate.is_in_doubt() && gate.generation() == g);
         assert!(gate.resolve(g, 7, Answer::NotPassword));
         for told in [false, true] {
             let old = gate.generation();
-            gate.doubt(2_000, told);
+            gate.doubt(2_000, 7, told);
             assert!(gate.holds_raw(2_000, 7) && gate.is_in_doubt());
             assert!(!gate.resolve(old, 7, Answer::NotPassword), "asked before");
             assert!(gate.resolve(gate.generation(), 7, Answer::NotPassword));
             assert!(!gate.holds_raw(2_020, 7));
         }
         // What is known to be a password does not run out with the wait.
-        gate.doubt(3_000, true);
+        gate.doubt(3_000, 7, true);
         gate.resolve(gate.generation(), 7, Answer::Password);
-        gate.doubt(4_000, true);
+        gate.doubt(4_000, 7, true);
         assert!(!gate.is_waiting() && gate.holds_raw(1_000_000, 7));
     }
 
@@ -358,7 +382,7 @@ mod tests {
         let mut gate = PasswordGate::default();
         let g = gate.invalidate(0);
         gate.resolve(g, 7, Answer::NotPassword);
-        gate.doubt(1_000, false);
+        gate.doubt(1_000, 7, false);
         let g = gate.generation();
         assert!(gate.knows(7) && gate.holds_raw(1_000 + DOUBT_CAP_MS - 1, 7));
         assert!(!gate.holds_raw(1_000 + DOUBT_CAP_MS, 7));
@@ -370,11 +394,35 @@ mod tests {
         // The page was busy, and only now moves on to the password.
         let g = gate.invalidate(10_000);
         gate.resolve(g, 7, Answer::NotPassword);
-        gate.doubt(11_000, false);
-        gate.doubt(11_100, true);
+        gate.doubt(11_000, 7, false);
+        gate.doubt(11_100, 7, true);
         assert!(!gate.holds_raw(11_000 + DOUBT_CAP_MS, 7), "one doubt");
-        gate.doubt(12_000, true);
+        gate.doubt(12_000, 7, true);
         assert!(gate.holds_raw(12_000, 7));
+    }
+
+    #[test]
+    fn an_app_that_tells_of_moves_all_the_time_is_doubted_now_and_then() {
+        let mut gate = PasswordGate::default();
+        let g = gate.invalidate(0);
+        gate.resolve(g, 7, Answer::NotPassword);
+        // One doubt, answered at once. Did it come to one?
+        let doubted = |gate: &mut PasswordGate, now_ms, told| {
+            gate.doubt(now_ms, 7, told);
+            let doubted = gate.is_in_doubt();
+            gate.resolve(gate.generation(), 7, Answer::NotPassword);
+            doubted
+        };
+        let typed = |from: u64| (0..20).map(move |key| from + key * 100);
+        let times = typed(10_000).filter(|now| doubted(&mut gate, *now, true));
+        assert_eq!(times.count(), 3);
+        // Enter, and then the page moves on step by step to the password.
+        assert!(doubted(&mut gate, 11_950, false));
+        for now in [11_960, 11_970, 11_980] {
+            assert!(doubted(&mut gate, now, true));
+        }
+        assert!(!doubted(&mut gate, 11_990, true));
+        assert!(doubted(&mut gate, 14_000, true));
     }
 
     #[test]
