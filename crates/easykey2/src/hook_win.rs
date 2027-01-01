@@ -25,7 +25,7 @@ use crate::hook::{
     SwitchChord,
 };
 use crate::password::{Answer, Kind, PasswordGate};
-use crate::selector::{ActivePath, LatchedPath, SelectorInputs};
+use crate::selector::{ActivePath, SelectorInputs};
 use crate::settings::Settings;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -353,7 +353,7 @@ pub fn is_injected_echo(extra_info: usize, _flags: u32) -> bool {
 
 /// Runtime state behind the `WH_KEYBOARD_LL` callback: the driver and the
 /// path-ownership flag from the selector latch. `enabled` mirrors
-/// `LatchedPath` for the current composition: while false the callback passes
+/// the path selector for the current composition: while false the callback passes
 /// everything through (TIP owns input, or the Legacy guard holds).
 pub struct HookRuntime {
     pub driver: Mutex<HookDriver>,
@@ -383,6 +383,30 @@ pub struct HookRuntime {
     chat: Mutex<ChatWatch>,
     on_its_way: KeyOnItsWay,
     left_out: LeftOut,
+    /// The two news that decide who types, from two threads: the
+    /// shell's Legacy verdict and a TIP's focus report.
+    news: Mutex<PathNews>,
+}
+
+/// The newest of both news. `enabled` is set from them in one place
+/// ([`HookRuntime::hear`]), so the order they arrive in cannot leave
+/// it stale. The hook thread never takes this lock; it only reads
+/// `enabled`.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct PathNews {
+    legacy_hold: bool,
+    tip_active: Option<bool>,
+}
+
+impl PathNews {
+    fn hook_types(self) -> bool {
+        let inputs = SelectorInputs {
+            tip_active: self.tip_active,
+            legacy_running: self.legacy_hold,
+            secure_desktop: false,
+        };
+        inputs.decide().path == ActivePath::Hook
+    }
 }
 
 /// Processes whose TIP does not count because they hung behind another app.
@@ -463,6 +487,7 @@ impl HookRuntime {
             chat: Mutex::default(),
             on_its_way: KeyOnItsWay::default(),
             left_out: LeftOut::default(),
+            news: Mutex::new(PathNews::default()),
         }
     }
 
@@ -479,14 +504,40 @@ impl HookRuntime {
         }
     }
 
-    /// Legacy guard verdict changed: hold or release the hook. The
-    /// composition state is dropped either way.
-    pub fn set_legacy_hold(&self, hold: bool, enabled: bool) {
-        self.legacy_hold.store(hold, Ordering::SeqCst);
-        self.enabled.store(enabled && !hold, Ordering::SeqCst);
-        if let Ok(mut driver) = self.driver.lock() {
-            driver.reset();
+    /// Store one piece of news and set `enabled` from the newest of both.
+    /// `enabled` is written under the lock too: of two threads that decide at
+    /// the same time, the one with the older news must not write last.
+    fn hear(&self, change: impl FnOnce(&mut PathNews)) {
+        let Ok(mut news) = self.news.lock() else {
+            return;
+        };
+        let before = *news;
+        change(&mut news);
+        let now = *news;
+        self.legacy_hold.store(now.legacy_hold, Ordering::SeqCst);
+        let enabled = now.hook_types();
+        let changed = self.enabled.swap(enabled, Ordering::SeqCst) != enabled;
+        drop(news);
+        if now != before {
+            tracing::info!(
+                enabled,
+                legacy_hold = now.legacy_hold,
+                tip_active = ?now.tip_active,
+                "who types"
+            );
         }
+        if changed {
+            self.reset_driver();
+            self.focus_may_move(false);
+        }
+    }
+
+    /// Legacy guard verdict changed: hold or release the hook. The
+    /// composition state is dropped either way. Whether the hook then
+    /// types is decided with the newest TIP news in [`Self::hear`].
+    pub fn set_legacy_hold(&self, hold: bool) {
+        self.hear(|news| news.legacy_hold = hold);
+        self.reset_driver();
     }
 
     /// A TIP gained or lost the text that has the focus (`None`: no TIP has
@@ -496,16 +547,7 @@ impl HookRuntime {
         // First the new ones too, and those that count again until the hook
         // is off: it must not type for a moment in between.
         self.left_out.change(|pids| pids.extend(left_out));
-        let inputs = SelectorInputs {
-            tip_active,
-            legacy_running: self.legacy_hold.load(Ordering::SeqCst),
-            secure_desktop: false,
-        };
-        let enabled = LatchedPath::new().begin(inputs).path == ActivePath::Hook;
-        if self.enabled.swap(enabled, Ordering::SeqCst) != enabled {
-            self.reset_driver();
-            self.focus_may_move(false);
-        }
+        self.hear(|news| news.tip_active = tip_active);
         self.left_out.change(|pids| *pids = left_out.to_vec());
     }
 
@@ -521,19 +563,23 @@ impl HookRuntime {
         true
     }
 
-    /// Initialize the `enabled` flag from a latched path decision so
-    /// the hook starts active only when the selector chose Hook.
-    pub fn from_latch(driver: HookDriver, latch: &LatchedPath, inputs: SelectorInputs) -> Self {
+    /// Start from one path decision, so the hook is active only when
+    /// the selector chose Hook.
+    pub fn from_latch(driver: HookDriver, inputs: SelectorInputs) -> Self {
         let runtime = Self::new(driver);
-        runtime
-            .enabled
-            .store(latch.hook_enabled(inputs), Ordering::SeqCst);
+        runtime.init_from_inputs(inputs);
         runtime
     }
 
-    pub fn init_from_latch(&self, latch: &LatchedPath, inputs: SelectorInputs) {
-        self.enabled
-            .store(latch.hook_enabled(inputs), Ordering::SeqCst);
+    /// Seed both news at once, without dropping a word or a field:
+    /// there is none yet.
+    pub fn init_from_inputs(&self, inputs: SelectorInputs) {
+        if let Ok(mut news) = self.news.lock() {
+            news.legacy_hold = inputs.legacy_running;
+            news.tip_active = inputs.tip_active;
+            self.legacy_hold.store(news.legacy_hold, Ordering::SeqCst);
+            self.enabled.store(news.hook_types(), Ordering::SeqCst);
+        }
     }
 
     fn reset_driver(&self) {
@@ -1438,10 +1484,8 @@ mod tests {
             legacy_running: false,
             secure_desktop: false,
         };
-        let mut latch = LatchedPath::new();
-        let decision = latch.begin(inputs);
-        let runtime =
-            HookRuntime::from_latch(HookDriver::new(&Settings::default()), &latch, inputs);
+        let decision = inputs.decide();
+        let runtime = HookRuntime::from_latch(HookDriver::new(&Settings::default()), inputs);
         assert_eq!(
             runtime.enabled.load(Ordering::SeqCst),
             decision.path == ActivePath::Hook
@@ -1452,13 +1496,8 @@ mod tests {
             legacy_running: false,
             secure_desktop: false,
         };
-        let mut tip_latch = LatchedPath::new();
-        tip_latch.begin(tip_inputs);
-        let tip_runtime = HookRuntime::from_latch(
-            HookDriver::new(&Settings::default()),
-            &tip_latch,
-            tip_inputs,
-        );
+        let tip_runtime =
+            HookRuntime::from_latch(HookDriver::new(&Settings::default()), tip_inputs);
         assert!(!tip_runtime.enabled.load(Ordering::SeqCst));
         // Legacy running -> inactive
         let legacy_inputs = SelectorInputs {
@@ -1466,13 +1505,58 @@ mod tests {
             legacy_running: true,
             secure_desktop: false,
         };
-        let mut legacy_latch = LatchedPath::new();
-        legacy_latch.begin(legacy_inputs);
-        let legacy_runtime = HookRuntime::from_latch(
-            HookDriver::new(&Settings::default()),
-            &legacy_latch,
-            legacy_inputs,
-        );
+        let legacy_runtime =
+            HookRuntime::from_latch(HookDriver::new(&Settings::default()), legacy_inputs);
         assert!(!legacy_runtime.enabled.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn the_hook_comes_on_after_legacy_whatever_order_the_news_came_in() {
+        let runtime = HookRuntime::new(HookDriver::new(&Settings::default()));
+        let on = || runtime.enabled.load(Ordering::SeqCst);
+        // The text service types here.
+        runtime.set_tip_active(Some(true), &[]);
+        assert!(!on());
+        // Legacy holds the hook off either way.
+        runtime.set_legacy_hold(true);
+        assert!(!on());
+        // The text service loses the focus while Legacy still holds.
+        // That news must not be lost under the hold: when Legacy goes,
+        // the hook types again with no further news.
+        runtime.set_tip_active(Some(false), &[]);
+        assert!(!on(), "still held");
+        runtime.set_legacy_hold(false);
+        assert!(on(), "hook types again");
+        // Held and released again, with no TIP news in between.
+        runtime.set_legacy_hold(true);
+        assert!(!on());
+        runtime.set_legacy_hold(false);
+        assert!(on());
+        // A TIP owning the focus wins over both, held or not.
+        runtime.set_tip_active(Some(true), &[]);
+        assert!(!on());
+        runtime.set_legacy_hold(true);
+        runtime.set_legacy_hold(false);
+        assert!(!on(), "TIP still owns it");
+    }
+
+    /// Legacy goes at the moment when a text service loses the focus.
+    #[test]
+    fn the_hook_comes_on_when_both_news_come_at_once() {
+        let runtime = HookRuntime::new(HookDriver::new(&Settings::default()));
+        let together = std::sync::Barrier::new(2);
+        for round in 0..2000 {
+            runtime.set_tip_active(Some(true), &[]);
+            runtime.set_legacy_hold(true);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    together.wait();
+                    runtime.set_tip_active(Some(false), &[]);
+                });
+                together.wait();
+                runtime.set_legacy_hold(false);
+            });
+            assert!(runtime.enabled.load(Ordering::SeqCst), "round {round}");
+        }
     }
 }

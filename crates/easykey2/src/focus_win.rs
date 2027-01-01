@@ -120,6 +120,12 @@ unsafe extern "system" fn foreground_changed(
     });
 }
 
+/// Tell `moved` that things have settled, though no window came to the front.
+/// From any thread.
+pub fn look_again() {
+    let _ = slint::invoke_from_event_loop(|| tell_moved(true));
+}
+
 fn tell_moved(settled: bool) {
     MOVED.with(|slot| {
         if let Ok(slot) = slot.try_borrow() {
