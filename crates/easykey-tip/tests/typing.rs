@@ -291,7 +291,10 @@ fn type_key(c: char) -> usize {
 fn roll_keys(keys: &str) {
     let mut last: Option<VIRTUAL_KEY> = None;
     for c in keys.chars() {
-        let vk = VIRTUAL_KEY(c.to_ascii_uppercase() as u16);
+        let vk = match c {
+            '<' => VK_BACK,
+            _ => VIRTUAL_KEY(c.to_ascii_uppercase() as u16),
+        };
         let again = last == Some(vk);
         if again {
             press(vk, true);
@@ -1678,7 +1681,8 @@ fn run_in_electron(path: &str) {
 /// A message box made with ProseMirror, as the one of the Codex app is. It
 /// keeps its own copy of the text and draws the page from that. F1 to F4 empty
 /// it: a quiet page, a busy one as while an answer comes in, one that draws
-/// the paragraph anew all the time, and one that marks the last word.
+/// the paragraph anew all the time, one that marks the last word, and one
+/// that hardly ever looks at its keys.
 /// `PROSEMIRROR` names the editor as one script, the global `pm`.
 const PROSEMIRROR_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
 <style>
@@ -1706,7 +1710,7 @@ const PROSEMIRROR_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>fo
     view.state.doc.textBetween(0, view.state.doc.content.size, "/").replaceAll("\u00a0", " "), ""].join("|");
   view.dom.addEventListener("compositionstart", () => { composed++; tell(); });
   addEventListener("keydown", e => {
-    const chosen = ["F1", "F2", "F3", "F4"].indexOf(e.key);
+    const chosen = ["F1", "F2", "F3", "F4", "F5"].indexOf(e.key);
     if (chosen < 0) return;
     e.preventDefault();
     kind = chosen; composed = 0; emptied++;
@@ -1714,7 +1718,7 @@ const PROSEMIRROR_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>fo
   }, true);
   setInterval(() => {
     ticks++;
-    if (kind == 1) { const end = performance.now() + 70; while (performance.now() < end); }
+    if (kind == 1 || kind == 4) { const end = performance.now() + (kind == 1 ? 70 : 300); while (performance.now() < end); }
     if (kind == 2) view.dispatch(view.state.tr.setMeta(key, ticks));
   }, 100);
   view.focus(); tell();
@@ -1729,6 +1733,7 @@ fn run_in_prosemirror(path: &str) {
         ("busy", VK_F2),
         ("redrawn", VK_F3),
         ("marked", VK_F4),
+        ("stuck", VK_F5),
     ] {
         // "_" is a pause, "#" in front: as fast as fingers go.
         for (keys, expected) in [
@@ -1739,8 +1744,13 @@ fn run_in_prosemirror(path: &str) {
             ("chaof tieeng_s vieetj ", "chào tiếng việt "),
             ("chaof_ tooi_ teen_ laf_ ", "chào tôi tên là "),
             ("chaof tieeng_<<nj ", "chào tiện "),
-            ("mootj hai_<<<<ba ", "một ba "),
-            ("mootj tieengs {_f", "một tiềng "),
+            // Back into the word before, and another mark on it.
+            ("mootj hai_<<<<s ", "mốt "),
+            ("mootj hai<<<<s ", "mốt "),
+            ("#mootj hai<<<<s ", "mốt "),
+            ("tieengs vieet<<<<<<f ", "tiền "),
+            ("#tieengs vieet<<<<<<f ", "tiền "),
+            ("#tieengs <f ", "tiềng "),
             (
                 "#nguwowif vieetj gox raats nhanh maf vaanx ddungs ",
                 "người việt gõ rất nhanh mà vẫn đúng ",
