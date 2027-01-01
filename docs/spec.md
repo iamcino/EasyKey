@@ -365,7 +365,7 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     store's password attribute.
     A browser moves the focus in another process and still speaks for the
     field from before right after Tab. Until it names another kind of
-    field, or for 100 ms, keys stay raw there, 600 ms on a computer with
+    field, or for 100 ms, keys stay raw there, 1000 ms on a computer with
     less than a quarter of its time idle. The next key puts the marks right.
   - The hook path checks the native control class plus the style. For
     fields without a window of their own (browsers, WPF, Electron) a
@@ -382,6 +382,10 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     If it is no password field, the next key puts the marks right. In a
     password field the keys are forgotten.
     An app that gives no answer then types normally.
+  - After Enter, or when the app in front tells of a focus move, keys stay
+    raw until the app has answered again, but for 300 ms at most. A later
+    answer still counts. Moves that an app tells of by itself do this at most
+    three times in two seconds, until the next Enter, Tab or click.
   - On uncertain detection, 2.0 fails safe to **raw**. There is no
     setting that turns this off.
 - 2.0 keeps the WinForms case raw too, on purpose. It is pinned as a 2.0
@@ -569,14 +573,14 @@ and can be undone. Legacy itself is never changed:
 - **Season:** from 1 December to 6 January a Christmas theme is one more
   choice, and a Tết theme from 1 December to a week after the lunar new year. Afterwards the material from before comes back. An update in the
   season shows it while it installs and then asks which theme to keep.
-- **Window:** 440 wide, no sidebar. The first page shows and changes the
+- **Window:** 440 wide, in the Classic look 480, no sidebar. The first page shows and changes the
   mode, the switch keys, the input method and the encoding, and leads to
   Shortcuts, Convert text and Settings (Typing, Words, Apps, Appearance,
   System, About). Nothing to click is on the title bar, where Windows takes
   the clicks. Esc goes back, and closes the window on the first page.
 - **Tray:** a click on the icon opens a small panel beside it with the
   modes, Convert text and the way to the window. It closes with Esc and when
-  it loses the focus. The menu has two rows, open and exit. The icon is a V
+  it loses the focus. The menu has three rows: open, update and exit. The icon is a V
   for Vietnamese, E and V for Mixed and an E for English; the tooltip names
   the mode, the input method and the encoding. System hides the icon for who
   wants only the logo of the keyboard in the taskbar; EasyKey then opens from
@@ -593,7 +597,8 @@ and can be undone. Legacy itself is never changed:
   "Later". The menu of the icon has "Check for updates", which opens the panel
   to say how it went, and "Update to x.y.z" once there is one. It never opens
   a window by itself. A file that is not genuine is named there and cannot
-  be installed.
+  be installed. Only update information signed by a pinned certificate
+  can supply release notes or stop typing on a bad version.
 - **Glass:** the desktop shows, blurred, through Settings and the welcome
   window on Windows 11. They are solid without a graphics card and where
   transparency effects are off in Windows. The panel, "Convert text" and the

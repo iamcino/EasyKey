@@ -26,6 +26,7 @@ on:
       - "crates/easykey-setup/**"
       - "tools/package.py"
       - "tools/test_installer.py"
+      - "tools/test_released_update.py"
       - ".cargo/**"
       - "Cargo.*"
       - ".github/workflows/windows.yml"
@@ -41,7 +42,7 @@ jobs:
       apps: ${{ steps.look.outputs.apps }}
       installer: ${{ steps.look.outputs.installer }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 2
       - id: look
@@ -79,7 +80,7 @@ jobs:
           cat files
           all='dependencies$|\.cargo/|\.github/workflows/windows\.yml'
           typing='crates/easykey-(engine|tip)/|crates/easykey2/src/(apps|focus|hook|ipc|keyboard|legacy_guard|main|marks|password|selector|system|words)'
-          installer='crates/easykey-(install|setup|tip)/|crates/easykey2/src/update|tools/(package|test_installer)\.py'
+          installer='crates/easykey-(install|setup|tip)/|crates/easykey2/src/update|tools/(package|test_installer|test_released_update)\.py'
           has() { grep -qE "^($1)" files; }
           apps=
           if has "$all"; then
@@ -107,11 +108,18 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Lints
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Engine, shell and TIP tests
-        run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip
+        run: cargo test --locked --no-fail-fast -p easykey-engine -p easykey2 -p easykey-tip
       - name: How long a key and a pointer move take
         run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip --lib the_pointer_does_not_wait -- --nocapture
       - name: Password probe against real windows
@@ -125,11 +133,12 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc, aarch64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build it
         shell: pwsh
         run: |
@@ -143,11 +152,12 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: package
       - name: Throwaway signing certificate
@@ -163,14 +173,51 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           "not a DLL" | Set-Content broken.dll
           python tools/package.py --dev --cert $env:CERT --package-version 2.0.0
-          python tools/package.py --dev --cert $env:CERT --package-version 2.0.1
           python tools/package.py --dev --cert $env:CERT --package-version 2.0.2 --tip broken.dll
+          python tools/package.py --dev --cert $env:CERT --package-version 2.0.1 --out dist-2.0.1
       - name: Signature and download checks
         env:
           EASYKEY_TEST_SIGNED: ${{ github.workspace }}\dist\EasyKey-Setup-2.0.0.exe
         run: cargo test --locked -p easykey-install -- --include-ignored
       - name: Install, update, remove
-        run: python tools/test_installer.py dist/EasyKey-Setup-2.0.0.exe dist/EasyKey-Setup-2.0.1.exe dist/EasyKey-Setup-2.0.2.exe
+        run: python tools/test_installer.py dist/EasyKey-Setup-2.0.0.exe dist-2.0.1/EasyKey-Setup-2.0.1.exe dist/EasyKey-Setup-2.0.2.exe
+      - name: Automatic update through local HTTPS
+        run: python tools/test_released_update.py dist/EasyKey-Setup-2.0.0.exe dist-2.0.1
+      - name: Install over released 2.2.1 and keep settings
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          function Run-Setup($path, $argsList) {
+            $p = Start-Process $path -ArgumentList $argsList -PassThru
+            $null = $p.Handle
+            if (-not $p.WaitForExit(180000)) { throw "$path did not end" }
+            if ($p.ExitCode -ne 0) { throw "$path ended with $($p.ExitCode)" }
+          }
+          $prev = Join-Path $env:ProgramFiles "EasyKey\2.0.1\EasyKey-Setup.exe"
+          if (Test-Path $prev) { Run-Setup $prev @("--uninstall", "--silent", "--delete-user-data") }
+          $dir = Join-Path $env:RUNNER_TEMP "v2.2.1"
+          $null = New-Item -ItemType Directory -Force $dir
+          gh release download v2.2.1 --pattern "EasyKey-Setup-2.2.1.exe" --dir $dir
+          $settings = '{"onboarding_completed":true,"choose_keyboard":false,"input_method":"vni","shortcuts":[{"trigger":"dc","replacement":"\u0111\u01b0\u1ee3c"},{"trigger":"vn","replacement":"Vi\u1ec7t Nam"}]}'
+          $null = New-Item -Force HKCU:\Software\EasyKey2
+          Set-ItemProperty HKCU:\Software\EasyKey2 SettingsJson $settings
+          Run-Setup (Join-Path $dir "EasyKey-Setup-2.2.1.exe") @("--silent")
+          Run-Setup (Resolve-Path "dist-2.0.1/EasyKey-Setup-2.0.1.exe") @("--silent")
+          Start-Sleep 3
+          $ver = (Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EasyKey").DisplayVersion
+          if ($ver -ne "2.0.1") { throw "Expected version 2.0.1, got $ver" }
+          if (Test-Path (Join-Path $env:ProgramFiles "EasyKey\2.2.1")) { throw "2.2.1 folder still present" }
+          $running = (Get-Process EasyKey -ErrorAction Stop).Path
+          $expectedShell = Join-Path $env:ProgramFiles "EasyKey\2.0.1\EasyKey.exe"
+          if ($running -ne $expectedShell) { throw "Expected shell $expectedShell, got $running" }
+          $saved = (Get-ItemProperty HKCU:\Software\EasyKey2).SettingsJson | ConvertFrom-Json
+          if ($saved.input_method -ne "vni") { throw "input_method lost: $($saved.input_method)" }
+          if ($saved.shortcuts.Count -ne 2 -or $saved.shortcuts[0].trigger -ne "dc" -or $saved.shortcuts[1].trigger -ne "vn") {
+            throw "shortcuts lost: $($saved.shortcuts | ConvertTo-Json -Compress)"
+          }
   typing:
     needs: changes
     if: needs.changes.outputs.apps != ''
@@ -180,11 +227,12 @@ jobs:
       CARGO_INCREMENTAL: "0"
       APPS: ${{ needs.changes.outputs.apps }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: package
       - name: Install this version
@@ -418,11 +466,12 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install this version
         shell: pwsh
         run: |

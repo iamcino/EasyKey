@@ -9,9 +9,6 @@ pub const MAX_BYTES: u64 = 256 * 1024;
 
 /// Adds a line. A full log first loses its older half.
 pub fn add(path: &Path, line: &str) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
     if std::fs::metadata(path).is_ok_and(|log| log.len() + line.len() as u64 >= MAX_BYTES) {
         let log = std::fs::read(path)?;
         let newer = &log[log.len() / 2..];
@@ -36,6 +33,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("ek-journal-{}", std::process::id()));
         let path = folder.join("update.log");
         let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir(&folder).unwrap();
         add(&path, "first\nof all").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "first of all\n");
         let many = "0123456789\n".repeat(MAX_BYTES as usize / 11);

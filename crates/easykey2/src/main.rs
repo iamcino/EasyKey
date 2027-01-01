@@ -102,7 +102,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let shell = Rc::new(ShellState::load(store));
     #[cfg(windows)]
-    if !smoke {
+    if !smoke && !shell.settings_load_failed() {
         take_setup_choices(&shell);
     }
     #[cfg(windows)]
@@ -292,8 +292,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         {
             let weak = std::sync::Mutex::new(ui.as_weak());
-            shell.ipc.on_tip_focus(move |tip_active| {
-                easykey2::hook_win::set_tip_active_shared(tip_active);
+            shell.ipc.on_tip_focus(move |tip_active, left_out| {
+                easykey2::hook_win::set_tip_active_shared(tip_active, left_out);
                 let Ok(weak) = weak.lock() else { return };
                 let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_tip_focus_changed());
             });
@@ -317,14 +317,19 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         }
         // A TIP may have spoken between the check above and the handler.
-        runtime.set_tip_active(shell.ipc.tip_active());
+        runtime.set_tip_active(shell.ipc.tip_active(), &[]);
         let focus_watch = {
             let runtime = runtime.clone();
             let shell = shell.clone();
             let tray_cell = tray_cell.clone();
             let weak = ui.as_weak();
             let told = RefCell::new(std::collections::HashSet::new());
-            easykey2::focus_win::watch(move |app| {
+            let ipc = shell.ipc.clone();
+            let moved = move |settled| {
+                use easykey2::focus_win::{is_hung, processes_in_front};
+                ipc.front_moved(settled, processes_in_front, is_hung);
+            };
+            easykey2::focus_win::watch(moved, move |app| {
                 easykey2::hook_win::renew_hooks();
                 let (detection, other) = easykey2::legacy_guard::detect_keyboards();
                 if shell.other_keyboard.replace(other) != other {
@@ -400,7 +405,8 @@ fn main() -> Result<(), slint::PlatformError> {
         (runtime, focus_watch)
     };
 
-    let onboarding_complete = shell.settings.borrow().onboarding_completed;
+    let onboarding_complete =
+        shell.settings.borrow().onboarding_completed || shell.settings_load_failed();
     #[cfg(windows)]
     if easykey2::update_win::is_installed() {
         easykey2::update_win::sync_autostart(&shell.settings.borrow());

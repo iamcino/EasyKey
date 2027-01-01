@@ -12,7 +12,7 @@
 //! label, so no other user (and no low-integrity process) can squat or
 //! read settings.
 //!
-//! [`ShellIpc::detached`] keeps the in-process snapshot/event semantics
+//! [`ShellIpc::detached`] keeps the in-process snapshot semantics
 //! without opening a pipe (tests, non-Windows). `new` on Windows starts
 //! the server; if the current-user SID cannot be resolved it degrades to
 //! detached rather than failing shell startup.
@@ -63,12 +63,6 @@ pub struct SettingsSnapshot {
     pub settings: Settings,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ShellIpcEvent {
-    SettingsChanged(SettingsSnapshot),
-    DictionarySnapshotUnloaded,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IpcError {
     NotConnected,
@@ -78,11 +72,10 @@ pub enum IpcError {
 pub trait IpcClient {
     fn snapshot(&self) -> Result<SettingsSnapshot, IpcError>;
     fn publish_settings(&self, settings: Settings) -> Result<SettingsSnapshot, IpcError>;
-    fn drain_events(&self) -> Vec<ShellIpcEvent>;
 }
 
 type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
-type FocusHandler = Box<dyn Fn(Option<bool>) + Send + Sync>;
+type FocusHandler = Box<dyn Fn(Option<bool>, /* left out */ &[u32]) + Send + Sync>;
 
 /// One `tip_focus` line: thread `tid` of process `pid` gained or lost the
 /// focus of a text the TIP can write to. Each comes on a connection of its
@@ -103,6 +96,12 @@ struct TipOwners {
     /// A TIP has reported at least once: "no" is an answer from then on.
     heard: bool,
     threads: HashMap<(u32, u32), TipFocus>,
+    /// Threads that hang behind another app, and so cannot say that they
+    /// lost the focus. What they said last is kept: a TIP reports only news,
+    /// and may have none when its app wakes up in front.
+    stuck: HashSet<(u32, u32)>,
+    /// Counts the looks at which app is in front.
+    looks: u64,
     /// Processes heard on the pipe for sandboxes...
     sandboxed: HashSet<u32>,
     /// ...where the hook types all the same.
@@ -110,12 +109,53 @@ struct TipOwners {
 }
 
 impl TipOwners {
-    fn note(&mut self, focus: TipFocus) {
+    /// Was it news?
+    fn note(&mut self, focus: TipFocus) -> bool {
         self.heard = true;
         let thread = (focus.pid, focus.tid);
         let last = self.threads.entry(thread).or_insert(focus);
-        if focus.seq >= last.seq {
+        let news = focus.seq >= last.seq;
+        if news {
             *last = focus;
+            // It works again. A "yes" alone may be an old one, and counts
+            // when its app is in front.
+            if !focus.owns {
+                self.stuck.remove(&thread);
+            }
+        }
+        news
+    }
+
+    /// Those that hang count again where they are in front, and everywhere
+    /// while nobody can tell what is (`None`): letters typed twice are worse
+    /// than marks that are missing.
+    fn resume(&mut self, front: Option<&[u32]>) {
+        self.stuck
+            .retain(|thread| front.is_some_and(|front| !front.contains(&thread.0)));
+    }
+
+    /// Owners that are not in front: on their way to say so, or hung.
+    fn behind(&self, front: Option<&[u32]>) -> Vec<TipFocus> {
+        let Some(front) = front else {
+            return Vec::new();
+        };
+        let owning = self.threads.values().filter(|focus| focus.owns);
+        owning
+            .filter(|focus| !front.contains(&focus.pid))
+            .filter(|focus| !self.stuck.contains(&(focus.pid, focus.tid)))
+            .copied()
+            .collect()
+    }
+
+    /// `focus` gave no answer after look number `look`. Leave it out, unless
+    /// it spoke or another app came to the front since.
+    fn leave_out(&mut self, focus: TipFocus, look: u64, front: Option<&[u32]>) {
+        let thread = (focus.pid, focus.tid);
+        if self.looks == look
+            && self.threads.get(&thread) == Some(&focus)
+            && front.is_some_and(|front| !front.contains(&focus.pid))
+        {
+            self.stuck.insert(thread);
         }
     }
 
@@ -123,14 +163,23 @@ impl TipOwners {
     /// again.
     fn forget(&mut self, pid: u32) {
         self.threads.retain(|thread, _| thread.0 != pid);
+        self.stuck.retain(|thread| thread.0 != pid);
         self.sandboxed.remove(&pid);
     }
 
     fn pids(&self) -> impl Iterator<Item = u32> + '_ {
         let owning = self.threads.values().filter(|focus| focus.owns);
         owning
+            .filter(|focus| !self.stuck.contains(&(focus.pid, focus.tid)))
             .map(|focus| focus.pid)
             .filter(|pid| !self.sandboxes_stand_aside || !self.sandboxed.contains(pid))
+    }
+
+    /// Processes that would be owners, but hang.
+    fn left_out(&self) -> Vec<u32> {
+        let pids = self.stuck.iter().map(|thread| thread.0);
+        pids.filter(|pid| !self.sandboxes_stand_aside || !self.sandboxed.contains(pid))
+            .collect()
     }
 
     /// `None` while no TIP has said anything.
@@ -149,7 +198,6 @@ struct Shared {
     /// Signalled on publish and on connection close; writer threads
     /// wait here for a revision newer than the last one they sent.
     changed: Condvar,
-    events: Mutex<Vec<ShellIpcEvent>>,
     tip_owners: Mutex<TipOwners>,
     /// Told the new [`ShellIpc::tip_active`] after every report.
     on_tip_focus: Mutex<Option<FocusHandler>>,
@@ -172,6 +220,43 @@ impl Shared {
         }
     }
 
+    /// A TIP spoke, in a sandbox or not. `front` names the processes in front.
+    fn hear(&self, focus: TipFocus, sandboxed: bool, front: impl FnOnce() -> Option<Vec<u32>>) {
+        let thread = (focus.pid, focus.tid);
+        let stuck = self
+            .tip_owners
+            .lock()
+            .is_ok_and(|owners| owners.stuck.contains(&thread));
+        // A part of the window in front may get the focus with no other
+        // window coming to the front.
+        let in_front =
+            stuck && focus.owns && front().is_none_or(|front| front.contains(&focus.pid));
+        self.change_owners(|owners| {
+            if sandboxed {
+                owners.sandboxed.insert(focus.pid);
+            }
+            if owners.note(focus) && in_front {
+                owners.stuck.remove(&thread);
+            }
+        });
+    }
+
+    /// Ask `behind` for an answer, which may take a while.
+    fn leave_out_hung(
+        &self,
+        behind: Vec<TipFocus>,
+        look: u64,
+        front: impl Fn() -> Option<Vec<u32>>,
+        hung: impl Fn(u32, u32) -> bool,
+    ) {
+        for focus in behind {
+            if hung(focus.pid, focus.tid) {
+                let front = front();
+                self.change_owners(|owners| owners.leave_out(focus, look, front.as_deref()));
+            }
+        }
+    }
+
     fn change_owners(&self, change: impl FnOnce(&mut TipOwners)) {
         // The handler runs inside the lock: two reports at once must not
         // leave the older answer behind.
@@ -181,7 +266,7 @@ impl Shared {
         change(&mut owners);
         if let Ok(handler) = self.on_tip_focus.lock() {
             if let Some(handler) = handler.as_ref() {
-                handler(owners.active());
+                handler(owners.active(), &owners.left_out());
             }
         }
     }
@@ -214,7 +299,7 @@ impl ShellIpc {
         ipc
     }
 
-    /// In-process only: snapshot/publish/event semantics, no pipe.
+    /// In-process only: snapshot/publish semantics, no pipe.
     /// Tests and non-Windows builds use this.
     pub fn detached(settings: Settings) -> Self {
         let ipc = Self {
@@ -226,7 +311,6 @@ impl ShellIpc {
                 words: Mutex::new((0, Arc::default())),
                 on_restored: Mutex::new(None),
                 changed: Condvar::new(),
-                events: Mutex::new(Vec::new()),
                 tip_owners: Mutex::default(),
                 on_tip_focus: Mutex::new(None),
             }),
@@ -283,6 +367,42 @@ impl ShellIpc {
             .is_ok_and(|owners| owners.pids().any(|owner| owner == pid))
     }
 
+    /// Another window came to the front, just now or (`settled`) a moment
+    /// ago. An app that hangs cannot say that it lost the focus; the hook
+    /// must not stand aside for it elsewhere.
+    ///
+    /// `front` names the processes in front and must be quick; `hung` may
+    /// take its time over a process and a thread of it.
+    pub fn front_moved(
+        &self,
+        settled: bool,
+        front: fn() -> Option<Vec<u32>>,
+        hung: fn(u32, u32) -> bool,
+    ) {
+        let here = front();
+        let here = here.as_deref();
+        let (any_stuck, behind, look) = {
+            let Ok(mut owners) = self.shared.tip_owners.lock() else {
+                return;
+            };
+            owners.looks += 1;
+            // Most say within a moment that they lost the focus.
+            let behind = if settled {
+                owners.behind(here)
+            } else {
+                Vec::new()
+            };
+            (!owners.stuck.is_empty(), behind, owners.looks)
+        };
+        if any_stuck {
+            self.shared.change_owners(|owners| owners.resume(here));
+        }
+        if !behind.is_empty() {
+            let shared = self.shared.clone();
+            std::thread::spawn(move || shared.leave_out_hung(behind, look, front, hung));
+        }
+    }
+
     /// Is EasyKey the keyboard chosen for thread `tid`? `None` where no TIP
     /// has said.
     pub fn is_chosen(&self, tid: u32) -> Option<bool> {
@@ -291,9 +411,10 @@ impl ShellIpc {
         Some(focus.chosen)
     }
 
-    /// `handler` runs on a pipe thread and must not call back into the
-    /// owner queries.
-    pub fn on_tip_focus(&self, handler: impl Fn(Option<bool>) + Send + Sync + 'static) {
+    /// `handler` runs on any thread and must not call back into the
+    /// owner queries. It hears [`ShellIpc::tip_active`] and which processes
+    /// are left out of that because they hung.
+    pub fn on_tip_focus(&self, handler: impl Fn(Option<bool>, &[u32]) + Send + Sync + 'static) {
         if let Ok(mut slot) = self.shared.on_tip_focus.lock() {
             *slot = Some(Box::new(handler));
         }
@@ -325,23 +446,9 @@ impl IpcClient for ShellIpc {
             state.settings = settings;
             state.clone()
         };
-        // Wake pipe writers before recording the event so a TIP never
-        // lags a UI observer of the same publish.
         self.shared.changed.notify_all();
         self.shared.weigh_sandboxes();
-        self.shared
-            .events
-            .lock()
-            .map_err(|_| IpcError::Poisoned)?
-            .push(ShellIpcEvent::SettingsChanged(snapshot.clone()));
         Ok(snapshot)
-    }
-
-    fn drain_events(&self) -> Vec<ShellIpcEvent> {
-        match self.shared.events.lock() {
-            Ok(mut events) => std::mem::take(&mut *events),
-            Err(_) => Vec::new(),
-        }
     }
 }
 
@@ -533,18 +640,18 @@ mod win {
     }
 
     /// Security descriptor from SDDL: full access for the user and
-    /// SYSTEM only, medium-integrity mandatory label with no-write-up.
-    /// Caller owns the descriptor and must `LocalFree` it; the accept
+    /// SYSTEM only, medium-integrity mandatory label with neither
+    /// write-up nor read-up. Caller owns the descriptor and must `LocalFree` it; the accept
     /// loop keeps it for the process lifetime.
     ///
     /// For sandboxes: app containers may read and write too, but not add an
     /// instance of the pipe, and the label lets them.
     fn security_descriptor(sid: &str, peer: Peer) -> Option<PSECURITY_DESCRIPTOR> {
         let (sandboxes, label) = match peer {
-            Peer::Program => ("", "ME"),
-            Peer::Sandbox => ("(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)", "LW"),
+            Peer::Program => ("", "NWNR;;;ME"),
+            Peer::Sandbox => ("(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)", "NW;;;LW"),
         };
-        let sddl = format!("D:(A;;GA;;;{sid})(A;;GA;;;SY){sandboxes}S:(ML;;NW;;;{label})");
+        let sddl = format!("D:(A;;GA;;;{sid})(A;;GA;;;SY){sandboxes}S:(ML;;{label})");
         let wide = wide(&sddl);
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         let ok = unsafe {
@@ -562,7 +669,11 @@ mod win {
         }
     }
 
-    fn create_instance(pipe_name: &str, sd: PSECURITY_DESCRIPTOR, first: bool) -> HANDLE {
+    fn create_instance(
+        pipe_name: &str,
+        sd: PSECURITY_DESCRIPTOR,
+        first: bool,
+    ) -> std::io::Result<HANDLE> {
         let wide = wide(pipe_name);
         let sa = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -575,7 +686,7 @@ mod win {
             // squatter must never receive settings or fake activation.
             open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
-        unsafe {
+        let handle = unsafe {
             CreateNamedPipeW(
                 wide.as_ptr(),
                 open_mode,
@@ -586,7 +697,11 @@ mod win {
                 0,
                 &sa,
             )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
         }
+        Ok(handle)
     }
 
     /// Accept loop: one pipe instance per TIP connection, forever.
@@ -599,12 +714,24 @@ mod win {
             tracing::error!("IPC: security descriptor build failed; pipe server not started");
             return;
         };
+        // An EasyKey that is closing has the name for a moment longer.
+        const TAKEN: u32 = 10;
         let mut first = true;
+        let mut failures = 0u32;
         loop {
-            let handle = create_instance(&pipe_name, sd, first);
-            if handle == INVALID_HANDLE_VALUE {
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                continue;
+            let handle = match create_instance(&pipe_name, sd, first) {
+                Ok(handle) => handle,
+                Err(error) => {
+                    failures = failures.saturating_add(1);
+                    if failures == TAKEN {
+                        tracing::warn!(%error, ?peer, "IPC: the pipe cannot be made; another program may have its name");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    continue;
+                }
+            };
+            if std::mem::take(&mut failures) >= TAKEN {
+                tracing::info!(?peer, "IPC: the pipe is there after all");
             }
             first = false;
             // Overlapped handle: connect completes asynchronously
@@ -621,7 +748,7 @@ mod win {
                         ERROR_PIPE_CONNECTED => true,
                         ERROR_IO_PENDING => {
                             let mut transferred = 0u32;
-                            GetOverlappedResult(handle, &mut ov, &mut transferred, 1) != 0
+                            GetOverlappedResult(handle, &ov, &mut transferred, 1) != 0
                         }
                         _ => false,
                     }
@@ -664,13 +791,12 @@ mod win {
                     &mut written,
                     &mut ov,
                 );
-                if started == 0 {
-                    if GetLastError() != ERROR_IO_PENDING
-                        || GetOverlappedResult(handle, &mut ov, &mut written, 1) == 0
-                    {
-                        ok = false;
-                        break;
-                    }
+                if started == 0
+                    && (GetLastError() != ERROR_IO_PENDING
+                        || GetOverlappedResult(handle, &ov, &mut written, 1) == 0)
+                {
+                    ok = false;
+                    break;
                 }
                 if written == 0 {
                     ok = false;
@@ -700,17 +826,11 @@ mod win {
                 &mut read,
                 &mut ov,
             );
-            let result = if started != 0 {
-                Some(read as usize)
-            } else if GetLastError() == ERROR_IO_PENDING
-                && GetOverlappedResult(handle, &mut ov, &mut read, 1) != 0
-            {
-                Some(read as usize)
-            } else {
-                None
-            };
+            let done = started != 0
+                || GetLastError() == ERROR_IO_PENDING
+                    && GetOverlappedResult(handle, &ov, &mut read, 1) != 0;
             CloseHandle(event);
-            result.filter(|n| *n > 0)
+            (done && read > 0).then_some(read as usize)
         }
     }
 
@@ -719,12 +839,12 @@ mod win {
     /// reports until it disconnects.
     fn connection(shared: Arc<Shared>, handle: HANDLE, peer: Peer) {
         let closed = Arc::new(AtomicBool::new(false));
-        {
+        let writer = {
             let shared = shared.clone();
             let closed = closed.clone();
             let handle_addr = handle as usize;
-            std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed, peer));
-        }
+            std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed, peer))
+        };
 
         // A sandbox speaks for itself only, whatever it says.
         let sandbox = (peer == Peer::Sandbox).then(|| {
@@ -746,13 +866,9 @@ mod win {
                 if let Some(pid) = parse_tip_activation(line.trim()) {
                     host = Some(sandbox.unwrap_or(pid));
                 } else if let Some(mut focus) = parse_tip_focus(line.trim()) {
-                    shared.change_owners(|owners| {
-                        if let Some(pid) = sandbox {
-                            focus.pid = pid;
-                            owners.sandboxed.insert(pid);
-                        }
-                        owners.note(focus);
-                    });
+                    focus.pid = sandbox.unwrap_or(focus.pid);
+                    let front = crate::focus_win::processes_in_front;
+                    shared.hear(focus, sandbox.is_some(), front);
                 } else if sandbox.is_some() {
                     // Nothing else is taken from there.
                 } else if let Some(word) = parse_word_restored(line.trim()) {
@@ -767,12 +883,18 @@ mod win {
         if let Some(pid) = host {
             shared.change_owners(|owners| owners.forget(pid));
         }
-        closed.store(true, Ordering::SeqCst);
-        shared.changed.notify_all();
-        unsafe {
-            DisconnectNamedPipe(handle);
-            CloseHandle(handle);
+        {
+            // The writer looks at this and then waits, in one hold of the
+            // lock: without it here, it could miss the call.
+            let _state = shared.state.lock();
+            closed.store(true, Ordering::SeqCst);
         }
+        shared.changed.notify_all();
+        // Ends a write that the TIP does not read. Only then is nobody left
+        // who uses the handle: Windows may give its number to another file.
+        unsafe { DisconnectNamedPipe(handle) };
+        let _ = writer.join();
+        unsafe { CloseHandle(handle) };
     }
 
     fn writer(shared: Arc<Shared>, handle: HANDLE, closed: Arc<AtomicBool>, peer: Peer) {
@@ -833,8 +955,6 @@ mod win {
         }
         // Write side is dead: disconnect so the reader thread's
         // blocking read fails instead of leaking the connection.
-        closed.store(true, Ordering::SeqCst);
-        shared.changed.notify_all();
         unsafe { DisconnectNamedPipe(handle) };
     }
 }
@@ -845,7 +965,7 @@ mod tests {
     use crate::settings::{Encoding, InputMethod, Mode};
 
     #[test]
-    fn detached_snapshot_then_change_event_is_ordered() {
+    fn detached_snapshot_follows_a_publish() {
         let client = ShellIpc::detached(Settings::default());
         let initial = client.snapshot().unwrap();
         assert_eq!(initial.revision, 0);
@@ -859,12 +979,6 @@ mod tests {
         let published = client.publish_settings(changed).unwrap();
         assert_eq!(published.revision, 1);
         assert_eq!(client.snapshot().unwrap(), published);
-
-        match client.drain_events().as_slice() {
-            [ShellIpcEvent::SettingsChanged(event)] => assert_eq!(event, &published),
-            other => panic!("unexpected events: {other:?}"),
-        }
-        assert!(client.drain_events().is_empty());
     }
 
     #[test]
@@ -1011,6 +1125,150 @@ mod tests {
         assert_eq!(owners.active(), Some(false));
     }
 
+    /// App 10 has the focus of a text and then app 20, without a TIP, comes
+    /// to the front. Gives the answer to "is there a TIP that types?".
+    fn after_a_look(ipc: &ShellIpc, front: &[u32], hung: bool) -> Option<bool> {
+        let (behind, look) = {
+            let mut owners = ipc.shared.tip_owners.lock().unwrap();
+            owners.looks += 1;
+            owners.resume(Some(front));
+            (owners.behind(Some(front)), owners.looks)
+        };
+        let front = || Some(front.to_vec());
+        ipc.shared
+            .leave_out_hung(behind, look, front, |pid, _| hung && pid == 10);
+        ipc.tip_active()
+    }
+
+    /// While app 20 is in front.
+    fn report(ipc: &ShellIpc, pid: u32, seq: u64, owns: bool) {
+        report_in(ipc, &[20], pid, seq, owns);
+    }
+
+    fn report_in(ipc: &ShellIpc, front: &[u32], pid: u32, seq: u64, owns: bool) {
+        let focus = TipFocus {
+            pid,
+            tid: pid + 1,
+            seq,
+            owns,
+            chosen: true,
+        };
+        ipc.shared.hear(focus, false, || Some(front.to_vec()));
+    }
+
+    #[test]
+    fn the_hook_types_when_the_owner_hangs_behind_another_app() {
+        let ipc = ShellIpc::detached(Settings::default());
+        report(&ipc, 10, 1, true);
+        assert_eq!(after_a_look(&ipc, &[10], true), Some(true), "in front");
+        assert_eq!(after_a_look(&ipc, &[20], false), Some(true), "answers");
+        assert_eq!(after_a_look(&ipc, &[20], true), Some(false), "hangs");
+        assert!(!ipc.tip_owns(10));
+        assert_eq!(ipc.is_chosen(11), Some(true));
+        // Another TIP is an owner as ever.
+        report(&ipc, 20, 1, true);
+        assert_eq!(after_a_look(&ipc, &[20], true), Some(true));
+        assert!(ipc.tip_owns(20) && !ipc.tip_owns(10));
+    }
+
+    #[test]
+    fn an_app_that_hung_is_an_owner_again_in_front() {
+        let hung = || {
+            let ipc = ShellIpc::detached(Settings::default());
+            report(&ipc, 10, 1, true);
+            assert_eq!(after_a_look(&ipc, &[20], true), Some(false));
+            ipc
+        };
+        // It has no news, or still hangs: what it said last counts.
+        assert_eq!(after_a_look(&hung(), &[10], false), Some(true));
+        assert_eq!(after_a_look(&hung(), &[10], true), Some(true));
+        // Nobody can tell what is in front.
+        let ipc = hung();
+        ipc.front_moved(true, || None, |_, _| panic!("nobody to ask"));
+        assert_eq!(ipc.tip_active(), Some(true));
+        // It wakes up behind: an old "yes" takes nothing from the app in front.
+        let ipc = hung();
+        report(&ipc, 10, 2, true);
+        assert_eq!(ipc.tip_active(), Some(false));
+        report(&ipc, 10, 3, false);
+        assert_eq!(ipc.tip_active(), Some(false));
+        // Later it gets the focus like any other, even before Windows says
+        // that it is in front.
+        report(&ipc, 10, 4, true);
+        assert_eq!(ipc.tip_active(), Some(true));
+    }
+
+    #[test]
+    fn a_part_of_the_window_in_front_is_an_owner_again_with_a_new_yes() {
+        let ipc = ShellIpc::detached(Settings::default());
+        let (sender, heard) = std::sync::mpsc::channel();
+        ipc.on_tip_focus(move |tip, left_out| {
+            let _ = sender.send((tip, left_out.to_vec()));
+        });
+        let last = || heard.try_iter().last().unwrap();
+        report(&ipc, 10, 5, true);
+        assert_eq!(after_a_look(&ipc, &[20], true), Some(false));
+        assert_eq!(last(), (Some(false), vec![10]), "the hook knows of it");
+        // Process 10 shows a page inside 20. A line that was overtaken is no
+        // news.
+        report_in(&ipc, &[20, 10], 10, 4, true);
+        assert_eq!(last(), (Some(false), vec![10]));
+        report_in(&ipc, &[20, 10], 10, 6, true);
+        assert_eq!(last(), (Some(true), vec![]));
+        // In a sandbox where the hook types all the same it is not left out.
+        assert_eq!(after_a_look(&ipc, &[20], true), Some(false));
+        ipc.shared.change_owners(|owners| {
+            owners.sandboxed.insert(10);
+            owners.sandboxes_stand_aside = true;
+        });
+        assert_eq!(last(), (Some(false), vec![]));
+    }
+
+    #[test]
+    fn an_answer_that_comes_too_late_changes_nothing() {
+        let ipc = ShellIpc::detached(Settings::default());
+        report(&ipc, 10, 1, true);
+        let ask = |front: fn() -> Option<Vec<u32>>, meanwhile: &dyn Fn()| {
+            let (behind, look) = {
+                let owners = ipc.shared.tip_owners.lock().unwrap();
+                (owners.behind(Some(&[20])), owners.looks)
+            };
+            assert_eq!(behind.len(), 1);
+            ipc.shared.leave_out_hung(behind, look, front, |_, _| {
+                meanwhile();
+                true
+            });
+            ipc.tip_active()
+        };
+        // The person is back in it, and Windows has said so or not yet.
+        let back = || ipc.front_moved(false, || Some(vec![10]), |_, _| true);
+        assert_eq!(ask(|| Some(vec![20]), &back), Some(true));
+        assert_eq!(ask(|| Some(vec![10]), &|| ()), Some(true));
+        // It spoke after all.
+        let speak = || report(&ipc, 10, 2, true);
+        assert_eq!(ask(|| Some(vec![20]), &speak), Some(true));
+        assert_eq!(ask(|| Some(vec![20]), &|| ()), Some(false));
+    }
+
+    #[test]
+    fn only_a_settled_look_asks_and_never_on_the_thread_of_the_caller() {
+        let ipc = ShellIpc::detached(Settings::default());
+        report(&ipc, 10, 1, true);
+        let (sender, active) = std::sync::mpsc::channel();
+        ipc.on_tip_focus(move |tip, _| {
+            let _ = sender.send((tip, std::thread::current().id()));
+        });
+        let front = || Some(vec![20]);
+        ipc.front_moved(false, front, |_, _| panic!("too early"));
+        assert!(active.try_recv().is_err());
+        ipc.front_moved(true, front, |pid, tid| (pid, tid) == (10, 11));
+        let (tip, thread) = active
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(tip, Some(false));
+        assert_ne!(thread, std::thread::current().id());
+    }
+
     #[test]
     fn the_way_shown_follows_the_keyboard_but_not_a_look_at_settings() {
         let shell =
@@ -1024,7 +1282,7 @@ mod tests {
                 owns,
                 chosen: true,
             };
-            shell.ipc.shared.change_owners(|owners| owners.note(focus));
+            shell.ipc.shared.hear(focus, false, || None);
         };
         shell.app_in_front(crate::apps::FrontApp {
             path: r"C:\Windows\notepad.exe".into(),
@@ -1068,31 +1326,158 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    fn windows_pipe_roundtrip() {
-        use std::io::{BufRead, BufReader, Write};
+    fn test_pipe_name() -> String {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let name = format!(r"\\.\pipe\EasyKey2.test-{}-{unique}", std::process::id());
-        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        format!(r"\\.\pipe\EasyKey2.test-{}-{unique}", std::process::id())
+    }
 
-        // The server thread creates the first instance asynchronously.
+    /// The server makes the pipe in a thread of its own.
+    #[cfg(windows)]
+    fn connect(name: &str) -> std::fs::File {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut file = loop {
+        loop {
             match std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
-                .open(&name)
+                .open(name)
             {
-                Ok(file) => break file,
+                Ok(file) => return file,
                 Err(_) if std::time::Instant::now() < deadline => {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 Err(err) => panic!("connect to test pipe {name}: {err}"),
             }
+        }
+    }
+
+    /// Nobody may be left with the handle of a connection that is over,
+    /// neither a writer that sleeps nor one that the TIP does not read.
+    #[cfg(windows)]
+    #[test]
+    fn a_connection_ends_with_its_writer() {
+        use std::io::Write;
+        let name = test_pipe_name();
+        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        // This test and the two servers.
+        const IDLE: usize = 3;
+        let wait_for = |users| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while Arc::strong_count(&ipc.shared) != users {
+                assert!(std::time::Instant::now() < deadline, "not {users} users");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
         };
+        for _ in 0..50 {
+            let file = connect(&name);
+            wait_for(IDLE + 2);
+            drop(file);
+            wait_for(IDLE);
+        }
+
+        // More than the pipe holds, to a TIP that never reads.
+        let replacement = "a".repeat(300 * 1024);
+        ipc.publish_settings(Settings {
+            shortcuts_enabled: true,
+            shortcuts: vec![crate::settings::ShortcutEntry {
+                trigger: "ko".into(),
+                replacement,
+            }],
+            ..Settings::default()
+        })
+        .unwrap();
+        let mut file = connect(&name);
+        wait_for(IDLE + 2);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // No line is that long: the shell hangs up.
+        let _ = file.write_all(&[b'a'; 80 * 1024]);
+        wait_for(IDLE);
+        drop(file);
+    }
+
+    /// A browser page or a document that is open in a program of its own
+    /// with fewer rights, and no app container, must not read the shortcuts.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_of_low_integrity_reads_only_the_pipe_for_sandboxes() {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Security::*;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        let name = test_pipe_name();
+        let _ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        let apps = Peer::Sandbox.pipe_name(&name);
+        drop((connect(&name), connect(&apps)));
+
+        let read = |name: String| {
+            // SAFETY: plain calls with locals that outlive them. The thread,
+            // which is its own, ends with the lower rights.
+            let asked = std::thread::spawn(move || unsafe {
+                let mut token = std::ptr::null_mut();
+                let rights = TOKEN_DUPLICATE | TOKEN_QUERY;
+                assert_ne!(OpenProcessToken(GetCurrentProcess(), rights, &mut token), 0);
+                let token = OwnedHandle::from_raw_handle(token);
+                let mut low = std::ptr::null_mut();
+                let made = DuplicateTokenEx(
+                    token.as_raw_handle(),
+                    TOKEN_ADJUST_DEFAULT | TOKEN_IMPERSONATE | TOKEN_QUERY,
+                    std::ptr::null(),
+                    SecurityImpersonation,
+                    TokenImpersonation,
+                    &mut low,
+                );
+                assert_ne!(made, 0);
+                let low = OwnedHandle::from_raw_handle(low);
+                let mut sid = [0u32; 17];
+                let mut size = std::mem::size_of_val(&sid) as u32;
+                let sid: PSID = sid.as_mut_ptr().cast();
+                let none = std::ptr::null_mut();
+                assert_ne!(CreateWellKnownSid(WinLowLabelSid, none, sid, &mut size), 0);
+                const SE_GROUP_INTEGRITY: u32 = 0x20;
+                let label = TOKEN_MANDATORY_LABEL {
+                    Label: SID_AND_ATTRIBUTES {
+                        Sid: sid,
+                        Attributes: SE_GROUP_INTEGRITY,
+                    },
+                };
+                let lowered = SetTokenInformation(
+                    low.as_raw_handle(),
+                    TokenIntegrityLevel,
+                    (&raw const label).cast(),
+                    std::mem::size_of_val(&label) as u32 + size,
+                );
+                assert_ne!(lowered, 0);
+                assert_ne!(ImpersonateLoggedOnUser(low.as_raw_handle()), 0);
+                // Between two connections the server makes the next one.
+                let mut tries = 0;
+                loop {
+                    match std::fs::File::open(&name).map(drop).map_err(|e| e.kind()) {
+                        Err(kind)
+                            if kind != std::io::ErrorKind::PermissionDenied && tries < 100 =>
+                        {
+                            tries += 1;
+                            std::thread::sleep(std::time::Duration::from_millis(10));
+                        }
+                        opened => break opened,
+                    }
+                }
+            });
+            asked.join().unwrap()
+        };
+        assert_eq!(read(name), Err(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(read(apps), Ok(()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_pipe_roundtrip() {
+        use std::io::{BufRead, BufReader, Write};
+        let name = test_pipe_name();
+        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+
+        let mut file = connect(&name);
         let mut reader = BufReader::new(file.try_clone().unwrap());
 
         // Snapshot on connect: default Vietnamese/telex.
@@ -1177,19 +1562,7 @@ mod tests {
         ipc.on_restored(move |word| {
             let _ = sender.send(word);
         });
-        let mut short = loop {
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&name)
-            {
-                Ok(file) => break file,
-                Err(_) if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                Err(err) => panic!("second connection to {name}: {err}"),
-            }
-        };
+        let mut short = connect(&name);
         writeln!(
             short,
             r#"{{"type":"word_restored","schema_version":"1.3.0","word":"banr"}}"#
@@ -1205,7 +1578,7 @@ mod tests {
 
         // The host goes away without a word.
         let (sender, active) = std::sync::mpsc::channel();
-        ipc.on_tip_focus(move |tip| {
+        ipc.on_tip_focus(move |tip, _| {
             let _ = sender.send(tip);
         });
         drop((reader, file));

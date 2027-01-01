@@ -32,7 +32,7 @@ pub fn ico(pictures: &[(usize, Vec<u8>)]) -> Vec<u8> {
         short(&mut file, 32);
         file.extend([0; 24]);
         for row in pixels.chunks_exact(side * 4).rev() {
-            for pixel in row.chunks_exact(4) {
+            for pixel in row.as_chunks::<4>().0 {
                 file.extend([pixel[2], pixel[1], pixel[0], pixel[3]]);
             }
         }

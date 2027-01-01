@@ -43,9 +43,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP, VK_VOLUME_MUTE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+    CallNextHookEx, GetAncestor, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
     GetWindowLongW, GetWindowThreadProcessId, PostMessageW, PostThreadMessageW,
-    SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, GUITHREADINFO, GWL_STYLE,
+    SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, GA_ROOT, GUITHREADINFO, GWL_STYLE,
     HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP,
     WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_NCLBUTTONDOWN,
     WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
@@ -382,6 +382,35 @@ pub struct HookRuntime {
     modifier_tap: Mutex<ModifierTap>,
     chat: Mutex<ChatWatch>,
     on_its_way: KeyOnItsWay,
+    left_out: LeftOut,
+}
+
+/// Processes whose TIP does not count because they hung behind another app.
+/// One may wake up and get the keys before the shell hears of it, and then
+/// its TIP types.
+#[derive(Default)]
+struct LeftOut {
+    any: AtomicBool,
+    pids: Mutex<Vec<u32>>,
+}
+
+impl LeftOut {
+    fn change(&self, change: impl FnOnce(&mut Vec<u32>)) {
+        if let Ok(mut pids) = self.pids.lock() {
+            change(&mut pids);
+            self.any.store(!pids.is_empty(), Ordering::SeqCst);
+        }
+    }
+
+    /// Does one of them get the keys? For the hook: waits for nobody. While
+    /// the list changes the answer is yes, as letters typed twice are worse
+    /// than one key without its mark.
+    fn has_the_keys(&self, get_the_keys: impl FnOnce() -> [u32; 2]) -> bool {
+        self.any.load(Ordering::SeqCst)
+            && self.pids.try_lock().map_or(true, |pids| {
+                get_the_keys().iter().any(|pid| pids.contains(pid))
+            })
+    }
 }
 
 /// Windows hands a key to the app only after the hook has let it go. What
@@ -433,6 +462,7 @@ impl HookRuntime {
             modifier_tap: Mutex::default(),
             chat: Mutex::default(),
             on_its_way: KeyOnItsWay::default(),
+            left_out: LeftOut::default(),
         }
     }
 
@@ -460,8 +490,12 @@ impl HookRuntime {
     }
 
     /// A TIP gained or lost the text that has the focus (`None`: no TIP has
-    /// said anything yet).
-    pub fn set_tip_active(&self, tip_active: Option<bool>) {
+    /// said anything yet). `left_out`: processes whose TIP is not counted in
+    /// that and may type all the same once they are in front.
+    pub fn set_tip_active(&self, tip_active: Option<bool>, left_out: &[u32]) {
+        // First the new ones too, and those that count again until the hook
+        // is off: it must not type for a moment in between.
+        self.left_out.change(|pids| pids.extend(left_out));
         let inputs = SelectorInputs {
             tip_active,
             legacy_running: self.legacy_hold.load(Ordering::SeqCst),
@@ -472,6 +506,19 @@ impl HookRuntime {
             self.reset_driver();
             self.focus_may_move(false);
         }
+        self.left_out.change(|pids| *pids = left_out.to_vec());
+    }
+
+    /// Is it the hook that types the next key?
+    fn types(&self, get_the_keys: impl FnOnce() -> [u32; 2]) -> bool {
+        if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
+            return false;
+        }
+        if self.left_out.has_the_keys(get_the_keys) {
+            self.reset_driver();
+            return false;
+        }
+        true
     }
 
     /// Initialize the `enabled` flag from a latched path decision so
@@ -582,6 +629,46 @@ impl HookRuntime {
         crate::password_win::request();
     }
 
+    fn password_question(&self) -> Option<PasswordQuestion> {
+        if !self.password_check_on() {
+            return None;
+        }
+        let gate = *self.password_gate.lock().ok()?;
+        let window = focused_control() as usize;
+        Some(PasswordQuestion {
+            generation: gate.generation(),
+            window,
+            known: gate.knows(window),
+            in_doubt: gate.is_in_doubt(),
+            // A Tab from before the doubt has nothing to do with it.
+            tab: self.moved_by_tab.load(Ordering::SeqCst) && !gate.is_in_doubt(),
+            waiting_since: gate.waiting_since(),
+        })
+    }
+
+    /// See [`PasswordGate::doubt`].
+    fn focus_in_doubt(&self, now_ms: u64, told: bool) {
+        if !self.password_check_on() {
+            return;
+        }
+        let window = focused_control();
+        if let Ok(mut gate) = self.password_gate.lock() {
+            if is_browser(window) {
+                gate.will_answer(window as usize);
+            }
+            gate.doubt(now_ms, window as usize, told);
+        }
+    }
+
+    /// An app told of a focus move in `window` that it made at `at_ms`. Its
+    /// next key may go into a password already, if it is the app in front.
+    fn focus_told(&self, at_ms: u64, window: HWND) {
+        let root = unsafe { GetAncestor(window, GA_ROOT) };
+        if !root.is_null() && root == unsafe { GetForegroundWindow() } {
+            self.focus_in_doubt(at_ms, true);
+        }
+    }
+
     fn on_hook_event(&self, vk: u32, scan: u32, down: bool, extra_info: usize, flags: u32) -> bool {
         // Swallow only owned keystrokes the driver consumes.
         // Everything else (ups, our own echoes, pass-through path,
@@ -670,8 +757,7 @@ impl HookRuntime {
             || self.password_gate.lock().map_or(true, |gate| {
                 gate.is_waiting() || gate.holds_raw(now_ms(), focused_control() as usize)
             });
-        let types =
-            self.enabled.load(Ordering::SeqCst) && !self.pass_through.load(Ordering::SeqCst);
+        let types = self.types(processes_with_the_keys);
         // With one of these down, a sent key would be a command.
         let command = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
             .into_iter()
@@ -690,7 +776,7 @@ impl HookRuntime {
     }
 
     fn type_key(&self, vk: u32, scan: u32) -> bool {
-        if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
+        if !self.types(processes_with_the_keys) {
             return false;
         }
         if another_language_types() {
@@ -700,30 +786,35 @@ impl HookRuntime {
         self.observe_focus();
         let posts_to = takes_posted_keys(focused_control());
         // Password fields never compose: raw keys reach the host.
-        let (raw, waiting) = if self.focus_is_password.load(Ordering::SeqCst) {
-            (true, false)
+        let (raw, waiting, in_doubt) = if self.focus_is_password.load(Ordering::SeqCst) {
+            (true, false, false)
         } else if posts_to.is_some() || self.focus_is_plain_text.load(Ordering::SeqCst) {
             // The box owns a window, so that check has the answer. The other
             // one waits for the app, which may be busy.
-            (false, false)
+            (false, false, false)
         } else {
-            // One look for both: the answer may come at any moment.
-            self.password_gate.lock().map_or((true, false), |gate| {
-                (
-                    gate.holds_raw(now_ms(), focused_control() as usize),
-                    gate.is_waiting(),
-                )
-            })
+            // One look for all: the answer may come at any moment.
+            self.password_gate
+                .lock()
+                .map_or((true, false, false), |gate| {
+                    (
+                        gate.holds_raw(now_ms(), focused_control() as usize),
+                        gate.is_waiting(),
+                        gate.is_in_doubt(),
+                    )
+                })
         };
-        if waiting && !raw {
+        if waiting && !raw && !in_doubt {
             tracing::info!("typing without an answer about the field");
         }
         if vk == VK_TAB as u32 {
             self.focus_may_move(true);
         }
         if vk == VK_RETURN as u32 {
-            // From the address bar into the page.
+            // From the address bar into the page, or from a name to its
+            // password.
             self.kind.store(Kind::Text as u8, Ordering::SeqCst);
+            self.focus_in_doubt(now_ms(), false);
             crate::password_win::request();
         }
         // A new name for a file has a text box with a window of its own.
@@ -738,7 +829,7 @@ impl HookRuntime {
         }
         if raw {
             match self.driver.lock() {
-                Ok(mut driver) if waiting => driver.hold(key),
+                Ok(mut driver) if waiting => driver.hold(key, in_doubt),
                 Ok(mut driver) => driver.reset(),
                 Err(_) => {}
             }
@@ -849,9 +940,9 @@ fn shared() -> Option<&'static HookRuntime> {
 }
 
 /// See [`HookRuntime::set_tip_active`].
-pub fn set_tip_active_shared(tip_active: Option<bool>) {
+pub fn set_tip_active_shared(tip_active: Option<bool>, left_out: &[u32]) {
     if let Some(runtime) = shared() {
-        runtime.set_tip_active(tip_active);
+        runtime.set_tip_active(tip_active, left_out);
     }
 }
 
@@ -885,23 +976,20 @@ pub(crate) struct PasswordQuestion {
     /// See [`PasswordGate::knows`].
     pub known: bool,
     pub tab: bool,
+    /// See [`PasswordGate::doubt`].
+    pub in_doubt: bool,
 }
 
 /// `None` while no check is wanted.
 pub(crate) fn password_question() -> Option<PasswordQuestion> {
-    let runtime = shared()?;
-    if !runtime.password_check_on() {
-        return None;
+    shared()?.password_question()
+}
+
+/// See [`HookRuntime::focus_told`].
+pub(crate) fn focus_told(at_ms: u64, window: HWND) {
+    if let Some(runtime) = shared() {
+        runtime.focus_told(at_ms, window);
     }
-    let gate = *runtime.password_gate.lock().ok()?;
-    let window = focused_control() as usize;
-    Some(PasswordQuestion {
-        generation: gate.generation(),
-        window,
-        known: gate.knows(window),
-        tab: runtime.moved_by_tab.load(Ordering::SeqCst),
-        waiting_since: gate.waiting_since(),
-    })
 }
 
 pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, kind: Kind) {
@@ -919,6 +1007,15 @@ pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, ki
 
 pub(crate) fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
+}
+
+/// The processes of the focused control and of the window in front.
+fn processes_with_the_keys() -> [u32; 2] {
+    [focused_control(), unsafe { GetForegroundWindow() }].map(|window| {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        pid
+    })
 }
 
 fn focused_control() -> HWND {
@@ -1219,6 +1316,107 @@ mod tests {
             times.last()
         );
         assert!(middle < std::time::Duration::from_millis(5), "{middle:?}");
+    }
+
+    /// A hook that types, in a field that is known to hold no password. No
+    /// hook is set, and nobody else sees this one.
+    fn typing_runtime() -> HookRuntime {
+        let runtime = HookRuntime::new(HookDriver::new(&Settings::default()));
+        runtime.enabled.store(true, Ordering::SeqCst);
+        let mut gate = runtime.password_gate.lock().unwrap();
+        let generation = gate.invalidate(0);
+        gate.resolve(generation, focused_control() as usize, Answer::NotPassword);
+        drop(gate);
+        runtime
+    }
+
+    #[test]
+    fn the_hook_passes_keys_to_an_app_whose_tip_was_left_out() {
+        let runtime = HookRuntime::new(HookDriver::new(&Settings::default()));
+        let begin_word = || {
+            let mut driver = runtime.driver.lock().unwrap();
+            driver.feed(HookKey::Char('a'));
+            assert!(!driver.text().is_empty());
+        };
+        // Nobody is left out: nobody looks who gets the keys.
+        runtime.set_tip_active(Some(false), &[]);
+        begin_word();
+        assert!(runtime.types(|| panic!("a look for nothing")));
+        assert!(!runtime.driver.lock().unwrap().text().is_empty());
+        // 10 is left out and behind: the hook types.
+        runtime.set_tip_active(Some(false), &[10]);
+        begin_word();
+        assert!(runtime.types(|| [20, 20]));
+        assert!(!runtime.driver.lock().unwrap().text().is_empty());
+        // It is in front before the shell knows, itself or inside another.
+        assert!(!runtime.types(|| [10, 10]));
+        assert!(runtime.driver.lock().unwrap().text().is_empty());
+        assert!(!runtime.types(|| [10, 20]));
+        assert!(!runtime.types(|| [20, 10]));
+        // The list changes right now: the key does not wait.
+        let changing = runtime.left_out.pids.lock().unwrap();
+        assert!(!runtime.types(|| [20, 20]));
+        drop(changing);
+        // It counts again, and goes.
+        runtime.set_tip_active(Some(true), &[]);
+        assert!(!runtime.types(|| [20, 20]));
+        runtime.set_tip_active(Some(false), &[]);
+        assert!(runtime.types(|| panic!("a look for nothing")));
+    }
+
+    #[test]
+    fn enter_is_not_judged_as_the_tab_before_it() {
+        let runtime = typing_runtime();
+        runtime.focus_may_move(true);
+        let question = runtime.password_question().unwrap();
+        assert!(question.tab && !question.in_doubt);
+        runtime.password_gate.lock().unwrap().resolve(
+            question.generation,
+            question.window,
+            Answer::NotPassword,
+        );
+        runtime.focus_in_doubt(now_ms(), false);
+        let question = runtime.password_question().unwrap();
+        assert!(question.in_doubt && !question.tab);
+    }
+
+    #[test]
+    fn only_the_app_in_front_puts_its_field_in_doubt() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let none = std::ptr::null_mut();
+        // SAFETY: a window of this thread, never shown, that goes at the end.
+        let behind = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                none,
+                none,
+                none,
+                std::ptr::null(),
+            )
+        };
+        assert!(!behind.is_null());
+        let doubts = |window| {
+            let runtime = typing_runtime();
+            runtime.focus_told(now_ms(), window);
+            let gate = runtime.password_gate.lock().unwrap();
+            gate.is_in_doubt()
+        };
+        assert!(!doubts(behind));
+        unsafe { DestroyWindow(behind) };
+        // Nothing may be in front on a server, or another app comes there.
+        let front = unsafe { GetForegroundWindow() };
+        let doubted = doubts(front);
+        if !front.is_null() && front == unsafe { GetForegroundWindow() } {
+            assert!(doubted);
+        }
     }
 
     #[test]

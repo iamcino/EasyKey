@@ -19,12 +19,15 @@ pub trait SignerCheck {
     /// SHA-256 thumbprint of the certificate that signed `path`. An error
     /// when the file is unsigned or changed after signing.
     fn signer(&self, path: &Path) -> io::Result<String>;
+    /// The version from the setup program's signed resources.
+    fn package_version(&self, path: &Path) -> io::Result<String>;
 }
 
 #[derive(Debug)]
 pub enum CheckError {
     Network(io::Error),
     Manifest(ManifestError),
+    Signature,
 }
 
 /// Why there is no package, the least telling first: of two hosts the more
@@ -34,7 +37,7 @@ pub enum PackageError {
     /// No host has the file, or not yet.
     Missing,
     Network(io::Error),
-    /// Wrong hash or signer. The file has been deleted.
+    /// Wrong hash, signer or package version.
     NotGenuine,
     /// The download was complete, and then the file was gone or locked:
     /// security software does that.
@@ -55,16 +58,40 @@ impl PackageError {
     }
 }
 
+#[cfg(windows)]
+use crate::win::signature::manifest_signer;
+
+#[cfg(not(windows))]
+fn manifest_signer(_: &[u8], _: &[u8]) -> io::Result<String> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+const MAX_SIGNATURE_BYTES: u64 = 64 * 1024;
+
+fn signed_manifest(net: &dyn Net, url: &str, pins: &[String]) -> Result<Manifest, CheckError> {
+    let mut body = Vec::new();
+    let mut signature = Vec::new();
+    net.get(url, MAX_MANIFEST_BYTES, &mut body)
+        .map_err(CheckError::Network)?;
+    net.get(&format!("{url}.sig"), MAX_SIGNATURE_BYTES, &mut signature)
+        .map_err(CheckError::Network)?;
+    if !manifest_signer(&body, &signature).is_ok_and(|hash| pins.contains(&hash)) {
+        return Err(CheckError::Signature);
+    }
+    Manifest::parse(&body, pins).map_err(CheckError::Manifest)
+}
+
 /// Asks every host and takes the newest answer: a host can be behind.
 pub fn latest(net: &dyn Net, pins: &[String]) -> Result<Manifest, CheckError> {
     let mut newest: Option<Manifest> = None;
     let mut first_error = None;
     for url in MANIFEST_URLS {
-        let mut body = Vec::new();
-        let result = net
-            .get(url, MAX_MANIFEST_BYTES, &mut body)
-            .map_err(CheckError::Network)
-            .and_then(|()| Manifest::parse(&body, pins).map_err(CheckError::Manifest));
+        // Publishing between the two GETs can give us different releases.
+        // Fetch the pair once more before reporting a signature failure.
+        let result = match signed_manifest(net, url, pins) {
+            Err(CheckError::Signature) => signed_manifest(net, url, pins),
+            result => result,
+        };
         match result {
             Ok(manifest) => {
                 if newest.as_ref().is_none_or(|n| manifest.version > n.version) {
@@ -136,8 +163,11 @@ pub fn download(
 ) -> Result<PathBuf, PackageError> {
     std::fs::create_dir_all(dir).map_err(PackageError::Disk)?;
     let path = dir.join(package_file(&manifest.version));
-    if path.exists() && is_genuine(signers, manifest, &path) {
-        return Ok(path);
+    if path.exists() {
+        if is_genuine(signers, manifest, &path) {
+            return Ok(path);
+        }
+        std::fs::remove_file(&path).map_err(PackageError::Disk)?;
     }
     let mut urls = vec![manifest.url.clone()];
     urls.extend(package_urls(&manifest.version));
@@ -152,7 +182,6 @@ pub fn download(
                 Ok(()) => return Ok(path),
                 Err(error) => error,
             };
-            let _ = std::fs::remove_file(&path);
             if error.weight() >= worst.weight() {
                 worst = error;
             }
@@ -173,10 +202,26 @@ fn fetch(
     url: &str,
     path: &Path,
 ) -> Result<(), PackageError> {
-    let mut disk = Disk {
-        file: File::create(path).map_err(PackageError::Disk)?,
-        error: None,
-    };
+    // Authenticode needs an executable. Only a verified download gets
+    // the final name, even if the process stops halfway through a write.
+    let part = path.with_extension(format!("{}.part.exe", std::process::id()));
+    let file = File::create_new(&part).map_err(PackageError::Disk)?;
+    let result = write_download(net, manifest, url, file)
+        .and_then(|()| verify(signers, manifest, &part))
+        .and_then(|()| std::fs::rename(&part, path).map_err(PackageError::Disk));
+    if result.is_err() {
+        let _ = std::fs::remove_file(part);
+    }
+    result
+}
+
+fn write_download(
+    net: &dyn Net,
+    manifest: &Manifest,
+    url: &str,
+    file: File,
+) -> Result<(), PackageError> {
+    let mut disk = Disk { file, error: None };
     let fetched = net.get(url, manifest.size, &mut disk);
     if let Some(error) = disk.error {
         return Err(PackageError::Disk(error));
@@ -187,9 +232,7 @@ fn fetch(
         io::ErrorKind::FileTooLarge => PackageError::NotGenuine,
         _ => PackageError::Network(error),
     })?;
-    disk.file.sync_all().map_err(PackageError::Disk)?;
-    drop(disk.file);
-    verify(signers, manifest, path)
+    disk.file.sync_all().map_err(PackageError::Disk)
 }
 
 /// Tells a full disk from a lost connection.
@@ -224,9 +267,16 @@ pub fn verify(
     if file_sha256(path).map_err(PackageError::Blocked)? != manifest.sha256 {
         return Err(PackageError::NotGenuine);
     }
-    match signers.signer(path) {
-        Ok(signer) if signer.eq_ignore_ascii_case(&manifest.signer_thumbprint) => Ok(()),
-        _ => Err(PackageError::NotGenuine),
+    if signers
+        .signer(path)
+        .is_ok_and(|signer| signer.eq_ignore_ascii_case(&manifest.signer_thumbprint))
+        && signers
+            .package_version(path)
+            .is_ok_and(|version| version == manifest.version.to_string())
+    {
+        Ok(())
+    } else {
+        Err(PackageError::NotGenuine)
     }
 }
 
@@ -291,6 +341,10 @@ mod tests {
         fn signer(&self, _: &Path) -> io::Result<String> {
             Ok(self.0.to_string())
         }
+
+        fn package_version(&self, _: &Path) -> io::Result<String> {
+            Ok("2.0.1".into())
+        }
     }
 
     const PACKAGE: &[u8] = b"installer";
@@ -314,39 +368,87 @@ mod tests {
         std::fs::read_dir(dir).unwrap().count()
     }
 
-    #[test]
-    fn the_second_host_answers_when_the_first_cannot() {
-        let pins = [PIN.to_string()];
-        let mut net = FakeNet::default();
-        assert!(matches!(latest(&net, &pins), Err(CheckError::Network(_))));
-        net.pages.insert(MANIFEST_URLS[1].into(), sample(|_| {}));
-        assert!(latest(&net, &pins).is_ok());
-        net.pages
-            .insert(MANIFEST_URLS[0].into(), b"<html>".to_vec());
-        assert!(latest(&net, &pins).is_ok());
+    // Generated by tools/package.py sign_manifest with a discarded RSA key.
+    #[cfg(windows)]
+    const HOUSE: &str = "e9ab23a393a1327b82ae24ebbda638e7a2f4d2815864e7dc17df7395237c49d8";
+
+    #[cfg(windows)]
+    fn publish(net: &mut FakeNet, host: usize, newer: bool) {
+        let url = MANIFEST_URLS[host];
+        let (body, signature): (&[u8], &[u8]) = if newer {
+            (
+                include_bytes!("win/fixtures/2.0.2.json"),
+                include_bytes!("win/fixtures/2.0.2.json.sig"),
+            )
+        } else {
+            (
+                include_bytes!("win/fixtures/2.0.1.json"),
+                include_bytes!("win/fixtures/2.0.1.json.sig"),
+            )
+        };
+        net.pages.insert(url.into(), body.to_vec());
+        net.pages.insert(format!("{url}.sig"), signature.to_vec());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn only_a_complete_signed_pair_counts() {
+        let pins = [HOUSE.to_string()];
+        let mut net = FakeNet::default();
+        let url = MANIFEST_URLS[0];
+        let sig = format!("{url}.sig");
+        publish(&mut net, 0, false);
+        assert!(latest(&net, &pins).is_ok());
+        assert!(matches!(
+            latest(&net, &[PIN.into()]),
+            Err(CheckError::Signature)
+        ));
+        let signature = net.pages.remove(&sig).unwrap();
+        assert!(matches!(latest(&net, &pins), Err(CheckError::Network(_))));
+        net.pages
+            .insert(sig.clone(), vec![0; MAX_SIGNATURE_BYTES as usize + 1]);
+        assert!(
+            matches!(latest(&net, &pins), Err(CheckError::Network(e)) if e.kind() == io::ErrorKind::FileTooLarge)
+        );
+        net.pages.insert(
+            sig.clone(),
+            include_bytes!("win/fixtures/foreign.sig").to_vec(),
+        );
+        assert!(matches!(latest(&net, &pins), Err(CheckError::Signature)));
+        net.pages.insert(sig.clone(), signature.clone());
+        net.pages.get_mut(&sig).unwrap().push(0);
+        assert!(matches!(latest(&net, &pins), Err(CheckError::Signature)));
+        net.pages.insert(sig.clone(), signature.clone());
+        net.pages.get_mut(url).unwrap()[0] ^= 1;
+        assert!(matches!(latest(&net, &pins), Err(CheckError::Signature)));
+        // A release changed between requests. The other host still works.
+        publish(&mut net, 0, true);
+        net.pages.insert(sig, signature);
+        publish(&mut net, 1, false);
+        assert_eq!(latest(&net, &pins).unwrap().version, Version::new(2, 0, 1));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_host_that_is_behind_does_not_hide_a_newer_version() {
-        let pins = [PIN.to_string()];
         let mut net = FakeNet::default();
-        let newer = sample(|m| {
-            m["version"] = "2.0.2".into();
-            m["url"] = package_urls(&"2.0.2".parse().unwrap())[0].clone().into();
-        });
-        for [first, second] in [[sample(|_| {}), newer.clone()], [newer, sample(|_| {})]] {
-            net.pages.insert(MANIFEST_URLS[0].into(), first);
-            net.pages.insert(MANIFEST_URLS[1].into(), second);
-            assert_eq!(latest(&net, &pins).unwrap().version.to_string(), "2.0.2");
+        for newer in [false, true] {
+            publish(&mut net, 0, newer);
+            publish(&mut net, 1, !newer);
+            assert_eq!(
+                latest(&net, &[HOUSE.into()]).unwrap().version,
+                Version::new(2, 0, 2)
+            );
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_check_reports_a_bad_version_even_without_a_package() {
-        let pins = [PIN.to_string()];
+        let pins = [HOUSE.to_string()];
         let dir = dir("check");
         let mut net = FakeNet::default();
-        net.pages.insert(MANIFEST_URLS[0].into(), sample(|_| {}));
+        publish(&mut net, 0, false);
         let run = |net: &FakeNet, running: &str| {
             let running = Version::parse(running).unwrap();
             check(net, &Signed(PIN), &pins, &running, &dir).unwrap()
@@ -401,6 +503,50 @@ mod tests {
         let mut net = FakeNet::default();
         net.pages.insert(manifest.url.clone(), PACKAGE.to_vec());
         let error = download(&net, &Signed("someone else"), &manifest, &dir).unwrap_err();
+        assert!(matches!(error, PackageError::NotGenuine));
+        assert_eq!(files_in(&dir), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_final_name_is_absent_during_verification() {
+        struct Checking(PathBuf);
+
+        impl SignerCheck for Checking {
+            fn signer(&self, path: &Path) -> io::Result<String> {
+                assert!(!self.0.exists());
+                assert_eq!(std::fs::read(path)?, PACKAGE);
+                Ok(PIN.into())
+            }
+
+            fn package_version(&self, _: &Path) -> io::Result<String> {
+                assert!(!self.0.exists());
+                Ok("2.0.1".into())
+            }
+        }
+
+        let manifest = manifest();
+        let dir = dir("staging");
+        let final_path = dir.join(package_file(&manifest.version));
+        let mut net = FakeNet::default();
+        net.pages.insert(manifest.url.clone(), PACKAGE.to_vec());
+        let path = download(&net, &Checking(final_path.clone()), &manifest, &dir).unwrap();
+        assert_eq!(path, final_path);
+        assert_eq!(files_in(&dir), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_genuine_old_installer_cannot_pass_as_a_newer_one() {
+        let mut manifest = manifest();
+        manifest.version = "2.0.2".parse().unwrap();
+        manifest.url = package_urls(&manifest.version)[0].clone();
+        let dir = dir("old");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(package_file(&manifest.version)), PACKAGE).unwrap();
+        let mut net = FakeNet::default();
+        net.pages.insert(manifest.url.clone(), PACKAGE.to_vec());
+        let error = download(&net, &Signed(PIN), &manifest, &dir).unwrap_err();
         assert!(matches!(error, PackageError::NotGenuine));
         assert_eq!(files_in(&dir), 0);
         std::fs::remove_dir_all(dir).unwrap();

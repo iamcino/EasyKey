@@ -2,6 +2,7 @@
 
 pub mod admin_start;
 pub mod fetch;
+mod image;
 pub mod instance;
 mod link;
 pub mod machine;

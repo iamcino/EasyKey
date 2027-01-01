@@ -96,6 +96,10 @@ def main(tag, token):
         sys.exit(f"GitHub has no published release {tag}")
     files = {**released_files(sums), SUMS: hashlib.sha256(sums).hexdigest()}
 
+    for name in (MANIFEST, MANIFEST + ".sig"):
+        if name not in files:
+            sys.exit(f"{SUMS} does not list {name}")
+
     wrong = changes(tag, wait_for_links(tag, set(files)))
     if wrong and not token:
         sys.exit("GITLAB_TOKEN is not set, and these files have no address: "
@@ -108,7 +112,8 @@ def main(tag, token):
         print("named", form["name"])
 
     addresses = {download_address(tag, name): sha for name, sha in files.items()}
-    addresses[f"{PAGES}permalink/latest/downloads/{MANIFEST}"] = files[MANIFEST]
+    for name in (MANIFEST, MANIFEST + ".sig"):
+        addresses[f"{PAGES}permalink/latest/downloads/{name}"] = files[name]
     bad = 0
     for address, sha in addresses.items():
         body = fetch(address)

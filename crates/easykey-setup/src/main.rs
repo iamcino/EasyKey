@@ -47,6 +47,15 @@ mod app {
 
     include!(concat!(env!("OUT_DIR"), "/package.rs"));
 
+    #[test]
+    fn the_updater_reads_the_version_without_starting_setup() {
+        use easykey_install::package::SignerCheck;
+        use easykey_install::win::signature::Authenticode;
+        let exe = std::env::current_exe().unwrap();
+        let version = option_env!("EASYKEY_PACKAGE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+        assert_eq!(Authenticode.package_version(&exe).unwrap(), version);
+    }
+
     const WRONG_USE: u32 = 2;
     const CANCELLED: u32 = 1223;
     /// For the old shell to end, and for the new one to be there.
@@ -138,8 +147,7 @@ mod app {
 
     fn machine_install() -> Result<(), Failure> {
         let package = PACKAGE.ok_or(Failure::Files)?;
-        let setup = std::env::current_exe().map_err(|_| Failure::Files)?;
-        machine::install(&package, &setup)
+        machine::install(&package)
     }
 
     /// One UAC prompt, or none when already elevated.
@@ -152,7 +160,14 @@ mod app {
             };
             return result.map_err(|failure| failure as u32);
         }
-        match user::run_elevated(&setup_path()?, argument) {
+        let path = setup_path()?;
+        // Hold the file across the UAC prompt. Uninstall must be free to
+        // move its own executable out of the install folder.
+        let _setup = (argument == MACHINE_INSTALL)
+            .then(|| machine::running_setup(&path))
+            .transpose()
+            .map_err(|_| Failure::Damaged as u32)?;
+        match user::run_elevated(&path, argument) {
             Ok(0) => Ok(()),
             Ok(code) => Err(code),
             Err(error) if error.raw_os_error() == Some(CANCELLED as i32) => Err(CANCELLED),
@@ -247,13 +262,14 @@ mod app {
     fn remove(options: Options) -> Result<(), u32> {
         // The profile has to exist for Windows to drop it from the user's
         // list, so this goes first and comes back if the person says no.
-        let _ = user::set_keyboard(false);
+        let keyboards = user::remove_keyboards();
         if let Err(code) = elevated(MACHINE_UNINSTALL) {
             if machine::registered_tip().is_some() {
-                let _ = user::set_keyboard(true);
+                let _ = keyboards.restore();
             }
             return Err(code);
         }
+        let _ = keyboards.finish();
         quit_shell(QUIT);
         let _ = user::set_autostart(None);
         user::delete_keyboard_icons();
@@ -275,8 +291,8 @@ mod app {
                 "Nothing was installed: Windows was not allowed to.",
             ),
             (_, Some(Failure::Registration)) => (
-                "Windows không nhận bộ gõ mới. Máy đã trở lại như cũ.",
-                "Windows did not accept the new keyboard. The PC is as it was.",
+                "Windows không nhận bộ gõ mới. Nếu không gõ được, hãy cài lại EasyKey.",
+                "Windows did not accept the new keyboard. If typing no longer works, reinstall EasyKey.",
             ),
             (_, Some(Failure::UninstallEntry)) => (
                 "Chưa cài xong. Hãy thử lại.",

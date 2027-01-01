@@ -42,6 +42,14 @@ EasyKey-Setup.exe (install, update, uninstall)
 - While one does, the TSF path owns input and the hook passes keys
   through. Everywhere else the hook types, also while other apps have an
   active TIP in the background.
+- An app that hangs cannot report that it lost the focus. Each time another
+  window comes to the front, and has been there for 300 ms, the shell asks the
+  owners behind it for an answer, on a thread of its own. One that gives none
+  within 500 ms, in a Store app too, no longer counts. Its last report is kept
+  and counts again when the app comes back to the front, as the TIP sends only
+  news, or when it reports the focus anew from the window in front. The shell
+  may hear of that after the first keys: so the hook knows the processes left
+  out, and passes a key through that goes to one of them. Nothing polls.
 - Windows does not let Store apps and other sandboxes open the pipe. They
   have one of their own (§6.1). A process that cannot open that one either
   can neither get settings nor report: its TIP stands aside and the hook
@@ -62,7 +70,7 @@ EasyKey-Setup.exe (install, update, uninstall)
   the caret tells that a name is typed.
 - Many chats leave out an Enter that arrives with the end of a composition, as
   they look at that end a moment late. In a browser or Electron the TIP ends
-  the word and holds this one Enter back for 40 ms. It waits inside the key, so
+  the word and holds this one Enter back for up to 120 ms. It waits inside the key, so
   the keys after it stay in order.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
@@ -152,7 +160,15 @@ EasyKey-Setup.exe (install, update, uninstall)
   the hook types in sandboxes and the TIP is told `pass_through`. The
   shell takes only focus reports from this pipe, and counts them for the
   process that Windows names as the sender.
+- Any program can take the name of a pipe while the shell is not running. So
+  a TIP talks only to a pipe that its own user or the administrators own. The
+  main one must also have the integrity label that the shell gives it, or the
+  TIP uses the second one.
 - A change made in Settings takes effect without a restart (`spec.md` §5.1).
+- Settings that had to be repaired are copied to `SettingsJson.bak` before the
+  first save over them. Settings that could not be read are not written at all
+  until EasyKey starts again. The list holds 10 000 shortcuts at most, and all
+  settings together 1 MiB as Windows stores them.
 
 ### 6.2 Bundled dictionaries
 - Read-only data compiled into the TIP DLL. Windows shares those pages
@@ -258,13 +274,17 @@ command line), `tools/package.py` (build and sign).
 - The C runtime is inside every file: a new PC may not have it.
 - Two processes. The one the person starts does the per-user steps, so
   they reach the right account when someone else's password approved the
-  prompt. It starts itself elevated for the per-machine steps.
+  prompt. It holds its own file open across the install prompt. The
+  elevated installer compares a read-only mapping of the file it opened
+  with its running image (NtAreMappedFilesTheSame), then copies from that
+  handle. This also works for a development build without a signature.
 - The window has the Classic look all year and asks for no theme. The
   processor draws it, so no graphics driver can stop an installation.
 - Elevated: versioned dir → COM, TSF profiles and categories through
   `regsvr32` → check from a new process → Start menu → older versions
-  removed → Uninstall entry last. When registration fails, the version
-  that was installed before is registered again, or nothing is left.
+  removed → Uninstall entry last. When registration fails, setup tries to
+  register the previous keyboard again, even on a same-version reinstall.
+  Only a first install without a previous keyboard removes registration.
 - Per-user: `InstallLayoutOrTip` for the vi-VN profile, and once for the
   en-US profile where the user has that language, Run value, and the offer
   to remove Legacy's Run value (off unless ticked).
@@ -285,7 +305,11 @@ command line), `tools/package.py` (build and sign).
   start, and keeps the Run value on its own version's folder.
 - A file a host still holds is moved to `EasyKey.old` and listed for
   deletion at restart. Its old path is free at once.
-- Uninstall removes the Uninstall entry first, then reverses every step.
+- The user's keyboards must be removed before machine unregistration.
+  Setup remembers which profiles were present and selected and keeps the
+  user's preferences until the prompt succeeds. On cancellation it puts
+  those profiles back and hides only keyboards it just brought back.
+  Machine uninstall removes the Uninstall entry first, then reverses every step.
   Settings, shortcuts and own words are removed only when the person ticks
   that box.
 - Uninstall never touches Legacy state.
@@ -298,7 +322,9 @@ command line), `tools/package.py` (build and sign).
   LZMA2. It brings its own decompressor (`packed.rs`), so installing needs no
   compression API of Windows; a damaged file has an error of its own.
 - Build → self-sign every PE with the pinned house identity →
-  `SHA256SUMS.txt` → manifest.
+  write `easykey-update.json` → sign its exact bytes with the same certificate
+  → verify `easykey-update.json.sig` → include both in `SHA256SUMS.txt`.
+  The signature is detached CMS (SHA-256). The JSON stays unchanged for 2.2.1.
 - The manifest has its own file name (never `version.json`), and the
   installer asset is never named `EasyKey.exe` (R-UPD-6, R-NAME-4).
 - The manifest carries `{version, url, sha256, size, signer_thumbprint,
@@ -314,7 +340,14 @@ command line), `tools/package.py` (build and sign).
 
 ### 11.2 Updater
 - Polls the manifest 20 s after startup and every 6 h, on GitHub and on
-  GitLab. The newer answer counts, as a host can be behind. After a failure
+  GitLab. Both the shell and the elevated task fetch the JSON and signature
+  from the same host (64 KiB each). Before parsing any fields, including notes
+  and `bad_versions`, Crypt32 verifies the signature and EasyKey checks the
+  signer’s SHA-256 certificate thumbprint against its compiled pins. No chain
+  trust is needed. A mismatch gets one fresh pair in case publication fell
+  between requests. Only verified answers count and the newest wins. Replay
+  can hide an update or restore old instructions if no newer answer arrives.
+  After a failure
   it looks again in 1, 5 and 30 minutes.
 - A package that is missing, broken or not genuine on one host is fetched from
   the other; a lost connection gets three rounds.
@@ -325,23 +358,30 @@ command line), `tools/package.py` (build and sign).
   rights once: the setup program registers a scheduled task
   `EasyKey update <user SID>` that starts the installed setup program with
   the user's highest rights. The task takes no arguments. It reads the
-  manifest itself, accepts only a newer version, and verifies the package in
-  a folder under Program Files before running it, so a program without
-  rights can use the task only to bring the newest EasyKey. The shell
+  manifest itself and accepts only a newer version. The task ignores a
+  second start. An exclusive lock under Program Files also covers other
+  users' tasks. Each run downloads into a new folder there, without using
+  the user's cache. Only verified downloads get the final file name.
+  The task verifies again with a handle that denies writing and deletion,
+  held until the child exits. The shell
   starts it after two minutes without a key or the mouse, with no window
   of its own open and no full-screen app. A version that did not install is
   offered as usual. Switching off leaves the task, so switching on again
   asks nothing; uninstalling deletes it.
 - Verifies sha256 and the signer. `WinVerifyTrust` answers "untrusted
   root" for an intact file with the house certificate; the signer's
-  SHA-256 thumbprint must then be one compiled into the shell. On
+  SHA-256 thumbprint must then be one compiled into the shell and setup.
+  The signed setup resource EASYKEY_PACKAGE_VERSION must equal the manifest
+  version. On
   mismatch: delete the file, try the other host, then show why and change
   nothing.
 - After the installation the setup program asks the old shell to quit, ends it
   if it hangs (only `<install folder>\<version>\EasyKey.exe` of this
   session), starts the new one and waits until it is there.
-- `%LOCALAPPDATA%\EasyKey\update.log` has a line for each step that counts,
-  256 KB at most.
+- The shell and setup log to `%LOCALAPPDATA%\EasyKey\update.log`.
+  Elevated processes use `%ProgramFiles%\EasyKey\update.log` instead, and
+  the elevated shell caches downloads under Program Files too. Each log
+  is limited to 256 KB. The caller reports the task's result to the user.
 - If `bad_versions` contains the running version: set `PassThrough=1`,
   stop the hook too, and prompt for the update. The next version, or a
   manifest that no longer lists this one, clears it.

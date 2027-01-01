@@ -145,7 +145,9 @@ pub fn keyboard_icon(all: &SharedPixelBuffer<Rgba8Pixel>, mark: Mark) -> Vec<u8>
     // has each pixel twice both ways, and the logo looks like the tray icon.
     let double = small.each_ref().map(|(side, pixels)| {
         let row = |row: &[u8]| {
-            row.chunks_exact(4)
+            row.as_chunks::<4>()
+                .0
+                .iter()
                 .flat_map(|p| [p, p])
                 .flatten()
                 .copied()

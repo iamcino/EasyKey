@@ -24,7 +24,7 @@ Chỉ để tìm và tải bản mới, từ GitHub và GitLab. Yêu cầu đó 
 | Từ trả lại bằng Esc, nếu bạn bật | `%LOCALAPPDATA%\EasyKey\learned-words.tsv` |
 | Nhật ký kỹ thuật: số của ứng dụng đang chạy, kiểu gõ, chế độ, lỗi. Không có chữ bạn gõ | `%LOCALAPPDATA%\EasyKey\tip-ipc.log`, tối đa khoảng 256 KB |
 | Bản cập nhật vừa tải | `%LOCALAPPDATA%\EasyKey\update` |
-| Nhật ký cập nhật: giờ, số phiên bản, lỗi | `%LOCALAPPDATA%\EasyKey\update.log`, tối đa 256 KB |
+| Nhật ký cập nhật: giờ, số phiên bản, lỗi | `%LOCALAPPDATA%\EasyKey\update.log` và `%ProgramFiles%\EasyKey\update.log`, mỗi tệp tối đa 256 KB |
 
 Khi gỡ EasyKey, bạn chọn giữ hay xoá các dữ liệu này.
 
@@ -61,7 +61,7 @@ Only to look for a new version and to download it, from GitHub and GitLab. The r
 | Words taken back with Esc, if you turn that on | `%LOCALAPPDATA%\EasyKey\learned-words.tsv` |
 | A technical log: process numbers, input method, mode, errors. Nothing you typed | `%LOCALAPPDATA%\EasyKey\tip-ipc.log`, up to about 256 KB |
 | The update just downloaded | `%LOCALAPPDATA%\EasyKey\update` |
-| The update log: time, version numbers, errors | `%LOCALAPPDATA%\EasyKey\update.log`, up to 256 KB |
+| The update log: time, version numbers, errors | `%LOCALAPPDATA%\EasyKey\update.log` and `%ProgramFiles%\EasyKey\update.log`, up to 256 KB each |
 
 When you remove EasyKey, you choose to keep or delete this data.
 
