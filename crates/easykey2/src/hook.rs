@@ -433,8 +433,15 @@ pub struct HookDriver {
     shortcuts: Vec<(String, String)>,
     words: Arc<PrivateWords>,
     learn: bool,
-    /// What the app shows since [`Self::hold`] began: the keys as typed.
-    held: Option<Vec<char>>,
+    held: Option<Held>,
+}
+
+/// What the app shows since [`HookDriver::hold`] began.
+struct Held {
+    /// The text from before, with its marks.
+    before: Vec<char>,
+    /// The keys as typed.
+    keys: Vec<char>,
 }
 
 /// User shortcut table for both engines: the persisted entries
@@ -515,39 +522,53 @@ impl HookDriver {
 
     /// The real key goes to the app while nobody knows yet whether this is
     /// a password field. The word is followed all the same, so that the
-    /// next [`Self::feed`] can put its marks right.
-    pub fn hold(&mut self, key: HookKey) {
-        let mut held = self.held.take();
+    /// next [`Self::feed`] can put its marks right. `goes_on`: the caret is
+    /// most likely where it was, so a word in progress goes on too.
+    pub fn hold(&mut self, key: HookKey, goes_on: bool) {
         match key {
-            HookKey::Other | HookKey::CapsLock => {
-                self.held = held;
-                return;
+            HookKey::Other | HookKey::CapsLock => {}
+            HookKey::Char(c) => {
+                let mut held = self.held.take().unwrap_or_else(|| {
+                    if !goes_on {
+                        self.reset();
+                    }
+                    Held {
+                        before: self.engine.before_caret(usize::MAX).to_vec(),
+                        keys: Vec::new(),
+                    }
+                });
+                self.engine.feed(Key::Char(c));
+                held.keys.push(c);
+                self.held = Some(held);
             }
-            HookKey::Char(c) => held.get_or_insert_default().push(c),
-            // The app loses the last key, not the last letter of the word.
-            HookKey::Back => drop(held.as_mut().and_then(Vec::pop)),
-            _ => held = None,
+            HookKey::Back => {
+                // The app loses the last key, not the last letter of the word.
+                let mut keys = self.held.take().map_or(Vec::new(), |held| held.keys);
+                keys.pop();
+                self.reset();
+                for c in keys {
+                    self.hold(HookKey::Char(c), false);
+                }
+            }
+            _ => self.reset(),
         }
-        self.reset();
-        for c in held.iter().flatten() {
-            self.engine.feed(Key::Char(*c));
-        }
-        self.held = held;
     }
 
     /// Replaces the keys the app shows raw by the text they stand for.
-    fn catch_up(&mut self, held: &[char], edit: &Edit) -> OutputPlan {
+    fn catch_up(&mut self, held: Held, edit: &Edit) -> OutputPlan {
         let mut plan = OutputPlan::from_edit(edit);
-        let text = self.engine.text();
-        let text = text.trim_end_matches(['\r', '\t']);
-        let same = held
-            .iter()
-            .zip(text.chars())
-            .take_while(|(old, new)| **old == *new)
-            .count();
-        plan.backspaces = held.len() - same;
-        let text: String = text.chars().skip(same).collect();
-        plan.text = convert_code_table(&text, self.ctx.code_table);
+        let mut text = self.engine.before_caret(usize::MAX);
+        while let [rest @ .., '\r' | '\t'] = text {
+            text = rest;
+        }
+        let shown = [held.before, held.keys].concat();
+        let same = shown.iter().zip(text).take_while(|(a, b)| a == b).count();
+        // One letter may be several characters in an old code table.
+        let convert = |text: &[char]| {
+            convert_code_table(&text.iter().collect::<String>(), self.ctx.code_table)
+        };
+        plan.backspaces = convert(&shown[same..]).chars().count();
+        plan.text = convert(&text[same..]);
         plan
     }
 
@@ -558,7 +579,7 @@ impl HookDriver {
         if self.leaves_keys_alone() {
             return None;
         }
-        let plan = self.catch_up(&held, &Edit::default());
+        let plan = self.catch_up(held, &Edit::default());
         (plan.backspaces > 0 || !plan.text.is_empty()).then_some(plan)
     }
 
@@ -603,7 +624,7 @@ impl HookDriver {
             return (edit, OutputPlan::pass_through());
         }
         if let Some(held) = held {
-            let mut plan = self.catch_up(&held, &edit);
+            let mut plan = self.catch_up(held, &edit);
             if let HookKey::Char(c) = key {
                 let only = plan.text.chars().eq([c]);
                 plan.plain = (only && plan.backspaces == 0).then_some(c);
@@ -708,7 +729,7 @@ mod tests {
     fn keys_held_for_the_password_check_need_no_further_key() {
         let mut driver = HookDriver::new(&telex_settings());
         for c in "vieetj ".chars() {
-            driver.hold(HookKey::Char(c));
+            driver.hold(HookKey::Char(c), false);
         }
         let plan = driver.settle().unwrap();
         assert_eq!((plan.backspaces, plan.text.as_str()), (5, "\u{1ec7}t "));
@@ -717,7 +738,7 @@ mod tests {
         let (_, plan) = feed_text(&mut driver, "nams");
         assert_eq!((plan.backspaces, plan.text.as_str()), (2, "\u{e1}m"));
         driver.reset();
-        driver.hold(HookKey::Char('a'));
+        driver.hold(HookKey::Char('a'), false);
         assert_eq!(driver.settle(), None);
     }
 
@@ -742,7 +763,7 @@ mod tests {
             let mut driver = HookDriver::new(&telex_settings());
             let mut app = String::new();
             for c in early.chars() {
-                driver.hold(key(c));
+                driver.hold(key(c), false);
                 match c {
                     '<' => drop(app.pop()),
                     c => app.push(c),
@@ -764,10 +785,69 @@ mod tests {
     }
 
     #[test]
+    fn a_word_goes_on_while_its_field_is_in_doubt() {
+        // (typed before the doubt, during it, after it, what the app shows)
+        for (before, during, after, expected) in [
+            ("tiee", "ng", "s ", "ti\u{1ebf}ng "),
+            (
+                "xin chaof\n",
+                "dd",
+                "aay ",
+                "xin ch\u{e0}o\n\u{111}\u{e2}y ",
+            ),
+            (
+                "xin chaof\n",
+                "tieengs v",
+                "ieetj ",
+                "xin ch\u{e0}o\nti\u{1ebf}ng vi\u{1ec7}t ",
+            ),
+            ("xin ", "ddx<", "i ", "xin \u{111}i "),
+            ("tieengs", " ", "nhes ", "ti\u{1ebf}ng nh\u{e9} "),
+            ("tieengs", "", "", "ti\u{1ebf}ng"),
+        ] {
+            let key = |c| match c {
+                '<' => HookKey::Back,
+                '\n' => HookKey::Enter,
+                c => HookKey::Char(c),
+            };
+            let mut driver = HookDriver::new(&telex_settings());
+            let mut app = String::new();
+            let show = |app: &mut String, plan: OutputPlan| {
+                for _ in 0..plan.backspaces {
+                    app.pop();
+                }
+                app.push_str(&plan.text);
+                if plan.tap_vk == Some(VK_RETURN_CODE) {
+                    app.push('\n');
+                }
+            };
+            for c in before.chars() {
+                let plan = driver.feed(key(c)).1;
+                show(&mut app, plan);
+            }
+            for c in during.chars() {
+                driver.hold(key(c), true);
+                match c {
+                    '<' => drop(app.pop()),
+                    c => app.push(c),
+                }
+            }
+            if let Some(plan) = driver.settle() {
+                show(&mut app, plan);
+            }
+            for c in after.chars() {
+                let plan = driver.feed(key(c)).1;
+                show(&mut app, plan);
+            }
+            assert_eq!(app, expected, "{before:?} {during:?} {after:?}");
+        }
+    }
+
+    #[test]
     fn keys_held_in_a_password_field_are_forgotten() {
         let mut driver = HookDriver::new(&telex_settings());
         for c in "tieengs".chars() {
-            driver.hold(HookKey::Char(c));
+            driver.hold(HookKey::Char(c), false);
         }
         driver.reset();
         assert_eq!(driver.text(), "");

@@ -582,6 +582,20 @@ impl HookRuntime {
         crate::password_win::request();
     }
 
+    /// See [`PasswordGate::doubt`].
+    fn focus_in_doubt(&self, now_ms: u64, told: bool) {
+        if !self.password_check_on() {
+            return;
+        }
+        let window = focused_control();
+        if let Ok(mut gate) = self.password_gate.lock() {
+            if is_browser(window) {
+                gate.will_answer(window as usize);
+            }
+            gate.doubt(now_ms, told);
+        }
+    }
+
     fn on_hook_event(&self, vk: u32, scan: u32, down: bool, extra_info: usize, flags: u32) -> bool {
         // Swallow only owned keystrokes the driver consumes.
         // Everything else (ups, our own echoes, pass-through path,
@@ -700,20 +714,23 @@ impl HookRuntime {
         self.observe_focus();
         let posts_to = takes_posted_keys(focused_control());
         // Password fields never compose: raw keys reach the host.
-        let (raw, waiting) = if self.focus_is_password.load(Ordering::SeqCst) {
-            (true, false)
+        let (raw, waiting, in_doubt) = if self.focus_is_password.load(Ordering::SeqCst) {
+            (true, false, false)
         } else if posts_to.is_some() || self.focus_is_plain_text.load(Ordering::SeqCst) {
             // The box owns a window, so that check has the answer. The other
             // one waits for the app, which may be busy.
-            (false, false)
+            (false, false, false)
         } else {
-            // One look for both: the answer may come at any moment.
-            self.password_gate.lock().map_or((true, false), |gate| {
-                (
-                    gate.holds_raw(now_ms(), focused_control() as usize),
-                    gate.is_waiting(),
-                )
-            })
+            // One look for all: the answer may come at any moment.
+            self.password_gate
+                .lock()
+                .map_or((true, false, false), |gate| {
+                    (
+                        gate.holds_raw(now_ms(), focused_control() as usize),
+                        gate.is_waiting(),
+                        gate.is_in_doubt(),
+                    )
+                })
         };
         if waiting && !raw {
             tracing::info!("typing without an answer about the field");
@@ -722,8 +739,10 @@ impl HookRuntime {
             self.focus_may_move(true);
         }
         if vk == VK_RETURN as u32 {
-            // From the address bar into the page.
+            // From the address bar into the page, or from a name to its
+            // password.
             self.kind.store(Kind::Text as u8, Ordering::SeqCst);
+            self.focus_in_doubt(now_ms(), false);
             crate::password_win::request();
         }
         // A new name for a file has a text box with a window of its own.
@@ -738,7 +757,7 @@ impl HookRuntime {
         }
         if raw {
             match self.driver.lock() {
-                Ok(mut driver) if waiting => driver.hold(key),
+                Ok(mut driver) if waiting => driver.hold(key, in_doubt),
                 Ok(mut driver) => driver.reset(),
                 Err(_) => {}
             }
@@ -885,6 +904,8 @@ pub(crate) struct PasswordQuestion {
     /// See [`PasswordGate::knows`].
     pub known: bool,
     pub tab: bool,
+    /// See [`PasswordGate::doubt`].
+    pub in_doubt: bool,
 }
 
 /// `None` while no check is wanted.
@@ -899,9 +920,18 @@ pub(crate) fn password_question() -> Option<PasswordQuestion> {
         generation: gate.generation(),
         window,
         known: gate.knows(window),
+        in_doubt: gate.is_in_doubt(),
         tab: runtime.moved_by_tab.load(Ordering::SeqCst),
         waiting_since: gate.waiting_since(),
     })
+}
+
+/// An app told of a focus move that it made at `at_ms`. Its next key may go
+/// into a password already.
+pub(crate) fn focus_told(at_ms: u64) {
+    if let Some(runtime) = shared() {
+        runtime.focus_in_doubt(at_ms, true);
+    }
 }
 
 pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, kind: Kind) {

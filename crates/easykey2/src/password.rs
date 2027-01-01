@@ -152,7 +152,11 @@ pub fn judge(reply: Reply, asked: Asked) -> Option<Answer> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
-    Pending { since_ms: u64 },
+    Pending {
+        since_ms: u64,
+        /// See [`PasswordGate::doubt`].
+        doubt: bool,
+    },
     Known(Answer),
 }
 
@@ -184,8 +188,35 @@ impl PasswordGate {
     /// generation the next probe must quote.
     pub fn invalidate(&mut self, now_ms: u64) -> u32 {
         self.generation = self.generation.wrapping_add(1);
-        self.state = State::Pending { since_ms: now_ms };
+        self.state = State::Pending {
+            since_ms: now_ms,
+            doubt: false,
+        };
         self.generation
+    }
+
+    /// The field may be another one now, and mostly is not: Enter went to the
+    /// app, or the app has `told` of a move. A password field stays one until
+    /// the answer, and an app that gives none is not waited for after each
+    /// Enter.
+    pub fn doubt(&mut self, now_ms: u64, told: bool) {
+        let asks = match self.state {
+            State::Known(Answer::NotPassword) => true,
+            State::Known(Answer::Unavailable) => told,
+            State::Known(Answer::Password) | State::Pending { .. } => false,
+        };
+        if asks {
+            self.generation = self.generation.wrapping_add(1);
+            self.state = State::Pending {
+                since_ms: now_ms,
+                doubt: true,
+            };
+        }
+    }
+
+    /// Is the answer missing only since [`Self::doubt`]?
+    pub fn is_in_doubt(&self) -> bool {
+        matches!(self.state, State::Pending { doubt: true, .. })
     }
 
     pub fn generation(&self) -> u32 {
@@ -195,7 +226,7 @@ impl PasswordGate {
     /// Since when the answer is missing.
     pub fn waiting_since(&self) -> Option<u64> {
         match self.state {
-            State::Pending { since_ms } => Some(since_ms),
+            State::Pending { since_ms, .. } => Some(since_ms),
             State::Known(_) => None,
         }
     }
@@ -246,7 +277,7 @@ impl PasswordGate {
         };
         match self.state {
             State::Known(answer) => answer == Answer::Password,
-            State::Pending { since_ms } => now_ms.saturating_sub(since_ms) < cap,
+            State::Pending { since_ms, .. } => now_ms.saturating_sub(since_ms) < cap,
         }
     }
 }
@@ -279,6 +310,36 @@ mod tests {
         let g = gate.invalidate(2_000_000);
         assert!(gate.resolve(g, 7, Answer::NotPassword));
         assert!(!gate.holds_raw(2_000_000, 7));
+    }
+
+    #[test]
+    fn enter_and_a_move_put_an_answer_in_doubt() {
+        let mut gate = PasswordGate::default();
+        // No answer at all: Enter alone changes nothing, a move does.
+        gate.doubt(500, false);
+        assert!(!gate.is_waiting());
+        gate.doubt(500, true);
+        assert!(gate.is_in_doubt() && gate.holds_raw(500, 7));
+
+        let g = gate.invalidate(1_000);
+        assert!(!gate.is_in_doubt());
+        // Still asked about after a click: that takes more than one look.
+        gate.doubt(1_001, true);
+        assert!(!gate.is_in_doubt() && gate.generation() == g);
+        assert!(gate.resolve(g, 7, Answer::NotPassword));
+        for told in [false, true] {
+            let old = gate.generation();
+            gate.doubt(2_000, told);
+            assert!(gate.holds_raw(2_000, 7) && gate.is_in_doubt());
+            assert!(!gate.resolve(old, 7, Answer::NotPassword), "asked before");
+            assert!(gate.resolve(gate.generation(), 7, Answer::NotPassword));
+            assert!(!gate.holds_raw(2_020, 7));
+        }
+        // What is known to be a password does not run out with the wait.
+        gate.doubt(3_000, true);
+        gate.resolve(gate.generation(), 7, Answer::Password);
+        gate.doubt(4_000, true);
+        assert!(!gate.is_waiting() && gate.holds_raw(1_000_000, 7));
     }
 
     #[test]
