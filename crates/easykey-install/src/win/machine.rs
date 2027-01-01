@@ -6,23 +6,27 @@
 //! free at once, so installing again before a restart is safe.
 
 use super::fetch::WinHttp;
-use super::signature::Authenticode;
+pub use super::image::running_setup;
+use super::signature::{verified_package, Authenticode};
 use super::user::log_update;
 use super::{admin_start, known_folder, link, quoted, registry, sign_in, Wide};
-use crate::manifest::{package_file, pinned_thumbprints};
+use crate::manifest::pinned_thumbprints;
 use crate::names::*;
 use crate::package;
 use crate::packed::Packed;
 use registry::Value;
-use std::io;
+use std::io::{self, Read};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::E_NOTIMPL;
-use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
+use windows::Win32::Storage::FileSystem::{
+    MoveFileExW, FILE_FLAG_DELETE_ON_CLOSE, MOVEFILE_DELAY_UNTIL_REBOOT,
+};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    CoCreateGuid, CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 use windows::Win32::System::SystemInformation::{IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_ARM64};
@@ -39,7 +43,7 @@ use windows::Win32::UI::TextServices::{
 pub enum Failure {
     /// Files could not be written.
     Files = 3,
-    /// Windows did not accept the keyboard. Nothing new is left behind.
+    /// Windows did not accept the keyboard. Recovery is best effort.
     Registration = 4,
     /// Everything works but "Installed apps" has no entry.
     UninstallEntry = 5,
@@ -117,11 +121,15 @@ pub fn installed_shell() -> Option<PathBuf> {
     Some(folder.join(SHELL_EXE))
 }
 
-pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
+pub fn install(package: &Package) -> Result<(), Failure> {
     let files = |_: io::Error| Failure::Files;
     if is_wrong_processor() {
         return Err(Failure::WrongProcessor);
     }
+    let mut setup =
+        running_setup(&std::env::current_exe().map_err(files)?).map_err(|_| Failure::Damaged)?;
+    let mut setup_bytes = Vec::new();
+    setup.read_to_end(&mut setup_bytes).map_err(files)?;
     let unpacked = package
         .files
         .iter()
@@ -134,14 +142,17 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
     let previous = registered_tip().filter(|dll| dll.exists());
     let fresh = !folder.exists();
 
-    let setup_bytes = std::fs::read(setup).map_err(files)?;
+    // A rebuild of the same version can have different files. Keep the
+    // ones it replaces until the new keyboard has passed verification.
+    let mut replaced = Vec::new();
     let written = std::fs::create_dir_all(&folder)
         .and_then(|()| {
             let mut files = unpacked.iter();
-            files.try_for_each(|(name, bytes)| put(&folder.join(name), bytes))
+            files.try_for_each(|(name, bytes)| put(&folder.join(name), bytes, &mut replaced))
         })
-        .and_then(|()| put(&folder.join(SETUP_EXE), &setup_bytes));
+        .and_then(|()| put(&folder.join(SETUP_EXE), &setup_bytes, &mut replaced));
     if written.is_err() {
+        restore_files(replaced);
         if fresh {
             remove_tree(&folder);
         }
@@ -153,14 +164,20 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
         || register_32(&folder).is_err()
         || verify_in_new_process(&folder.join(SETUP_EXE), &tip).is_err()
     {
+        restore_files(replaced);
         match &previous {
-            Some(previous) if *previous != tip => {
-                let _ = regsvr32(previous, true);
-                if let Some(folder) = previous.parent() {
-                    let _ = register_32(folder);
-                }
+            Some(previous) => {
+                let restored = regsvr32(previous, true)
+                    .and_then(|()| {
+                        register_32(previous.parent().ok_or(io::ErrorKind::InvalidInput)?)
+                    })
+                    .and_then(|()| verify_in_new_process(&folder.join(SETUP_EXE), previous));
+                log_update(
+                    "setup",
+                    format!("registering the previous keyboard again: {restored:?}"),
+                );
             }
-            _ => {
+            None => {
                 let _ = regsvr32(&tip, false);
                 remove_registration();
             }
@@ -191,6 +208,9 @@ pub fn install(package: &Package, setup: &Path) -> Result<(), Failure> {
 /// only bring this about: the manifest comes from the release address, and
 /// the package is verified in a folder that only administrators can change.
 pub fn update(running: &str) -> Result<(), Failure> {
+    if !super::user::is_elevated() {
+        return Err(Failure::Files);
+    }
     let refused = |reason: String| {
         log_update("task", format!("no package: {reason}"));
         Failure::Download
@@ -199,6 +219,10 @@ pub fn update(running: &str) -> Result<(), Failure> {
         log_update("task", format!("files: {error}"));
         Failure::Files
     };
+    // Task Scheduler only serializes instances of the same user's task.
+    let staging = install_root().map_err(files)?.join(UPDATE_DIR);
+    std::fs::create_dir_all(&staging).map_err(files)?;
+    let _lock = update_lock(&staging).map_err(files)?;
     let running = running
         .parse()
         .map_err(|error| refused(format!("{error}")))?;
@@ -207,17 +231,21 @@ pub fn update(running: &str) -> Result<(), Failure> {
     if !manifest.is_newer_than(&running) {
         return Err(refused(format!("{} is not newer", manifest.version)));
     }
-    let folder = install_root().map_err(files)?.join(UPDATE_DIR);
-    remove_tree(&folder);
-    std::fs::create_dir_all(&folder).map_err(files)?;
-    // The shell has it already. If that copy is not genuine it is fetched.
-    let name = package_file(&manifest.version);
-    if let Ok(data) = super::user::user_data_dir() {
-        let _ = std::fs::copy(data.join(UPDATE_DIR).join(&name), folder.join(&name));
+    // Never consult the user's cache. What a run that was cut short left
+    // goes now: the lock says that no other one is at work.
+    for entry in std::fs::read_dir(&staging).map_err(files)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(RUN) {
+            remove_tree(&entry.path());
+        }
     }
+    let id = unsafe { CoCreateGuid() }.map_err(|error| files(error.into()))?;
+    let folder = staging.join(format!("{RUN}{id:?}"));
+    std::fs::create_dir(&folder).map_err(files)?;
     let done = package::download(&WinHttp, &Authenticode, &manifest, &folder)
         .map_err(|error| refused(format!("{error:?}")))
         .and_then(|setup| {
+            let _guard = verified_package(&setup, &manifest)
+                .map_err(|error| refused(format!("{error:?}")))?;
             let status = Command::new(setup)
                 .arg(MACHINE_INSTALL_ARG)
                 .status()
@@ -234,6 +262,19 @@ pub fn update(running: &str) -> Result<(), Failure> {
     done
 }
 
+/// Starts the name of the folder of one run of the update task.
+const RUN: &str = "run-";
+
+fn update_lock(staging: &Path) -> io::Result<std::fs::File> {
+    std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE.0)
+        .open(staging.join("active.lock"))
+}
+
 pub fn uninstall() -> Result<(), Failure> {
     registry::delete_key(HKEY_LOCAL_MACHINE, UNINSTALL_KEY).map_err(|_| Failure::Unregistration)?;
     if let Some(tip) = registered_tip().filter(|dll| dll.exists()) {
@@ -248,6 +289,7 @@ pub fn uninstall() -> Result<(), Failure> {
     if let Ok(root) = install_root() {
         remove_versions(&root, None);
         remove_tree(&root.join(UPDATE_DIR));
+        let _ = std::fs::remove_file(root.join(UPDATE_LOG));
         let _ = std::fs::remove_dir(&root);
     }
     sweep_leftovers();
@@ -366,14 +408,25 @@ fn succeeded(command: &mut Command) -> io::Result<()> {
 
 // ------------------------------------------------------------------ files
 
-fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn put(path: &Path, bytes: &[u8], replaced: &mut Vec<(PathBuf, Vec<u8>)>) -> io::Result<()> {
     if path.exists() {
-        if std::fs::read(path).is_ok_and(|current| current == bytes) {
+        let current = std::fs::read(path)?;
+        if current == bytes {
             return Ok(());
         }
         discard(path)?;
+        replaced.push((path.to_owned(), current));
     }
     std::fs::write(path, bytes)
+}
+
+fn restore_files(replaced: Vec<(PathBuf, Vec<u8>)>) {
+    for (path, bytes) in replaced {
+        if path.exists() && discard(&path).is_err() {
+            continue;
+        }
+        let _ = std::fs::write(path, bytes);
+    }
 }
 
 fn leftovers_dir() -> io::Result<PathBuf> {
@@ -491,4 +544,31 @@ fn write_uninstall_entry(version: &str, folder: &Path, size_kb: u32) -> io::Resu
 
 pub(super) fn start_menu_entry() -> io::Result<PathBuf> {
     Ok(known_folder(&FOLDERID_CommonPrograms)?.join(format!("{DISPLAY_NAME}.lnk")))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_failed_reinstall_can_restore_the_original_dll() {
+        let dll = std::env::temp_dir().join(format!("ek-restore-{}.tmp", std::process::id()));
+        std::fs::write(&dll, b"working").unwrap();
+        let mut replaced = Vec::new();
+        super::put(&dll, b"working", &mut replaced).unwrap();
+        assert!(replaced.is_empty());
+        super::put(&dll, b"replacement", &mut replaced).unwrap();
+        super::restore_files(replaced);
+        assert_eq!(std::fs::read(&dll).unwrap(), b"working");
+        std::fs::remove_file(dll).unwrap();
+    }
+
+    #[test]
+    fn an_update_excludes_other_tasks_until_it_ends() {
+        let folder = std::env::temp_dir().join(format!("ek-task-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let lock = super::update_lock(&folder).unwrap();
+        assert!(super::update_lock(&folder).is_err());
+        drop(lock);
+        drop(super::update_lock(&folder).unwrap());
+        std::fs::remove_dir(folder).unwrap();
+    }
 }

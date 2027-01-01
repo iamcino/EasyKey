@@ -41,6 +41,15 @@ pub fn user_data_dir() -> io::Result<PathBuf> {
     Ok(known_folder(&FOLDERID_LocalAppData)?.join(USER_DATA_DIR))
 }
 
+/// An administrator must never follow a junction in the user's cache.
+pub fn update_cache() -> io::Result<PathBuf> {
+    if token_is_elevated(unsafe { GetCurrentProcess() })? {
+        Ok(machine::install_root()?.join(UPDATE_DIR).join("shell"))
+    } else {
+        Ok(user_data_dir()?.join(UPDATE_DIR))
+    }
+}
+
 /// Adds a line to the log of the updater. `who` is the program that writes.
 pub fn log_update(who: &str, line: impl std::fmt::Display) {
     let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
@@ -54,7 +63,15 @@ pub fn log_update(who: &str, line: impl std::fmt::Display) {
         now.wSecond,
         env!("CARGO_PKG_VERSION"),
     );
-    if let Ok(folder) = user_data_dir() {
+    let folder = match token_is_elevated(unsafe { GetCurrentProcess() }) {
+        Ok(true) => machine::install_root(),
+        Ok(false) => user_data_dir().and_then(|folder| {
+            std::fs::create_dir_all(&folder)?;
+            Ok(folder)
+        }),
+        Err(_) => return,
+    };
+    if let Ok(folder) = folder {
         let _ = crate::journal::add(&folder.join(UPDATE_LOG), &line);
     }
 }
@@ -294,18 +311,79 @@ pub fn set_keyboard(enabled: bool) -> io::Result<()> {
         }
         return Ok(());
     }
-    if keeps_only_easykey() {
-        keep_only_easykey(false)?;
+    remove_keyboards().finish()
+}
+
+/// Keep both preference values and Windows' sort order until UAC has
+/// succeeded. The English marker does not say whether the person has
+/// since removed that keyboard, so remember the actual list too.
+pub struct RemovedKeyboards {
+    profiles: Vec<String>,
+    brought_back: Vec<String>,
+    selected: Option<bool>,
+}
+
+impl RemovedKeyboards {
+    pub fn restore(self) -> io::Result<()> {
+        for name in self.profiles {
+            install_keyboard(&name, true)?;
+        }
+        for name in self.brought_back {
+            install_keyboard(&name, false)?;
+        }
+        if let Some(english) = self.selected {
+            select_keyboard(english)?;
+        }
+        Ok(())
     }
+
+    pub fn finish(self) -> io::Result<()> {
+        registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, PUT_AWAY)?;
+        registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, ENGLISH_ADDED)?;
+        let ours = |clsid: &str, _: &str| clsid == guid(CLSID_TIP);
+        forget_keyboard_order(LANGID_EN, ours)?;
+        forget_keyboard_order(LANGID_VI, ours)
+    }
+}
+
+fn removal(listed: Vec<(String, String)>, away: &str) -> RemovedKeyboards {
+    let brought_back = away
+        .split(';')
+        .filter(|name| {
+            !name.is_empty()
+                && !listed
+                    .iter()
+                    .any(|(_, present)| present.eq_ignore_ascii_case(name))
+        })
+        .map(str::to_owned)
+        .collect();
+    RemovedKeyboards {
+        profiles: listed
+            .into_iter()
+            .map(|(_, name)| name)
+            .filter(|name| is_easykey(name))
+            .collect(),
+        brought_back,
+        selected: None,
+    }
+}
+
+pub fn remove_keyboards() -> RemovedKeyboards {
+    let away = registry::text(HKEY_CURRENT_USER, SETTINGS_KEY, PUT_AWAY).unwrap_or_default();
+    let mut removed = removal(listed_keyboards(), &away);
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    removed.selected = selected_keyboard();
+    // One whose program is gone cannot come back, and must not keep the
+    // person from removing EasyKey.
+    removed
+        .brought_back
+        .retain(|name| install_keyboard(name, true).is_ok());
     // They may not be there, and then there is nothing to do.
     let _ = install_profile(LANGID_EN, OLD_PROFILE_EN, false);
     let _ = install_profile(LANGID_VI, OLD_PROFILE_VI, false);
     let _ = install_profile(LANGID_EN, PROFILE_EN, false);
-    let _ = registry::delete_value(HKEY_CURRENT_USER, SETTINGS_KEY, ENGLISH_ADDED);
-    install_profile(LANGID_VI, PROFILE_VI, false)?;
-    let ours = |clsid: &str, _: &str| clsid == guid(CLSID_TIP);
-    forget_keyboard_order(LANGID_EN, ours)?;
-    forget_keyboard_order(LANGID_VI, ours)
+    let _ = install_profile(LANGID_VI, PROFILE_VI, false);
+    removed
 }
 
 fn install_profile(language: u16, profile: u128, enabled: bool) -> io::Result<()> {
@@ -699,5 +777,22 @@ fn from_win32(error: windows::core::Error) -> io::Error {
         io::Error::from_raw_os_error(code & 0xFFFF)
     } else {
         error.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancel_restores_only_the_keyboards_the_person_had() {
+        let vi = keyboard_name(LANGID_VI, PROFILE_VI);
+        let listed = vec![
+            (String::new(), vi.clone()),
+            (String::new(), "0409:00000409".into()),
+        ];
+        let removed = removal(listed, "0409:00000409;042A:0000042A");
+        assert_eq!(removed.profiles, [vi]);
+        assert_eq!(removed.brought_back, ["042A:0000042A"]);
     }
 }
