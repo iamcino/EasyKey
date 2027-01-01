@@ -12,7 +12,7 @@
 //! label, so no other user (and no low-integrity process) can squat or
 //! read settings.
 //!
-//! [`ShellIpc::detached`] keeps the in-process snapshot/event semantics
+//! [`ShellIpc::detached`] keeps the in-process snapshot semantics
 //! without opening a pipe (tests, non-Windows). `new` on Windows starts
 //! the server; if the current-user SID cannot be resolved it degrades to
 //! detached rather than failing shell startup.
@@ -63,12 +63,6 @@ pub struct SettingsSnapshot {
     pub settings: Settings,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ShellIpcEvent {
-    SettingsChanged(SettingsSnapshot),
-    DictionarySnapshotUnloaded,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IpcError {
     NotConnected,
@@ -78,7 +72,6 @@ pub enum IpcError {
 pub trait IpcClient {
     fn snapshot(&self) -> Result<SettingsSnapshot, IpcError>;
     fn publish_settings(&self, settings: Settings) -> Result<SettingsSnapshot, IpcError>;
-    fn drain_events(&self) -> Vec<ShellIpcEvent>;
 }
 
 type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
@@ -149,7 +142,6 @@ struct Shared {
     /// Signalled on publish and on connection close; writer threads
     /// wait here for a revision newer than the last one they sent.
     changed: Condvar,
-    events: Mutex<Vec<ShellIpcEvent>>,
     tip_owners: Mutex<TipOwners>,
     /// Told the new [`ShellIpc::tip_active`] after every report.
     on_tip_focus: Mutex<Option<FocusHandler>>,
@@ -214,7 +206,7 @@ impl ShellIpc {
         ipc
     }
 
-    /// In-process only: snapshot/publish/event semantics, no pipe.
+    /// In-process only: snapshot/publish semantics, no pipe.
     /// Tests and non-Windows builds use this.
     pub fn detached(settings: Settings) -> Self {
         let ipc = Self {
@@ -226,7 +218,6 @@ impl ShellIpc {
                 words: Mutex::new((0, Arc::default())),
                 on_restored: Mutex::new(None),
                 changed: Condvar::new(),
-                events: Mutex::new(Vec::new()),
                 tip_owners: Mutex::default(),
                 on_tip_focus: Mutex::new(None),
             }),
@@ -325,23 +316,9 @@ impl IpcClient for ShellIpc {
             state.settings = settings;
             state.clone()
         };
-        // Wake pipe writers before recording the event so a TIP never
-        // lags a UI observer of the same publish.
         self.shared.changed.notify_all();
         self.shared.weigh_sandboxes();
-        self.shared
-            .events
-            .lock()
-            .map_err(|_| IpcError::Poisoned)?
-            .push(ShellIpcEvent::SettingsChanged(snapshot.clone()));
         Ok(snapshot)
-    }
-
-    fn drain_events(&self) -> Vec<ShellIpcEvent> {
-        match self.shared.events.lock() {
-            Ok(mut events) => std::mem::take(&mut *events),
-            Err(_) => Vec::new(),
-        }
     }
 }
 
@@ -845,7 +822,7 @@ mod tests {
     use crate::settings::{Encoding, InputMethod, Mode};
 
     #[test]
-    fn detached_snapshot_then_change_event_is_ordered() {
+    fn detached_snapshot_follows_a_publish() {
         let client = ShellIpc::detached(Settings::default());
         let initial = client.snapshot().unwrap();
         assert_eq!(initial.revision, 0);
@@ -859,12 +836,6 @@ mod tests {
         let published = client.publish_settings(changed).unwrap();
         assert_eq!(published.revision, 1);
         assert_eq!(client.snapshot().unwrap(), published);
-
-        match client.drain_events().as_slice() {
-            [ShellIpcEvent::SettingsChanged(event)] => assert_eq!(event, &published),
-            other => panic!("unexpected events: {other:?}"),
-        }
-        assert!(client.drain_events().is_empty());
     }
 
     #[test]
