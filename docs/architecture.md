@@ -62,7 +62,7 @@ EasyKey-Setup.exe (install, update, uninstall)
   the caret tells that a name is typed.
 - Many chats leave out an Enter that arrives with the end of a composition, as
   they look at that end a moment late. In a browser or Electron the TIP ends
-  the word and holds this one Enter back for 40 ms. It waits inside the key, so
+  the word and holds this one Enter back for 120 ms. It waits inside the key, so
   the keys after it stay in order.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
