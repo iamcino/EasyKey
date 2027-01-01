@@ -382,6 +382,10 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     If it is no password field, the next key puts the marks right. In a
     password field the keys are forgotten.
     An app that gives no answer then types normally.
+  - After Enter, or when the app in front tells of a focus move, keys stay
+    raw until the app has answered again, but for 300 ms at most. A later
+    answer still counts. Moves that an app tells of by itself do this at most
+    three times in two seconds, until the next Enter, Tab or click.
   - On uncertain detection, 2.0 fails safe to **raw**. There is no
     setting that turns this off.
 - 2.0 keeps the WinForms case raw too, on purpose. It is pinned as a 2.0
@@ -569,14 +573,14 @@ and can be undone. Legacy itself is never changed:
 - **Season:** from 1 December to 6 January a Christmas theme is one more
   choice, and a Tết theme from 1 December to a week after the lunar new year. Afterwards the material from before comes back. An update in the
   season shows it while it installs and then asks which theme to keep.
-- **Window:** 440 wide, no sidebar. The first page shows and changes the
+- **Window:** 440 wide, in the Classic look 480, no sidebar. The first page shows and changes the
   mode, the switch keys, the input method and the encoding, and leads to
   Shortcuts, Convert text and Settings (Typing, Words, Apps, Appearance,
   System, About). Nothing to click is on the title bar, where Windows takes
   the clicks. Esc goes back, and closes the window on the first page.
 - **Tray:** a click on the icon opens a small panel beside it with the
   modes, Convert text and the way to the window. It closes with Esc and when
-  it loses the focus. The menu has two rows, open and exit. The icon is a V
+  it loses the focus. The menu has three rows: open, update and exit. The icon is a V
   for Vietnamese, E and V for Mixed and an E for English; the tooltip names
   the mode, the input method and the encoding. System hides the icon for who
   wants only the logo of the keyboard in the taskbar; EasyKey then opens from

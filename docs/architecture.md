@@ -62,7 +62,7 @@ EasyKey-Setup.exe (install, update, uninstall)
   the caret tells that a name is typed.
 - Many chats leave out an Enter that arrives with the end of a composition, as
   they look at that end a moment late. In a browser or Electron the TIP ends
-  the word and holds this one Enter back for 120 ms. It waits inside the key, so
+  the word and holds this one Enter back for up to 120 ms. It waits inside the key, so
   the keys after it stay in order.
 - The TIP leaves keys alone in a context whose host has switched
   keyboards off or marked it as empty (a web page outside its text
@@ -152,7 +152,15 @@ EasyKey-Setup.exe (install, update, uninstall)
   the hook types in sandboxes and the TIP is told `pass_through`. The
   shell takes only focus reports from this pipe, and counts them for the
   process that Windows names as the sender.
+- Any program can take the name of a pipe while the shell is not running. So
+  a TIP talks only to a pipe that its own user or the administrators own. The
+  main one must also have the integrity label that the shell gives it, or the
+  TIP uses the second one.
 - A change made in Settings takes effect without a restart (`spec.md` §5.1).
+- Settings that had to be repaired are copied to `SettingsJson.bak` before the
+  first save over them. Settings that could not be read are not written at all
+  until EasyKey starts again. The list holds 10 000 shortcuts at most, and all
+  settings together 1 MiB as Windows stores them.
 
 ### 6.2 Bundled dictionaries
 - Read-only data compiled into the TIP DLL. Windows shares those pages
