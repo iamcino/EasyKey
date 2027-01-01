@@ -54,6 +54,12 @@ const ENTER_AFTER_WORD: std::time::Duration = std::time::Duration::from_millis(1
 /// After a pause this long, in ms, a page gets the word as finished text.
 const PAUSE: u32 = 150;
 
+/// How often a host that fell behind is asked whether it has caught up, in
+/// milliseconds, and when that ends: meanwhile the host types all keys.
+const CATCH_UP: u32 = 30;
+const LATE_AFTER_A_KEY: std::time::Duration = std::time::Duration::from_millis(1500);
+const LATE_AT_MOST: std::time::Duration = std::time::Duration::from_secs(5);
+
 thread_local! {
     /// The timer of a pause, and whose word it ends.
     static PAUSED: RefCell<Option<(usize, ComObject<Tip>, ITfContext)>> = const { RefCell::new(None) };
@@ -166,6 +172,9 @@ struct Tip {
     passed: Cell<Option<usize>>,
     /// The last word was not found before the caret, for the first time.
     lagged: Cell<bool>,
+    /// When the host fell behind ([`Session::host_is_late`]), and its last
+    /// key since.
+    late: Cell<Option<(std::time::Instant, std::time::Instant)>>,
     tab: Cell<Option<Tab>>,
     /// When a composition ended last.
     ended: Cell<Option<std::time::Instant>>,
@@ -229,6 +238,7 @@ impl Tip {
             written: RefCell::new(None),
             passed: Cell::new(None),
             lagged: Cell::new(false),
+            late: Cell::new(None),
         }
     }
 
@@ -313,7 +323,13 @@ impl Tip {
 unsafe extern "system" fn after_a_pause(_: HWND, _: u32, _: usize, _: u32) {
     if let Some((tip, context)) = stop_waiting() {
         let mut dead = tip.dead.get();
-        guard(&mut dead, (), || tip.end_composition(&context));
+        guard(&mut dead, (), || {
+            if tip.session.try_borrow().is_ok_and(|s| s.is_late()) {
+                tip.catch_up_later(&context);
+            } else {
+                tip.end_composition(&context);
+            }
+        });
         tip.dead.set(dead);
     }
 }
@@ -334,12 +350,108 @@ impl Tip_Impl {
         if !self.keeps_text.get() || self.composition.borrow().is_none() || !is_browser(context) {
             return;
         }
+        self.wait(context, PAUSE);
+    }
+
+    fn wait(&self, context: &ITfContext, pause: u32) {
         // SAFETY: the callback lives as long as this module, which stays
         // until `Deactivate` has stopped the timer.
-        let timer = unsafe { SetTimer(None, 0, PAUSE, Some(after_a_pause)) };
+        let timer = unsafe { SetTimer(None, 0, pause, Some(after_a_pause)) };
         if timer != 0 {
             PAUSED.set(Some((timer, self.to_object(), context.clone())));
         }
+    }
+
+    /// The host fell behind. Is its text here now? Then it gets its marks.
+    fn catch_up(&self, context: &ITfContext) -> bool {
+        let Some((before, word)) = self.session.borrow().owed() else {
+            return true;
+        };
+        self.ends_at_once.set(true);
+        let done = self.apply(context, SessionAction::Reopen { before, word }, None);
+        self.ends_at_once.set(false);
+        if done == Applied::Yes {
+            self.session.borrow_mut().caught_up();
+        }
+        done == Applied::Yes
+    }
+
+    /// Ask again and again, but not for ever: the caret may be elsewhere.
+    fn catch_up_later(&self, context: &ITfContext) {
+        if self.catch_up(context) {
+            return;
+        }
+        if self.is_too_late() {
+            self.session.borrow_mut().reset();
+        } else {
+            self.wait(context, CATCH_UP);
+        }
+    }
+
+    /// A mark did not find its word before the caret. Is that because the app
+    /// is busy and has not taken away what Backspace did?
+    fn falls_behind(
+        &self,
+        context: &ITfContext,
+        key: easykey_engine::Key,
+        action: &SessionAction,
+    ) -> bool {
+        let (easykey_engine::Key::Char(c), SessionAction::Reopen { before, .. }) = (key, action)
+        else {
+            return false;
+        };
+        let late = !self.in_address.get()
+            && self
+                .text_before_caret(context)
+                .is_some_and(|(seen, _)| self.session.borrow_mut().host_is_late(before, c, &seen));
+        if late {
+            let now = std::time::Instant::now();
+            self.late.set(Some((now, now)));
+            self.wait(context, CATCH_UP);
+        }
+        late
+    }
+
+    fn is_too_late(&self) -> bool {
+        self.late.get().is_none_or(|(since, last)| {
+            since.elapsed() > LATE_AT_MOST || last.elapsed() > LATE_AFTER_A_KEY
+        })
+    }
+
+    /// A key while the host is behind. `None`: it has caught up, or the word
+    /// is given up, and this is a key like any other.
+    fn key_while_late(
+        &self,
+        context: &ITfContext,
+        key: Option<easykey_engine::Key>,
+        probe: bool,
+    ) -> Option<bool> {
+        use easykey_engine::Key;
+        if self.catch_up(context) {
+            return None;
+        }
+        let eats = self.session.borrow().plan(key) == KeyPlan::Eat;
+        let key = key.filter(|key| *key == Key::Back || eats);
+        let secret = self.in_password_field(context) == Some(true);
+        let Some(key) = key.filter(|_| !secret && !self.is_too_late()) else {
+            self.session.borrow_mut().reset();
+            return None;
+        };
+        if !probe {
+            let ours = self.session.borrow_mut().follow(key);
+            if let Some(word) = self.session.borrow_mut().take_restored() {
+                crate::ipc::report_restored(word);
+            }
+            let since = self.late.get().map(|(since, _)| since);
+            let now = std::time::Instant::now();
+            self.late.set(Some((since.unwrap_or(now), now)));
+            if self.session.borrow().is_late() {
+                self.wait(context, CATCH_UP);
+            }
+            return Some(ours);
+        }
+        self.wait(context, CATCH_UP);
+        Some(true)
     }
 
     fn end_composition(&self, context: &ITfContext) {
@@ -1038,6 +1150,13 @@ impl Tip_Impl {
         stop_waiting();
         self.end_left_open();
         let key = vk_to_key(vk);
+        if let Some(context) = pic.as_ref() {
+            if self.session.try_borrow().is_ok_and(|s| s.is_late()) {
+                if let Some(eaten) = self.key_while_late(context, key, probe) {
+                    return eaten;
+                }
+            }
+        }
         // TSF can re-enter while the session is borrowed.
         let Ok(plan) = self.session.try_borrow().map(|s| s.plan(key)) else {
             return false;
@@ -1180,6 +1299,7 @@ impl Tip_Impl {
                         }
                         done
                     }
+                    Applied::Elsewhere if self.falls_behind(context, key, &action) => false,
                     _ => {
                         self.session.borrow_mut().host_typed(shown, key, &action);
                         false
@@ -1242,7 +1362,10 @@ impl Tip_Impl {
         match result {
             Ok(()) => Applied::Yes,
             Err(_) if apply.elsewhere.get() => {
-                crate::ipc::report_trouble("the caret left the word", 0);
+                // A host that is behind is asked many times.
+                if !self.session.try_borrow().is_ok_and(|s| s.is_late()) {
+                    crate::ipc::report_trouble("the caret left the word", 0);
+                }
                 Applied::Elsewhere
             }
             Err(error) => {

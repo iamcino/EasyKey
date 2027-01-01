@@ -87,6 +87,14 @@ pub fn is_told_after_tab(for_ms: u64, idle: u64, all: u64) -> bool {
     for_ms >= if busy { WAIT_BUSY_MS } else { WAIT_MS }
 }
 
+/// The text since a host fell behind.
+struct Late {
+    /// As the host types it, without marks.
+    typed: String,
+    /// The finished words of it as they belong there.
+    finished: String,
+}
+
 /// One composition session: feeds keys to the engine and tracks the
 /// visible composition text so the COM layer can SetText the range.
 pub struct Session {
@@ -107,6 +115,11 @@ pub struct Session {
     shortcuts: Arc<Vec<(String, String)>>,
     learn: bool,
     restored: Option<String>,
+    /// What Backspace took away just now: a busy host may still show it.
+    gone: String,
+    /// Backspace was the last key.
+    going: bool,
+    late: Option<Late>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +167,9 @@ impl Session {
             shortcuts: Arc::default(),
             learn: false,
             restored: None,
+            gone: String::new(),
+            going: false,
+            late: None,
         }
     }
 
@@ -244,6 +260,9 @@ impl Session {
         self.visible.clear();
         self.before.clear();
         self.loose = None;
+        self.gone.clear();
+        self.going = false;
+        self.late = None;
     }
 
     /// Will the next word get the capital of a sentence start?
@@ -284,7 +303,118 @@ impl Session {
     }
 
     pub fn is_loose(&self) -> bool {
-        self.loose.is_some()
+        self.loose.is_some() || self.is_late()
+    }
+
+    /// Does the host still have to catch up, see [`Session::host_is_late`]?
+    pub fn is_late(&self) -> bool {
+        self.late.is_some()
+    }
+
+    /// `c` changes the word that Backspace went back to, but the app is busy
+    /// and shows `seen` before the caret, where letters still stand that are
+    /// gone. The host takes the keys itself then, and the marks follow when
+    /// it has caught up. False if the caret is somewhere else.
+    pub fn host_is_late(&mut self, before: &str, c: char, seen: &str) -> bool {
+        let mut stale = before.to_owned();
+        let late = self.ctx.code_table == CodeTable::Unicode
+            && self.gone.chars().any(|c| {
+                stale.push(c);
+                seen.ends_with(&stale)
+            });
+        if late {
+            self.late = Some(Late {
+                typed: format!("{before}{c}"),
+                finished: String::new(),
+            });
+        }
+        late
+    }
+
+    /// Keep in mind what Backspace takes away, until the next key but one.
+    fn note_gone(&mut self, key: Key) {
+        if key == Key::Back {
+            if let Some(last) = self.engine.before_caret(1).first() {
+                self.gone.insert(0, *last);
+            }
+            self.going = true;
+        } else if !std::mem::take(&mut self.going) {
+            self.gone.clear();
+        }
+    }
+
+    /// A key for a host that is late. Is it ours alone?
+    pub fn follow(&mut self, key: Key) -> bool {
+        let Some(mut late) = self.late.take() else {
+            return false;
+        };
+        let at_start = self.visible.is_empty();
+        let back = key == Key::Back;
+        if back && late.typed.pop().is_none() {
+            self.reset();
+            return false;
+        }
+        if let Key::Char(c) = key {
+            late.typed.push(c);
+        }
+        let action = if back && at_start && self.engine.reopens().is_none() {
+            self.engine.feed(key);
+            SessionAction::PassThrough
+        } else {
+            self.feed_engine(key)
+        };
+        let replace = |text: &mut String, before: &str, after: &str| {
+            let known = text.ends_with(before);
+            if known {
+                text.truncate(text.len() - before.len());
+                text.push_str(after);
+            }
+            known
+        };
+        let known = match (&action, key) {
+            (SessionAction::Update(_), _) => true,
+            (SessionAction::Commit(text), _) => {
+                late.finished.push_str(text);
+                true
+            }
+            (SessionAction::CommitAndRevise(text, revision), _) => {
+                let known = replace(&mut late.finished, &revision.before, &revision.after);
+                late.finished.push_str(text);
+                known
+            }
+            (SessionAction::Reopen { before, .. }, _) => replace(&mut late.finished, before, ""),
+            (SessionAction::Replace(revision), _) => {
+                replace(&mut late.finished, &revision.before, &revision.after)
+            }
+            (SessionAction::PassThrough, Key::Char(c)) if at_start => {
+                late.finished.push(c);
+                true
+            }
+            (SessionAction::PassThrough, Key::Back) if at_start => late.finished.pop().is_some(),
+            (SessionAction::PassThrough, _) => false,
+        };
+        if known {
+            self.late = Some(late);
+        } else {
+            self.reset();
+        }
+        known && key == Key::Esc
+    }
+
+    /// What stands before the caret once the host has caught up, and what
+    /// belongs there.
+    pub fn owed(&self) -> Option<(String, String)> {
+        let late = self.late.as_ref()?;
+        Some((
+            late.typed.clone(),
+            format!("{}{}", late.finished, self.visible),
+        ))
+    }
+
+    /// The host has caught up and has the right text.
+    pub fn caught_up(&mut self) {
+        self.late = None;
+        self.let_go();
     }
 
     /// Has the host ended the composition and typed nothing since?
@@ -441,6 +571,7 @@ impl Session {
                 self.engine.after_line_break();
             }
             Some(Key::Back) if self.visible.is_empty() => {
+                self.note_gone(Key::Back);
                 self.engine.feed(Key::Back);
             }
             _ => self.reset(),
@@ -483,6 +614,7 @@ impl Session {
         if self.pass_through || self.dead {
             return SessionAction::PassThrough;
         }
+        self.note_gone(key);
         if self.visible.is_empty() {
             match key {
                 Key::Back => return self.reopen(),
@@ -848,6 +980,67 @@ mod tests {
         assert!(s.is_let_go());
         s.hold(Key::Char('s'));
         assert!(!s.is_let_go(), "the caret is still at the word");
+    }
+
+    /// Types `first`, then `late` while the app still shows `seen`.
+    fn typed_late(first: &str, seen: &str, late: &str) -> Option<(String, String)> {
+        let mut s = Session::new(Context::default(), false);
+        let key = |c| if c == '<' { Key::Back } else { Key::Char(c) };
+        for c in first.chars() {
+            if s.plan(Some(key(c))) == KeyPlan::Pass {
+                s.pass(Some(key(c)));
+            } else {
+                s.feed(key(c));
+            }
+        }
+        let mut late = late.chars();
+        let c = late.next()?;
+        let SessionAction::Reopen { before, .. } = s.feed(key(c)) else {
+            panic!("no word to go back to");
+        };
+        if !s.host_is_late(&before, c, seen) {
+            return None;
+        }
+        for c in late {
+            assert!(!s.follow(key(c)), "the host types it");
+        }
+        s.owed()
+    }
+
+    #[test]
+    fn a_late_host_gets_the_marks_when_it_has_caught_up() {
+        for (first, seen, late, typed, right) in [
+            ("mootj hai<<<<", "x một h", "s", "mộts", "mốt"),
+            ("mootj hai<<<<", "một ", "s", "mộts", "mốt"),
+            ("mootj hai<<<<", "một hai", "s ", "mộts ", "mốt "),
+            (
+                "mootj hai<<<<",
+                "một hai",
+                "s vieetj ",
+                "mộts vieetj ",
+                "mốt việt ",
+            ),
+            ("mootj hai<<<<", "một hai", "s <<", "một", "mố"),
+            ("mootj hai<<<<", "một hai", "s  <", "mộts ", "mốt "),
+            ("tieengs vieet<<<<<<", "tiếng viêt", "f ", "tiếnf ", "tiền "),
+            ("tooi hai ba<<<<<<<", "tôi hai b", "s", "tôis", "tối"),
+        ] {
+            let owed = typed_late(first, seen, late);
+            let want = Some((typed.to_owned(), right.to_owned()));
+            assert_eq!(owed, want, "{first:?} {seen:?} {late:?}");
+        }
+    }
+
+    #[test]
+    fn a_caret_somewhere_else_is_no_late_host() {
+        for seen in ["", "một", "chào", "một ba", "một hai ba"] {
+            assert_eq!(typed_late("mootj hai<<<<", seen, "s"), None, "{seen}");
+        }
+    }
+
+    #[test]
+    fn a_late_host_is_followed_no_further_than_its_text_is_known() {
+        assert_eq!(typed_late("mootj hai<<<<", "một hai", "s<<<<<"), None);
     }
 
     #[test]

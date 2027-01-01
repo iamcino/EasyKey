@@ -291,7 +291,10 @@ fn type_key(c: char) -> usize {
 fn roll_keys(keys: &str) {
     let mut last: Option<VIRTUAL_KEY> = None;
     for c in keys.chars() {
-        let vk = VIRTUAL_KEY(c.to_ascii_uppercase() as u16);
+        let vk = match c {
+            '<' => VK_BACK,
+            _ => VIRTUAL_KEY(c.to_ascii_uppercase() as u16),
+        };
         let again = last == Some(vk);
         if again {
             press(vk, true);
@@ -1492,10 +1495,17 @@ const ELECTRON_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form<
 
 /// Starts an app made with Electron, whose program `ELECTRON` names.
 fn start_electron(path: &str) -> Edge {
+    start_electron_with(path, ELECTRON_PAGE)
+}
+
+fn start_electron_with(path: &str, page: &str) -> Edge {
     let program = std::env::var("ELECTRON").expect("ELECTRON: electron.exe");
     let folder = std::env::temp_dir().join(format!("easykey-electron-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("form.html"), ELECTRON_PAGE).unwrap();
+    std::fs::write(folder.join("form.html"), page).unwrap();
+    if let Ok(editor) = std::env::var("PROSEMIRROR") {
+        std::fs::copy(editor, folder.join("editor.js")).unwrap();
+    }
     std::fs::write(folder.join("package.json"), r#"{"main":"main.js"}"#).unwrap();
     let main = r#"
 const { app, BrowserWindow } = require("electron");
@@ -1666,6 +1676,123 @@ fn run_in_electron(path: &str) {
     }
     close_edge(app);
     score.finish();
+}
+
+/// A message box made with ProseMirror, as the one of the Codex app is. It
+/// keeps its own copy of the text and draws the page from that. F1 to F4 empty
+/// it: a quiet page, a busy one as while an answer comes in, one that draws
+/// the paragraph anew all the time, one that marks the last word, and one
+/// that hardly ever looks at its keys.
+/// `PROSEMIRROR` names the editor as one script, the global `pm`.
+const PROSEMIRROR_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>form</title>
+<style>
+  body { margin: 0 } .ProseMirror { height: 90vh; white-space: pre-wrap; word-wrap: break-word }
+  .empty::before { content: "Ask for anything"; color: gray; float: left; height: 0; pointer-events: none }
+</style>
+<div id="box"></div><script src="editor.js"></script>
+<script>
+  const { EditorState, Plugin, PluginKey, EditorView, Decoration, DecorationSet, schema, keymap, baseKeymap, history } = pm;
+  let kind = 0, emptied = 0, composed = 0, keys = "", ticks = 0;
+  const key = new PluginKey("look");
+  const look = new Plugin({ key, props: { decorations(state) {
+    const found = [], first = state.doc.firstChild;
+    if (state.doc.childCount == 1 && !first.content.size) found.push(Decoration.node(0, first.nodeSize, { class: "empty" }));
+    else if (kind == 2) found.push(Decoration.node(0, first.nodeSize, { class: "tick" + ticks % 2 }));
+    else if (kind == 3) {
+      const word = /\S+\s*$/.exec(first.textContent);
+      if (word) found.push(Decoration.inline(1 + word.index, 1 + first.content.size, { class: "word" }));
+    }
+    return DecorationSet.create(state.doc, found);
+  } } });
+  const fresh = () => EditorState.create({ schema, plugins: [look, history(), keymap(baseKeymap)] });
+  const view = new EditorView(box, { state: fresh(), dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); tell(); } });
+  const tell = () => document.title = ["form", kind, emptied, composed, keys,
+    view.state.doc.textBetween(0, view.state.doc.content.size, "/").replaceAll("\u00a0", " "), ""].join("|");
+  view.dom.addEventListener("compositionstart", () => { composed++; tell(); });
+  addEventListener("keydown", e => {
+    const chosen = ["F1", "F2", "F3", "F4", "F5"].indexOf(e.key);
+    if (chosen < 0) return;
+    e.preventDefault();
+    kind = chosen; composed = 0; emptied++;
+    view.updateState(fresh()); view.focus(); tell();
+  }, true);
+  setInterval(() => {
+    ticks++;
+    if (kind == 1 || kind == 4) { const end = performance.now() + (kind == 1 ? 70 : 300); while (performance.now() < end); }
+    if (kind == 2) view.dispatch(view.state.tr.setMeta(key, ticks));
+  }, 100);
+  view.focus(); tell();
+</script>"#;
+
+fn run_in_prosemirror(path: &str) {
+    let app = start_electron_with(path, PROSEMIRROR_PAGE);
+    let front = unsafe { GetForegroundWindow() };
+    let mut score = Score::default();
+    for (field, key) in [
+        ("quiet", VK_F1),
+        ("busy", VK_F2),
+        ("redrawn", VK_F3),
+        ("marked", VK_F4),
+        ("stuck", VK_F5),
+    ] {
+        // "_" is a pause, "#" in front: as fast as fingers go.
+        for (keys, expected) in [
+            ("tieengs vieetj ", "tiếng việt "),
+            ("vieets<<<eets ", "vết "),
+            ("tieengs <f ", "tiềng "),
+            ("vieejts ", "viết "),
+            ("chaof tieeng_s vieetj ", "chào tiếng việt "),
+            ("chaof_ tooi_ teen_ laf_ ", "chào tôi tên là "),
+            ("chaof tieeng_<<nj ", "chào tiện "),
+            // Back into the word before, and another mark on it.
+            ("mootj hai_<<<<s ", "mốt "),
+            ("mootj hai<<<<s ", "mốt "),
+            ("#mootj hai<<<<s ", "mốt "),
+            ("tieengs vieet<<<<<<f ", "tiền "),
+            ("#tieengs vieet<<<<<<f ", "tiền "),
+            ("#tieengs vieet<<<<<<f nhes ", "tiền nhé "),
+            ("#tieengs <f ", "tiềng "),
+            (
+                "#nguwowif vieetj gox raats nhanh maf vaanx ddungs ",
+                "người việt gõ rất nhanh mà vẫn đúng ",
+            ),
+        ] {
+            score.judge(&format!("{path} ProseMirror {field} {keys:?}"), || {
+                back_to(front);
+                empty_electron_field(key);
+                let (fast, keys) = keys.strip_prefix('#').map_or((false, keys), |k| (true, k));
+                for (at, part) in keys.split('_').enumerate() {
+                    if at > 0 {
+                        pump(Duration::from_millis(500), &mut 0);
+                    }
+                    if fast {
+                        roll_keys(part);
+                    } else {
+                        type_keys(part);
+                    }
+                }
+                let got = electron_text(expected);
+                let composed = electron_says(3);
+                (got == expected, format!("{got:?}, {composed} compositions"))
+            });
+        }
+    }
+    close_edge(app);
+    score.finish();
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed, Electron and ProseMirror"]
+fn prosemirror_through_the_text_service() {
+    select_easykey();
+    run_in_prosemirror("text service");
+}
+
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed, Electron and ProseMirror"]
+fn prosemirror_through_the_hook() {
+    select_us();
+    run_in_prosemirror("hook");
 }
 
 #[test]
