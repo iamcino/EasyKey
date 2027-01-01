@@ -1879,6 +1879,78 @@ fn through_the_hook() {
     run_cases("hook");
 }
 
+/// The first word after Legacy goes, again and again: [`run_beside_legacy`]
+/// gives only one such word in each run, and it is rarely wrong.
+#[test]
+#[ignore = "types on the desktop; needs EasyKey 2.0 installed and Windows 11"]
+fn the_first_word_after_legacy() {
+    const ROUNDS: usize = 60;
+    unsafe { LoadLibraryW(w!("Msftedit.dll")) }.expect("RichEdit");
+    select_easykey();
+    let folder = std::env::temp_dir().join(format!("easykey-first-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("EasyKey.exe");
+    std::fs::copy(r"C:\Windows\System32\PING.EXE", &program).unwrap();
+    let start_legacy = || {
+        std::process::Command::new(&program)
+            .args(["-t", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let word_in = |class, store| {
+        let (window, edit) = text_box(class, store);
+        pump(Duration::from_millis(1000), &mut 0);
+        type_keys("tieengs ");
+        let got = text_of(edit);
+        close(window);
+        got
+    };
+    let (mut wrong, mut disturbed) = (0, 0);
+    for round in 1..=ROUNDS {
+        let mut legacy = start_legacy();
+        let beside = [word_in(w!("EDIT"), false), word_in(w!("RICHEDIT50W"), true)];
+        legacy.kill().unwrap();
+        legacy.wait().unwrap();
+        DISTURBED.store(false, Ordering::Relaxed);
+        let start = Instant::now();
+        let after = word_in(w!("EDIT"), false);
+        let verdict = if DISTURBED.load(Ordering::Relaxed) {
+            disturbed += 1;
+            "again"
+        } else if after == "tiếng " {
+            "ok   "
+        } else {
+            wrong += 1;
+            "WRONG"
+        };
+        println!(
+            "{verdict} {round}: beside {beside:?}, after {after:?} in {:?}",
+            start.elapsed()
+        );
+    }
+    println!("{wrong} wrong of {ROUNDS}, {disturbed} disturbed by another window");
+    // The person quits Legacy from the tray and stays in the same box.
+    let mut stays_wrong = 0;
+    for round in 1..=5 {
+        let mut legacy = start_legacy();
+        let (window, edit) = text_box(w!("EDIT"), false);
+        pump(Duration::from_millis(1000), &mut 0);
+        type_keys("tieengs ");
+        legacy.kill().unwrap();
+        legacy.wait().unwrap();
+        pump(Duration::from_millis(1000), &mut 0);
+        type_keys("tieengs ");
+        let got = text_of(edit);
+        close(window);
+        println!("same box {round}: {got:?}");
+        stays_wrong += usize::from(got != "tieengs tiếng ");
+    }
+    println!("same box: {stays_wrong} wrong of 5");
+    assert!(wrong <= 1, "{wrong} first words wrong");
+    assert!(stays_wrong <= 1, "{stays_wrong} wrong in the same box");
+}
+
 /// The Vietnamese keyboards Windows has besides EasyKey: class, profile, name.
 fn windows_vietnamese_keyboards() -> Vec<(GUID, GUID, String)> {
     unsafe {
