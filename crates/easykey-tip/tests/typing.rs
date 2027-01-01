@@ -1750,6 +1750,7 @@ fn run_in_prosemirror(path: &str) {
             ("#mootj hai<<<<s ", "mốt "),
             ("tieengs vieet<<<<<<f ", "tiền "),
             ("#tieengs vieet<<<<<<f ", "tiền "),
+            ("#tieengs vieet<<<<<<f nhes ", "tiền nhé "),
             ("#tieengs <f ", "tiềng "),
             (
                 "#nguwowif vieetj gox raats nhanh maf vaanx ddungs ",
