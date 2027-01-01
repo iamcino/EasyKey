@@ -292,8 +292,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         {
             let weak = std::sync::Mutex::new(ui.as_weak());
-            shell.ipc.on_tip_focus(move |tip_active| {
-                easykey2::hook_win::set_tip_active_shared(tip_active);
+            shell.ipc.on_tip_focus(move |tip_active, left_out| {
+                easykey2::hook_win::set_tip_active_shared(tip_active, left_out);
                 let Ok(weak) = weak.lock() else { return };
                 let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_tip_focus_changed());
             });
@@ -317,7 +317,7 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         }
         // A TIP may have spoken between the check above and the handler.
-        runtime.set_tip_active(shell.ipc.tip_active());
+        runtime.set_tip_active(shell.ipc.tip_active(), &[]);
         let focus_watch = {
             let runtime = runtime.clone();
             let shell = shell.clone();

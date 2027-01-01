@@ -46,8 +46,10 @@ EasyKey-Setup.exe (install, update, uninstall)
   window comes to the front, and has been there for 300 ms, the shell asks the
   owners behind it for an answer, on a thread of its own. One that gives none
   within 500 ms, in a Store app too, no longer counts. Its last report is kept
-  and counts again at once when the app comes back to the front: the TIP sends
-  only news, and the hook must not type there as well. Nothing polls.
+  and counts again when the app comes back to the front, as the TIP sends only
+  news, or when it reports the focus anew from the window in front. The shell
+  may hear of that after the first keys: so the hook knows the processes left
+  out, and passes a key through that goes to one of them. Nothing polls.
 - Windows does not let Store apps and other sandboxes open the pipe. They
   have one of their own (§6.1). A process that cannot open that one either
   can neither get settings nor report: its TIP stands aside and the hook

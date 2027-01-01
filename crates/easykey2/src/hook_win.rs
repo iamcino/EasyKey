@@ -382,6 +382,35 @@ pub struct HookRuntime {
     modifier_tap: Mutex<ModifierTap>,
     chat: Mutex<ChatWatch>,
     on_its_way: KeyOnItsWay,
+    left_out: LeftOut,
+}
+
+/// Processes whose TIP does not count because they hung behind another app.
+/// One may wake up and get the keys before the shell hears of it, and then
+/// its TIP types.
+#[derive(Default)]
+struct LeftOut {
+    any: AtomicBool,
+    pids: Mutex<Vec<u32>>,
+}
+
+impl LeftOut {
+    fn change(&self, change: impl FnOnce(&mut Vec<u32>)) {
+        if let Ok(mut pids) = self.pids.lock() {
+            change(&mut pids);
+            self.any.store(!pids.is_empty(), Ordering::SeqCst);
+        }
+    }
+
+    /// Does one of them get the keys? For the hook: waits for nobody. While
+    /// the list changes the answer is yes, as letters typed twice are worse
+    /// than one key without its mark.
+    fn has_the_keys(&self, get_the_keys: impl FnOnce() -> [u32; 2]) -> bool {
+        self.any.load(Ordering::SeqCst)
+            && self.pids.try_lock().map_or(true, |pids| {
+                get_the_keys().iter().any(|pid| pids.contains(pid))
+            })
+    }
 }
 
 /// Windows hands a key to the app only after the hook has let it go. What
@@ -433,6 +462,7 @@ impl HookRuntime {
             modifier_tap: Mutex::default(),
             chat: Mutex::default(),
             on_its_way: KeyOnItsWay::default(),
+            left_out: LeftOut::default(),
         }
     }
 
@@ -460,8 +490,12 @@ impl HookRuntime {
     }
 
     /// A TIP gained or lost the text that has the focus (`None`: no TIP has
-    /// said anything yet).
-    pub fn set_tip_active(&self, tip_active: Option<bool>) {
+    /// said anything yet). `left_out`: processes whose TIP is not counted in
+    /// that and may type all the same once they are in front.
+    pub fn set_tip_active(&self, tip_active: Option<bool>, left_out: &[u32]) {
+        // First the new ones too, and those that count again until the hook
+        // is off: it must not type for a moment in between.
+        self.left_out.change(|pids| pids.extend(left_out));
         let inputs = SelectorInputs {
             tip_active,
             legacy_running: self.legacy_hold.load(Ordering::SeqCst),
@@ -472,6 +506,19 @@ impl HookRuntime {
             self.reset_driver();
             self.focus_may_move(false);
         }
+        self.left_out.change(|pids| *pids = left_out.to_vec());
+    }
+
+    /// Is it the hook that types the next key?
+    fn types(&self, get_the_keys: impl FnOnce() -> [u32; 2]) -> bool {
+        if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
+            return false;
+        }
+        if self.left_out.has_the_keys(get_the_keys) {
+            self.reset_driver();
+            return false;
+        }
+        true
     }
 
     /// Initialize the `enabled` flag from a latched path decision so
@@ -710,8 +757,7 @@ impl HookRuntime {
             || self.password_gate.lock().map_or(true, |gate| {
                 gate.is_waiting() || gate.holds_raw(now_ms(), focused_control() as usize)
             });
-        let types =
-            self.enabled.load(Ordering::SeqCst) && !self.pass_through.load(Ordering::SeqCst);
+        let types = self.types(processes_with_the_keys);
         // With one of these down, a sent key would be a command.
         let command = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
             .into_iter()
@@ -730,7 +776,7 @@ impl HookRuntime {
     }
 
     fn type_key(&self, vk: u32, scan: u32) -> bool {
-        if !self.enabled.load(Ordering::SeqCst) || self.pass_through.load(Ordering::SeqCst) {
+        if !self.types(processes_with_the_keys) {
             return false;
         }
         if another_language_types() {
@@ -894,9 +940,9 @@ fn shared() -> Option<&'static HookRuntime> {
 }
 
 /// See [`HookRuntime::set_tip_active`].
-pub fn set_tip_active_shared(tip_active: Option<bool>) {
+pub fn set_tip_active_shared(tip_active: Option<bool>, left_out: &[u32]) {
     if let Some(runtime) = shared() {
-        runtime.set_tip_active(tip_active);
+        runtime.set_tip_active(tip_active, left_out);
     }
 }
 
@@ -961,6 +1007,15 @@ pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, ki
 
 pub(crate) fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
+}
+
+/// The processes of the focused control and of the window in front.
+fn processes_with_the_keys() -> [u32; 2] {
+    [focused_control(), unsafe { GetForegroundWindow() }].map(|window| {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        pid
+    })
 }
 
 fn focused_control() -> HWND {
@@ -1273,6 +1328,40 @@ mod tests {
         gate.resolve(generation, focused_control() as usize, Answer::NotPassword);
         drop(gate);
         runtime
+    }
+
+    #[test]
+    fn the_hook_passes_keys_to_an_app_whose_tip_was_left_out() {
+        let runtime = HookRuntime::new(HookDriver::new(&Settings::default()));
+        let begin_word = || {
+            let mut driver = runtime.driver.lock().unwrap();
+            driver.feed(HookKey::Char('a'));
+            assert!(!driver.text().is_empty());
+        };
+        // Nobody is left out: nobody looks who gets the keys.
+        runtime.set_tip_active(Some(false), &[]);
+        begin_word();
+        assert!(runtime.types(|| panic!("a look for nothing")));
+        assert!(!runtime.driver.lock().unwrap().text().is_empty());
+        // 10 is left out and behind: the hook types.
+        runtime.set_tip_active(Some(false), &[10]);
+        begin_word();
+        assert!(runtime.types(|| [20, 20]));
+        assert!(!runtime.driver.lock().unwrap().text().is_empty());
+        // It is in front before the shell knows, itself or inside another.
+        assert!(!runtime.types(|| [10, 10]));
+        assert!(runtime.driver.lock().unwrap().text().is_empty());
+        assert!(!runtime.types(|| [10, 20]));
+        assert!(!runtime.types(|| [20, 10]));
+        // The list changes right now: the key does not wait.
+        let changing = runtime.left_out.pids.lock().unwrap();
+        assert!(!runtime.types(|| [20, 20]));
+        drop(changing);
+        // It counts again, and goes.
+        runtime.set_tip_active(Some(true), &[]);
+        assert!(!runtime.types(|| [20, 20]));
+        runtime.set_tip_active(Some(false), &[]);
+        assert!(runtime.types(|| panic!("a look for nothing")));
     }
 
     #[test]
