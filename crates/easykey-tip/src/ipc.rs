@@ -347,9 +347,26 @@ mod client {
     use std::collections::HashMap;
     use std::io::{BufRead, BufReader, Write};
     use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
     use std::sync::atomic::AtomicU64;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::{Once, OnceLock};
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
+    };
+    use windows::Win32::Security::{
+        GetAce, GetSidSubAuthority, GetTokenInformation, IsWellKnownSid, TokenUser,
+        WinBuiltinAdministratorsSid, ACL, LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
+        PSECURITY_DESCRIPTOR, PSID, SYSTEM_MANDATORY_LABEL_ACE, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    /// The type of an entry that is an integrity label, and the level of an
+    /// ordinary program.
+    const SYSTEM_MANDATORY_LABEL_ACE_TYPE: u8 = 0x11;
+    const MEDIUM: u32 = 0x2000;
 
     static STARTED: Once = Once::new();
     /// What each thread of this process last said about its focus.
@@ -590,21 +607,78 @@ mod client {
         }
     }
 
-    /// The shell's pipe, or the one for sandboxes where Windows refuses it.
+    /// The shell's pipe, or the one for sandboxes where Windows refuses it
+    /// or someone else has taken its name.
     fn open_pipe(sid: &str) -> std::io::Result<(std::fs::File, String)> {
+        let name = pipe_name_for_sid(sid);
+        match open_checked(&name, sid, true) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                let name = sandbox_pipe_name(&name);
+                Ok((open_checked(&name, sid, false)?, name))
+            }
+            opened => Ok((opened?, name)),
+        }
+    }
+
+    pub(super) fn open_checked(
+        name: &str,
+        sid: &str,
+        labelled: bool,
+    ) -> std::io::Result<std::fs::File> {
         // Everything but adding instances of the pipe, which only the shell
         // may do: read and write, attributes, synchronize.
         const TALK: u32 = 0x0012_019B;
-        let open = |name: String| -> std::io::Result<(std::fs::File, String)> {
-            let file = std::fs::OpenOptions::new().access_mode(TALK).open(&name)?;
-            Ok((file, name))
-        };
-        let name = pipe_name_for_sid(sid);
-        match open(name.clone()) {
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                open(sandbox_pipe_name(&name))
+        let file = std::fs::OpenOptions::new()
+            .access_mode(TALK)
+            // Who serves it may ask who this is, and not act as them.
+            .security_qos_flags(SECURITY_IDENTIFICATION.0)
+            .open(name)?;
+        if !is_the_shells(&file, sid, labelled) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("{name} is not the shell's"),
+            ));
+        }
+        Ok(file)
+    }
+
+    /// Did the shell of this user make the pipe? Any program can take the name
+    /// while the shell is not there. Windows lets none name another owner, or
+    /// a label above its own. This asks the pipe and not its process, which a
+    /// sandbox may not look at.
+    ///
+    /// `labelled`: it must have the label that the shell gives its main pipe.
+    /// The one for sandboxes has a low label, as their own pipes would.
+    fn is_the_shells(pipe: &std::fs::File, sid: &str, labelled: bool) -> bool {
+        let mut owner = PSID::default();
+        let mut labels: *mut ACL = std::ptr::null_mut();
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: `owner` and `labels` point into `descriptor`, which is freed
+        // last. An entry of this type holds its SID from `SidStart` on.
+        unsafe {
+            let read = GetSecurityInfo(
+                HANDLE(pipe.as_raw_handle()),
+                SE_KERNEL_OBJECT,
+                OWNER_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+                Some(&mut owner),
+                None,
+                None,
+                Some(&mut labels),
+                Some(&mut descriptor),
+            );
+            if read.is_err() {
+                return false;
             }
-            opened => opened,
+            // What an administrator's program makes is the administrators'.
+            let owned = sid_text(owner).as_deref() == Some(sid)
+                || IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool();
+            let mut entry = std::ptr::null_mut();
+            let level = (!labels.is_null() && GetAce(labels, 0, &mut entry).is_ok())
+                .then(|| &*entry.cast::<SYSTEM_MANDATORY_LABEL_ACE>())
+                .filter(|label| label.Header.AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+                .map(|label| *GetSidSubAuthority(PSID((&raw const label.SidStart) as _), 0));
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+            owned && (!labelled || level.is_some_and(|level| level >= MEDIUM))
         }
     }
 
@@ -635,11 +709,6 @@ mod client {
 
     /// String SID of the current process token user.
     pub fn current_user_sid() -> Option<String> {
-        use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE};
-        use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
-        use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
-        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-
         unsafe {
             let mut token = HANDLE::default();
             OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
@@ -663,14 +732,16 @@ mod client {
                 return None;
             }
             let user = &*(buf.as_ptr() as *const TOKEN_USER);
-            let mut text = windows::core::PWSTR::null();
-            ConvertSidToStringSidW(user.User.Sid, &mut text).ok()?;
-            let sid = text.to_string().ok();
-            let _ = LocalFree(Some(windows::Win32::Foundation::HLOCAL(
-                text.as_ptr() as *mut core::ffi::c_void
-            )));
-            sid
+            sid_text(user.User.Sid)
         }
+    }
+
+    unsafe fn sid_text(sid: PSID) -> Option<String> {
+        let mut text = windows::core::PWSTR::null();
+        ConvertSidToStringSidW(sid, &mut text).ok()?;
+        let sid = text.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(text.as_ptr() as *mut core::ffi::c_void)));
+        sid
     }
 }
 
@@ -683,6 +754,68 @@ pub use client::{
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The label is what the shell gives the pipe since 2.0, and what one
+    /// gives it that wants no reader below it either.
+    #[cfg(windows)]
+    #[test]
+    fn only_a_pipe_of_the_shell_is_believed() {
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        use windows::core::HSTRING;
+        use windows::Win32::Foundation::{LocalFree, HLOCAL};
+        use windows::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
+        use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+        use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+        use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_TYPE_BYTE};
+
+        let sid = client::current_user_sid().unwrap();
+        let believed = |label: &str, owner: &str, labelled: bool| {
+            let name = format!(r"\\.\pipe\EasyKey2.test-tip-{}", std::process::id());
+            let rights = HSTRING::from(format!("D:(A;;GA;;;{sid}){label}"));
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            // SAFETY: plain calls with locals that outlive them.
+            let _pipe = unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    &rights,
+                    SDDL_REVISION_1,
+                    &mut descriptor,
+                    None,
+                )
+                .unwrap();
+                let attributes = SECURITY_ATTRIBUTES {
+                    nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                    lpSecurityDescriptor: descriptor.0,
+                    bInheritHandle: false.into(),
+                };
+                let pipe = CreateNamedPipeW(
+                    &HSTRING::from(&name),
+                    PIPE_ACCESS_DUPLEX,
+                    PIPE_TYPE_BYTE,
+                    1,
+                    0,
+                    0,
+                    0,
+                    Some(&attributes),
+                );
+                let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+                OwnedHandle::from_raw_handle(pipe.0)
+            };
+            client::open_checked(&name, owner, labelled)
+                .map(drop)
+                .map_err(|e| e.kind())
+        };
+        let refused = Err(std::io::ErrorKind::PermissionDenied);
+        for label in ["S:(ML;;NW;;;ME)", "S:(ML;;NWNR;;;ME)"] {
+            assert_eq!(believed(label, &sid, true), Ok(()), "{label}");
+            assert_eq!(believed(label, "S-1-5-21-1-2-3-1001", true), refused);
+        }
+        for label in ["", "S:(ML;;NW;;;LW)"] {
+            assert_eq!(believed(label, &sid, true), refused, "{label}");
+        }
+        assert_eq!(believed("S:(ML;;NW;;;LW)", &sid, false), Ok(()));
+    }
 
     #[test]
     fn an_app_left_alone_looks_for_the_shell_rarely() {

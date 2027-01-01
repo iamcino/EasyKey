@@ -539,7 +539,11 @@ mod win {
         }
     }
 
-    fn create_instance(pipe_name: &str, sd: PSECURITY_DESCRIPTOR, first: bool) -> HANDLE {
+    fn create_instance(
+        pipe_name: &str,
+        sd: PSECURITY_DESCRIPTOR,
+        first: bool,
+    ) -> std::io::Result<HANDLE> {
         let wide = wide(pipe_name);
         let sa = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -552,7 +556,7 @@ mod win {
             // squatter must never receive settings or fake activation.
             open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
-        unsafe {
+        let handle = unsafe {
             CreateNamedPipeW(
                 wide.as_ptr(),
                 open_mode,
@@ -563,7 +567,11 @@ mod win {
                 0,
                 &sa,
             )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
         }
+        Ok(handle)
     }
 
     /// Accept loop: one pipe instance per TIP connection, forever.
@@ -576,12 +584,24 @@ mod win {
             tracing::error!("IPC: security descriptor build failed; pipe server not started");
             return;
         };
+        // An EasyKey that is closing has the name for a moment longer.
+        const TAKEN: u32 = 10;
         let mut first = true;
+        let mut failures = 0u32;
         loop {
-            let handle = create_instance(&pipe_name, sd, first);
-            if handle == INVALID_HANDLE_VALUE {
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                continue;
+            let handle = match create_instance(&pipe_name, sd, first) {
+                Ok(handle) => handle,
+                Err(error) => {
+                    failures = failures.saturating_add(1);
+                    if failures == TAKEN {
+                        tracing::warn!(%error, ?peer, "IPC: the pipe cannot be made; another program may have its name");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    continue;
+                }
+            };
+            if std::mem::take(&mut failures) >= TAKEN {
+                tracing::info!(?peer, "IPC: the pipe is there after all");
             }
             first = false;
             // Overlapped handle: connect completes asynchronously
