@@ -119,7 +119,7 @@ jobs:
       - name: Lints
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Engine, shell and TIP tests
-        run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip
+        run: cargo test --locked --no-fail-fast -p easykey-engine -p easykey2 -p easykey-tip
       - name: How long a key and a pointer move take
         run: cargo test --locked -p easykey-engine -p easykey2 -p easykey-tip --lib the_pointer_does_not_wait -- --nocapture
       - name: Password probe against real windows

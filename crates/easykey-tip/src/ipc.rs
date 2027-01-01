@@ -858,7 +858,8 @@ mod tests {
         let sid = client::current_user_sid().unwrap();
         let believed = |label: &str, owner: &str, labelled: bool| {
             let name = format!(r"\\.\pipe\EasyKey2.test-tip-{}", std::process::id());
-            let rights = HSTRING::from(format!("D:(A;;GA;;;{sid}){label}"));
+            // Of an elevated test the administrators would be the owner.
+            let rights = HSTRING::from(format!("O:{sid}D:(A;;GA;;;{sid}){label}"));
             let mut descriptor = PSECURITY_DESCRIPTOR::default();
             // SAFETY: plain calls with locals that outlive them.
             let _pipe = unsafe {
