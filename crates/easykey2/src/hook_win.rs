@@ -30,9 +30,11 @@ use crate::settings::Settings;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::Memory::VirtualLock;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{
-    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    GetCurrentProcess, GetCurrentThread, GetCurrentThreadId, GetProcessWorkingSetSize,
+    SetProcessWorkingSetSize, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, ToUnicodeEx, HKL,
@@ -889,7 +891,9 @@ impl HookRuntime {
             }
             return false;
         }
-        let plan = match self.driver.lock() {
+        let driver = self.driver.lock();
+        part::done("turn");
+        let plan = match driver {
             Ok(driver) if driver.leaves_keys_alone() => return false,
             Ok(mut driver) => {
                 let plan = driver.feed(key).1;
@@ -1183,6 +1187,31 @@ fn on_mouse_event(code: i32, message: u32) {
     }
 }
 
+/// Windows reads a page of the program from the disk when it is first used,
+/// and drops pages nobody used for a while. On a busy disk a word that was not
+/// typed lately then holds its key for a second. The word lists are less than
+/// a megabyte, so they stay in memory.
+fn keep_word_lists() -> bool {
+    let lists = easykey_engine::dict::word_lists();
+    let size: usize = lists.iter().map(|list| list.len() + 2 * 4096).sum();
+    // SAFETY: the lists are part of the program and stay where they are.
+    unsafe {
+        let process = GetCurrentProcess();
+        let (mut least, mut most) = (0, 0);
+        // A process may only keep what fits in the least it always has.
+        let kept = GetProcessWorkingSetSize(process, &mut least, &mut most) != 0
+            && SetProcessWorkingSetSize(process, least + size, most + size) != 0
+            && lists
+                .iter()
+                .all(|list| VirtualLock(list.as_ptr().cast(), list.len()) != 0);
+        if !kept {
+            let error = std::io::Error::last_os_error();
+            tracing::warn!(%error, "the word lists may leave the memory");
+        }
+        kept
+    }
+}
+
 /// Share the runtime with the hook callbacks, then install them. Returns
 /// once they are in place, or false when Windows refuses the keyboard one.
 /// They stay until the process ends, and so does the runtime.
@@ -1194,6 +1223,8 @@ fn on_mouse_event(code: i32, message: u32) {
 pub fn install_for_shared(runtime: &Arc<HookRuntime>) -> bool {
     SHARED_RUNTIME.store(Arc::into_raw(runtime.clone()) as usize, Ordering::SeqCst);
     crate::password_win::start();
+    // Not on the thread of the hooks: this reads the disk.
+    std::thread::spawn(keep_word_lists);
     let (installed, answer) = std::sync::mpsc::channel();
     let thread = std::thread::Builder::new()
         .name("easykey2-hooks".into())
@@ -1337,6 +1368,11 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     /// Windows holds the pointer still while a mouse hook is not answered.
+    #[test]
+    fn windows_keeps_the_word_lists_in_memory() {
+        assert!(keep_word_lists());
+    }
+
     #[test]
     fn the_pointer_does_not_wait_for_the_thread_that_draws() {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
