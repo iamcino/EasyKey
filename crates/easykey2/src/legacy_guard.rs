@@ -83,14 +83,55 @@ mod platform {
 
     /// Legacy, and any other Vietnamese keyboard, in one sweep.
     pub fn detect_keyboards() -> (LegacyDetection, Option<&'static str>) {
-        let images = running_process_images();
-        let images: Vec<&str> = images.iter().map(String::as_str).collect();
+        let processes = running_processes();
+        let images: Vec<&str> = processes.iter().map(|(_, image)| image.as_str()).collect();
         (legacy_running(&images), other_keyboard(&images))
     }
 
-    /// Image path of every process of this sign-in, or its bare file name when it
-    /// keeps its path to itself.
-    fn running_process_images() -> Vec<String> {
+    /// Call `then` once, on a thread of its own, when every Legacy that runs
+    /// now has ended, or at once if none does. False where Windows lets none
+    /// be waited for, as with one that runs as administrator: then it is never
+    /// called.
+    pub fn when_legacy_ends(then: impl FnOnce() + Send + 'static) -> bool {
+        let legacy = running_processes()
+            .into_iter()
+            .filter(|(_, image)| is_legacy_image(image));
+        when_ended(legacy.map(|(pid, _)| pid), then)
+    }
+
+    pub(super) fn when_ended(
+        pids: impl Iterator<Item = u32>,
+        then: impl FnOnce() + Send + 'static,
+    ) -> bool {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+        };
+        let mut refused = false;
+        let open = |pid| {
+            let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+            // With any other error it has ended already.
+            refused |= handle.is_null() && unsafe { GetLastError() } == ERROR_ACCESS_DENIED;
+            // SAFETY: a handle that was just opened and that nobody else has.
+            (!handle.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(handle) })
+        };
+        let running: Vec<OwnedHandle> = pids.filter_map(open).collect();
+        if running.is_empty() && refused {
+            return false;
+        }
+        let wait = move || {
+            for process in &running {
+                unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) };
+            }
+            then();
+        };
+        std::thread::Builder::new().spawn(wait).is_ok()
+    }
+
+    /// Every process of this sign-in with its image path, or its bare file
+    /// name when it keeps its path to itself.
+    fn running_processes() -> Vec<(u32, String)> {
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
         use windows_sys::Win32::System::Diagnostics::ToolHelp::{
             CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -102,11 +143,11 @@ mod platform {
             (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
         };
         let ours = session_of(std::process::id());
-        let mut images = Vec::new();
+        let mut processes = Vec::new();
         unsafe {
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
             if snapshot == INVALID_HANDLE_VALUE {
-                return images;
+                return processes;
             }
             let mut entry: PROCESSENTRY32W = std::mem::zeroed();
             entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
@@ -126,10 +167,8 @@ mod platform {
                         .position(|&c| c == 0)
                         .unwrap_or(entry.szExeFile.len());
                     let exe_file = String::from_utf16_lossy(&entry.szExeFile[..len]);
-                    images.push(process_image(
-                        full_image_path(entry.th32ProcessID),
-                        exe_file,
-                    ));
+                    let image = process_image(full_image_path(entry.th32ProcessID), exe_file);
+                    processes.push((entry.th32ProcessID, image));
                     if Process32NextW(snapshot, &mut entry) == 0 {
                         break;
                     }
@@ -137,7 +176,7 @@ mod platform {
             }
             CloseHandle(snapshot);
         }
-        images
+        processes
     }
 
     fn full_image_path(pid: u32) -> Option<String> {
@@ -169,7 +208,7 @@ mod platform {
 }
 
 #[cfg(windows)]
-pub use platform::{detect_keyboards, detect_legacy_running};
+pub use platform::{detect_keyboards, detect_legacy_running, when_legacy_ends};
 
 #[cfg(test)]
 mod tests {
@@ -257,5 +296,31 @@ mod tests {
             r"C:\Program Files\EasyKey\2.0.0\EasyKey.exe"
         ));
         assert!(!run_value_points_to_legacy(""));
+    }
+
+    /// With a program that is no keyboard: EasyKey may run on this PC.
+    #[cfg(windows)]
+    #[test]
+    fn the_end_of_a_program_is_told_at_once() {
+        use super::platform::when_ended;
+        use std::time::Duration;
+        let mut program = std::process::Command::new("ping")
+            .args(["-t", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let (sender, ended) = std::sync::mpsc::channel();
+        let tell = move || sender.send(()).unwrap();
+        assert!(when_ended([program.id()].into_iter(), tell));
+        assert!(ended.recv_timeout(Duration::from_millis(200)).is_err());
+        program.kill().unwrap();
+        ended.recv_timeout(Duration::from_secs(5)).unwrap();
+        program.wait().unwrap();
+        // It ended between the look for it and the wait.
+        let (sender, ended) = std::sync::mpsc::channel();
+        assert!(when_ended(std::iter::empty(), move || {
+            sender.send(()).unwrap()
+        }));
+        ended.recv_timeout(Duration::from_secs(5)).unwrap();
     }
 }
