@@ -19,6 +19,12 @@ pub const PENDING_CAP_MS: u64 = 1500;
 /// The same for a window that has answered before: it will again, and until
 /// then the keys may go into a password.
 pub const PENDING_CAP_KNOWN_MS: u64 = 10_500;
+/// The same after Enter or a move that the app tells of: mostly the field is
+/// the one from before, and a chat must not lose the marks of a short message
+/// to the next Enter. The price: behind an app that hangs, a password that
+/// Enter leads to is kept raw for this long only. The app is still asked, and
+/// its answer counts whenever it comes.
+pub const DOUBT_CAP_MS: u64 = 300;
 /// How long to ask again an app that is too busy to answer.
 const BUSY_WAIT_MS: u64 = 1000;
 const BUSY_WAIT_KNOWN_MS: u64 = 10_000;
@@ -198,12 +204,15 @@ impl PasswordGate {
     /// The field may be another one now, and mostly is not: Enter went to the
     /// app, or the app has `told` of a move. A password field stays one until
     /// the answer, and an app that gives none is not waited for after each
-    /// Enter.
+    /// Enter. A doubt that has run out without an answer may begin anew.
     pub fn doubt(&mut self, now_ms: u64, told: bool) {
         let asks = match self.state {
             State::Known(Answer::NotPassword) => true,
             State::Known(Answer::Unavailable) => told,
-            State::Known(Answer::Password) | State::Pending { .. } => false,
+            State::Known(Answer::Password) => false,
+            State::Pending { since_ms, doubt } => {
+                doubt && now_ms.saturating_sub(since_ms) >= DOUBT_CAP_MS
+            }
         };
         if asks {
             self.generation = self.generation.wrapping_add(1);
@@ -246,10 +255,10 @@ impl PasswordGate {
         true
     }
 
-    /// True when `window` has the focus but the stored answer belongs to
-    /// another window, so a new probe is due.
+    /// True when `window` has the focus but the stored answer, or the one in
+    /// doubt, belongs to another window, so a new probe is due.
     pub fn is_stale_for(&self, window: usize) -> bool {
-        matches!(self.state, State::Known(_)) && self.window != window
+        (self.is_in_doubt() || !self.is_waiting()) && self.window != window
     }
 
     /// Raw only because the answer is not here yet?
@@ -270,7 +279,9 @@ impl PasswordGate {
 
     /// Must this keystroke into `window` stay raw?
     pub fn holds_raw(&self, now_ms: u64, window: usize) -> bool {
-        let cap = if self.knows(window) {
+        let cap = if self.is_in_doubt() {
+            DOUBT_CAP_MS
+        } else if self.knows(window) {
             PENDING_CAP_KNOWN_MS
         } else {
             PENDING_CAP_MS
@@ -340,6 +351,30 @@ mod tests {
         gate.resolve(gate.generation(), 7, Answer::Password);
         gate.doubt(4_000, true);
         assert!(!gate.is_waiting() && gate.holds_raw(1_000_000, 7));
+    }
+
+    #[test]
+    fn a_doubt_does_not_last_but_its_answer_still_counts() {
+        let mut gate = PasswordGate::default();
+        let g = gate.invalidate(0);
+        gate.resolve(g, 7, Answer::NotPassword);
+        gate.doubt(1_000, false);
+        let g = gate.generation();
+        assert!(gate.knows(7) && gate.holds_raw(1_000 + DOUBT_CAP_MS - 1, 7));
+        assert!(!gate.holds_raw(1_000 + DOUBT_CAP_MS, 7));
+        // Another window is not the one in doubt.
+        assert!(gate.is_stale_for(8) && !gate.is_stale_for(7));
+        assert!(gate.resolve(g, 7, Answer::Password));
+        assert!(gate.holds_raw(9_000, 7));
+
+        // The page was busy, and only now moves on to the password.
+        let g = gate.invalidate(10_000);
+        gate.resolve(g, 7, Answer::NotPassword);
+        gate.doubt(11_000, false);
+        gate.doubt(11_100, true);
+        assert!(!gate.holds_raw(11_000 + DOUBT_CAP_MS, 7), "one doubt");
+        gate.doubt(12_000, true);
+        assert!(gate.holds_raw(12_000, 7));
     }
 
     #[test]

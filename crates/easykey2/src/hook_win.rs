@@ -749,7 +749,7 @@ impl HookRuntime {
                     )
                 })
         };
-        if waiting && !raw {
+        if waiting && !raw && !in_doubt {
             tracing::info!("typing without an answer about the field");
         }
         if vk == VK_TAB as u32 {
