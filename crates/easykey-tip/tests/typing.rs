@@ -1036,7 +1036,11 @@ fn choose_us_in(window: HWND) {
     let us = LPARAM(0x0409_0409);
     let limit = Instant::now() + Duration::from_secs(20);
     while unsafe { GetKeyboardLayout(thread) }.0 as usize != us.0 as usize {
-        assert!(Instant::now() < limit, "Edge keeps its keyboard");
+        assert!(
+            Instant::now() < limit,
+            "{:?} keeps its keyboard",
+            title_of(window)
+        );
         let _ = unsafe { PostMessageW(Some(window), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), us) };
         pump(Duration::from_millis(500), &mut 0);
     }
@@ -1121,7 +1125,15 @@ fn shows_the_page(open: impl Fn(&str) -> Edge) -> Edge {
     let mut again = false;
     let title = || title_of(unsafe { GetForegroundWindow() });
     let limit = started + Duration::from_secs(120);
-    while !title().starts_with("form|") {
+    loop {
+        // A window of the machine may come up over a page that has just
+        // opened: the page has to stay in front.
+        if title().starts_with("form|") {
+            pump(Duration::from_secs(2), &mut 0);
+            if title().starts_with("form|") {
+                return edge;
+            }
+        }
         // On a new machine a process of Edge may crash before the page is
         // there, and Edge then never shows it. Nothing is typed yet.
         if !again && started.elapsed() > Duration::from_secs(60) {
@@ -1141,8 +1153,6 @@ fn shows_the_page(open: impl Fn(&str) -> Edge) -> Edge {
         }
         pump(Duration::from_millis(500), &mut 0);
     }
-    pump(Duration::from_secs(2), &mut 0);
-    edge
 }
 
 fn close_edge(edge: Edge) {
