@@ -618,7 +618,7 @@ mod win {
                         ERROR_PIPE_CONNECTED => true,
                         ERROR_IO_PENDING => {
                             let mut transferred = 0u32;
-                            GetOverlappedResult(handle, &mut ov, &mut transferred, 1) != 0
+                            GetOverlappedResult(handle, &ov, &mut transferred, 1) != 0
                         }
                         _ => false,
                     }
@@ -661,13 +661,12 @@ mod win {
                     &mut written,
                     &mut ov,
                 );
-                if started == 0 {
-                    if GetLastError() != ERROR_IO_PENDING
-                        || GetOverlappedResult(handle, &mut ov, &mut written, 1) == 0
-                    {
-                        ok = false;
-                        break;
-                    }
+                if started == 0
+                    && (GetLastError() != ERROR_IO_PENDING
+                        || GetOverlappedResult(handle, &ov, &mut written, 1) == 0)
+                {
+                    ok = false;
+                    break;
                 }
                 if written == 0 {
                     ok = false;
@@ -697,17 +696,11 @@ mod win {
                 &mut read,
                 &mut ov,
             );
-            let result = if started != 0 {
-                Some(read as usize)
-            } else if GetLastError() == ERROR_IO_PENDING
-                && GetOverlappedResult(handle, &mut ov, &mut read, 1) != 0
-            {
-                Some(read as usize)
-            } else {
-                None
-            };
+            let done = started != 0
+                || GetLastError() == ERROR_IO_PENDING
+                    && GetOverlappedResult(handle, &ov, &mut read, 1) != 0;
             CloseHandle(event);
-            result.filter(|n| *n > 0)
+            (done && read > 0).then_some(read as usize)
         }
     }
 
