@@ -181,19 +181,16 @@ fn main() -> Result<(), slint::PlatformError> {
     let _hook_runtime = {
         use easykey2::hook::HookDriver;
         use easykey2::hook_win::HookRuntime;
-        use easykey2::selector::{LatchedPath, SelectorInputs};
+        use easykey2::selector::SelectorInputs;
         use std::sync::Arc;
-        let inputs = SelectorInputs {
-            tip_active: shell.ipc.tip_active(),
-            legacy_running: legacy_detection.running,
-            secure_desktop: false,
-        };
-        let mut latch = LatchedPath::new();
-        let _decision = latch.begin(inputs);
         let driver = HookDriver::new(&shell.settings.borrow());
         let runtime = Arc::new(HookRuntime::new(driver));
         runtime.refresh(&shell.settings.borrow());
-        runtime.set_legacy_hold(legacy_detection.running, latch.hook_enabled(inputs));
+        runtime.init_from_inputs(SelectorInputs {
+            tip_active: shell.ipc.tip_active(),
+            legacy_running: legacy_detection.running,
+            secure_desktop: false,
+        });
         easykey2::hook_win::install_for_shared(&runtime);
 
         // The switch keys (Alt+Z by default): the hook hands them to the
@@ -281,8 +278,8 @@ fn main() -> Result<(), slint::PlatformError> {
         // Who types is settled when the focus moves (R-ARCH-2), and only
         // then: nothing polls (R-PERF-3). A TIP says over IPC when its text
         // gains or loses the focus. Legacy can start or exit while EasyKey
-        // runs; it is looked for each time another app
-        // comes to the front.
+        // runs; it is looked for each time another app comes to the front,
+        // and when the one that runs ends.
         shell.legacy_running.set(legacy_detection.running);
         if legacy_detection.running && shell.settings.borrow().warn_other_ime {
             notice_window.tell(
@@ -325,45 +322,75 @@ fn main() -> Result<(), slint::PlatformError> {
             let weak = ui.as_weak();
             let told = RefCell::new(std::collections::HashSet::new());
             let ipc = shell.ipc.clone();
-            let moved = move |settled| {
-                use easykey2::focus_win::{is_hung, processes_in_front};
-                ipc.front_moved(settled, processes_in_front, is_hung);
+            // Is Legacy there, or another Vietnamese keyboard? True when
+            // Legacy came or went.
+            let look_for_keyboards = {
+                let (shell, tray_cell, weak) = (shell.clone(), tray_cell.clone(), ui.as_weak());
+                let notice_window = notice_window.clone();
+                let waiting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                Rc::new(move || {
+                    use std::sync::atomic::Ordering;
+                    let (detection, other) = easykey2::legacy_guard::detect_keyboards();
+                    // No window has to come to the front when Legacy ends, and
+                    // Windows does not tell of each one that does.
+                    if detection.running && !waiting.swap(true, Ordering::SeqCst) {
+                        let ended = waiting.clone();
+                        let waits = easykey2::legacy_guard::when_legacy_ends(move || {
+                            ended.store(false, Ordering::SeqCst);
+                            easykey2::focus_win::look_again();
+                        });
+                        if !waits {
+                            waiting.store(false, Ordering::SeqCst);
+                        }
+                    }
+                    if shell.other_keyboard.replace(other) != other {
+                        let settings = shell.settings.borrow();
+                        if let (Some(name), true, Some(ui)) =
+                            (other, settings.warn_other_ime, weak.upgrade())
+                        {
+                            notice_window.tell(
+                                &easykey2::other_keyboard_text(&settings, name),
+                                notice_look(&ui),
+                            );
+                        }
+                    }
+                    let changed =
+                        shell.legacy_running.replace(detection.running) != detection.running;
+                    if changed {
+                        runtime.set_legacy_hold(detection.running);
+                        if let Some(tray) = tray_cell.borrow_mut().as_mut() {
+                            tray.set_legacy_notice(detection.notice(), &shell.settings.borrow());
+                        }
+                        let settings = shell.settings.borrow();
+                        if let (true, true, Some(ui)) =
+                            (detection.running, settings.warn_other_ime, weak.upgrade())
+                        {
+                            notice_window
+                                .tell(&easykey2::legacy_running_text(&settings), notice_look(&ui));
+                        }
+                    }
+                    changed
+                })
+            };
+            let moved = {
+                let look_for_keyboards = look_for_keyboards.clone();
+                let (shell, tray_cell, weak) = (shell.clone(), tray_cell.clone(), ui.as_weak());
+                move |settled| {
+                    use easykey2::focus_win::{is_hung, processes_in_front};
+                    ipc.front_moved(settled, processes_in_front, is_hung);
+                    // Legacy may have come or gone just after the first look.
+                    // The handler below is not called again for the same app.
+                    if settled && look_for_keyboards() {
+                        shell.publish_changes();
+                        if let Some(ui) = weak.upgrade() {
+                            show_state(&ui, &shell, &tray_cell);
+                        }
+                    }
+                }
             };
             easykey2::focus_win::watch(moved, move |app| {
                 easykey2::hook_win::renew_hooks();
-                let (detection, other) = easykey2::legacy_guard::detect_keyboards();
-                if shell.other_keyboard.replace(other) != other {
-                    let settings = shell.settings.borrow();
-                    if let (Some(name), true, Some(ui)) =
-                        (other, settings.warn_other_ime, weak.upgrade())
-                    {
-                        notice_window.tell(
-                            &easykey2::other_keyboard_text(&settings, name),
-                            notice_look(&ui),
-                        );
-                    }
-                }
-                if shell.legacy_running.replace(detection.running) != detection.running {
-                    let inputs = SelectorInputs {
-                        tip_active: shell.ipc.tip_active(),
-                        legacy_running: detection.running,
-                        secure_desktop: false,
-                    };
-                    let mut latch = LatchedPath::new();
-                    latch.begin(inputs);
-                    runtime.set_legacy_hold(detection.running, latch.hook_enabled(inputs));
-                    if let Some(tray) = tray_cell.borrow_mut().as_mut() {
-                        tray.set_legacy_notice(detection.notice(), &shell.settings.borrow());
-                    }
-                    let settings = shell.settings.borrow();
-                    if let (true, true, Some(ui)) =
-                        (detection.running, settings.warn_other_ime, weak.upgrade())
-                    {
-                        notice_window
-                            .tell(&easykey2::legacy_running_text(&settings), notice_look(&ui));
-                    }
-                    tracing::info!(legacy_running = detection.running, "Legacy guard changed");
-                }
+                look_for_keyboards();
                 let blocked = app.out_of_reach.then(|| app.key());
                 shell.app_in_front(app);
                 if follows_mode(&shell) {

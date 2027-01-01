@@ -262,7 +262,7 @@ impl<S: SettingsStore> ShellState<S> {
     }
 
     /// Tell the TIPs, if they do not know it already.
-    fn publish_changes(&self) {
+    pub fn publish_changes(&self) {
         let wanted = self.engine_settings();
         if self
             .ipc
