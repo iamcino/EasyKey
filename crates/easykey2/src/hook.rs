@@ -542,8 +542,21 @@ impl HookDriver {
                 self.held = Some(held);
             }
             HookKey::Back => {
+                let held = self.held.take();
+                let goes_on = held.as_ref().map_or(goes_on, |h| !h.before.is_empty());
+                let mut held = held.unwrap_or_else(|| Held {
+                    before: self.engine.before_caret(usize::MAX).to_vec(),
+                    keys: Vec::new(),
+                });
+                if goes_on && self.loses_the_same(&held) {
+                    if held.keys.pop().is_none() {
+                        held.before.pop();
+                    }
+                    self.held = Some(held);
+                    return;
+                }
                 // The app loses the last key, not the last letter of the word.
-                let mut keys = self.held.take().map_or(Vec::new(), |held| held.keys);
+                let mut keys = held.keys;
                 keys.pop();
                 self.reset();
                 for c in keys {
@@ -552,6 +565,26 @@ impl HookDriver {
             }
             _ => self.reset(),
         }
+    }
+
+    /// Backspace for the engine, where it surely takes the same letter as in
+    /// the app: both have the same text, and not a line break last, with which
+    /// a chat has sent the text away.
+    fn loses_the_same(&mut self, held: &Held) -> bool {
+        let shown = [held.before.as_slice(), &held.keys].concat();
+        let Some((last, rest)) = shown.split_last() else {
+            return false;
+        };
+        // One letter may be several characters in an old code table.
+        let one = convert_code_table(&last.to_string(), self.ctx.code_table);
+        if last.is_control()
+            || one.chars().count() != 1
+            || self.engine.before_caret(usize::MAX) != shown
+        {
+            return false;
+        }
+        self.engine.feed(Key::Back);
+        self.engine.before_caret(usize::MAX) == rest
     }
 
     /// Replaces the keys the app shows raw by the text they stand for.
@@ -806,6 +839,9 @@ mod tests {
             ("xin ", "ddx<", "i ", "xin \u{111}i "),
             ("tieengs", " ", "nhes ", "ti\u{1ebf}ng nh\u{e9} "),
             ("tieengs", "", "", "ti\u{1ebf}ng"),
+            ("tiee", "n<", "ngs ", "ti\u{1ebf}ng "),
+            ("tiee", "<", "eengs ", "ti\u{1ebf}ng "),
+            ("tieengs", " <", "f ", "ti\u{1ec1}ng "),
             ("a\n", "dd", "\n", "a\n\u{111}\n"),
         ] {
             let key = |c| match c {
