@@ -140,6 +140,9 @@ struct Tip {
     client_id: Cell<u32>,
     session: RefCell<Session>,
     composition: RefCell<Option<ITfComposition>>,
+    /// One that the host did not let end, and its text. The word goes on
+    /// without it, but many hosts start no other one while it is open.
+    left_open: RefCell<Option<(ITfContext, ITfComposition)>>,
     dead: Cell<bool>,
     kill_switch: Cell<bool>,
     /// Set from activation to deactivation, with the sinks to take back.
@@ -209,6 +212,7 @@ impl Tip {
             client_id: Cell::new(0),
             session: RefCell::new(Session::new(Default::default(), true)),
             composition: RefCell::new(None),
+            left_open: RefCell::new(None),
             dead: Cell::new(false),
             kill_switch: Cell::new(true),
             thread_mgr: RefCell::new(None),
@@ -342,17 +346,39 @@ impl Tip_Impl {
         let Some(composition) = self.composition.borrow().clone() else {
             return;
         };
-        let session: ITfEditSession = EndSession { composition }.into();
-        let done = unsafe {
-            context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READWRITE)
-        }
-        .and_then(|hr| hr.ok());
-        if done.is_ok() {
+        if self.request_end(context, composition).0.is_ok() {
             self.composition.replace(None);
             self.ended.set(Some(std::time::Instant::now()));
             if let Ok(mut session) = self.session.try_borrow_mut() {
                 session.let_go();
             }
+        }
+    }
+
+    /// Whether it ended, and whether the host let it try.
+    fn request_end(&self, context: &ITfContext, composition: ITfComposition) -> (Result<()>, bool) {
+        let session: ITfEditSession = EndSession {
+            composition,
+            ran: Cell::new(false),
+        }
+        .into();
+        let done = unsafe {
+            context.RequestEditSession(self.client_id.get(), &session, TF_ES_SYNC | TF_ES_READWRITE)
+        }
+        .and_then(|hr| hr.ok());
+        let end: &EndSession = unsafe { session.as_impl() };
+        (done, end.ran.get())
+    }
+
+    /// Try again to end what the host kept open. Once it lets this try, or
+    /// its text is gone, there is nothing left to end.
+    fn end_left_open(&self) {
+        let Some((context, composition)) = self.left_open.take() else {
+            return;
+        };
+        let (done, ran) = self.request_end(&context, composition.clone());
+        if done.is_err_and(|error| !ran && error.code() != TF_E_DISCONNECTED) {
+            self.left_open.replace(Some((context, composition)));
         }
     }
 
@@ -525,6 +551,7 @@ impl ITfTextInputProcessor_Impl for Tip_Impl {
             self.chosen.set(false);
             self.report_focus();
             *self.composition.borrow_mut() = None;
+            self.left_open.replace(None);
             if let Ok(mut session) = self.session.try_borrow_mut() {
                 session.reset();
             }
@@ -626,10 +653,12 @@ impl ITfEditSession_Impl for ApplySession_Impl {
 #[implement(ITfEditSession)]
 struct EndSession {
     composition: ITfComposition,
+    ran: Cell<bool>,
 }
 
 impl ITfEditSession_Impl for EndSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
+        self.ran.set(true);
         caught(|| unsafe { self.composition.EndComposition(ec) })
     }
 }
@@ -1007,6 +1036,7 @@ impl Tip_Impl {
             return false;
         }
         stop_waiting();
+        self.end_left_open();
         let key = vk_to_key(vk);
         // TSF can re-enter while the session is borrowed.
         let Ok(plan) = self.session.try_borrow().map(|s| s.plan(key)) else {
@@ -1204,7 +1234,10 @@ impl Tip_Impl {
                 self.ended.set(Some(std::time::Instant::now()));
             }
         } else {
-            *self.composition.borrow_mut() = None;
+            self.composition.replace(None);
+            if let Some(open) = apply.composition.take() {
+                self.left_open.replace(Some((context.clone(), open)));
+            }
         }
         match result {
             Ok(()) => Applied::Yes,
@@ -1337,13 +1370,17 @@ impl ITfThreadMgrEventSink_Impl for Tip_Impl {
 }
 
 impl ITfCompositionSink_Impl for Tip_Impl {
-    fn OnCompositionTerminated(&self, _ec: u32, _c: Ref<ITfComposition>) -> Result<()> {
+    fn OnCompositionTerminated(&self, _ec: u32, ended: Ref<ITfComposition>) -> Result<()> {
         caught(|| {
             // After a click or a focus change the text is final, so the next key
             // must not rewrite it. A busy host also ends it for no such reason,
             // in the middle of a word: that one goes on with the next key, if
             // its text still stands before the caret.
             *self.composition.borrow_mut() = None;
+            let _ = self
+                .left_open
+                .borrow_mut()
+                .take_if(|(_, open)| ended.as_ref() == Some(open));
             let clicked = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
                 .iter()
                 .any(|button| unsafe { GetAsyncKeyState(button.0.into()) } < 0);
@@ -1719,6 +1756,133 @@ pub extern "system" fn DllUnregisterServer() -> HRESULT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A text that refuses every edit until `opens`.
+    #[implement(ITfContext)]
+    struct Busy {
+        opens: Cell<bool>,
+    }
+
+    impl ITfContext_Impl for Busy_Impl {
+        fn RequestEditSession(
+            &self,
+            _tid: u32,
+            session: Ref<ITfEditSession>,
+            _flags: TF_CONTEXT_EDIT_CONTEXT_FLAGS,
+        ) -> Result<HRESULT> {
+            if !self.opens.get() {
+                return Ok(TF_E_SYNCHRONOUS);
+            }
+            Ok(unsafe { session.ok()?.DoEditSession(1) }.map_or_else(|e| e.code(), |()| S_OK))
+        }
+        fn InWriteSession(&self, _: u32) -> Result<BOOL> {
+            Err(E_FAIL.into())
+        }
+        fn GetSelection(
+            &self,
+            _: u32,
+            _: u32,
+            _: u32,
+            _: *mut TF_SELECTION,
+            _: *mut u32,
+        ) -> Result<()> {
+            Err(E_FAIL.into())
+        }
+        fn SetSelection(&self, _: u32, _: u32, _: *const TF_SELECTION) -> Result<()> {
+            Err(E_FAIL.into())
+        }
+        fn GetStart(&self, _: u32) -> Result<ITfRange> {
+            Err(E_FAIL.into())
+        }
+        fn GetEnd(&self, _: u32) -> Result<ITfRange> {
+            Err(E_FAIL.into())
+        }
+        fn GetActiveView(&self) -> Result<ITfContextView> {
+            Err(E_FAIL.into())
+        }
+        fn EnumViews(&self) -> Result<IEnumTfContextViews> {
+            Err(E_FAIL.into())
+        }
+        fn GetStatus(&self) -> Result<TS_STATUS> {
+            Err(E_FAIL.into())
+        }
+        fn GetProperty(&self, _: *const GUID) -> Result<ITfProperty> {
+            Err(E_FAIL.into())
+        }
+        fn GetAppProperty(&self, _: *const GUID) -> Result<ITfReadOnlyProperty> {
+            Err(E_FAIL.into())
+        }
+        fn TrackProperties(
+            &self,
+            _: *const *const GUID,
+            _: u32,
+            _: *const *const GUID,
+            _: u32,
+        ) -> Result<ITfReadOnlyProperty> {
+            Err(E_FAIL.into())
+        }
+        fn EnumProperties(&self) -> Result<IEnumTfProperties> {
+            Err(E_FAIL.into())
+        }
+        fn GetDocumentMgr(&self) -> Result<ITfDocumentMgr> {
+            Err(E_FAIL.into())
+        }
+        fn CreateRangeBackup(&self, _: u32, _: Ref<ITfRange>) -> Result<ITfRangeBackup> {
+            Err(E_FAIL.into())
+        }
+    }
+
+    #[implement(ITfComposition)]
+    struct Word {
+        ended: Cell<bool>,
+    }
+
+    impl ITfComposition_Impl for Word_Impl {
+        fn GetRange(&self) -> Result<ITfRange> {
+            Err(E_FAIL.into())
+        }
+        fn ShiftStart(&self, _: u32, _: Ref<ITfRange>) -> Result<()> {
+            Err(E_FAIL.into())
+        }
+        fn ShiftEnd(&self, _: u32, _: Ref<ITfRange>) -> Result<()> {
+            Err(E_FAIL.into())
+        }
+        fn EndComposition(&self, _: u32) -> Result<()> {
+            self.ended.set(true);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_composition_that_the_host_kept_open_ends_later() {
+        let tip = ComObject::new(Tip::new());
+        let host = ComObject::new(Busy {
+            opens: Cell::new(false),
+        });
+        let context: ITfContext = host.to_interface();
+        let word = ComObject::new(Word {
+            ended: Cell::new(false),
+        });
+        tip.composition.replace(Some(word.to_interface()));
+
+        let action = SessionAction::Commit("việt".into());
+        assert!(tip.apply(&context, action, None) == Applied::No);
+        // The next word must not go into it.
+        assert!(tip.composition.borrow().is_none());
+        tip.end_left_open();
+        assert!(!word.ended.get(), "the host is still busy");
+        host.opens.set(true);
+        tip.end_left_open();
+        assert!(word.ended.get());
+        assert!(tip.left_open.borrow().is_none());
+
+        // The host may end it by itself.
+        let sink: ITfCompositionSink = tip.to_interface();
+        let open: ITfComposition = word.to_interface();
+        tip.left_open.replace(Some((context, open.clone())));
+        unsafe { sink.OnCompositionTerminated(1, &open) }.unwrap();
+        assert!(tip.left_open.borrow().is_none());
+    }
 
     /// A panic that leaves one of these would end the app.
     #[test]
