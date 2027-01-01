@@ -398,7 +398,7 @@ mod client {
     /// is done with it, whatever `DllCanUnloadNow` says: so it is pinned, or
     /// they would be left without their code. On ARM64 this is the DLL of the
     /// build in use, which the small one before it never lets go either.
-    fn start_thread(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
+    pub(super) fn start_thread(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
         let mut module = HMODULE::default();
         // SAFETY: the address of this function is one inside the module.
         let pinned = unsafe {
@@ -804,6 +804,14 @@ pub use client::{
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_thread_starts_once_its_code_is_sure_to_stay() {
+        let (done, ran) = std::sync::mpsc::channel();
+        assert!(client::start_thread("test", move || done.send(()).unwrap()));
+        assert!(ran.recv_timeout(Duration::from_secs(5)).is_ok());
+    }
 
     #[cfg(windows)]
     #[test]
