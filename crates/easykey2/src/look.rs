@@ -44,11 +44,11 @@ where
     material.set_touch_sounds(false);
     // The colour of what the kit draws without a material: the focus ring,
     // the caret.
-    let own = theme.get_accents().row_data(0);
-    theme.set_accent(
-        own.filter(|_| settings.classic)
-            .unwrap_or(material.get_fill()),
-    );
+    theme.set_accent(if settings.classic {
+        theme.get_accent_first()
+    } else {
+        material.get_fill()
+    });
 }
 
 #[cfg(windows)]
