@@ -365,7 +365,7 @@ password fields: 1.x leaves `ko␠` as `ko␠`.
     store's password attribute.
     A browser moves the focus in another process and still speaks for the
     field from before right after Tab. Until it names another kind of
-    field, or for 100 ms, keys stay raw there, 600 ms on a computer with
+    field, or for 100 ms, keys stay raw there, 1000 ms on a computer with
     less than a quarter of its time idle. The next key puts the marks right.
   - The hook path checks the native control class plus the style. For
     fields without a window of their own (browsers, WPF, Electron) a
