@@ -52,7 +52,7 @@ fn shell_with_memory_store() -> (
 ) {
     i_slint_backend_testing::init_no_event_loop();
     let store = Rc::new(MemorySettingsStore::new());
-    let shell = Rc::new(ShellState::load_with_words(
+    let shell = Rc::new(ShellState::load_detached(
         store.clone(),
         easykey2::words::WordStore::in_memory(),
     ));
@@ -535,4 +535,155 @@ fn copied_text_becomes_unicode() {
     for copied in [None, Some(" "), Some(text), Some("plain")] {
         assert_eq!(easykey2::convert_copied(&settings, copied).0, None);
     }
+}
+
+#[test]
+fn shortcut_limits_show_localized_errors_and_preserve_existing_list() {
+    use easykey2::settings::{UiLanguage, MAX_SHORTCUTS};
+
+    let (ui, shell, store) = shell_with_memory_store();
+
+    // 1. Adding one shortcut past MAX_SHORTCUTS is refused in Vietnamese and English.
+    {
+        let mut settings = shell.settings.borrow_mut();
+        settings.shortcuts = (0..MAX_SHORTCUTS)
+            .map(|i| ShortcutEntry {
+                trigger: format!("t{i}"),
+                replacement: "x".into(),
+            })
+            .collect();
+    }
+    shell.save_and_publish();
+
+    ui.invoke_shortcut_add("overflow".into(), "text".into());
+    assert_eq!(shell.settings.borrow().shortcuts.len(), MAX_SHORTCUTS);
+    assert_eq!(
+        store.load().unwrap().settings.shortcuts.len(),
+        MAX_SHORTCUTS
+    );
+    assert!(ui.get_shortcut_error().contains(&MAX_SHORTCUTS.to_string()));
+    assert!(ui.get_shortcut_error().contains("tối đa"));
+
+    shell.settings.borrow_mut().ui_language = UiLanguage::English;
+    ui.invoke_shortcut_add("overflow".into(), "text".into());
+    assert!(ui.get_shortcut_error().contains("at most"));
+    assert_eq!(shell.settings.borrow().shortcuts.len(), MAX_SHORTCUTS);
+
+    // 2. Adding one shortcut past MAX_SETTINGS_BYTES is refused in Vietnamese and English.
+    {
+        let mut settings = shell.settings.borrow_mut();
+        settings.ui_language = UiLanguage::Vietnamese;
+        let chunk = "a".repeat(3000);
+        settings.shortcuts = (0..170)
+            .map(|i| ShortcutEntry {
+                trigger: format!("b{i}"),
+                replacement: chunk.clone(),
+            })
+            .collect();
+    }
+    shell.save_and_publish();
+    while store.load().unwrap().settings.shortcuts.len() < 180 {
+        let next = shell.settings.borrow().shortcuts.len();
+        let before = next;
+        ui.invoke_shortcut_add(format!("b{next}").into(), "a".repeat(3000).into());
+        if shell.settings.borrow().shortcuts.len() == before {
+            break;
+        }
+    }
+    let capped = shell.settings.borrow().shortcuts.len();
+    assert!(ui.get_shortcut_error().contains("quá lớn"));
+    shell.settings.borrow_mut().ui_language = UiLanguage::English;
+    ui.invoke_shortcut_add("extra".into(), "a".repeat(3000).into());
+    assert!(ui.get_shortcut_error().contains("too large"));
+    assert_eq!(shell.settings.borrow().shortcuts.len(), capped);
+}
+
+#[test]
+fn shortcut_file_import_enforces_limits_and_shows_errors() {
+    use easykey2::settings::{UiLanguage, MAX_SHORTCUTS};
+    use std::fmt::Write;
+
+    let (ui, shell, store) = shell_with_memory_store();
+
+    // 1. File with > MAX_SHORTCUTS rows is rejected on an empty list.
+    let mut too_many = String::new();
+    for i in 0..(MAX_SHORTCUTS + 1) {
+        let _ = writeln!(too_many, "t{i}:x");
+    }
+    easykey2::offer_shortcut_file(&ui, &shell, too_many.as_bytes());
+    assert!(ui.get_shortcut_file_question().is_empty());
+    assert!(ui.get_shortcut_file_status().contains("tối đa"));
+    assert!(shell.settings.borrow().shortcuts.is_empty());
+
+    // 2. Add pushes over MAX_SHORTCUTS (refused), while Replace fits (succeeds).
+    {
+        let mut settings = shell.settings.borrow_mut();
+        settings.shortcuts = (0..6000)
+            .map(|i| ShortcutEntry {
+                trigger: format!("old{i}"),
+                replacement: "x".into(),
+            })
+            .collect();
+    }
+    shell.save_and_publish();
+
+    let mut five_k = String::new();
+    for i in 0..5000 {
+        let _ = writeln!(five_k, "new{i}:y");
+    }
+    easykey2::offer_shortcut_file(&ui, &shell, five_k.as_bytes());
+    assert!(!ui.get_shortcut_file_question().is_empty());
+    ui.invoke_shortcut_file_answered(false);
+    assert!(ui.get_shortcut_file_status().contains("tối đa"));
+    assert_eq!(shell.settings.borrow().shortcuts.len(), 6000);
+    assert_eq!(store.load().unwrap().settings.shortcuts.len(), 6000);
+
+    easykey2::offer_shortcut_file(&ui, &shell, five_k.as_bytes());
+    ui.invoke_shortcut_file_answered(true);
+    assert_eq!(shell.settings.borrow().shortcuts.len(), 5000);
+    assert_eq!(store.load().unwrap().settings.shortcuts.len(), 5000);
+
+    // 3. File with < MAX_SHORTCUTS entries that exceeds MAX_SETTINGS_BYTES is refused in English.
+    shell.settings.borrow_mut().ui_language = UiLanguage::English;
+    let mut too_big = String::new();
+    let big = "a".repeat(3000);
+    for i in 0..200 {
+        let _ = writeln!(too_big, "big{i}:{big}");
+    }
+    easykey2::offer_shortcut_file(&ui, &shell, too_big.as_bytes());
+    ui.invoke_shortcut_file_answered(true);
+    assert!(ui.get_shortcut_file_status().contains("too large"));
+    assert_eq!(shell.settings.borrow().shortcuts.len(), 5000);
+}
+
+#[test]
+fn failed_load_blocks_shortcut_overwrite_and_reports_error() {
+    use easykey2::settings::Settings;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let store = Rc::new(MemorySettingsStore::new());
+    let original = Settings {
+        shortcuts: vec![ShortcutEntry {
+            trigger: "ko".into(),
+            replacement: "không".into(),
+        }],
+        ..Settings::default()
+    };
+    store.save(&original).unwrap();
+    store.set_fail_load(true);
+
+    let shell = Rc::new(ShellState::load_detached(
+        store.clone(),
+        easykey2::words::WordStore::in_memory(),
+    ));
+    shell.settings.borrow_mut().ui_language = easykey2::settings::UiLanguage::Vietnamese;
+    let ui = SettingsWindow::new().unwrap();
+    wire_settings_window(&ui, shell.clone());
+
+    store.set_fail_load(false);
+    ui.invoke_shortcut_add("dc".into(), "được".into());
+    assert!(ui.get_shortcut_error().contains("chưa lưu đè"));
+    easykey2::offer_shortcut_file(&ui, &shell, "dc:được\n".as_bytes());
+    assert!(ui.get_shortcut_file_status().contains("chưa lưu đè"));
+    assert_eq!(store.load().unwrap().settings, original);
 }

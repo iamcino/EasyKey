@@ -102,7 +102,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let shell = Rc::new(ShellState::load(store));
     #[cfg(windows)]
-    if !smoke {
+    if !smoke && !shell.settings_load_failed() {
         take_setup_choices(&shell);
     }
     #[cfg(windows)]
@@ -400,7 +400,8 @@ fn main() -> Result<(), slint::PlatformError> {
         (runtime, focus_watch)
     };
 
-    let onboarding_complete = shell.settings.borrow().onboarding_completed;
+    let onboarding_complete =
+        shell.settings.borrow().onboarding_completed || shell.settings_load_failed();
     #[cfg(windows)]
     if easykey2::update_win::is_installed() {
         easykey2::update_win::sync_autostart(&shell.settings.borrow());
