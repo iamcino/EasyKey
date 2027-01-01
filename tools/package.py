@@ -20,6 +20,7 @@ import platform
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,13 +55,27 @@ def certificate_sha256(cert):
 
 
 def sign(path, cert, timestamp):
-    status = powershell(
-        r"$ErrorActionPreference='Stop';"
-        r"$a=@{FilePath=$env:EK_path;Certificate=(Get-Item Cert:\CurrentUser\My\$env:EK_cert);HashAlgorithm='SHA256'};"
-        r"if($env:EK_timestamp){$a.TimestampServer=$env:EK_timestamp};"
-        r"$s=Set-AuthenticodeSignature @a; if(-not $s.SignerCertificate){throw $s.StatusMessage}; $s.Status",
-        path=path, cert=cert, timestamp=timestamp,
-    )
+    tries = 4 if timestamp else 1
+    for attempt in range(1, tries + 1):
+        try:
+            status = powershell(
+                r"$ErrorActionPreference='Stop';"
+                r"$a=@{FilePath=$env:EK_path;Certificate=(Get-Item Cert:\CurrentUser\My\$env:EK_cert);HashAlgorithm='SHA256'};"
+                r"if($env:EK_timestamp){$a.TimestampServer=$env:EK_timestamp};"
+                r"$s=Set-AuthenticodeSignature @a;"
+                r"if(-not $s.SignerCertificate){throw $s.StatusMessage};"
+                r"if($env:EK_timestamp -and -not $s.TimeStamperCertificate){throw ('no timestamp: ' + $s.StatusMessage)};"
+                r"$s.Status",
+                path=path, cert=cert, timestamp=timestamp,
+            )
+            break
+        except SystemExit as error:
+            if attempt == tries:
+                if timestamp:
+                    raise SystemExit(f"{path.name}: not timestamped by {timestamp} after {tries} tries: {error}") from None
+                raise
+            print(f"retrying {path.name} ({attempt}/{tries}): {error}")
+            time.sleep(2 * attempt)
     print(f"signed {path.name}: {status}")
 
 

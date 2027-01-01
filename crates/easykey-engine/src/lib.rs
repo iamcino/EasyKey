@@ -1810,7 +1810,7 @@ fn compose_vni_word_marks(raw: &[char], modern: bool) -> String {
                         literal_tail = true;
                     }
                 }
-                '6' | '7' | '8' => {
+                '6'..='8' => {
                     let want = match c {
                         '6' => Mod::Circumflex,
                         '7' => Mod::Horn,
