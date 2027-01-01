@@ -160,15 +160,25 @@ pub fn plan(file: &str, now: &Settings) -> Option<Plan> {
             next.insert(name.into(), value);
         }
     }
-    let mut settings = parse_settings_json(&Value::Object(next).to_string()).settings;
+    let loaded = parse_settings_json(&Value::Object(next).to_string());
+    let mut settings = loaded.settings;
     let own = now.shortcuts.len();
-    // The checks refuse a table that is far too long, its own entries too.
-    if settings.shortcuts.len() < own {
+    let shortcuts_overflowed = loaded
+        .repairs
+        .iter()
+        .any(|repair| repair.field == "shortcuts" && repair.reason == "out-of-range");
+    // Leave its own table untouched if the imported rows exceed the shared limits.
+    if shortcuts_overflowed || settings.shortcuts.len() < own {
         settings.shortcuts = now.shortcuts.clone();
     }
     undo.shortcuts = settings.shortcuts[own..].to_vec();
     undo.apps.retain(|app| settings.app_choices.contains(app));
     settings.imported = Some(undo.clone());
+    if !undo.shortcuts.is_empty() && crate::settings::check_settings_limits(&settings).is_err() {
+        settings.shortcuts = now.shortcuts.clone();
+        undo.shortcuts.clear();
+        settings.imported = Some(undo.clone());
+    }
     Some(Plan {
         settings,
         undo,

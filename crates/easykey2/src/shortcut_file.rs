@@ -2,21 +2,17 @@
 //! Vietnamese keyboards write it.
 
 use crate::convert;
-use crate::settings::{Encoding, Settings, ShortcutEntry};
-
-const MAX_TRIGGER: usize = 256;
-const MAX_REPLACEMENT: usize = 4096;
+use crate::settings::{
+    check_settings_limits, valid_shortcut, Encoding, Settings, SettingsError, ShortcutEntry,
+};
+use std::collections::HashSet;
 
 /// A pair as the list stores it, or `None` if it can never work: matching is
 /// in lower case and by whole words.
 pub fn entry(trigger: &str, replacement: &str) -> Option<ShortcutEntry> {
     let trigger = trigger.trim().to_lowercase();
     let replacement = replacement.trim().to_owned();
-    let works = !trigger.is_empty()
-        && trigger.len() <= MAX_TRIGGER
-        && !trigger.chars().any(char::is_whitespace)
-        && !replacement.is_empty()
-        && replacement.len() <= MAX_REPLACEMENT;
+    let works = !replacement.is_empty() && valid_shortcut(&trigger, &replacement);
     works.then_some(ShortcutEntry {
         trigger,
         replacement,
@@ -85,6 +81,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<String> {
 pub fn read(bytes: &[u8]) -> Option<Vec<ShortcutEntry>> {
     let text = decode(bytes)?;
     let mut entries: Vec<ShortcutEntry> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     for line in text.lines().filter(|line| !line.starts_with(';')) {
         let line = repair(line).unwrap_or_else(|| line.to_owned());
         // Marks that stand apart from their letters join them.
@@ -94,7 +91,7 @@ pub fn read(bytes: &[u8]) -> Option<Vec<ShortcutEntry>> {
             continue;
         };
         if let Some(new) = entry(trigger, replacement) {
-            if entries.iter().all(|entry| entry.trigger != new.trigger) {
+            if seen.insert(new.trigger.clone()) {
                 entries.push(new);
             }
         }
@@ -118,21 +115,33 @@ pub fn write(entries: &[ShortcutEntry]) -> String {
 }
 
 /// Put the pairs of a file in the list, next to what is there or in its
-/// place. Returns how many came in. What is there wins over the file.
-pub fn put(settings: &mut Settings, from: Vec<ShortcutEntry>, replace: bool) -> usize {
+/// place. Returns how many came in, or an error if the result would exceed
+/// the shared settings limits (leaving `settings` unchanged). What is there
+/// wins over the file.
+pub fn put(
+    settings: &mut Settings,
+    from: Vec<ShortcutEntry>,
+    replace: bool,
+) -> Result<usize, SettingsError> {
+    let mut candidate = settings.clone();
     if replace {
-        settings.shortcuts.clear();
+        candidate.shortcuts.clear();
     }
-    let before = settings.shortcuts.len();
+    let before = candidate.shortcuts.len();
+    let mut known: HashSet<String> = candidate
+        .shortcuts
+        .iter()
+        .map(|entry| entry.trigger.clone())
+        .collect();
     for new in from {
-        let known = settings.shortcuts[..before]
-            .iter()
-            .any(|entry| entry.trigger == new.trigger);
-        if !known {
-            settings.shortcuts.push(new);
+        if known.insert(new.trigger.clone()) {
+            candidate.shortcuts.push(new);
         }
     }
-    settings.shortcuts.len() - before
+    check_settings_limits(&candidate)?;
+    let added = candidate.shortcuts.len() - before;
+    settings.shortcuts = candidate.shortcuts;
+    Ok(added)
 }
 
 #[cfg(test)]
@@ -208,12 +217,73 @@ mod tests {
             ..Settings::default()
         };
         let file = || vec![entry("ko", "khác").unwrap(), entry("dc", "được").unwrap()];
-        assert_eq!(put(&mut settings, file(), false), 1);
+        assert_eq!(put(&mut settings, file(), false).unwrap(), 1);
         assert_eq!(
             pairs(&settings.shortcuts),
             [("ko", "không"), ("dc", "được")]
         );
-        assert_eq!(put(&mut settings, file(), true), 2);
+        assert_eq!(put(&mut settings, file(), true).unwrap(), 2);
         assert_eq!(pairs(&settings.shortcuts), [("ko", "khác"), ("dc", "được")]);
+    }
+
+    #[test]
+    fn put_enforces_shared_count_and_size_limits_without_modifying_existing() {
+        use crate::settings::{MAX_SETTINGS_BYTES, MAX_SHORTCUTS};
+
+        let existing = vec![entry("ko", "không").unwrap()];
+        let mut settings = Settings {
+            shortcuts: existing.clone(),
+            ..Settings::default()
+        };
+
+        // Too many shortcuts on add and on replace leave the existing list untouched.
+        let many: Vec<ShortcutEntry> = (0..MAX_SHORTCUTS)
+            .map(|i| entry(&format!("t{i}"), "x").unwrap())
+            .collect();
+        assert!(matches!(
+            put(&mut settings, many.clone(), false),
+            Err(SettingsError::TooManyShortcuts {
+                count,
+                max: MAX_SHORTCUTS,
+            }) if count == MAX_SHORTCUTS + 1
+        ));
+        assert_eq!(settings.shortcuts, existing);
+
+        // Replacing with exactly MAX_SHORTCUTS short entries fits.
+        assert_eq!(put(&mut settings, many, true).unwrap(), MAX_SHORTCUTS);
+        assert_eq!(settings.shortcuts.len(), MAX_SHORTCUTS);
+
+        // One more entry exceeds MAX_SHORTCUTS.
+        assert!(matches!(
+            put(&mut settings, vec![entry("extra", "y").unwrap()], false),
+            Err(SettingsError::TooManyShortcuts { .. })
+        ));
+        assert_eq!(settings.shortcuts.len(), MAX_SHORTCUTS);
+
+        // Fewer than MAX_SHORTCUTS entries that exceed MAX_SETTINGS_BYTES are refused too.
+        let mut sized = Settings {
+            shortcuts: existing.clone(),
+            ..Settings::default()
+        };
+        let big = "a".repeat(3000);
+        let bulky: Vec<ShortcutEntry> = (0..200)
+            .map(|i| entry(&format!("b{i}"), &big).unwrap())
+            .collect();
+        assert!(matches!(
+            put(&mut sized, bulky.clone(), false),
+            Err(SettingsError::TooLarge {
+                max: MAX_SETTINGS_BYTES,
+                ..
+            })
+        ));
+        assert_eq!(sized.shortcuts, existing);
+        assert!(matches!(
+            put(&mut sized, bulky, true),
+            Err(SettingsError::TooLarge {
+                max: MAX_SETTINGS_BYTES,
+                ..
+            })
+        ));
+        assert_eq!(sized.shortcuts, existing);
     }
 }

@@ -65,6 +65,9 @@ pub struct ShellState<S: SettingsStore> {
     pub legacy_running: Cell<bool>,
     /// Another Vietnamese keyboard that runs next to EasyKey.
     pub other_keyboard: Cell<Option<&'static str>>,
+    /// The initial store read failed, so defaults in memory must not overwrite
+    /// whatever is stored on disk or in the registry.
+    settings_load_failed: Cell<bool>,
 }
 
 impl<S: SettingsStore> ShellState<S> {
@@ -73,15 +76,38 @@ impl<S: SettingsStore> ShellState<S> {
     }
 
     pub fn load_with_words(store: Rc<S>, words: WordStore) -> Self {
-        let loaded = store.load().unwrap_or_else(|err| {
-            tracing::warn!(error = %err, "settings load failed; using defaults");
-            crate::settings::LoadedSettings {
-                settings: Settings::default(),
-                repairs: Vec::new(),
+        Self::load_inner(store, words, false)
+    }
+
+    /// Like [`ShellState::load_with_words`], but with an in-process IPC stub
+    /// that never opens the Windows named pipe.
+    pub fn load_detached(store: Rc<S>, words: WordStore) -> Self {
+        Self::load_inner(store, words, true)
+    }
+
+    fn load_inner(store: Rc<S>, words: WordStore, detached: bool) -> Self {
+        let (loaded, load_failed) = match store.load() {
+            Ok(loaded) => (loaded, false),
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "settings load failed; using defaults without overwriting stored settings"
+                );
+                (
+                    crate::settings::LoadedSettings {
+                        settings: Settings::default(),
+                        repairs: Vec::new(),
+                    },
+                    true,
+                )
             }
-        });
+        };
         crate::settings::log_repairs(&loaded.repairs);
-        let ipc = ShellIpc::new(loaded.settings.clone());
+        let ipc = if detached {
+            ShellIpc::detached(loaded.settings.clone())
+        } else {
+            ShellIpc::new(loaded.settings.clone())
+        };
         let shell = Self {
             settings: Rc::new(RefCell::new(loaded.settings)),
             store,
@@ -95,9 +121,14 @@ impl<S: SettingsStore> ShellState<S> {
             word_file: RefCell::default(),
             legacy_running: Cell::new(false),
             other_keyboard: Cell::new(None),
+            settings_load_failed: Cell::new(load_failed),
         };
         shell.publish_words();
         shell
+    }
+
+    pub fn settings_load_failed(&self) -> bool {
+        self.settings_load_failed.get()
     }
 
     /// The user's own words as the engines need them: only what is on.
@@ -130,6 +161,12 @@ impl<S: SettingsStore> ShellState<S> {
     }
 
     pub fn save_and_publish(&self) {
+        if self.settings_load_failed.get() {
+            tracing::warn!("settings save skipped because initial load failed");
+            self.publish_settings();
+            self.publish_words();
+            return;
+        }
         let settings = self.settings.borrow().clone();
         if let Err(err) = self.store.save(&settings) {
             tracing::error!(error = %err, "settings save failed");
@@ -137,6 +174,17 @@ impl<S: SettingsStore> ShellState<S> {
         }
         self.publish_settings();
         self.publish_words();
+    }
+
+    fn save_candidate(&self, candidate: Settings) -> Result<(), settings::SettingsError> {
+        if self.settings_load_failed.get() {
+            return Err(settings::SettingsError::LoadFailed);
+        }
+        self.store.save(&candidate)?;
+        *self.settings.borrow_mut() = candidate;
+        self.publish_settings();
+        self.publish_words();
+        Ok(())
     }
 
     /// The settings as the engines get them, for the app in front.
@@ -426,6 +474,33 @@ fn shortcut_display(trigger: &str, replacement: &str) -> String {
     format!("{trigger} › {replacement}")
 }
 
+pub fn settings_error_message(settings: &Settings, error: &settings::SettingsError) -> String {
+    match error {
+        settings::SettingsError::TooManyShortcuts { max, .. } => localized(
+            settings,
+            &format!("Bảng gõ tắt chỉ lưu tối đa {max} mục."),
+            &format!("The shortcut list holds at most {max} items."),
+        ),
+        settings::SettingsError::TooLarge { .. } => localized(
+            settings,
+            "Cài đặt quá lớn để lưu (tối đa 1 MB).",
+            "Settings are too large to save (at most 1 MB).",
+        ),
+        settings::SettingsError::LoadFailed => localized(
+            settings,
+            "Không đọc được cài đặt cũ nên chưa lưu đè.",
+            "Previous settings could not be read, so nothing was overwritten.",
+        ),
+        settings::SettingsError::Json(_)
+        | settings::SettingsError::Io(_)
+        | settings::SettingsError::Registry { .. } => localized(
+            settings,
+            "Không lưu được cài đặt.",
+            "Settings could not be saved.",
+        ),
+    }
+}
+
 /// Add a pair to the shortcut list, or change the one shown as `old`.
 fn put_shortcut(
     ui: &SettingsWindow,
@@ -434,6 +509,8 @@ fn put_shortcut(
     trigger: &str,
     replacement: &str,
 ) {
+    let trigger_trimmed = trigger.trim().to_lowercase();
+    let replacement_trimmed = replacement.trim();
     let entry = shortcut_file::entry(trigger, replacement);
     let trigger = entry.as_ref().map_or("", |entry| &entry.trigger);
     let (at, taken) = {
@@ -451,7 +528,18 @@ fn put_shortcut(
             .any(|(index, entry)| entry.trigger == trigger && Some(index) != at);
         (at, taken)
     };
-    let problem = if entry.is_none() {
+    let too_long = entry.is_none()
+        && !trigger_trimmed.is_empty()
+        && !replacement_trimmed.is_empty()
+        && !trigger_trimmed.chars().any(char::is_whitespace)
+        && (trigger_trimmed.len() > settings::MAX_SHORTCUT_TRIGGER_BYTES
+            || replacement_trimmed.len() > settings::MAX_SHORTCUT_REPLACEMENT_BYTES);
+    let problem = if too_long {
+        Some((
+            "Chữ tắt hoặc nội dung thay vào quá dài.",
+            "The short form or full text is too long.",
+        ))
+    } else if entry.is_none() {
         Some((
             "Nhập đủ hai ô. Chữ tắt không có dấu cách.",
             "Fill in both fields. The short form has no spaces.",
@@ -470,14 +558,16 @@ fn put_shortcut(
     }
     let Some(entry) = entry else { return };
     let display = shortcut_display(&entry.trigger, &entry.replacement);
-    {
-        let mut settings = shell.settings.borrow_mut();
-        match at {
-            Some(at) => settings.shortcuts[at] = entry,
-            None => settings.shortcuts.push(entry),
-        }
+    let mut candidate = shell.settings.borrow().clone();
+    match at {
+        Some(at) => candidate.shortcuts[at] = entry,
+        None => candidate.shortcuts.push(entry),
     }
-    shell.save_and_publish();
+    if let Err(err) = shell.save_candidate(candidate) {
+        tracing::error!(error = %err, "settings save failed");
+        ui.set_shortcut_error(settings_error_message(&shell.settings.borrow(), &err).into());
+        return;
+    }
     apply_settings_to_window(ui, &shell.settings.borrow());
     ui.set_shortcut_error("".into());
     ui.set_shortcut_highlight(display.into());
@@ -500,6 +590,17 @@ pub fn offer_shortcut_file(
         ui.set_shortcut_file_status(message.into());
         return;
     };
+    if read.len() > settings::MAX_SHORTCUTS {
+        let message = settings_error_message(
+            &shell.settings.borrow(),
+            &settings::SettingsError::TooManyShortcuts {
+                count: read.len(),
+                max: settings::MAX_SHORTCUTS,
+            },
+        );
+        ui.set_shortcut_file_status(message.into());
+        return;
+    }
     let count = shell.settings.borrow().shortcuts.len();
     if count == 0 {
         put_shortcut_file(ui, shell, read, false);
@@ -527,8 +628,21 @@ fn put_shortcut_file(
     replace: bool,
 ) {
     let total = read.len();
-    let added = shortcut_file::put(&mut shell.settings.borrow_mut(), read, replace);
-    shell.save_and_publish();
+    let mut candidate = shell.settings.borrow().clone();
+    let added = match shortcut_file::put(&mut candidate, read, replace) {
+        Ok(added) => added,
+        Err(err) => {
+            ui.set_shortcut_file_status(
+                settings_error_message(&shell.settings.borrow(), &err).into(),
+            );
+            return;
+        }
+    };
+    if let Err(err) = shell.save_candidate(candidate) {
+        tracing::error!(error = %err, "settings save failed");
+        ui.set_shortcut_file_status(settings_error_message(&shell.settings.borrow(), &err).into());
+        return;
+    }
     apply_settings_to_window(ui, &shell.settings.borrow());
     let known = total - added;
     let message = localized(
@@ -1510,8 +1624,13 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
                 ui.set_app_error(problem.into());
                 return;
             }
-            app_list(&mut shell.settings.borrow_mut(), off).push(name.clone());
-            shell.save_and_publish();
+            let mut candidate = shell.settings.borrow().clone();
+            app_list(&mut candidate, off).push(name.clone());
+            if let Err(err) = shell.save_candidate(candidate) {
+                tracing::error!(error = %err, "settings save failed");
+                ui.set_app_error(settings_error_message(&shell.settings.borrow(), &err).into());
+                return;
+            }
             apply_settings_to_window(&ui, &shell.settings.borrow());
             ui.set_app_error("".into());
             ui.set_app_highlight(name.into());
@@ -1584,8 +1703,10 @@ pub fn wire_settings_window<S: SettingsStore + 'static>(
             let Some(next) = next else {
                 return;
             };
-            *shell.settings.borrow_mut() = next;
-            shell.save_and_publish();
+            if let Err(err) = shell.save_candidate(next) {
+                tracing::error!(error = %err, "settings save failed");
+                return;
+            }
             if let Some(ui) = weak.upgrade() {
                 apply_settings_to_window(&ui, &shell.settings.borrow());
                 ui.invoke_settings_applied();
@@ -1813,7 +1934,13 @@ pub fn wire_window_chrome(ui: &SettingsWindow) {
 
 #[cfg(test)]
 mod tests {
-    use super::short_name;
+    use super::{settings_error_message, short_name, ShellState};
+    use crate::settings::{
+        MemorySettingsStore, Mode, Settings, SettingsError, SettingsStore, ShortcutEntry,
+        UiLanguage, MAX_SETTINGS_BYTES, MAX_SHORTCUTS,
+    };
+    use crate::words::WordStore;
+    use std::rc::Rc;
 
     #[test]
     fn the_name_of_an_app_is_short() {
@@ -1830,6 +1957,66 @@ mod tests {
             ),
         ] {
             assert_eq!(short_name(title), name);
+        }
+    }
+
+    #[test]
+    fn failed_load_never_overwrites_stored_settings_on_save_and_publish() {
+        let store = Rc::new(MemorySettingsStore::new());
+        let original = Settings {
+            mode: Mode::English,
+            shortcuts: vec![ShortcutEntry {
+                trigger: "ko".into(),
+                replacement: "không".into(),
+            }],
+            ..Settings::default()
+        };
+        store.save(&original).unwrap();
+        store.set_fail_load(true);
+
+        let shell = ShellState::load_detached(store.clone(), WordStore::in_memory());
+        assert!(shell.settings_load_failed());
+        assert_eq!(*shell.settings.borrow(), Settings::default());
+
+        // Store becomes readable again, user toggles a setting: must not overwrite original.
+        store.set_fail_load(false);
+        shell.settings.borrow_mut().mode = Mode::Mixed;
+        shell.save_and_publish();
+
+        assert_eq!(store.load().unwrap().settings, original);
+    }
+
+    #[test]
+    fn settings_error_messages_cover_vi_and_en() {
+        let vi = Settings {
+            ui_language: UiLanguage::Vietnamese,
+            ..Settings::default()
+        };
+        let en = Settings {
+            ui_language: UiLanguage::English,
+            ..Settings::default()
+        };
+        let errors = [
+            SettingsError::TooManyShortcuts {
+                count: MAX_SHORTCUTS + 1,
+                max: MAX_SHORTCUTS,
+            },
+            SettingsError::TooLarge {
+                bytes: MAX_SETTINGS_BYTES + 2,
+                max: MAX_SETTINGS_BYTES,
+            },
+            SettingsError::LoadFailed,
+            SettingsError::Registry {
+                operation: "write-value",
+                code: 5,
+            },
+        ];
+        for err in &errors {
+            let vi_msg = settings_error_message(&vi, err);
+            let en_msg = settings_error_message(&en, err);
+            assert!(!vi_msg.is_empty());
+            assert!(!en_msg.is_empty());
+            assert_ne!(vi_msg, en_msg);
         }
     }
 }
