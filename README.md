@@ -13,10 +13,10 @@ Gõ tiếng Việt trên Windows. Bật một lần, rồi quên nó đi.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-dark-vi.webp">
-  <img src="docs/images/setup-light-vi.webp" alt="Bộ cài EasyKey mùa Giáng sinh: chữ V đội mũ đỏ, ông già Noel dừng xe bên dưới">
+  <img src="docs/images/setup-light-vi.webp" width="520" alt="Bộ cài EasyKey: một cửa sổ nhỏ với logo chữ V, ô chạy cùng Windows và nút Cài đặt">
 </picture>
 
-Chọn theme Giáng sinh, bộ cài thành hộp quà. Hết mùa, EasyKey trở lại theme cũ của bạn.
+Bộ cài nhỏ gọn, sáng hoặc tối theo Windows.
 
 </div>
 

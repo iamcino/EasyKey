@@ -83,6 +83,8 @@ fn the_window_of_the_readme() {
     init().unwrap();
     for variant in VARIANTS {
         let ui = window(variant, SetupState::Start, false);
+        // The picture outlives a version.
+        ui.set_version("".into());
         ui.show().unwrap();
         keep(&ui, Path::new(&folder), "setup", variant);
     }

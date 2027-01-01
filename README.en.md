@@ -13,10 +13,10 @@ Vietnamese typing for Windows. Turn it on once, then forget it is there.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-dark-en.webp">
-  <img src="docs/images/setup-light-en.webp" alt="The Christmas installer of EasyKey: the V wears a red hat, and a sleigh waits below it">
+  <img src="docs/images/setup-light-en.webp" width="520" alt="The installer of EasyKey: a small window with the V logo, a box to start with Windows and the Install button">
 </picture>
 
-Choose the Christmas theme and the installer is a present. After the season, EasyKey goes back to the theme you had.
+A small installer, light or dark like Windows.
 
 </div>
 
