@@ -77,7 +77,7 @@ fn post_probe() {
 unsafe extern "system" fn on_focus_event(
     _hook: HWINEVENTHOOK,
     _event: u32,
-    _hwnd: HWND,
+    hwnd: HWND,
     _object: i32,
     _child: i32,
     _thread: u32,
@@ -86,7 +86,9 @@ unsafe extern "system" fn on_focus_event(
     // `time` is the low half of the same clock.
     let now = crate::hook_win::now_ms();
     let age = (now as u32).wrapping_sub(time);
-    MOVED_AT.store(now.saturating_sub(age.into()), Ordering::SeqCst);
+    let moved_at = now.saturating_sub(age.into());
+    MOVED_AT.store(moved_at, Ordering::SeqCst);
+    crate::hook_win::focus_told(moved_at, hwnd.0);
     post_probe();
 }
 
@@ -158,7 +160,10 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
     let mut steady: Option<(IUIAutomationElement, u64, u64)> = None;
     for attempt in 0.. {
         let call = Instant::now();
+        // What it told by now. A later move may be one of after the answer.
+        let told = MOVED_AT.load(Ordering::SeqCst);
         let found = focused_element(automation);
+        let_events_in();
         if call.elapsed() > SLOW_CALL {
             memory.slow_at = Some(Instant::now());
         }
@@ -168,8 +173,13 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
                 let reply = Reply::Field {
                     is_password: field.is_password,
                     is_edit: field.is_edit,
-                    maybe_old: MOVED_AT.load(Ordering::SeqCst) < since
-                        || memory.last.as_ref().is_none_or(same),
+                    // After Enter the field from before is mostly the right
+                    // one. If the focus moves later, the app tells of it.
+                    maybe_old: if question.in_doubt {
+                        MOVED_AT.load(Ordering::SeqCst) != told
+                    } else {
+                        told < since || memory.last.as_ref().is_none_or(same)
+                    },
                     first_contact: !memory.known_apps.contains(&field.app),
                 };
                 (reply, Some(field))
@@ -181,7 +191,7 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
         if crate::hook_win::password_question().map(|q| q.generation) != Some(question.generation) {
             // What it said after telling of a move counts all the same.
             memory.last = field
-                .filter(|field| field.is_edit && MOVED_AT.load(Ordering::SeqCst) >= since)
+                .filter(|field| field.is_edit && told >= since)
                 .map(|field| field.element);
             return;
         }
@@ -192,14 +202,11 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
             memory.slow_at = Some(Instant::now());
         }
         let now = crate::hook_win::now_ms();
-        let moved_at = MOVED_AT.load(Ordering::SeqCst);
         steady = field.as_ref().map(|field| match steady.take() {
-            Some(before)
-                if before.2 == moved_at && is_same(automation, &before.0, &field.element) =>
-            {
+            Some(before) if before.2 == told && is_same(automation, &before.0, &field.element) => {
                 before
             }
-            _ => (field.element.clone(), now, moved_at),
+            _ => (field.element.clone(), now, told),
         });
         let asked = Asked {
             attempt,
@@ -209,7 +216,7 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
             known: question.known,
             tab: question.tab,
             slow: memory.slow_at.is_some_and(|at| at.elapsed() < SLOW_FOR)
-                || moved_at.saturating_sub(since) > SLOW_MOVE_MS,
+                || told.saturating_sub(since) > SLOW_MOVE_MS,
         };
         if let Some(answer) = judge(reply, asked) {
             // Which field it is stays out of this.
@@ -242,12 +249,17 @@ fn probe(automation: &IUIAutomation, memory: &mut Memory) {
             } => SAME_FIELD_DELAY,
             _ => RETRY_DELAY,
         });
-        // Lets the focus events in; their questions stay in the queue.
-        // SAFETY: the message queue of this thread.
-        unsafe {
-            let mut message = MSG::default();
-            let _ = PeekMessageW(&mut message, None, WM_PROBE, WM_PROBE, PM_NOREMOVE);
-        }
+        let_events_in();
+    }
+}
+
+/// Windows hands over the focus events here; their questions stay in the
+/// queue.
+fn let_events_in() {
+    // SAFETY: the message queue of this thread.
+    unsafe {
+        let mut message = MSG::default();
+        let _ = PeekMessageW(&mut message, None, WM_PROBE, WM_PROBE, PM_NOREMOVE);
     }
 }
 

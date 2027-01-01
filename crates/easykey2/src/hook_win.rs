@@ -43,9 +43,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_TAB, VK_UP, VK_VOLUME_MUTE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+    CallNextHookEx, GetAncestor, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
     GetWindowLongW, GetWindowThreadProcessId, PostMessageW, PostThreadMessageW,
-    SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, GUITHREADINFO, GWL_STYLE,
+    SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, GA_ROOT, GUITHREADINFO, GWL_STYLE,
     HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG, SMTO_ABORTIFHUNG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP,
     WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_NCLBUTTONDOWN,
     WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
@@ -582,6 +582,46 @@ impl HookRuntime {
         crate::password_win::request();
     }
 
+    fn password_question(&self) -> Option<PasswordQuestion> {
+        if !self.password_check_on() {
+            return None;
+        }
+        let gate = *self.password_gate.lock().ok()?;
+        let window = focused_control() as usize;
+        Some(PasswordQuestion {
+            generation: gate.generation(),
+            window,
+            known: gate.knows(window),
+            in_doubt: gate.is_in_doubt(),
+            // A Tab from before the doubt has nothing to do with it.
+            tab: self.moved_by_tab.load(Ordering::SeqCst) && !gate.is_in_doubt(),
+            waiting_since: gate.waiting_since(),
+        })
+    }
+
+    /// See [`PasswordGate::doubt`].
+    fn focus_in_doubt(&self, now_ms: u64, told: bool) {
+        if !self.password_check_on() {
+            return;
+        }
+        let window = focused_control();
+        if let Ok(mut gate) = self.password_gate.lock() {
+            if is_browser(window) {
+                gate.will_answer(window as usize);
+            }
+            gate.doubt(now_ms, window as usize, told);
+        }
+    }
+
+    /// An app told of a focus move in `window` that it made at `at_ms`. Its
+    /// next key may go into a password already, if it is the app in front.
+    fn focus_told(&self, at_ms: u64, window: HWND) {
+        let root = unsafe { GetAncestor(window, GA_ROOT) };
+        if !root.is_null() && root == unsafe { GetForegroundWindow() } {
+            self.focus_in_doubt(at_ms, true);
+        }
+    }
+
     fn on_hook_event(&self, vk: u32, scan: u32, down: bool, extra_info: usize, flags: u32) -> bool {
         // Swallow only owned keystrokes the driver consumes.
         // Everything else (ups, our own echoes, pass-through path,
@@ -700,30 +740,35 @@ impl HookRuntime {
         self.observe_focus();
         let posts_to = takes_posted_keys(focused_control());
         // Password fields never compose: raw keys reach the host.
-        let (raw, waiting) = if self.focus_is_password.load(Ordering::SeqCst) {
-            (true, false)
+        let (raw, waiting, in_doubt) = if self.focus_is_password.load(Ordering::SeqCst) {
+            (true, false, false)
         } else if posts_to.is_some() || self.focus_is_plain_text.load(Ordering::SeqCst) {
             // The box owns a window, so that check has the answer. The other
             // one waits for the app, which may be busy.
-            (false, false)
+            (false, false, false)
         } else {
-            // One look for both: the answer may come at any moment.
-            self.password_gate.lock().map_or((true, false), |gate| {
-                (
-                    gate.holds_raw(now_ms(), focused_control() as usize),
-                    gate.is_waiting(),
-                )
-            })
+            // One look for all: the answer may come at any moment.
+            self.password_gate
+                .lock()
+                .map_or((true, false, false), |gate| {
+                    (
+                        gate.holds_raw(now_ms(), focused_control() as usize),
+                        gate.is_waiting(),
+                        gate.is_in_doubt(),
+                    )
+                })
         };
-        if waiting && !raw {
+        if waiting && !raw && !in_doubt {
             tracing::info!("typing without an answer about the field");
         }
         if vk == VK_TAB as u32 {
             self.focus_may_move(true);
         }
         if vk == VK_RETURN as u32 {
-            // From the address bar into the page.
+            // From the address bar into the page, or from a name to its
+            // password.
             self.kind.store(Kind::Text as u8, Ordering::SeqCst);
+            self.focus_in_doubt(now_ms(), false);
             crate::password_win::request();
         }
         // A new name for a file has a text box with a window of its own.
@@ -738,7 +783,7 @@ impl HookRuntime {
         }
         if raw {
             match self.driver.lock() {
-                Ok(mut driver) if waiting => driver.hold(key),
+                Ok(mut driver) if waiting => driver.hold(key, in_doubt),
                 Ok(mut driver) => driver.reset(),
                 Err(_) => {}
             }
@@ -885,23 +930,20 @@ pub(crate) struct PasswordQuestion {
     /// See [`PasswordGate::knows`].
     pub known: bool,
     pub tab: bool,
+    /// See [`PasswordGate::doubt`].
+    pub in_doubt: bool,
 }
 
 /// `None` while no check is wanted.
 pub(crate) fn password_question() -> Option<PasswordQuestion> {
-    let runtime = shared()?;
-    if !runtime.password_check_on() {
-        return None;
+    shared()?.password_question()
+}
+
+/// See [`HookRuntime::focus_told`].
+pub(crate) fn focus_told(at_ms: u64, window: HWND) {
+    if let Some(runtime) = shared() {
+        runtime.focus_told(at_ms, window);
     }
-    let gate = *runtime.password_gate.lock().ok()?;
-    let window = focused_control() as usize;
-    Some(PasswordQuestion {
-        generation: gate.generation(),
-        window,
-        known: gate.knows(window),
-        tab: runtime.moved_by_tab.load(Ordering::SeqCst),
-        waiting_since: gate.waiting_since(),
-    })
 }
 
 pub(crate) fn password_answer(generation: u32, window: usize, answer: Answer, kind: Kind) {
@@ -1219,6 +1261,73 @@ mod tests {
             times.last()
         );
         assert!(middle < std::time::Duration::from_millis(5), "{middle:?}");
+    }
+
+    /// A hook that types, in a field that is known to hold no password. No
+    /// hook is set, and nobody else sees this one.
+    fn typing_runtime() -> HookRuntime {
+        let runtime = HookRuntime::new(HookDriver::new(&Settings::default()));
+        runtime.enabled.store(true, Ordering::SeqCst);
+        let mut gate = runtime.password_gate.lock().unwrap();
+        let generation = gate.invalidate(0);
+        gate.resolve(generation, focused_control() as usize, Answer::NotPassword);
+        drop(gate);
+        runtime
+    }
+
+    #[test]
+    fn enter_is_not_judged_as_the_tab_before_it() {
+        let runtime = typing_runtime();
+        runtime.focus_may_move(true);
+        let question = runtime.password_question().unwrap();
+        assert!(question.tab && !question.in_doubt);
+        runtime.password_gate.lock().unwrap().resolve(
+            question.generation,
+            question.window,
+            Answer::NotPassword,
+        );
+        runtime.focus_in_doubt(now_ms(), false);
+        let question = runtime.password_question().unwrap();
+        assert!(question.in_doubt && !question.tab);
+    }
+
+    #[test]
+    fn only_the_app_in_front_puts_its_field_in_doubt() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let none = std::ptr::null_mut();
+        // SAFETY: a window of this thread, never shown, that goes at the end.
+        let behind = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                none,
+                none,
+                none,
+                std::ptr::null(),
+            )
+        };
+        assert!(!behind.is_null());
+        let doubts = |window| {
+            let runtime = typing_runtime();
+            runtime.focus_told(now_ms(), window);
+            let gate = runtime.password_gate.lock().unwrap();
+            gate.is_in_doubt()
+        };
+        assert!(!doubts(behind));
+        unsafe { DestroyWindow(behind) };
+        // Nothing may be in front on a server, or another app comes there.
+        let front = unsafe { GetForegroundWindow() };
+        let doubted = doubts(front);
+        if !front.is_null() && front == unsafe { GetForegroundWindow() } {
+            assert!(doubted);
+        }
     }
 
     #[test]

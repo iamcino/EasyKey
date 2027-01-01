@@ -12,7 +12,7 @@
 //! label, so no other user (and no low-integrity process) can squat or
 //! read settings.
 //!
-//! [`ShellIpc::detached`] keeps the in-process snapshot/event semantics
+//! [`ShellIpc::detached`] keeps the in-process snapshot semantics
 //! without opening a pipe (tests, non-Windows). `new` on Windows starts
 //! the server; if the current-user SID cannot be resolved it degrades to
 //! detached rather than failing shell startup.
@@ -63,12 +63,6 @@ pub struct SettingsSnapshot {
     pub settings: Settings,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ShellIpcEvent {
-    SettingsChanged(SettingsSnapshot),
-    DictionarySnapshotUnloaded,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IpcError {
     NotConnected,
@@ -78,7 +72,6 @@ pub enum IpcError {
 pub trait IpcClient {
     fn snapshot(&self) -> Result<SettingsSnapshot, IpcError>;
     fn publish_settings(&self, settings: Settings) -> Result<SettingsSnapshot, IpcError>;
-    fn drain_events(&self) -> Vec<ShellIpcEvent>;
 }
 
 type RestoredHandler = Box<dyn Fn(String) + Send + Sync>;
@@ -149,7 +142,6 @@ struct Shared {
     /// Signalled on publish and on connection close; writer threads
     /// wait here for a revision newer than the last one they sent.
     changed: Condvar,
-    events: Mutex<Vec<ShellIpcEvent>>,
     tip_owners: Mutex<TipOwners>,
     /// Told the new [`ShellIpc::tip_active`] after every report.
     on_tip_focus: Mutex<Option<FocusHandler>>,
@@ -214,7 +206,7 @@ impl ShellIpc {
         ipc
     }
 
-    /// In-process only: snapshot/publish/event semantics, no pipe.
+    /// In-process only: snapshot/publish semantics, no pipe.
     /// Tests and non-Windows builds use this.
     pub fn detached(settings: Settings) -> Self {
         let ipc = Self {
@@ -226,7 +218,6 @@ impl ShellIpc {
                 words: Mutex::new((0, Arc::default())),
                 on_restored: Mutex::new(None),
                 changed: Condvar::new(),
-                events: Mutex::new(Vec::new()),
                 tip_owners: Mutex::default(),
                 on_tip_focus: Mutex::new(None),
             }),
@@ -325,23 +316,9 @@ impl IpcClient for ShellIpc {
             state.settings = settings;
             state.clone()
         };
-        // Wake pipe writers before recording the event so a TIP never
-        // lags a UI observer of the same publish.
         self.shared.changed.notify_all();
         self.shared.weigh_sandboxes();
-        self.shared
-            .events
-            .lock()
-            .map_err(|_| IpcError::Poisoned)?
-            .push(ShellIpcEvent::SettingsChanged(snapshot.clone()));
         Ok(snapshot)
-    }
-
-    fn drain_events(&self) -> Vec<ShellIpcEvent> {
-        match self.shared.events.lock() {
-            Ok(mut events) => std::mem::take(&mut *events),
-            Err(_) => Vec::new(),
-        }
     }
 }
 
@@ -533,18 +510,18 @@ mod win {
     }
 
     /// Security descriptor from SDDL: full access for the user and
-    /// SYSTEM only, medium-integrity mandatory label with no-write-up.
-    /// Caller owns the descriptor and must `LocalFree` it; the accept
+    /// SYSTEM only, medium-integrity mandatory label with neither
+    /// write-up nor read-up. Caller owns the descriptor and must `LocalFree` it; the accept
     /// loop keeps it for the process lifetime.
     ///
     /// For sandboxes: app containers may read and write too, but not add an
     /// instance of the pipe, and the label lets them.
     fn security_descriptor(sid: &str, peer: Peer) -> Option<PSECURITY_DESCRIPTOR> {
         let (sandboxes, label) = match peer {
-            Peer::Program => ("", "ME"),
-            Peer::Sandbox => ("(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)", "LW"),
+            Peer::Program => ("", "NWNR;;;ME"),
+            Peer::Sandbox => ("(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)", "NW;;;LW"),
         };
-        let sddl = format!("D:(A;;GA;;;{sid})(A;;GA;;;SY){sandboxes}S:(ML;;NW;;;{label})");
+        let sddl = format!("D:(A;;GA;;;{sid})(A;;GA;;;SY){sandboxes}S:(ML;;{label})");
         let wide = wide(&sddl);
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         let ok = unsafe {
@@ -562,7 +539,11 @@ mod win {
         }
     }
 
-    fn create_instance(pipe_name: &str, sd: PSECURITY_DESCRIPTOR, first: bool) -> HANDLE {
+    fn create_instance(
+        pipe_name: &str,
+        sd: PSECURITY_DESCRIPTOR,
+        first: bool,
+    ) -> std::io::Result<HANDLE> {
         let wide = wide(pipe_name);
         let sa = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -575,7 +556,7 @@ mod win {
             // squatter must never receive settings or fake activation.
             open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
-        unsafe {
+        let handle = unsafe {
             CreateNamedPipeW(
                 wide.as_ptr(),
                 open_mode,
@@ -586,7 +567,11 @@ mod win {
                 0,
                 &sa,
             )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
         }
+        Ok(handle)
     }
 
     /// Accept loop: one pipe instance per TIP connection, forever.
@@ -599,12 +584,24 @@ mod win {
             tracing::error!("IPC: security descriptor build failed; pipe server not started");
             return;
         };
+        // An EasyKey that is closing has the name for a moment longer.
+        const TAKEN: u32 = 10;
         let mut first = true;
+        let mut failures = 0u32;
         loop {
-            let handle = create_instance(&pipe_name, sd, first);
-            if handle == INVALID_HANDLE_VALUE {
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                continue;
+            let handle = match create_instance(&pipe_name, sd, first) {
+                Ok(handle) => handle,
+                Err(error) => {
+                    failures = failures.saturating_add(1);
+                    if failures == TAKEN {
+                        tracing::warn!(%error, ?peer, "IPC: the pipe cannot be made; another program may have its name");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    continue;
+                }
+            };
+            if std::mem::take(&mut failures) >= TAKEN {
+                tracing::info!(?peer, "IPC: the pipe is there after all");
             }
             first = false;
             // Overlapped handle: connect completes asynchronously
@@ -621,7 +618,7 @@ mod win {
                         ERROR_PIPE_CONNECTED => true,
                         ERROR_IO_PENDING => {
                             let mut transferred = 0u32;
-                            GetOverlappedResult(handle, &mut ov, &mut transferred, 1) != 0
+                            GetOverlappedResult(handle, &ov, &mut transferred, 1) != 0
                         }
                         _ => false,
                     }
@@ -664,13 +661,12 @@ mod win {
                     &mut written,
                     &mut ov,
                 );
-                if started == 0 {
-                    if GetLastError() != ERROR_IO_PENDING
-                        || GetOverlappedResult(handle, &mut ov, &mut written, 1) == 0
-                    {
-                        ok = false;
-                        break;
-                    }
+                if started == 0
+                    && (GetLastError() != ERROR_IO_PENDING
+                        || GetOverlappedResult(handle, &ov, &mut written, 1) == 0)
+                {
+                    ok = false;
+                    break;
                 }
                 if written == 0 {
                     ok = false;
@@ -700,17 +696,11 @@ mod win {
                 &mut read,
                 &mut ov,
             );
-            let result = if started != 0 {
-                Some(read as usize)
-            } else if GetLastError() == ERROR_IO_PENDING
-                && GetOverlappedResult(handle, &mut ov, &mut read, 1) != 0
-            {
-                Some(read as usize)
-            } else {
-                None
-            };
+            let done = started != 0
+                || GetLastError() == ERROR_IO_PENDING
+                    && GetOverlappedResult(handle, &ov, &mut read, 1) != 0;
             CloseHandle(event);
-            result.filter(|n| *n > 0)
+            (done && read > 0).then_some(read as usize)
         }
     }
 
@@ -719,12 +709,12 @@ mod win {
     /// reports until it disconnects.
     fn connection(shared: Arc<Shared>, handle: HANDLE, peer: Peer) {
         let closed = Arc::new(AtomicBool::new(false));
-        {
+        let writer = {
             let shared = shared.clone();
             let closed = closed.clone();
             let handle_addr = handle as usize;
-            std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed, peer));
-        }
+            std::thread::spawn(move || writer(shared, handle_addr as HANDLE, closed, peer))
+        };
 
         // A sandbox speaks for itself only, whatever it says.
         let sandbox = (peer == Peer::Sandbox).then(|| {
@@ -767,12 +757,18 @@ mod win {
         if let Some(pid) = host {
             shared.change_owners(|owners| owners.forget(pid));
         }
-        closed.store(true, Ordering::SeqCst);
-        shared.changed.notify_all();
-        unsafe {
-            DisconnectNamedPipe(handle);
-            CloseHandle(handle);
+        {
+            // The writer looks at this and then waits, in one hold of the
+            // lock: without it here, it could miss the call.
+            let _state = shared.state.lock();
+            closed.store(true, Ordering::SeqCst);
         }
+        shared.changed.notify_all();
+        // Ends a write that the TIP does not read. Only then is nobody left
+        // who uses the handle: Windows may give its number to another file.
+        unsafe { DisconnectNamedPipe(handle) };
+        let _ = writer.join();
+        unsafe { CloseHandle(handle) };
     }
 
     fn writer(shared: Arc<Shared>, handle: HANDLE, closed: Arc<AtomicBool>, peer: Peer) {
@@ -833,8 +829,6 @@ mod win {
         }
         // Write side is dead: disconnect so the reader thread's
         // blocking read fails instead of leaking the connection.
-        closed.store(true, Ordering::SeqCst);
-        shared.changed.notify_all();
         unsafe { DisconnectNamedPipe(handle) };
     }
 }
@@ -845,7 +839,7 @@ mod tests {
     use crate::settings::{Encoding, InputMethod, Mode};
 
     #[test]
-    fn detached_snapshot_then_change_event_is_ordered() {
+    fn detached_snapshot_follows_a_publish() {
         let client = ShellIpc::detached(Settings::default());
         let initial = client.snapshot().unwrap();
         assert_eq!(initial.revision, 0);
@@ -859,12 +853,6 @@ mod tests {
         let published = client.publish_settings(changed).unwrap();
         assert_eq!(published.revision, 1);
         assert_eq!(client.snapshot().unwrap(), published);
-
-        match client.drain_events().as_slice() {
-            [ShellIpcEvent::SettingsChanged(event)] => assert_eq!(event, &published),
-            other => panic!("unexpected events: {other:?}"),
-        }
-        assert!(client.drain_events().is_empty());
     }
 
     #[test]
@@ -1068,31 +1056,158 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    fn windows_pipe_roundtrip() {
-        use std::io::{BufRead, BufReader, Write};
+    fn test_pipe_name() -> String {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let name = format!(r"\\.\pipe\EasyKey2.test-{}-{unique}", std::process::id());
-        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        format!(r"\\.\pipe\EasyKey2.test-{}-{unique}", std::process::id())
+    }
 
-        // The server thread creates the first instance asynchronously.
+    /// The server makes the pipe in a thread of its own.
+    #[cfg(windows)]
+    fn connect(name: &str) -> std::fs::File {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut file = loop {
+        loop {
             match std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
-                .open(&name)
+                .open(name)
             {
-                Ok(file) => break file,
+                Ok(file) => return file,
                 Err(_) if std::time::Instant::now() < deadline => {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 Err(err) => panic!("connect to test pipe {name}: {err}"),
             }
+        }
+    }
+
+    /// Nobody may be left with the handle of a connection that is over,
+    /// neither a writer that sleeps nor one that the TIP does not read.
+    #[cfg(windows)]
+    #[test]
+    fn a_connection_ends_with_its_writer() {
+        use std::io::Write;
+        let name = test_pipe_name();
+        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        // This test and the two servers.
+        const IDLE: usize = 3;
+        let wait_for = |users| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while Arc::strong_count(&ipc.shared) != users {
+                assert!(std::time::Instant::now() < deadline, "not {users} users");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
         };
+        for _ in 0..50 {
+            let file = connect(&name);
+            wait_for(IDLE + 2);
+            drop(file);
+            wait_for(IDLE);
+        }
+
+        // More than the pipe holds, to a TIP that never reads.
+        let replacement = "a".repeat(300 * 1024);
+        ipc.publish_settings(Settings {
+            shortcuts_enabled: true,
+            shortcuts: vec![crate::settings::ShortcutEntry {
+                trigger: "ko".into(),
+                replacement,
+            }],
+            ..Settings::default()
+        })
+        .unwrap();
+        let mut file = connect(&name);
+        wait_for(IDLE + 2);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // No line is that long: the shell hangs up.
+        let _ = file.write_all(&[b'a'; 80 * 1024]);
+        wait_for(IDLE);
+        drop(file);
+    }
+
+    /// A browser page or a document that is open in a program of its own
+    /// with fewer rights, and no app container, must not read the shortcuts.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_of_low_integrity_reads_only_the_pipe_for_sandboxes() {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Security::*;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        let name = test_pipe_name();
+        let _ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        let apps = Peer::Sandbox.pipe_name(&name);
+        drop((connect(&name), connect(&apps)));
+
+        let read = |name: String| {
+            // SAFETY: plain calls with locals that outlive them. The thread,
+            // which is its own, ends with the lower rights.
+            let asked = std::thread::spawn(move || unsafe {
+                let mut token = std::ptr::null_mut();
+                let rights = TOKEN_DUPLICATE | TOKEN_QUERY;
+                assert_ne!(OpenProcessToken(GetCurrentProcess(), rights, &mut token), 0);
+                let token = OwnedHandle::from_raw_handle(token);
+                let mut low = std::ptr::null_mut();
+                let made = DuplicateTokenEx(
+                    token.as_raw_handle(),
+                    TOKEN_ADJUST_DEFAULT | TOKEN_IMPERSONATE | TOKEN_QUERY,
+                    std::ptr::null(),
+                    SecurityImpersonation,
+                    TokenImpersonation,
+                    &mut low,
+                );
+                assert_ne!(made, 0);
+                let low = OwnedHandle::from_raw_handle(low);
+                let mut sid = [0u32; 17];
+                let mut size = std::mem::size_of_val(&sid) as u32;
+                let sid: PSID = sid.as_mut_ptr().cast();
+                let none = std::ptr::null_mut();
+                assert_ne!(CreateWellKnownSid(WinLowLabelSid, none, sid, &mut size), 0);
+                const SE_GROUP_INTEGRITY: u32 = 0x20;
+                let label = TOKEN_MANDATORY_LABEL {
+                    Label: SID_AND_ATTRIBUTES {
+                        Sid: sid,
+                        Attributes: SE_GROUP_INTEGRITY,
+                    },
+                };
+                let lowered = SetTokenInformation(
+                    low.as_raw_handle(),
+                    TokenIntegrityLevel,
+                    (&raw const label).cast(),
+                    std::mem::size_of_val(&label) as u32 + size,
+                );
+                assert_ne!(lowered, 0);
+                assert_ne!(ImpersonateLoggedOnUser(low.as_raw_handle()), 0);
+                // Between two connections the server makes the next one.
+                let mut tries = 0;
+                loop {
+                    match std::fs::File::open(&name).map(drop).map_err(|e| e.kind()) {
+                        Err(kind)
+                            if kind != std::io::ErrorKind::PermissionDenied && tries < 100 =>
+                        {
+                            tries += 1;
+                            std::thread::sleep(std::time::Duration::from_millis(10));
+                        }
+                        opened => break opened,
+                    }
+                }
+            });
+            asked.join().unwrap()
+        };
+        assert_eq!(read(name), Err(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(read(apps), Ok(()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_pipe_roundtrip() {
+        use std::io::{BufRead, BufReader, Write};
+        let name = test_pipe_name();
+        let ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+
+        let mut file = connect(&name);
         let mut reader = BufReader::new(file.try_clone().unwrap());
 
         // Snapshot on connect: default Vietnamese/telex.
@@ -1177,19 +1292,7 @@ mod tests {
         ipc.on_restored(move |word| {
             let _ = sender.send(word);
         });
-        let mut short = loop {
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&name)
-            {
-                Ok(file) => break file,
-                Err(_) if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                Err(err) => panic!("second connection to {name}: {err}"),
-            }
-        };
+        let mut short = connect(&name);
         writeln!(
             short,
             r#"{{"type":"word_restored","schema_version":"1.3.0","word":"banr"}}"#
