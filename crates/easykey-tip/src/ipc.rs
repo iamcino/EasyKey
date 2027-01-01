@@ -351,7 +351,8 @@ mod client {
     use std::sync::atomic::AtomicU64;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::{Once, OnceLock};
-    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL, HMODULE};
     use windows::Win32::Security::Authorization::{
         ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
     };
@@ -361,6 +362,9 @@ mod client {
         PSECURITY_DESCRIPTOR, PSID, SYSTEM_MANDATORY_LABEL_ACE, TOKEN_QUERY, TOKEN_USER,
     };
     use windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+    use windows::Win32::System::LibraryLoader::{
+        GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN,
+    };
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     /// The type of an entry that is an integrity label, and the level of an
@@ -386,10 +390,26 @@ mod client {
     /// shell restart must re-push settings without a host restart.
     pub fn spawn(feed: SettingsFeed) {
         STARTED.call_once(|| {
-            let _ = std::thread::Builder::new()
-                .name("easykey-tip-ipc".into())
-                .spawn(move || run(feed));
+            start_thread("easykey-tip-ipc", move || run(feed));
         });
+    }
+
+    /// The threads run as long as the process. COM unloads this DLL when it
+    /// is done with it, whatever `DllCanUnloadNow` says: so it is pinned, or
+    /// they would be left without their code. On ARM64 this is the DLL of the
+    /// build in use, which the small one before it never lets go either.
+    fn start_thread(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
+        let mut module = HMODULE::default();
+        // SAFETY: the address of this function is one inside the module.
+        let pinned = unsafe {
+            GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                PCWSTR(spawn as *const () as *const u16),
+                &mut module,
+            )
+        };
+        let thread = std::thread::Builder::new().name(name.into());
+        pinned.is_ok() && thread.spawn(work).is_ok()
     }
 
     /// Something the host did not let the TIP do. Says what, never which text.
@@ -592,15 +612,12 @@ mod client {
         static OUT: OnceLock<Option<Sender<IpcMessage>>> = OnceLock::new();
         let out = OUT.get_or_init(|| {
             let (sender, messages) = channel::<IpcMessage>();
-            std::thread::Builder::new()
-                .name("easykey-tip-send".into())
-                .spawn(move || {
-                    for message in messages {
-                        let _ = send_now(&message);
-                    }
-                })
-                .ok()
-                .map(|_| sender)
+            start_thread("easykey-tip-send", move || {
+                for message in messages {
+                    let _ = send_now(&message);
+                }
+            })
+            .then_some(sender)
         });
         if let Some(out) = out {
             let _ = out.send(message);
