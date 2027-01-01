@@ -510,18 +510,18 @@ mod win {
     }
 
     /// Security descriptor from SDDL: full access for the user and
-    /// SYSTEM only, medium-integrity mandatory label with no-write-up.
-    /// Caller owns the descriptor and must `LocalFree` it; the accept
+    /// SYSTEM only, medium-integrity mandatory label with neither
+    /// write-up nor read-up. Caller owns the descriptor and must `LocalFree` it; the accept
     /// loop keeps it for the process lifetime.
     ///
     /// For sandboxes: app containers may read and write too, but not add an
     /// instance of the pipe, and the label lets them.
     fn security_descriptor(sid: &str, peer: Peer) -> Option<PSECURITY_DESCRIPTOR> {
         let (sandboxes, label) = match peer {
-            Peer::Program => ("", "ME"),
-            Peer::Sandbox => ("(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)", "LW"),
+            Peer::Program => ("", "NWNR;;;ME"),
+            Peer::Sandbox => ("(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)", "NW;;;LW"),
         };
-        let sddl = format!("D:(A;;GA;;;{sid})(A;;GA;;;SY){sandboxes}S:(ML;;NW;;;{label})");
+        let sddl = format!("D:(A;;GA;;;{sid})(A;;GA;;;SY){sandboxes}S:(ML;;{label})");
         let wide = wide(&sddl);
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         let ok = unsafe {
@@ -1056,7 +1056,11 @@ mod tests {
     fn connect(name: &str) -> std::fs::File {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            match std::fs::OpenOptions::new().read(true).write(true).open(name) {
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(name)
+            {
                 Ok(file) => return file,
                 Err(_) if std::time::Instant::now() < deadline => {
                     std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1108,6 +1112,79 @@ mod tests {
         let _ = file.write_all(&[b'a'; 80 * 1024]);
         wait_for(IDLE);
         drop(file);
+    }
+
+    /// A browser page or a document that is open in a program of its own
+    /// with fewer rights, and no app container, must not read the shortcuts.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_of_low_integrity_reads_only_the_pipe_for_sandboxes() {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Security::*;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        let name = test_pipe_name();
+        let _ipc = ShellIpc::with_pipe_name(Settings::default(), &name);
+        let apps = Peer::Sandbox.pipe_name(&name);
+        drop((connect(&name), connect(&apps)));
+
+        let read = |name: String| {
+            // SAFETY: plain calls with locals that outlive them. The thread,
+            // which is its own, ends with the lower rights.
+            let asked = std::thread::spawn(move || unsafe {
+                let mut token = std::ptr::null_mut();
+                let rights = TOKEN_DUPLICATE | TOKEN_QUERY;
+                assert_ne!(OpenProcessToken(GetCurrentProcess(), rights, &mut token), 0);
+                let token = OwnedHandle::from_raw_handle(token);
+                let mut low = std::ptr::null_mut();
+                let made = DuplicateTokenEx(
+                    token.as_raw_handle(),
+                    TOKEN_ADJUST_DEFAULT | TOKEN_IMPERSONATE | TOKEN_QUERY,
+                    std::ptr::null(),
+                    SecurityImpersonation,
+                    TokenImpersonation,
+                    &mut low,
+                );
+                assert_ne!(made, 0);
+                let low = OwnedHandle::from_raw_handle(low);
+                let mut sid = [0u32; 17];
+                let mut size = std::mem::size_of_val(&sid) as u32;
+                let sid: PSID = sid.as_mut_ptr().cast();
+                let none = std::ptr::null_mut();
+                assert_ne!(CreateWellKnownSid(WinLowLabelSid, none, sid, &mut size), 0);
+                const SE_GROUP_INTEGRITY: u32 = 0x20;
+                let label = TOKEN_MANDATORY_LABEL {
+                    Label: SID_AND_ATTRIBUTES {
+                        Sid: sid,
+                        Attributes: SE_GROUP_INTEGRITY,
+                    },
+                };
+                let lowered = SetTokenInformation(
+                    low.as_raw_handle(),
+                    TokenIntegrityLevel,
+                    (&raw const label).cast(),
+                    std::mem::size_of_val(&label) as u32 + size,
+                );
+                assert_ne!(lowered, 0);
+                assert_ne!(ImpersonateLoggedOnUser(low.as_raw_handle()), 0);
+                // Between two connections the server makes the next one.
+                let mut tries = 0;
+                loop {
+                    match std::fs::File::open(&name).map(drop).map_err(|e| e.kind()) {
+                        Err(kind)
+                            if kind != std::io::ErrorKind::PermissionDenied && tries < 100 =>
+                        {
+                            tries += 1;
+                            std::thread::sleep(std::time::Duration::from_millis(10));
+                        }
+                        opened => break opened,
+                    }
+                }
+            });
+            asked.join().unwrap()
+        };
+        assert_eq!(read(name), Err(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(read(apps), Ok(()));
     }
 
     #[cfg(windows)]
