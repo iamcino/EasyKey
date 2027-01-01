@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draw the pictures of the README into docs/images. Needs Windows and Pillow.
 
-The theme is the one that the two tests name: Christmas now, another one
-after the season.
+The installer is always Classic. The theme of the other windows is the one
+that their test names: Christmas now, another one after the season.
 """
 
 import os
@@ -58,7 +58,9 @@ def main() -> None:
             for language in ("vi", "en"):
                 name = f"{look}-{language}"
                 picture = lambda part: Image.open(folder / f"{part}-{name}.png").convert("RGBA")
-                save(picture("setup"), f"setup-{name}")
+                setup = picture("setup")
+                size = (setup.width + 120, setup.height + 110)
+                save(with_shadow(size, [(setup, 60, 40)]), f"setup-{name}")
                 window, tray = picture("window"), picture("tray")
                 tray = tray.crop(tray.getbbox())
                 width = window.width + tray.width + 40 + 120
