@@ -1,21 +1,22 @@
 **Giáng sinh an lành và chúc mừng năm mới!** · [English](#merry-christmas-and-a-happy-new-year)
 
-### Sửa lỗi quan trọng
-
-- **Màn hình đăng nhập:** nhập mã PIN được ngay lần đầu sau khi khởi động máy, kể cả khi đang ở chế độ V.
-
-### Mới: giao diện Classic
-
-- Một cửa sổ cài đặt nhỏ gọn hơn, không thẻ nào phải cuộn, có bản sáng và tối. Chọn trong Cài đặt, Giao diện, Kiểu.
-- Bộ cài và cửa sổ cập nhật cũng dùng Classic nhỏ gọn, vẽ bằng CPU nên không phụ thuộc card đồ hoạ.
-- Bốn thẻ: Gõ, Gõ tắt, Ứng dụng, Chung. Menu ở khay cũng gọn theo.
-- Có bản mới thì nút cập nhật hiện ngay trên cửa sổ.
-
 ### Sửa lỗi gõ
 
-- **Ô chat:** Enter gửi ngay ở lần bấm đầu trong nhiều app hơn, kể cả app dựng trên trang web.
-- **Thanh địa chỉ:** trình duyệt lại tự gợi ý phần còn lại của địa chỉ khi bạn gõ, và Backspace đầu tiên chỉ xoá phần gợi ý.
-- **Chế độ Anh-Việt:** giữ nguyên thêm 69 từ tiếng Anh đứng sau từ tiếng Việt, như `seen`, `trees`, `boats`.
+- **Máy đang bận:** phím không còn bị giữ lại rồi ra chữ thiếu dấu. Từ điển giờ luôn nằm sẵn trong bộ nhớ.
+- **Quay lại sửa dấu:** xoá ngược về từ trước rồi đổi dấu thì chữ đổi đúng, kể cả trong app đang bận như Codex.
+- **Ô chat:** tin nhắn gõ nhanh ngay sau khi nhấn Enter giữ đủ dấu.
+- **Thoát EasyKey Legacy:** EasyKey gõ được ngay từ chữ đầu tiên.
+- **App bị treo** ở phía sau không còn làm các app khác mất dấu.
+
+### An toàn hơn
+
+- **Bản cập nhật** có chữ ký riêng, và EasyKey chỉ cài khi chữ ký đúng. Cài lỗi thì bản cũ được trả lại nguyên vẹn.
+- **Cài đặt và gõ tắt** được sao lưu trước khi sửa chữa, nên không còn bị xoá trắng vì một tệp hỏng.
+- **Ô mật khẩu:** sau Enter, EasyKey chờ biết rõ đó là ô gì rồi mới bỏ dấu.
+
+### Giao diện
+
+- Classic, cả trong app lẫn bộ cài, có màu nhấn mới: xanh nước.
 
 ### Về EasyKey
 
@@ -37,21 +38,23 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ## Merry Christmas and a Happy New Year
 
-### Important fix
-
-- **The lock screen:** the number row no longer types ă â ê when you enter your PIN in V mode.
-
-### New: the Classic look
-
-- One small settings window, light or dark. Choose it in Settings, Appearance, Style.
-- Four tabs: Typing, Shortcuts, Apps, General. The tray menu is just as plain.
-- When a new version is out, the update button stands in the window.
-
 ### Typing fixes
 
-- **Chat boxes:** Enter sends the first time in more apps, also those built around a web page.
-- **Address bar:** the browser completes addresses again as you type, and the first Backspace takes only what it added.
-- **Mixed mode:** 69 more English words stay as typed after a Vietnamese one, such as `seen`, `trees`, `boats`.
+- **On a busy computer** a key is no longer held back and left without its mark. The word lists now stay in memory.
+- **Going back to change a mark:** delete back to the word before and change its mark, also in a busy app such as Codex.
+- **Chat boxes:** a message typed right after Enter keeps its marks.
+- **Quitting EasyKey Legacy:** EasyKey types from the first word.
+- **An app that hangs** in the background no longer takes the marks away in other apps.
+
+### Safer
+
+- **Updates** carry a signature of their own, and EasyKey installs none without it. When an install fails, the version from before comes back.
+- **Settings and shortcuts** are copied before a repair, so a damaged file no longer empties them.
+- **Password boxes:** after Enter, EasyKey waits until it knows what box it is in before it adds marks.
+
+### Look
+
+- Classic, in the app and the installer, has a new accent: aqua.
 
 ### About EasyKey
 

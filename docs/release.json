@@ -2,14 +2,14 @@
   "bad_versions": [],
   "notes": {
     "vi": [
-      "Màn hình đăng nhập: nhập mã PIN được ngay lần đầu sau khi khởi động máy.",
-      "Giao diện Classic: cửa sổ nhỏ gọn hơn, không thẻ nào phải cuộn.",
-      "Bộ cài nhỏ hơn và vẽ bằng CPU, không phụ thuộc card đồ hoạ."
+      "Máy bận: phím không còn bị giữ lại rồi ra chữ thiếu dấu.",
+      "Quay lại sửa dấu của từ trước đúng hơn, kể cả trong app đang bận.",
+      "Bản cập nhật có chữ ký riêng, cài lỗi thì bản cũ được trả lại."
     ],
     "en": [
-      "Sign-in screen: a PIN can be typed at the first sign-in after a start.",
-      "The Classic look: a smaller window, no tab scrolls.",
-      "A smaller installer, drawn by the processor, so no graphics driver can stop it."
+      "On a busy computer a key is no longer held back and left without its mark.",
+      "Going back to change the mark of a word works in busy apps too.",
+      "Updates carry a signature of their own, and a failed install brings the old version back."
     ]
   }
 }
