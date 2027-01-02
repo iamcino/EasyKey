@@ -2,14 +2,16 @@
   "bad_versions": [],
   "notes": {
     "vi": [
-      "Màn hình đăng nhập: nhập mã PIN được ngay lần đầu sau khi khởi động máy.",
-      "Giao diện Classic: cửa sổ nhỏ gọn hơn, không thẻ nào phải cuộn.",
-      "Bộ cài nhỏ hơn và vẽ bằng CPU, không phụ thuộc card đồ hoạ."
+      "Gõ không còn khựng chờ đĩa: danh sách từ nằm sẵn trong bộ nhớ.",
+      "Tắt Legacy xong gõ được ngay, từ đầu tiên không còn ra chữ thô.",
+      "Xoá lùi rồi thêm dấu khi ứng dụng bận ra đúng chữ, như mốt.",
+      "Classic dùng màu aqua làm điểm nhấn."
     ],
     "en": [
-      "Sign-in screen: a PIN can be typed at the first sign-in after a start.",
-      "The Classic look: a smaller window, no tab scrolls.",
-      "A smaller installer, drawn by the processor, so no graphics driver can stop it."
+      "Typing no longer waits for the disk: the word lists stay in memory.",
+      "When Legacy ends, EasyKey types at once; the first word is no longer raw.",
+      "Backspace then a mark in a busy app gives the right word.",
+      "Classic uses aqua as its accent."
     ]
   }
 }

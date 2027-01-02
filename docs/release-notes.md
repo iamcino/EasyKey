@@ -1,21 +1,11 @@
-**Giáng sinh an lành và chúc mừng năm mới!** · [English](#merry-christmas-and-a-happy-new-year)
-
-### Sửa lỗi quan trọng
-
-- **Màn hình đăng nhập:** nhập mã PIN được ngay lần đầu sau khi khởi động máy, kể cả khi đang ở chế độ V.
-
-### Mới: giao diện Classic
-
-- Một cửa sổ cài đặt nhỏ gọn hơn, không thẻ nào phải cuộn, có bản sáng và tối. Chọn trong Cài đặt, Giao diện, Kiểu.
-- Bộ cài và cửa sổ cập nhật cũng dùng Classic nhỏ gọn, vẽ bằng CPU nên không phụ thuộc card đồ hoạ.
-- Bốn thẻ: Gõ, Gõ tắt, Ứng dụng, Chung. Menu ở khay cũng gọn theo.
-- Có bản mới thì nút cập nhật hiện ngay trên cửa sổ.
+**EasyKey 2.2.2** · [English](#easykey-222-1)
 
 ### Sửa lỗi gõ
 
-- **Ô chat:** Enter gửi ngay ở lần bấm đầu trong nhiều app hơn, kể cả app dựng trên trang web.
-- **Thanh địa chỉ:** trình duyệt lại tự gợi ý phần còn lại của địa chỉ khi bạn gõ, và Backspace đầu tiên chỉ xoá phần gợi ý.
-- **Chế độ Anh-Việt:** giữ nguyên thêm 69 từ tiếng Anh đứng sau từ tiếng Việt, như `seen`, `trees`, `boats`.
+- **Không khựng chờ đĩa:** danh sách từ nằm sẵn trong bộ nhớ, phím không còn bị giữ chờ đọc đĩa.
+- **Sau khi tắt Legacy:** gõ được ngay, từ đầu tiên không còn ra chữ thô.
+- **Ứng dụng bận:** xoá lùi rồi thêm dấu ra đúng chữ, như `mốt` thay vì `mộts`.
+- **Classic:** dùng màu aqua làm điểm nhấn.
 
 ### Về EasyKey
 
@@ -35,23 +25,14 @@ EasyKey được viết lại từ đầu. Bật một lần, rồi quên nó đ
 
 ---
 
-## Merry Christmas and a Happy New Year
-
-### Important fix
-
-- **The lock screen:** the number row no longer types ă â ê when you enter your PIN in V mode.
-
-### New: the Classic look
-
-- One small settings window, light or dark. Choose it in Settings, Appearance, Style.
-- Four tabs: Typing, Shortcuts, Apps, General. The tray menu is just as plain.
-- When a new version is out, the update button stands in the window.
+## EasyKey 2.2.2
 
 ### Typing fixes
 
-- **Chat boxes:** Enter sends the first time in more apps, also those built around a web page.
-- **Address bar:** the browser completes addresses again as you type, and the first Backspace takes only what it added.
-- **Mixed mode:** 69 more English words stay as typed after a Vietnamese one, such as `seen`, `trees`, `boats`.
+- **No waiting for the disk:** the word lists stay in memory, so no key is held while reading.
+- **When Legacy ends:** EasyKey types at once; the first word is no longer raw.
+- **Busy apps:** Backspace then a mark gives the right word.
+- **Classic:** aqua is its accent colour.
 
 ### About EasyKey
 
