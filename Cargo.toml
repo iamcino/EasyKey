@@ -10,7 +10,7 @@ icu_segmenter_data = { path = "crates/icu-segmenter-data" }
 [workspace.package]
 version = "2.2.1"
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.101"
 authors = ["Cino"]
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 publish = false

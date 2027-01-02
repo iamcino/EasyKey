@@ -12,6 +12,7 @@ pub fn dress(ui: &SetupWindow) {
     let theme = ui.global::<Theme>();
     theme.set_font("Be Vietnam Pro".into());
     theme.set_classic(true);
+    theme.set_accent(theme.get_accent_first());
     let logo = ui.global::<Logo>();
     let stored = logo.get_stored();
     logo.on_at(move |side| marks::mark_at((0, false, u32::try_from(side).unwrap_or(0)), &stored));

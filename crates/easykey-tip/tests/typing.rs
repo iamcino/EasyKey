@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use easykey2_tip::{CLSID_TIP, LANGID_EN_US, LANGID_VI_VN, PROFILE_EN, PROFILE_VI};
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
@@ -596,6 +596,12 @@ fn visible_windows() -> Vec<HWND> {
     list
 }
 
+fn process_of(window: HWND) -> u32 {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    process
+}
+
 /// A click brings a window forward where Windows refuses a program that asks.
 fn click_into(window: HWND) {
     unsafe {
@@ -609,6 +615,14 @@ fn click_into(window: HWND) {
             SWP_SHOWWINDOW | SWP_NOACTIVATE,
         );
         pump(Duration::from_millis(300), &mut 0);
+        // A window of the machine itself may lie above ours all the same, as
+        // the console of its agent does, and would take every click.
+        let above = GetAncestor(WindowFromPoint(POINT { x: 200, y: 250 }), GA_ROOT);
+        if !above.is_invalid() && process_of(above) != process_of(window) {
+            println!("{:?} lies above, put away", title_of(above));
+            let _ = ShowWindowAsync(above, SW_MINIMIZE);
+            pump(Duration::from_millis(500), &mut 0);
+        }
         let _ = SetCursorPos(200, 250);
         mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
         mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
@@ -1025,7 +1039,11 @@ fn choose_us_in(window: HWND) {
     let us = LPARAM(0x0409_0409);
     let limit = Instant::now() + Duration::from_secs(20);
     while unsafe { GetKeyboardLayout(thread) }.0 as usize != us.0 as usize {
-        assert!(Instant::now() < limit, "Edge keeps its keyboard");
+        assert!(
+            Instant::now() < limit,
+            "{:?} keeps its keyboard",
+            title_of(window)
+        );
         let _ = unsafe { PostMessageW(Some(window), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), us) };
         pump(Duration::from_millis(500), &mut 0);
     }
@@ -1110,7 +1128,15 @@ fn shows_the_page(open: impl Fn(&str) -> Edge) -> Edge {
     let mut again = false;
     let title = || title_of(unsafe { GetForegroundWindow() });
     let limit = started + Duration::from_secs(120);
-    while !title().starts_with("form|") {
+    loop {
+        // A window of the machine may come up over a page that has just
+        // opened: the page has to stay in front.
+        if title().starts_with("form|") {
+            pump(Duration::from_secs(2), &mut 0);
+            if title().starts_with("form|") {
+                return edge;
+            }
+        }
         // On a new machine a process of Edge may crash before the page is
         // there, and Edge then never shows it. Nothing is typed yet.
         if !again && started.elapsed() > Duration::from_secs(60) {
@@ -1130,8 +1156,6 @@ fn shows_the_page(open: impl Fn(&str) -> Edge) -> Edge {
         }
         pump(Duration::from_millis(500), &mut 0);
     }
-    pump(Duration::from_secs(2), &mut 0);
-    edge
 }
 
 fn close_edge(edge: Edge) {
