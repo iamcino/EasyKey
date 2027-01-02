@@ -13,6 +13,12 @@ static EN_WORDS: &str = include_str!("../data/en-words.txt");
 /// `keys \t reading \t language in V \t language in EV`.
 static PAIRS: &str = include_str!("../data/en-vi-pairs.tsv");
 
+/// Where the word lists are, for a program that keeps them in memory: a word
+/// that nobody typed yet is otherwise read from the disk while its key waits.
+pub fn word_lists() -> [&'static [u8]; 3] {
+    [VI_SYLLABLES, EN_WORDS, PAIRS].map(str::as_bytes)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
     Vi,
